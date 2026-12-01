@@ -407,5 +407,6 @@ per package; the rest of each of those fragments is still in
 - **M6-WP69 (PR #73):** Onboarding, feature guides and selected settings and disclosure text use the approved shorter English copy; rapid multi-choice picker taps cannot remove a shifted second row.
 - **M6-WP70 (PR #81):** Drawer search normalises the query once per keystroke (`SearchMatcher.Query`), keys settings rows, hidden labels and contact sort names once per load, and reuses label and shortcut keys across list emissions and drawer opens.
 - **M6-WP71 (PR #80):** Downloaded wallpapers decode with the largest power-of-two sample that still covers the screen crop, and the full-size source is freed before the two encodes.
+- **M6-WP78 (PR #82):** `Perf APK pair` (`.github/workflows/perf-apks.yml`) builds two refs as minified Play release APKs in one run with one throwaway key and uploads `perf-apks`: base as `com.parem.launcher.perf`, head as `com.parem.launcher.perfb`, both mappings and a MANIFEST with each commit.
 
 <!-- handoff:end -->
