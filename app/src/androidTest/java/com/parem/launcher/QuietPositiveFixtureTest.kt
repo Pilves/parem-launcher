@@ -84,6 +84,9 @@ class QuietPositiveFixtureTest {
                 listener()?.waiting()?.any { it.packageName == fixture && it.tag == "parem-quiet-alert2" } == true
             }
             val second = listener()!!.waiting().first { it.packageName == fixture && it.tag == "parem-quiet-alert2" }.key
+            // The listener decides posts in order, so with alert2 hidden the call's decision is final, not just slow
+            assertTrue("call-category fixture was hidden late", listener()?.activeNotifications?.any { it.packageName == fixture && it.tag == "parem-quiet-call" } == true)
+            assertFalse("call-category fixture was tracked late", listener()?.waiting()?.any { it.packageName == fixture && it.tag == "parem-quiet-call" } == true)
             QuietNotificationsManager.turnOff(context)
             waitUntil("old listener did not disconnect") { listener() == null }
             assertFalse("turnOff left listener enabled", QuietNotificationsManager.isEnabled(context))

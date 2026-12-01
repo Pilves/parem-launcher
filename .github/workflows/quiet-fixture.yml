@@ -52,6 +52,7 @@ jobs:
           name: quiet-fixture-reports
           path: |
             app/build/reports/androidTests/
+            app/build/outputs/androidTest-results/
             app/build/quiet-fixture*-logcat.txt
             app/build/ci-incidents/
           if-no-files-found: ignore

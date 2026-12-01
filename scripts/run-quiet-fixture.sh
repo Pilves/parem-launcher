@@ -26,6 +26,12 @@ for flavor in Play Full; do
         -Pandroid.testInstrumentationRunnerArguments.quiet_fixture=true \
         -Pandroid.testInstrumentationRunnerArguments.quiet_positive_fixture=true
     result=$?
+    # A fixture that skips (its opt-in argument lost) would leave this run green while testing nothing
+    xml=$(find app/build/outputs/androidTest-results/connected -path "*/${flavor,,}/*" -name 'TEST-*.xml' -exec cat {} + 2>/dev/null)
+    if [ "$result" -eq 0 ] && { [[ $xml != *'<testcase'* ]] || [[ $xml == *'<skipped'* ]]; }; then
+        echo "$flavor skipped a quiet fixture or reported no results" >&2
+        result=1
+    fi
     if [ "$result" -ne 0 ]; then
         status=1
         adb logcat -d -v threadtime > "app/build/quiet-fixture-${flavor,,}-failure-logcat.txt" 2>&1 || true
