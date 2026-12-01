@@ -1,0 +1,50 @@
+# A check that fails after a push to master opens one "Master is red" issue,
+# or comments on it if it is already open, so the follow-up fix is not missed.
+# Close the issue by hand from the fixing PR. Add a workflow here when it
+# starts running on master pushes.
+name: Red master
+
+on:
+  workflow_run:
+    workflows:
+      - Debug APK
+      - Handoff
+      - Smoke tests
+      - Legacy text size device transfer
+      - Large text small phone capture
+      - Minified release smoke
+      - Quiet notification fixture
+      - Widget provider fixture
+      - Widget picker profile and captures
+      - Picker UX captures
+      - Drawer picker UX captures
+      - Pages
+    types: [completed]
+    branches: [master]
+
+permissions:
+  issues: write
+
+# No concurrency group: a pending run would be replaced by the next completed
+# workflow's run, even a green one, and drop its report. Two failures that
+# finish within seconds of each other can open two issues instead.
+jobs:
+  report:
+    if: github.event.workflow_run.event == 'push' && contains(fromJSON('["failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion)
+    runs-on: ubuntu-latest
+    steps:
+      - name: Open or update the issue
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_NAME: ${{ github.event.workflow_run.name }}
+          RUN_SHA: ${{ github.event.workflow_run.head_sha }}
+          RUN_URL: ${{ github.event.workflow_run.html_url }}
+        run: |
+          body="$RUN_NAME failed on master at $RUN_SHA: $RUN_URL"
+          issue=$(gh issue list --state open --limit 200 --json number,title --jq 'map(select(.title == "Master is red"))[0].number // empty')
+          if [ -n "$issue" ]; then
+            gh issue comment "$issue" --body "$body"
+          else
+            gh issue create --title 'Master is red' --body "$body"
+          fi
