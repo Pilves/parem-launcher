@@ -6,6 +6,8 @@
 //   node scripts/perf-budget.mjs [--package <id>] [--out <file>] [--baseline <file>] [--write-baseline]
 //
 // --out also saves a screenshot of each frame-timing phase next to the file.
+// The CI gate (scripts/perf-compare.sh) uses measurePair and gate instead: a
+// pinned reference and the candidate, installed side by side.
 //
 // Compares against scripts/perf-baseline.json and exits 1 when a gated metric
 // regresses by more than 20%. The absolute budgets (BUDGETS) are for a
@@ -256,8 +258,9 @@ function frames(pkg, open, act, shot) {
   return out.error ? out : enoughFrames(out);
 }
 
+// The accepted times of `runs` runs, after one more that is never kept.
 function samples(label, runs, fn, accept) {
-  fn(); // warm-up: first start after install pays for verification and JIT
+  fn(); // warm-up: the first start after an install or a Home switch pays for verification and JIT
   const times = [];
   for (let i = 0; i < runs; i++) {
     const r = fn();
@@ -265,18 +268,60 @@ function samples(label, runs, fn, accept) {
     else console.log(`${label}: dropped run ${i + 1} (${JSON.stringify(r)})`);
   }
   console.log(`${label}: ${times.join(' ')} ms`);
-  return times.length >= runs / 2 ? median(times) : null;
+  return times;
 }
 
-export function measure(pkg, shotDir) {
-  seedPrefs(pkg);
-  console.log(adb(`cmd package set-home-activity ${pkg}/${ACTIVITY}`).trim());
+// No value unless at least half of the runs were accepted.
+const acceptedMedian = (times, runs) => (times.length >= runs / 2 ? median(times) : null);
+const isCold = (r) => r.launchState === 'COLD';
+const isOk = (r) => r.status === 'ok';
+
+const adbDevice = {
+  makeHome(pkg) {
+    seedPrefs(pkg);
+    console.log(adb(`cmd package set-home-activity ${pkg}/${ACTIVITY}`).trim());
+  },
+  coldStart,
+  returnHome,
+};
+
+// Two blocks per side, so each side still gets RUNS samples.
+const BLOCK_RUNS = RUNS / 2;
+
+// Cold start and return home of two installed packages, in blocks run as
+// reference, candidate, candidate, reference (ABBA): emulator drift over the
+// run then lands on both sides alike instead of on whichever ran second. Each
+// block makes its package Home and seeds its prefs first, and samples() drops
+// one warm-up run per metric. `device` is the adb side, a parameter so the
+// schedule can be tested without one.
+export function interleavedTimings(reference, candidate, device) {
+  const blocks = [reference, candidate, candidate, reference].map((pkg, i) => {
+    device.makeHome(pkg);
+    const label = (name) => `${name} (block ${i + 1}, ${pkg})`;
+    return {
+      pkg,
+      block: i + 1,
+      coldStartMs: samples(label('cold start'), BLOCK_RUNS, () => device.coldStart(pkg), isCold),
+      returnHomeMs: samples(label('return home'), BLOCK_RUNS, () => device.returnHome(), isOk),
+    };
+  });
+  const side = (pkg) => {
+    const own = blocks.filter((b) => b.pkg === pkg);
+    const runs = own.length * BLOCK_RUNS;
+    return {
+      coldStartMs: acceptedMedian(own.flatMap((b) => b.coldStartMs), runs),
+      returnHomeMs: acceptedMedian(own.flatMap((b) => b.returnHomeMs), runs),
+      timingBlocks: own.map(({ block, coldStartMs, returnHomeMs }) => ({ block, coldStartMs, returnHomeMs })),
+    };
+  };
+  return { reference: side(reference), candidate: side(candidate) };
+}
+
+// Drawer scroll and omnibox typing frame timing of pkg, which must be Home.
+function framePhases(pkg, shotDir) {
   const { w, h } = screenSize();
   const x = Math.round(w / 2);
   const openDrawer = () => adb(`input swipe ${x} ${Math.round(h * 0.75)} ${x} ${Math.round(h * 0.25)} 200`);
-
-  const coldStartMs = samples('cold start', RUNS, () => coldStart(pkg), (r) => r.launchState === 'COLD');
-  const returnHomeMs = samples('return home', RUNS, returnHome, (r) => r.status === 'ok');
   const shot = (name) => shotDir && resolve(shotDir, name);
   const drawerScroll = frames(pkg, openDrawer, (initialScreen) => {
     const topLabel = drawerScrollGesture(initialScreen, pkg, null, false, h).firstLabel;
@@ -314,7 +359,39 @@ export function measure(pkg, shotDir) {
       }
     }
   }, shot('omnibox-typing.png'));
-  return { package: pkg, coldStartMs, returnHomeMs, drawerScroll, omniboxTyping };
+  return { drawerScroll, omniboxTyping };
+}
+
+export function measure(pkg, shotDir) {
+  adbDevice.makeHome(pkg);
+  const coldStartMs = acceptedMedian(samples('cold start', RUNS, () => coldStart(pkg), isCold), RUNS);
+  const returnHomeMs = acceptedMedian(samples('return home', RUNS, returnHome, isOk), RUNS);
+  return { package: pkg, coldStartMs, returnHomeMs, ...framePhases(pkg, shotDir) };
+}
+
+// Both packages installed: start timings interleaved, then each one's frame
+// phases with it as Home, reference first.
+export function measurePair(reference, candidate, referenceDir, candidateDir) {
+  const timings = interleavedTimings(reference, candidate, adbDevice);
+  const side = (pkg, own, dir) => {
+    adbDevice.makeHome(pkg);
+    return { package: pkg, ...own, ...framePhases(pkg, dir) };
+  };
+  const referenceResult = side(reference, timings.reference, referenceDir);
+  return { reference: referenceResult, candidate: side(candidate, timings.candidate, candidateDir) };
+}
+
+// Prints the comparison, adds it to the GitHub step summary and returns the
+// exit code: 1 on a regression or an invalid measurement on either side.
+export function gate(baseline, current) {
+  const invalid = measurementProblems(current);
+  const table = summaryTable(baseline, current);
+  const problems = [...measurementProblems(baseline).map((p) => `invalid baseline: ${p}`), ...compare(baseline, current)];
+  const budget = overBudget(current);
+  const report = [table, '', ...invalid.map((p) => `INVALID MEASUREMENT ${p}`), ...problems.map((p) => `REGRESSION ${p}`), ...budget.map((b) => `over budget (not gated) ${b}`)].join('\n');
+  console.log(JSON.stringify(current, null, 2) + '\n\n' + report);
+  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Performance\n\n${report}\n`);
+  return problems.length || invalid.length ? 1 : 0;
 }
 
 function main(argv) {
@@ -328,8 +405,8 @@ function main(argv) {
   const current = measure(pkg, outDir);
   const json = JSON.stringify(current, null, 2) + '\n';
   if (outDir) writeFileSync(opt('--out'), json);
-  const invalid = measurementProblems(current);
   if (argv.includes('--write-baseline')) {
+    const invalid = measurementProblems(current);
     if (invalid.length) {
       console.error(json + invalid.join('\n'));
       return 1;
@@ -345,13 +422,7 @@ function main(argv) {
   } catch {
     console.log(`no baseline at ${baselineFile}`);
   }
-  const table = summaryTable(baseline, current);
-  const problems = [...measurementProblems(baseline).map((p) => `invalid baseline: ${p}`), ...compare(baseline, current)];
-  const budget = overBudget(current);
-  const report = [table, '', ...invalid.map((p) => `INVALID MEASUREMENT ${p}`), ...problems.map((p) => `REGRESSION ${p}`), ...budget.map((b) => `over budget (not gated) ${b}`)].join('\n');
-  console.log(json + '\n' + report);
-  if (process.env.GITHUB_STEP_SUMMARY) appendFileSync(process.env.GITHUB_STEP_SUMMARY, `## Performance\n\n${report}\n`);
-  return problems.length || invalid.length ? 1 : 0;
+  return gate(baseline, current);
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href) {
