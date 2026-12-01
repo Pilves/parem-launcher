@@ -38,6 +38,7 @@ import com.parem.launcher.helper.getColorFromAttr
 import com.parem.launcher.helper.isDarkThemeOn
 import com.parem.launcher.helper.isParemDefault
 import com.parem.launcher.helper.isEinkDisplay
+import com.parem.launcher.helper.notifications.QuietNotificationsManager
 import com.parem.launcher.helper.resetLauncherViaFakeActivity
 import com.parem.launcher.helper.setPlainWallpaper
 import com.parem.launcher.helper.showLauncherSelector
@@ -249,6 +250,8 @@ class MainActivity : AppCompatActivity() {
         // and coming back from it must still bring colour back
         GrayscaleController.stopAppWatch()
         GrayscaleController.setAppForeground(this, false)
+        // Notification access is granted in system settings; a bind that waits for it happens on the way back
+        QuietNotificationsManager.rebindIfNeeded(this)
     }
 
     override fun onPause() {

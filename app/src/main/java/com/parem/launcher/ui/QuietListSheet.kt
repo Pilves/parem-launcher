@@ -127,7 +127,7 @@ object QuietListSheet {
             .message(body)
             // With access already granted nothing opens, so the label must not promise it
             .option(context.getString(if (hasAccess) R.string.agree else R.string.lock_consent_accept)) {
-                QuietNotificationsManager.setEnabled(context, true)
+                QuietNotificationsManager.turnOn(context)
                 if (!hasAccess) QuietNotificationsManager.openAccessSettings(context)
                 onChanged()
             }

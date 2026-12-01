@@ -7,6 +7,7 @@ on:
     paths:
       - app/src/main/java/com/parem/launcher/helper/notifications/**
       - app/src/main/java/com/parem/launcher/ui/QuietListSheet.kt
+      - app/src/main/java/com/parem/launcher/MainActivity.kt
       - app/src/main/AndroidManifest.xml
       - app/src/androidTest/java/com/parem/launcher/QuietNotificationFixtureTest.kt
       - app/src/androidTest/java/com/parem/launcher/QuietPositiveFixtureTest.kt
