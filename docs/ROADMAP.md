@@ -344,6 +344,8 @@ subject to the audit notes and the product-owner brief.
 
 | M6-WP21 | **Done** (PR #87). **Todo**. Update the privacy policy for Parem 6.1.0 | `web/privacy.html`, roadmap and handoff | Every changed statement checked against `v6.1.0` with file:line evidence in the PR; privacy-relevant changes on master since `v6.1.0` listed; Patric approves the wording before merge, because merging publishes the page |
 
+| M6-WP33 | **Done** (PR #89). **Todo**. Exercise positive Quiet filtering with a synthetic launchable app on disposable CI emulators | Synthetic fixture app (`scripts/quiet-fixture/`, `scripts/build-quiet-fixture.sh`), `QuietPositiveFixtureTest`, `scripts/run-quiet-fixture.sh`, `quiet-fixture.yml`, handoff | An eligible notification from a separate launchable app is snoozed and tracked, a call-category one stays active, allowing the app and turning Quiet off release it; passes in Play and Full on a disposable emulator; ordinary suites skip it |
+
 ## Recurring (no id)
 
 - **Upstream Olauncher review**, about monthly: `git fetch upstream`, verdict
