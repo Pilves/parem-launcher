@@ -1,6 +1,7 @@
 package com.parem.launcher
 
 import android.os.Process
+import android.os.SystemClock
 import androidx.core.os.bundleOf
 import androidx.lifecycle.ViewModelProvider
 import androidx.navigation.findNavController
@@ -19,6 +20,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
+import org.junit.Assert.fail
 import org.junit.Assume.assumeTrue
 import org.junit.Before
 import org.junit.Test
@@ -96,13 +98,29 @@ class DrawerAssignmentPickerTest {
         }
     }
 
-    private fun ActivityScenario<MainActivity>.open(flag: Int, app: AppModel = fixture) = onActivity { activity ->
-        val model = ViewModelProvider(activity)[MainViewModel::class.java]
-        if (flag == Constants.FLAG_HIDDEN_APPS) model.hiddenApps.value = listOf(app)
-        activity.findNavController(R.id.nav_host_fragment).navigate(
-            R.id.appListFragment, bundleOf(Constants.Key.FLAG to flag, Constants.Key.LETTER to 'A')
-        )
-        if (flag != Constants.FLAG_HIDDEN_APPS) model.appList.value = listOf(app)
+    private fun ActivityScenario<MainActivity>.open(flag: Int, app: AppModel = fixture) {
+        awaitInitialAppList()
+        onActivity { activity ->
+            val model = ViewModelProvider(activity)[MainViewModel::class.java]
+            if (flag == Constants.FLAG_HIDDEN_APPS) model.hiddenApps.value = listOf(app)
+            activity.findNavController(R.id.nav_host_fragment).navigate(
+                R.id.appListFragment, bundleOf(Constants.Key.FLAG to flag, Constants.Key.LETTER to 'A')
+            )
+            if (flag != Constants.FLAG_HIDDEN_APPS) model.appList.value = listOf(app)
+        }
+    }
+
+    // MainActivity.onCreate starts its own app-list load; a fixture injected before that
+    // load posts is replaced by the real apps, so inject only once it has landed
+    private fun ActivityScenario<MainActivity>.awaitInitialAppList() {
+        val deadline = SystemClock.uptimeMillis() + timeout
+        while (SystemClock.uptimeMillis() < deadline) {
+            var loaded = false
+            onActivity { loaded = ViewModelProvider(it)[MainViewModel::class.java].appList.value != null }
+            if (loaded) return
+            SystemClock.sleep(50)
+        }
+        fail("initial app list never loaded")
     }
 
     @Test fun assignmentUsesSearchAndOneTapStillAssignsHomeSlot() {

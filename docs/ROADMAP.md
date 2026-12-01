@@ -342,6 +342,10 @@ subject to the audit notes and the product-owner brief.
 
 | M6-WP74 | **Done** (PR #84). **Todo**. Keep the screen-time guardian for the day and time each scan | `helper/UsageStatsHelper.kt`, `helper/ScreenTimeFreshness.kt`, `helper/usageStats/*`, tests and handoff | Lookback grouped by package with results identical to the old scan; the guardian is reused only on the same day, zone and package stamp with no clock step after a good read; one `ParemUsageScan` line per scan; screen-time numbers unchanged |
 
+| M6-WP21 | **Done** (PR #87). **Todo**. Update the privacy policy for Parem 6.1.0 | `web/privacy.html`, roadmap and handoff | Every changed statement checked against `v6.1.0` with file:line evidence in the PR; privacy-relevant changes on master since `v6.1.0` listed; Patric approves the wording before merge, because merging publishes the page |
+
+| M6-WP33 | **Done** (PR #89). **Todo**. Exercise positive Quiet filtering with a synthetic launchable app on disposable CI emulators | Synthetic fixture app (`scripts/quiet-fixture/`, `scripts/build-quiet-fixture.sh`), `QuietPositiveFixtureTest`, `scripts/run-quiet-fixture.sh`, `quiet-fixture.yml`, handoff | An eligible notification from a separate launchable app is snoozed and tracked, a call-category one stays active, allowing the app and turning Quiet off release it; passes in Play and Full on a disposable emulator; ordinary suites skip it |
+
 | M6-WP79 | **Done** (PR #86). **Todo**. Run device-independent instrumented tests on one master leg | `@SingleDevice` annotations in `app/src/androidTest/`, `scripts/test-inventory/`, the usage-access reset in `SmokeTest.landscapeFirstRunAndScreenTime`, roadmap and handoff | A test is tagged only if screen size, orientation, fold and API level cannot change its outcome; on every leg and flavour the discovered single-device set equals the reviewed list and partitions the suite; pixel_6 still runs every test in both flavours |
 
 ## Recurring (no id)

@@ -7,6 +7,7 @@
 - Do less work on each keystroke when searching the app list.
 - Use less memory when setting a downloaded wallpaper and after closing menus.
 - Keep home screen widgets loaded when returning from the app list or settings.
+- Hide notifications again when Quiet notifications is turned off and back on without restarting the phone.
 
 ## v6.1.0 — 2026-11-14
 

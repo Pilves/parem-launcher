@@ -2,7 +2,7 @@
 // Run: node --test scripts/perf-budget.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { drawerScrollGesture, compare, enoughFrames, hasScreen, measurementProblems, median, overBudget, parseAmStart, parseGfxinfo } from './perf-budget.mjs';
+import { drawerScrollGesture, compare, enoughFrames, hasScreen, interleavedTimings, measurementProblems, median, overBudget, parseAmStart, parseGfxinfo } from './perf-budget.mjs';
 
 test('parses am start -W output', () => {
   const out = 'Starting: Intent { act=android.intent.action.MAIN }\nStatus: ok\nLaunchState: COLD\n'
@@ -105,4 +105,72 @@ test('drawer reverse drags cannot pull past the first row', () => {
   assert.equal(middle.to - middle.from, 80, 'reverse only half a visible row');
   assert.ok(middle.from > 500 && middle.to < 1500);
   assert.throws(() => drawerScrollGesture(xml('Drive'), 'other.app', 'Calendar', true, 2400));
+});
+
+// A device whose start times encode where they were taken: block * 1000 + run
+// for cold start, block * 1000 + 100 + run for return home; run 0 is the warm-up.
+// `warm` lists `${block}:${run}` cold starts that come back WARM.
+function fakeDevice(warm = []) {
+  const calls = [];
+  let home;
+  let block = 0;
+  let cold = 0;
+  let back = 0;
+  return {
+    calls,
+    makeHome(pkg) {
+      home = pkg;
+      block += 1;
+      cold = back = 0;
+      calls.push(`home ${pkg}`);
+    },
+    coldStart(pkg) {
+      calls.push(`cold ${pkg}`);
+      const run = cold++;
+      return { launchState: warm.includes(`${block}:${run}`) ? 'WARM' : 'COLD', totalTimeMs: block * 1000 + run };
+    },
+    returnHome() {
+      calls.push(`return ${home}`);
+      return { status: 'ok', totalTimeMs: block * 1000 + 100 + back++ };
+    },
+  };
+}
+
+test('start timings run in ABBA blocks, each making its package Home first', (t) => {
+  t.mock.method(console, 'log', () => {});
+  const device = fakeDevice();
+  interleavedTimings('ref', 'cand', device);
+  // one warm-up plus five kept runs per metric, return home measured on the block's own Home
+  const block = (pkg) => [`home ${pkg}`, ...Array(6).fill(`cold ${pkg}`), ...Array(6).fill(`return ${pkg}`)];
+  assert.deepEqual(device.calls, [...block('ref'), ...block('cand'), ...block('cand'), ...block('ref')]);
+});
+
+test('each side keeps five samples per block, drops every warm-up and pools its two blocks', (t) => {
+  t.mock.method(console, 'log', () => {});
+  const { reference, candidate } = interleavedTimings('ref', 'cand', fakeDevice());
+  const kept = (from) => [1, 2, 3, 4, 5].map((run) => from + run);
+  assert.deepEqual(reference.timingBlocks, [
+    { block: 1, coldStartMs: kept(1000), returnHomeMs: kept(1100) },
+    { block: 4, coldStartMs: kept(4000), returnHomeMs: kept(4100) },
+  ]);
+  assert.deepEqual(candidate.timingBlocks, [
+    { block: 2, coldStartMs: kept(2000), returnHomeMs: kept(2100) },
+    { block: 3, coldStartMs: kept(3000), returnHomeMs: kept(3100) },
+  ]);
+  assert.equal(reference.coldStartMs, median([...kept(1000), ...kept(4000)]));
+  assert.equal(reference.returnHomeMs, median([...kept(1100), ...kept(4100)]));
+  assert.equal(candidate.coldStartMs, median([...kept(2000), ...kept(3000)]));
+  assert.equal(candidate.returnHomeMs, median([...kept(2100), ...kept(3100)]));
+});
+
+test('a side needs half of its ten runs accepted for a median, as before', (t) => {
+  t.mock.method(console, 'log', () => {});
+  // A warm warm-up is discarded anyway; block 2 losing all five leaves exactly half.
+  const half = interleavedTimings('ref', 'cand', fakeDevice(['2:0', '2:1', '2:2', '2:3', '2:4', '2:5']));
+  assert.deepEqual(half.candidate.timingBlocks[0].coldStartMs, []);
+  assert.equal(half.candidate.coldStartMs, median([3001, 3002, 3003, 3004, 3005]));
+  const less = interleavedTimings('ref', 'cand', fakeDevice(['2:1', '2:2', '2:3', '2:4', '2:5', '3:1']));
+  assert.equal(less.candidate.coldStartMs, null);
+  assert.notEqual(less.candidate.returnHomeMs, null);
+  assert.equal(less.reference.coldStartMs, median([1001, 1002, 1003, 1004, 1005, 4001, 4002, 4003, 4004, 4005]));
 });
