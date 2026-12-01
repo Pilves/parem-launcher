@@ -289,7 +289,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             launcherApps.startShortcut(appModel.appPackage, shortcutId, sourceBounds, null, appModel.user)
             if (!appModel.isPrivate) AppOpenCounter.increment(appContext, appModel.appPackage)
         } catch (e: Exception) {
-            Log.e("MainViewModel", "Failed to start shortcut $shortcutId of ${appModel.appPackage}", e)
+            // Shortcut IDs can be built from contact identifiers and exception text may repeat
+            // them, so log only the app and the exception type
+            Log.e("MainViewModel", "Failed to start a shortcut of ${appModel.appPackage}: ${e.javaClass.simpleName}")
             appContext.showToast(appContext.getString(R.string.unable_to_open_app))
         }
     }
