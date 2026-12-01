@@ -26,7 +26,8 @@ class ReleaseSmokeTest {
         val pkg = "com.parem.launcher"
         device.executeShellCommand("cmd package set-home-activity $pkg/com.parem.launcher.MainActivity")
         device.pressHome()
-        assertTrue("onboarding missing", device.wait(Until.hasObject(By.res(pkg, "calmScreen")), 15_000))
+        // The first start of a minified install on a just-booted emulator has taken over 15 s
+        assertTrue("onboarding missing", device.wait(Until.hasObject(By.res(pkg, "calmScreen")), 30_000))
         UiScrollable(UiSelector().resourceId("$pkg:id/calmScreen"))
             .scrollIntoView(UiSelector().resourceId("$pkg:id/btnDone"))
         val done = device.wait(Until.findObject(By.res(pkg, "btnDone")), 10_000)
