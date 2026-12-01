@@ -410,6 +410,6 @@ per package; the rest of each of those fragments is still in
 - **M6-WP72 (PR #83):** Returning to Home from the drawer or Settings re-parents cached widget views from `MainActivity.widgetViews` (`WidgetViewCache`) instead of a views IPC and inflation; the dropped Home tree no longer stays reachable through its host views.
 - **M6-WP74 (PR #84):** Today's screen-time scan keeps one `EventLogWrapper` and its unmatched-close guardian across cache misses; the guardian's 24 h lookback is grouped by package (`usageStats/GuardianLookback.kt`) and capped at two lookbacks per guardian.
 - **M6-WP78 (PR #82):** `Perf APK pair` (`.github/workflows/perf-apks.yml`) builds two refs as minified Play release APKs in one run with one throwaway key and uploads `perf-apks`: base as `com.parem.launcher.perf`, head as `com.parem.launcher.perfb`, both mappings and a MANIFEST with each commit.
-- **M6-WP79 (PR #86):** 47 of the 143 instrumented tests carry `@SingleDevice`, so master and manual smoke runs give them to pixel_6 API 34 alone, in both flavours, and the foldable and both tablets run the other 96.
+- **M6-WP79 (PR #86):** 46 of the 143 instrumented tests carry `@SingleDevice`, so master and manual smoke runs give them to pixel_6 API 34 alone, in both flavours, and the foldable and both tablets run the other 97.
 
 <!-- handoff:end -->

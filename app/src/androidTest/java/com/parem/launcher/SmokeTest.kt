@@ -227,7 +227,6 @@ class SmokeTest {
         assertFalse("successful swipe did not dismiss swipe guidance", prefs.homeGuidanceSwipe)
     }
 
-    @SingleDevice
     @Test
     fun appPickerDoesNotDismissDrawerGuidance() {
         val prefs = Prefs(context)
