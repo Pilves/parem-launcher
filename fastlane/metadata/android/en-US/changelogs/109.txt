@@ -1,0 +1,1 @@
+Widgets stay loaded when you return home, typing in the app list does less work, and Parem uses less memory for wallpapers and menus. Quiet notifications works again after you turn it off and on without a restart, and the keyboard opens reliably in the app list.
