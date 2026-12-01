@@ -1,5 +1,6 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.parem.quietfixture">
     <!-- CI-only fixture APK; this is not merged into either Parem flavor. -->
+    <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="36" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <application android:label="Parem synthetic notification fixture">
         <activity android:name=".FixtureActivity" android:exported="true">

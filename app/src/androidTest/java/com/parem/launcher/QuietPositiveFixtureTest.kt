@@ -53,7 +53,9 @@ class QuietPositiveFixtureTest {
             QuietNotificationsManager.setEnabled(context, true)
             device.executeShellCommand("cmd notification allow_listener $component")
             waitUntil("listener access was not granted") { QuietNotificationsManager.hasAccess(context) }
-            // A preceding flavor on this emulator may have requested unbind.
+            // The system skips a component whose listener called requestUnbind() (turnOff does)
+            // until requestRebind() or a reboot, even across reinstalls. Both flavours install as
+            // the same debug package, so the earlier fixture or flavour leaves this component skipped.
             NotificationListenerService.requestRebind(componentName)
             waitUntil("listener did not bind") { listener() != null }
 
