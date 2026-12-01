@@ -342,7 +342,7 @@ subject to the audit notes and the product-owner brief.
 
 | M6-WP74 | **Done** (PR #84). **Todo**. Keep the screen-time guardian for the day and time each scan | `helper/UsageStatsHelper.kt`, `helper/ScreenTimeFreshness.kt`, `helper/usageStats/*`, tests and handoff | Lookback grouped by package with results identical to the old scan; the guardian is reused only on the same day, zone and package stamp with no clock step after a good read; one `ParemUsageScan` line per scan; screen-time numbers unchanged |
 
-| M6-WP33 | **Done** (PR #38). Exercise positive Quiet filtering with a synthetic launcher app on disposable CI emulators | Separate CI-only fixture app, instrumentation test and workflow, handoff | A real eligible synthetic notification is snoozed, an exempt category stays active, and allowing/disabling attempts release |
+| M6-WP33 | **Done** (PR #89). **Todo**. Exercise positive Quiet filtering with a synthetic launchable app on disposable CI emulators | Synthetic fixture app (`scripts/quiet-fixture/`, `scripts/build-quiet-fixture.sh`), `QuietPositiveFixtureTest`, `scripts/run-quiet-fixture.sh`, `quiet-fixture.yml`, handoff | An eligible notification from a separate launchable app is snoozed and tracked, a call-category one stays active, allowing the app and turning Quiet off release it; passes in Play and Full on a disposable emulator; ordinary suites skip it |
 
 ## Recurring (no id)
 
