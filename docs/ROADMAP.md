@@ -342,6 +342,8 @@ subject to the audit notes and the product-owner brief.
 
 | M6-WP74 | **Done** (PR #84). **Todo**. Keep the screen-time guardian for the day and time each scan | `helper/UsageStatsHelper.kt`, `helper/ScreenTimeFreshness.kt`, `helper/usageStats/*`, tests and handoff | Lookback grouped by package with results identical to the old scan; the guardian is reused only on the same day, zone and package stamp with no clock step after a good read; one `ParemUsageScan` line per scan; screen-time numbers unchanged |
 
+| M6-WP79 | **Done** (PR #86). **Todo**. Run device-independent instrumented tests on one master leg | `@SingleDevice` annotations in `app/src/androidTest/`, `scripts/test-inventory/`, the usage-access reset in `SmokeTest.landscapeFirstRunAndScreenTime`, roadmap and handoff | A test is tagged only if screen size, orientation, fold and API level cannot change its outcome; on every leg and flavour the discovered single-device set equals the reviewed list and partitions the suite; pixel_6 still runs every test in both flavours |
+
 ## Recurring (no id)
 
 - **Upstream Olauncher review**, about monthly: `git fetch upstream`, verdict
