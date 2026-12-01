@@ -1,5 +1,6 @@
 package com.parem.launcher.helper.notifications
 
+import android.app.NotificationManager
 import android.content.ActivityNotFoundException
 import android.content.ComponentName
 import android.content.Context
@@ -8,6 +9,7 @@ import android.content.pm.PackageManager
 import android.os.Build
 import android.provider.Settings
 import android.provider.Telephony
+import android.service.notification.NotificationListenerService
 import android.telecom.TelecomManager
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
@@ -61,6 +63,36 @@ object QuietNotificationsManager {
             else PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
             PackageManager.DONT_KILL_APP
         )
+    }
+
+    /**
+     * Turns the filter on. Without access yet, the grant binds the listener; after
+     * a [turnOff], [rebindIfNeeded] does when the user comes back to Parem.
+     */
+    fun turnOn(context: Context) {
+        setEnabled(context, true)
+        rebindIfNeeded(context)
+    }
+
+    /**
+     * Asks the system to bind the listener when the filter is on and nothing is
+     * connected. [turnOff]'s requestUnbind keeps the listener unbound until
+     * requestRebind or a reboot, even after it is enabled or granted access
+     * again. requestRebind is documented to fail without access, so it waits for
+     * the grant. In AOSP it does nothing unless the listener unbound itself, so a
+     * request while a bind is in flight is harmless.
+     */
+    fun rebindIfNeeded(context: Context) {
+        // Runs on every launcher resume, so the free check comes first
+        if (QuietNotificationListener.instance != null || !isEnabled(context)) return
+        try {
+            // Not hasAccess(): the system writes the setting it reads 250 ms after a grant, and the user can be back sooner
+            val granted = context.getSystemService(NotificationManager::class.java)
+                .isNotificationListenerAccessGranted(component(context))
+            if (granted) NotificationListenerService.requestRebind(component(context))
+        } catch (e: Exception) {
+            Log.e("QuietNotifications", "Rebind request failed", e)
+        }
     }
 
     /**
