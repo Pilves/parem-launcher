@@ -430,7 +430,6 @@ class SmokeTest {
         }
     }
 
-    @SingleDevice
     @Test
     fun hiddenDrawerKeepsQueryWhenItsAppListReloads() {
         val alpha = AppModel("Alpha Fixture", null, "fixture.alpha", null, false, android.os.Process.myUserHandle())
@@ -455,7 +454,6 @@ class SmokeTest {
         assertFalse("unrelated app shown after reload", device.hasObject(By.text("Beta Fixture")))
     }
 
-    @SingleDevice
     @Test
     fun pickerEnterWaitsForTheMatchingResults() {
         val fixture = AppModel("Alpha Fixture", null, "com.android.settings", null, false, android.os.Process.myUserHandle())
@@ -629,6 +627,7 @@ class SmokeTest {
         openDrawer()
     }
 
+    @SingleDevice
     @Test
     fun recentAppTapPassesItsLabelAsLaunchSource() {
         instrumentation.runOnMainSync {
@@ -1012,6 +1011,8 @@ class SmokeTest {
             assertTrue("screen-time value missing", device.wait(Until.hasObject(By.res(context.resources.getResourceName(R.id.tvScreenTime))), TIMEOUT))
             device.executeShellCommand("screencap -p $DIAG_DIR/${BuildConfig.FLAVOR}-landscape-first-run.png")
         } finally {
+            // The orchestrator's package clear keeps app-op modes, so the grant would reach every later test
+            device.executeShellCommand("appops set $pkg GET_USAGE_STATS default")
             device.setOrientationNatural()
         }
     }
@@ -1255,6 +1256,7 @@ class SmokeTest {
         }
     }
 
+    @SingleDevice
     @Test
     fun swipeLockRowsShowMissingAccess() {
         val admin = context.getSystemService(android.content.Context.DEVICE_POLICY_SERVICE) as android.app.admin.DevicePolicyManager
@@ -1280,6 +1282,7 @@ class SmokeTest {
         }
     }
 
+    @SingleDevice
     @Test
     fun settingsChoiceSheetChecksCurrentValueAndKeyboardTogglesOnce() {
         val prefs = Prefs(context)
