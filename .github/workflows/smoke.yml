@@ -26,6 +26,10 @@ on:
         description: Instead of the suite, run the drawer tests this many times per device, each in a fresh process
         type: string
         default: '0'
+      perf_aa:
+        description: A/A check of the performance gate, with this commit as its own reference
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -73,12 +77,21 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      # The reference installs as com.parem.launcher.perfref, beside the candidate.
       - name: Build pinned performance reference
         if: matrix.perf
         run: |
-          git fetch origin 996ef0cf0b1b130d07c1d035bfcc456438c8ebff
-          git worktree add ../perf-reference 996ef0cf0b1b130d07c1d035bfcc456438c8ebff
-          (cd ../perf-reference && ./gradlew assembleDebug)
+          if [ "${{ inputs.perf_aa }}" = true ]; then
+            ref=$GITHUB_SHA task=assembleFullDebug apk=app/build/outputs/apk/full/debug/app-full-debug.apk
+          else
+            ref=996ef0cf0b1b130d07c1d035bfcc456438c8ebff task=assembleDebug apk=app/build/outputs/apk/debug/app-debug.apk
+          fi
+          git fetch origin "$ref"
+          git worktree add ../perf-reference "$ref"
+          (cd ../perf-reference && ./gradlew --init-script "$GITHUB_WORKSPACE/scripts/perf-apk.init.gradle" -PperfBuildType=debug -PperfSuffix=.perfref "$task")
+          cp "../perf-reference/$apk" ../perf-reference.apk
+          aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
+          "$aapt2" dump badging ../perf-reference.apk | head -1 | tee /dev/stderr | grep -q "name='com.parem.launcher.perfref'"
 
       - name: Enable KVM
         run: |
