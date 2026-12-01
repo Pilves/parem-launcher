@@ -84,10 +84,9 @@ class QuietNotificationFixtureTest {
             waitUntil("fixture was not reposted after turnOff") {
                 device.executeShellCommand("cmd notification list").lineSequence().any { it.trim() == fixtureKey }
             }
-            // Rebind only to remove our synthetic notification during cleanup.
-            QuietNotificationsManager.setEnabled(context, true)
-            NotificationListenerService.requestRebind(componentName)
-            waitUntil("fresh listener did not rebind for cleanup") { listener()?.let { it !== previousListener } == true }
+            // Turn on again through production code only; the fresh listener also removes our synthetic notification during cleanup.
+            QuietNotificationsManager.turnOn(context)
+            waitUntil("turning Quiet on again did not bind a fresh listener") { listener()?.let { it !== previousListener } == true }
             waitUntil("fresh listener did not see reposted fixture") { active(fixtureKey) }
         } finally {
             // Disposable CI emulator only; touch our synthetic tag and listener, never other keys.

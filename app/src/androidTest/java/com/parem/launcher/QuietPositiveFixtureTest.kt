@@ -7,6 +7,7 @@ import android.os.Build
 import android.os.Process
 import android.os.SystemClock
 import android.service.notification.NotificationListenerService
+import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.UiDevice
@@ -56,6 +57,7 @@ class QuietPositiveFixtureTest {
             // The system skips a component whose listener called requestUnbind() (turnOff does)
             // until requestRebind() or a reboot, even across reinstalls. Both flavours install as
             // the same debug package, so the earlier fixture or flavour leaves this component skipped.
+            // Only this first bind is the test's own; turning Quiet on again below is production code.
             NotificationListenerService.requestRebind(componentName)
             waitUntil("listener did not bind") { listener() != null }
 
@@ -93,6 +95,26 @@ class QuietPositiveFixtureTest {
             assertFalse("turnOff left released fixture tracked", second in QuietNotificationsManager.tracked(context).snoozedAt)
             // On this disposable emulator only, inspect system active keys after listener unbind.
             waitUntil("turnOff did not return second fixture") { device.executeShellCommand("cmd notification list").lineSequence().any { it.trim() == second } }
+
+            // From here Quiet comes back through production code only; the test never requests a rebind
+            QuietNotificationsManager.turnOn(context)
+            waitUntil("turning Quiet on again did not bind the listener") { listener() != null }
+            post("alert3")
+            waitUntil("eligible fixture was not snoozed after turning Quiet on again") {
+                listener()?.waiting()?.any { it.packageName == fixture && it.tag == "parem-quiet-alert3" } == true
+            }
+
+            // Turned on again without access: the bind waits for the grant and the user's return to Parem
+            QuietNotificationsManager.turnOff(context)
+            waitUntil("listener did not disconnect after the second turnOff") { listener() == null }
+            device.executeShellCommand("cmd notification disallow_listener $component")
+            waitUntil("listener access was not revoked") { !QuietNotificationsManager.hasAccess(context) }
+            QuietNotificationsManager.turnOn(context)
+            device.executeShellCommand("cmd notification allow_listener $component")
+            waitUntil("listener access was not granted again") { QuietNotificationsManager.hasAccess(context) }
+            ActivityScenario.launch(MainActivity::class.java).use {
+                waitUntil("returning to Parem after the grant did not bind the listener") { listener() != null }
+            }
         } finally {
             try {
                 // Disable first so cancel/repost cannot be filtered again during cleanup.

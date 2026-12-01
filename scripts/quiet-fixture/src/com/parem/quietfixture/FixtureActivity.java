@@ -16,7 +16,7 @@ public final class FixtureActivity extends Activity {
         String mode = getIntent().getStringExtra("mode");
         if ("cancel".equals(mode)) {
             manager.cancelAll();
-        } else if ("alert1".equals(mode) || "alert2".equals(mode) || "call".equals(mode)) {
+        } else if ("alert1".equals(mode) || "alert2".equals(mode) || "alert3".equals(mode) || "call".equals(mode)) {
             manager.createNotificationChannel(new NotificationChannel(CHANNEL, "Quiet test", NotificationManager.IMPORTANCE_DEFAULT));
             Notification.Builder builder = new Notification.Builder(this, CHANNEL)
                 .setSmallIcon(android.R.drawable.ic_dialog_info)
