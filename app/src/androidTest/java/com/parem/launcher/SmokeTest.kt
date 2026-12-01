@@ -431,7 +431,6 @@ class SmokeTest {
         }
     }
 
-    @SingleDevice
     @Test
     fun hiddenDrawerKeepsQueryWhenItsAppListReloads() {
         val alpha = AppModel("Alpha Fixture", null, "fixture.alpha", null, false, android.os.Process.myUserHandle())
@@ -456,7 +455,6 @@ class SmokeTest {
         assertFalse("unrelated app shown after reload", device.hasObject(By.text("Beta Fixture")))
     }
 
-    @SingleDevice
     @Test
     fun pickerEnterWaitsForTheMatchingResults() {
         val fixture = AppModel("Alpha Fixture", null, "com.android.settings", null, false, android.os.Process.myUserHandle())
