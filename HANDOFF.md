@@ -4,7 +4,7 @@ Current state only. History is `git log`, `CHANGELOG.md` and
 `docs/archive/TODO-pre-roadmap.md`. Work queue: `docs/ROADMAP.md`.
 Rules: `AGENTS.md`. Code map and traps: `ARCHITECTURE.md`.
 
-**Last updated:** 2026-11-17 — latest handoff date
+**Last updated:** 2026-12-01 — latest handoff date
 
 ## Phase
 
@@ -362,6 +362,7 @@ per package; the rest of each of those fragments is still in
 - **M6-WP18 (PR #17):** Quiet notifications release instead of cancelling: allowing an app or turning the filter off requests immediate release by re-snoozing Parem's reachable keys for 1 ms, and opening or dismissing a quiet-list item only marks it.
 - **M6-WP19 (PR #18):** The roadmap now records v6.0.2 and the audited v6.1 priorities, with open M4 identifiers retained.
 - **M6-WP20 (PR #21):** Operational documentation reflects verified current storage, test, onboarding, release and quiet-notification behavior; superseded handoff summaries identify later changes.
+- **M6-WP21 (PR #87):** `web/privacy.html` covers Parem 6.0.0–6.1.0 (last updated 1 December 2026), including 6.1.0's quiet-notification storage (key, hide time and the `Notification.when` of opened or dismissed items) and its release and pruning rules next to the 6.0.0–6.0.2 behaviour.
 - **M6-WP22 (PR #26):** Historical planning records are labeled and selected handoff contracts and wallpaper-host inventory reflect the checked source baseline.
 - **M6-WP23 (PR #22):** Web opens with no identifiable receiving app are blocked during Focus instead of leaving the intent unpinned.
 - **M6-WP24 (PR #23):** Lock consent and service-off sheets close when their owning fragment view stops or is destroyed.
