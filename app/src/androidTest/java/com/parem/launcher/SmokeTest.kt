@@ -1013,6 +1013,8 @@ class SmokeTest {
             device.executeShellCommand("screencap -p $DIAG_DIR/${BuildConfig.FLAVOR}-landscape-first-run.png")
         } finally {
             device.setOrientationNatural()
+            // The orchestrator's package clear keeps app-op modes, so the grant would reach every later test
+            device.executeShellCommand("appops set $pkg GET_USAGE_STATS default")
         }
     }
 
