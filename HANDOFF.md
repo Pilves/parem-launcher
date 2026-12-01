@@ -4,7 +4,7 @@ Current state only. History is `git log`, `CHANGELOG.md` and
 `docs/archive/TODO-pre-roadmap.md`. Work queue: `docs/ROADMAP.md`.
 Rules: `AGENTS.md`. Code map and traps: `ARCHITECTURE.md`.
 
-**Last updated:** 2026-11-16 — latest handoff date
+**Last updated:** 2026-11-17 — latest handoff date
 
 ## Phase
 
@@ -408,6 +408,7 @@ per package; the rest of each of those fragments is still in
 - **M6-WP70 (PR #81):** Drawer search normalises the query once per keystroke (`SearchMatcher.Query`), keys settings rows, hidden labels and contact sort names once per load, and reuses label and shortcut keys across list emissions and drawer opens.
 - **M6-WP71 (PR #80):** Downloaded wallpapers decode with the largest power-of-two sample that still covers the screen crop, and the full-size source is freed before the two encodes.
 - **M6-WP72 (PR #83):** Returning to Home from the drawer or Settings re-parents cached widget views from `MainActivity.widgetViews` (`WidgetViewCache`) instead of a views IPC and inflation; the dropped Home tree no longer stays reachable through its host views.
+- **M6-WP74 (PR #84):** Today's screen-time scan keeps one `EventLogWrapper` and its unmatched-close guardian across cache misses; the guardian's 24 h lookback is grouped by package (`usageStats/GuardianLookback.kt`) and capped at two lookbacks per guardian.
 - **M6-WP78 (PR #82):** `Perf APK pair` (`.github/workflows/perf-apks.yml`) builds two refs as minified Play release APKs in one run with one throwaway key and uploads `perf-apks`: base as `com.parem.launcher.perf`, head as `com.parem.launcher.perfb`, both mappings and a MANIFEST with each commit.
 
 <!-- handoff:end -->

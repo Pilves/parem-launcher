@@ -340,6 +340,8 @@ subject to the audit notes and the product-owner brief.
 
 | M6-WP72 | **Done** (PR #83). **Todo**. Keep widget views across Home rebuilds | `ui/HomeWidgetController.kt`, widget host in `MainActivity.kt`, `WidgetViewCache`, widget tests, architecture trap #2, changelog and handoff | Returning from the drawer or Settings reuses each widget view without a views IPC or inflation; delete, provider change, package stamp, configuration, error view and forced refresh make a fresh view; the dropped Home tree is not kept alive; each widget size is reported once |
 
+| M6-WP74 | **Done** (PR #84). **Todo**. Keep the screen-time guardian for the day and time each scan | `helper/UsageStatsHelper.kt`, `helper/ScreenTimeFreshness.kt`, `helper/usageStats/*`, tests and handoff | Lookback grouped by package with results identical to the old scan; the guardian is reused only on the same day, zone and package stamp with no clock step after a good read; one `ParemUsageScan` line per scan; screen-time numbers unchanged |
+
 ## Recurring (no id)
 
 - **Upstream Olauncher review**, about monthly: `git fetch upstream`, verdict
