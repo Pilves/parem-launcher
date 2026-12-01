@@ -342,6 +342,8 @@ subject to the audit notes and the product-owner brief.
 
 | M6-WP74 | **Done** (PR #84). **Todo**. Keep the screen-time guardian for the day and time each scan | `helper/UsageStatsHelper.kt`, `helper/ScreenTimeFreshness.kt`, `helper/usageStats/*`, tests and handoff | Lookback grouped by package with results identical to the old scan; the guardian is reused only on the same day, zone and package stamp with no clock step after a good read; one `ParemUsageScan` line per scan; screen-time numbers unchanged |
 
+| M6-WP21 | **Todo**. Update the privacy policy for Parem 6.1.0 | `web/privacy.html`, roadmap and handoff | Every changed statement checked against `v6.1.0` with file:line evidence in the PR; privacy-relevant changes on master since `v6.1.0` listed; Patric approves the wording before merge, because merging publishes the page |
+
 ## Recurring (no id)
 
 - **Upstream Olauncher review**, about monthly: `git fetch upstream`, verdict
