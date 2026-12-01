@@ -281,6 +281,9 @@ const adbDevice = {
     seedPrefs(pkg);
     console.log(adb(`cmd package set-home-activity ${pkg}/${ACTIVITY}`).trim());
   },
+  stop(pkg) {
+    adb(`am force-stop ${pkg}`);
+  },
   coldStart,
   returnHome,
 };
@@ -291,12 +294,15 @@ const BLOCK_RUNS = RUNS / 2;
 // Cold start and return home of two installed packages, in blocks run as
 // reference, candidate, candidate, reference (ABBA): emulator drift over the
 // run then lands on both sides alike instead of on whichever ran second. Each
-// block makes its package Home and seeds its prefs first, and samples() drops
-// one warm-up run per metric. `device` is the adb side, a parameter so the
-// schedule can be tested without one.
+// block makes its package Home and seeds its prefs first, then stops the other
+// package so neither side runs with the other's process alive, and samples()
+// drops one warm-up run per metric. `device` is the adb side, a parameter so
+// the schedule can be tested without one.
 export function interleavedTimings(reference, candidate, device) {
   const blocks = [reference, candidate, candidate, reference].map((pkg, i) => {
     device.makeHome(pkg);
+    // After the Home switch: stopping the current Home first would restart it at once
+    device.stop(pkg === reference ? candidate : reference);
     const label = (name) => `${name} (block ${i + 1}, ${pkg})`;
     return {
       pkg,
@@ -375,6 +381,7 @@ export function measurePair(reference, candidate, referenceDir, candidateDir) {
   const timings = interleavedTimings(reference, candidate, adbDevice);
   const side = (pkg, own, dir) => {
     adbDevice.makeHome(pkg);
+    adbDevice.stop(pkg === reference ? candidate : reference);
     return { package: pkg, ...own, ...framePhases(pkg, dir) };
   };
   const referenceResult = side(reference, timings.reference, referenceDir);

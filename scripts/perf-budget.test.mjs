@@ -124,6 +124,9 @@ function fakeDevice(warm = []) {
       cold = back = 0;
       calls.push(`home ${pkg}`);
     },
+    stop(pkg) {
+      calls.push(`stop ${pkg}`);
+    },
     coldStart(pkg) {
       calls.push(`cold ${pkg}`);
       const run = cold++;
@@ -136,12 +139,13 @@ function fakeDevice(warm = []) {
   };
 }
 
-test('start timings run in ABBA blocks, each making its package Home first', (t) => {
+test('start timings run in ABBA blocks, each making its package Home and then stopping the other', (t) => {
   t.mock.method(console, 'log', () => {});
   const device = fakeDevice();
   interleavedTimings('ref', 'cand', device);
   // one warm-up plus five kept runs per metric, return home measured on the block's own Home
-  const block = (pkg) => [`home ${pkg}`, ...Array(6).fill(`cold ${pkg}`), ...Array(6).fill(`return ${pkg}`)];
+  const other = (pkg) => (pkg === 'ref' ? 'cand' : 'ref');
+  const block = (pkg) => [`home ${pkg}`, `stop ${other(pkg)}`, ...Array(6).fill(`cold ${pkg}`), ...Array(6).fill(`return ${pkg}`)];
   assert.deepEqual(device.calls, [...block('ref'), ...block('cand'), ...block('cand'), ...block('ref')]);
 });
 
