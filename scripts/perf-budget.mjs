@@ -288,8 +288,12 @@ const adbDevice = {
   returnHome,
 };
 
-// Two blocks per side, so each side still gets RUNS samples.
+// Two blocks per side, so each side still gets RUNS cold starts.
 const BLOCK_RUNS = RUNS / 2;
+// Single return-home samples on the CI emulator scatter from about 0.5x to 1.8x
+// their median, so 10 per side gave a false red on about 4% of runs (bootstrap
+// of 120 samples from #88 and #93); 30 per side brings that under 0.5%.
+const RETURN_BLOCK_RUNS = 15;
 
 // Cold start and return home of two installed packages, in blocks run as
 // reference, candidate, candidate, reference (ABBA): emulator drift over the
@@ -308,15 +312,14 @@ export function interleavedTimings(reference, candidate, device) {
       pkg,
       block: i + 1,
       coldStartMs: samples(label('cold start'), BLOCK_RUNS, () => device.coldStart(pkg), isCold),
-      returnHomeMs: samples(label('return home'), BLOCK_RUNS, () => device.returnHome(), isOk),
+      returnHomeMs: samples(label('return home'), RETURN_BLOCK_RUNS, () => device.returnHome(), isOk),
     };
   });
   const side = (pkg) => {
     const own = blocks.filter((b) => b.pkg === pkg);
-    const runs = own.length * BLOCK_RUNS;
     return {
-      coldStartMs: acceptedMedian(own.flatMap((b) => b.coldStartMs), runs),
-      returnHomeMs: acceptedMedian(own.flatMap((b) => b.returnHomeMs), runs),
+      coldStartMs: acceptedMedian(own.flatMap((b) => b.coldStartMs), own.length * BLOCK_RUNS),
+      returnHomeMs: acceptedMedian(own.flatMap((b) => b.returnHomeMs), own.length * RETURN_BLOCK_RUNS),
       timingBlocks: own.map(({ block, coldStartMs, returnHomeMs }) => ({ block, coldStartMs, returnHomeMs })),
     };
   };

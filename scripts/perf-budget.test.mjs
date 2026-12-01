@@ -143,28 +143,28 @@ test('start timings run in ABBA blocks, each making its package Home and then st
   t.mock.method(console, 'log', () => {});
   const device = fakeDevice();
   interleavedTimings('ref', 'cand', device);
-  // one warm-up plus five kept runs per metric, return home measured on the block's own Home
+  // one warm-up plus five kept cold starts and fifteen kept returns, measured on the block's own Home
   const other = (pkg) => (pkg === 'ref' ? 'cand' : 'ref');
-  const block = (pkg) => [`home ${pkg}`, `stop ${other(pkg)}`, ...Array(6).fill(`cold ${pkg}`), ...Array(6).fill(`return ${pkg}`)];
+  const block = (pkg) => [`home ${pkg}`, `stop ${other(pkg)}`, ...Array(6).fill(`cold ${pkg}`), ...Array(16).fill(`return ${pkg}`)];
   assert.deepEqual(device.calls, [...block('ref'), ...block('cand'), ...block('cand'), ...block('ref')]);
 });
 
-test('each side keeps five samples per block, drops every warm-up and pools its two blocks', (t) => {
+test('each side keeps five cold starts and fifteen returns per block, drops every warm-up and pools its two blocks', (t) => {
   t.mock.method(console, 'log', () => {});
   const { reference, candidate } = interleavedTimings('ref', 'cand', fakeDevice());
-  const kept = (from) => [1, 2, 3, 4, 5].map((run) => from + run);
+  const kept = (from, runs = 5) => Array.from({ length: runs }, (_, i) => from + i + 1);
   assert.deepEqual(reference.timingBlocks, [
-    { block: 1, coldStartMs: kept(1000), returnHomeMs: kept(1100) },
-    { block: 4, coldStartMs: kept(4000), returnHomeMs: kept(4100) },
+    { block: 1, coldStartMs: kept(1000), returnHomeMs: kept(1100, 15) },
+    { block: 4, coldStartMs: kept(4000), returnHomeMs: kept(4100, 15) },
   ]);
   assert.deepEqual(candidate.timingBlocks, [
-    { block: 2, coldStartMs: kept(2000), returnHomeMs: kept(2100) },
-    { block: 3, coldStartMs: kept(3000), returnHomeMs: kept(3100) },
+    { block: 2, coldStartMs: kept(2000), returnHomeMs: kept(2100, 15) },
+    { block: 3, coldStartMs: kept(3000), returnHomeMs: kept(3100, 15) },
   ]);
   assert.equal(reference.coldStartMs, median([...kept(1000), ...kept(4000)]));
-  assert.equal(reference.returnHomeMs, median([...kept(1100), ...kept(4100)]));
+  assert.equal(reference.returnHomeMs, median([...kept(1100, 15), ...kept(4100, 15)]));
   assert.equal(candidate.coldStartMs, median([...kept(2000), ...kept(3000)]));
-  assert.equal(candidate.returnHomeMs, median([...kept(2100), ...kept(3100)]));
+  assert.equal(candidate.returnHomeMs, median([...kept(2100, 15), ...kept(3100, 15)]));
 });
 
 test('a side needs half of its ten runs accepted for a median, as before', (t) => {
