@@ -1,0 +1,1 @@
+The keyboard opens again when you open the app list or an app picker, and it now comes up together with the list instead of after it.
