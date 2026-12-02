@@ -94,6 +94,9 @@ class AppDrawerFragment : BaseFragment() {
     private var searchTextView: TextView? = null
     private var resultAnnouncement: Runnable? = null
     private var cachedIsCjkKeyboard: Boolean? = null
+    // Set in onStart, used by the next onResume only: a pause alone (the see-through
+    // uninstall dialog) must not pull focus back to search or reopen the keyboard
+    private var focusSearchOnResume = false
 
     // Omnibox state: the search field doubles as an omnibox. Exactly one mode is
     // active at a time — arithmetic, unit conversion, dialable number, or web
@@ -1085,10 +1088,22 @@ class AppDrawerFragment : BaseFragment() {
         super.onStart()
         cachedIsCjkKeyboard = null
         privateProfileCache = null
+        // Further typing must land in the field even with keyboard auto-show off. This
+        // stays in onStart because the list observer empties typedQuery once started;
+        // Fragment gives the focus back on resume.
+        if (flag == Constants.FLAG_LAUNCH_APP && typedQuery.isNotEmpty()) binding.search.requestFocus()
+        focusSearchOnResume = true
+    }
+
+    // Fragment starts a new view before its enter animation and briefly sets it invisible
+    // as the animation begins, which clears focus until resume and so dropped a keyboard
+    // asked for in onStart. Resume comes after the animation.
+    override fun onResume() {
+        super.onResume()
+        if (!focusSearchOnResume) return
+        focusSearchOnResume = false
         if (flag == Constants.FLAG_LAUNCH_APP) {
             binding.search.showKeyboard(prefs.autoShowKeyboard)
-            // Further typing must land in the field even with keyboard auto-show off
-            if (typedQuery.isNotEmpty()) binding.search.requestFocus()
         } else {
             val config = resources.configuration
             val mode = PickerKeyboardPolicy.decide(
