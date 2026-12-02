@@ -67,8 +67,11 @@ import com.parem.launcher.ui.settings.SettingsSearchIndex
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.core.os.bundleOf
+import androidx.core.view.ViewCompat
+import androidx.core.view.WindowInsetsCompat
 
 
 class AppDrawerFragment : BaseFragment() {
@@ -94,9 +97,6 @@ class AppDrawerFragment : BaseFragment() {
     private var searchTextView: TextView? = null
     private var resultAnnouncement: Runnable? = null
     private var cachedIsCjkKeyboard: Boolean? = null
-    // Set in onStart, used by the next onResume only: a pause alone (the see-through
-    // uninstall dialog) must not pull focus back to search or reopen the keyboard
-    private var focusSearchOnResume = false
 
     // Omnibox state: the search field doubles as an omnibox. Exactly one mode is
     // active at a time — arithmetic, unit conversion, dialable number, or web
@@ -1092,43 +1092,53 @@ class AppDrawerFragment : BaseFragment() {
         // stays in onStart because the list observer empties typedQuery once started;
         // Fragment gives the focus back on resume.
         if (flag == Constants.FLAG_LAUNCH_APP && typedQuery.isNotEmpty()) binding.search.requestFocus()
-        focusSearchOnResume = true
+        // Posted so it runs once Fragment has started the enter animation, and the keyboard
+        // rises with the fade. Starting the animation briefly sets the view invisible, which
+        // clears focus, so a request made here directly is lost.
+        binding.root.post {
+            // Home can pop a stopped drawer before this runs
+            if (_binding != null && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) focusSearchOnEntry()
+        }
     }
 
-    // Fragment starts a new view before its enter animation and briefly sets it invisible
-    // as the animation begins, which clears focus until resume and so dropped a keyboard
-    // asked for in onStart. Resume comes after the animation.
+    // Fallback in case a Fragment update starts the animation after the post above: Fragment
+    // then gives the field its focus back on resume, but not the keyboard. A row or the root
+    // holding focus (d-pad, TalkBack), or a scroll that closed the keyboard, leaves the field
+    // without focus, so this does not reopen it.
     override fun onResume() {
         super.onResume()
-        if (!focusSearchOnResume) return
-        focusSearchOnResume = false
-        if (flag == Constants.FLAG_LAUNCH_APP) {
-            binding.search.showKeyboard(prefs.autoShowKeyboard)
-        } else {
-            val config = resources.configuration
-            val mode = PickerKeyboardPolicy.decide(
-                touchExploration = isScreenReaderOn(),
-                autoShow = prefs.autoShowKeyboard,
-                hardwareKeyboard = config.keyboard != android.content.res.Configuration.KEYBOARD_NOKEYS &&
-                    config.hardKeyboardHidden != android.content.res.Configuration.HARDKEYBOARDHIDDEN_YES,
-            )
-            when (mode) {
-                PickerKeyboardPolicy.Mode.LEAVE_FOCUS, PickerKeyboardPolicy.Mode.FOCUS_ONLY -> {
-                    binding.root.isFocusableInTouchMode = true
-                    binding.root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
-                    binding.root.requestFocus()
-                }
-                PickerKeyboardPolicy.Mode.FOCUS_AND_SHOW -> searchTextView?.let { field ->
-                    field.requestFocus()
-                    field.postDelayed({
-                        if (isAdded && _binding != null && field.isAttachedToWindow && field.hasFocus()) {
-                            val imm = requireContext().getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
-                            imm.showSoftInput(field, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
-                        }
-                    }, 100)
-                }
+        if (searchTextView?.hasFocus() == true && keyboardOnEntry() &&
+            ViewCompat.getRootWindowInsets(binding.root)?.isVisible(WindowInsetsCompat.Type.ime()) != true
+        ) binding.search.isIconified = false
+    }
+
+    private fun focusSearchOnEntry() {
+        when {
+            // SearchView asks for the keyboard as soon as the field is connected to it,
+            // with no fixed delay
+            keyboardOnEntry() -> binding.search.isIconified = false
+            flag == Constants.FLAG_LAUNCH_APP -> binding.search.showKeyboard(prefs.autoShowKeyboard)
+            else -> {
+                binding.root.isFocusableInTouchMode = true
+                binding.root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
+                binding.root.requestFocus()
             }
         }
+    }
+
+    // With a hardware keyboard the app list keeps its old implicit request (focusSearchOnEntry),
+    // so Android's "use on-screen keyboard" setting decides as before. The app list ignores
+    // TalkBack, as before; pickers leave focus alone under it.
+    private fun keyboardOnEntry(): Boolean {
+        val config = resources.configuration
+        val hardwareKeyboard = config.keyboard != android.content.res.Configuration.KEYBOARD_NOKEYS &&
+            config.hardKeyboardHidden != android.content.res.Configuration.HARDKEYBOARDHIDDEN_YES
+        return if (flag == Constants.FLAG_LAUNCH_APP) prefs.autoShowKeyboard && !hardwareKeyboard
+        else PickerKeyboardPolicy.decide(
+            touchExploration = isScreenReaderOn(),
+            autoShow = prefs.autoShowKeyboard,
+            hardwareKeyboard = hardwareKeyboard,
+        ) == PickerKeyboardPolicy.Mode.FOCUS_AND_SHOW
     }
 
     override fun onStop() {
