@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Open the keyboard again when the app list or an app picker opens; in 6.2.0 it mostly stayed closed.
+
 ## v6.2.0 — 2026-12-01
 
 - Open the keyboard reliably when the app list is opened right after returning home.

@@ -1085,10 +1085,18 @@ class AppDrawerFragment : BaseFragment() {
         super.onStart()
         cachedIsCjkKeyboard = null
         privateProfileCache = null
+        // Further typing must land in the field even with keyboard auto-show off. This
+        // stays in onStart because the list observer empties typedQuery once started;
+        // Fragment gives the focus back after its enter fade.
+        if (flag == Constants.FLAG_LAUNCH_APP && typedQuery.isNotEmpty()) binding.search.requestFocus()
+    }
+
+    // Fragment starts this view before its enter fade, then hides it for the fade, which
+    // clears focus and so drops a keyboard asked for in onStart. Resume comes after the fade.
+    override fun onResume() {
+        super.onResume()
         if (flag == Constants.FLAG_LAUNCH_APP) {
             binding.search.showKeyboard(prefs.autoShowKeyboard)
-            // Further typing must land in the field even with keyboard auto-show off
-            if (typedQuery.isNotEmpty()) binding.search.requestFocus()
         } else {
             val config = resources.configuration
             val mode = PickerKeyboardPolicy.decide(
