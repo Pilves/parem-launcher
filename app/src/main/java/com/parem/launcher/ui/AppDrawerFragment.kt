@@ -67,6 +67,7 @@ import com.parem.launcher.ui.settings.SettingsSearchIndex
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.core.os.bundleOf
 import androidx.core.view.ViewCompat
@@ -1094,13 +1095,16 @@ class AppDrawerFragment : BaseFragment() {
         // Posted so it runs once Fragment has started the enter animation, and the keyboard
         // rises with the fade. Starting the animation briefly sets the view invisible, which
         // clears focus, so a request made here directly is lost.
-        binding.root.post { if (_binding != null) focusSearchOnEntry() }
+        binding.root.post {
+            // Home can pop a stopped drawer before this runs
+            if (_binding != null && lifecycle.currentState.isAtLeast(Lifecycle.State.STARTED)) focusSearchOnEntry()
+        }
     }
 
     // Fallback in case a Fragment update starts the animation after the post above: Fragment
     // then gives the field its focus back on resume, but not the keyboard. A row or the root
-    // holding focus (d-pad, TalkBack), or a scroll or Back that closed the keyboard, leaves
-    // the field without focus, so this does not reopen it.
+    // holding focus (d-pad, TalkBack), or a scroll that closed the keyboard, leaves the field
+    // without focus, so this does not reopen it.
     override fun onResume() {
         super.onResume()
         if (searchTextView?.hasFocus() == true && keyboardOnEntry() &&
@@ -1113,7 +1117,7 @@ class AppDrawerFragment : BaseFragment() {
             // SearchView asks for the keyboard as soon as the field is connected to it,
             // with no fixed delay
             keyboardOnEntry() -> binding.search.isIconified = false
-            flag == Constants.FLAG_LAUNCH_APP -> if (prefs.autoShowKeyboard) binding.search.requestFocus()
+            flag == Constants.FLAG_LAUNCH_APP -> binding.search.showKeyboard(prefs.autoShowKeyboard)
             else -> {
                 binding.root.isFocusableInTouchMode = true
                 binding.root.importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO
@@ -1122,8 +1126,8 @@ class AppDrawerFragment : BaseFragment() {
         }
     }
 
-    // SearchView's request is explicit, so unlike an implicit one the keyboard app would
-    // honour it with a hardware keyboard attached: check for one here. The app list ignores
+    // With a hardware keyboard the app list keeps its old implicit request (focusSearchOnEntry),
+    // so Android's "use on-screen keyboard" setting decides as before. The app list ignores
     // TalkBack, as before; pickers leave focus alone under it.
     private fun keyboardOnEntry(): Boolean {
         val config = resources.configuration

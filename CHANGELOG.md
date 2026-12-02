@@ -2,8 +2,7 @@
 
 ## [Unreleased]
 
-- Open the keyboard again when the app list or an app picker opens. It mostly stayed closed in the app list since 6.2.0 and in pickers since 6.1.0.
-- Raise the keyboard together with the app list and app pickers as they fade in, not after.
+- Open the keyboard again when the app list or an app picker opens, rising as the list fades in. It mostly stayed closed in the app list since 6.2.0 and in pickers since 6.1.0.
 
 ## v6.2.0 — 2026-12-01
 
