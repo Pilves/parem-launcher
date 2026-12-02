@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- Open the keyboard again when the app list or an app picker opens; in 6.2.0 it mostly stayed closed.
+- Open the keyboard again when the app list or an app picker opens. It mostly stayed closed in the app list since 6.2.0 and in pickers since 6.1.0.
 
 ## v6.2.0 — 2026-12-01
 
