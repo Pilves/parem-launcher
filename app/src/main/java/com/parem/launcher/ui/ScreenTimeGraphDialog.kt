@@ -8,6 +8,7 @@ import android.widget.LinearLayout
 import android.widget.TextView
 import com.parem.launcher.R
 import com.parem.launcher.helper.AppIconCache
+import com.parem.launcher.helper.CompletedDayStatsCache
 import com.parem.launcher.helper.UsageStatsHelper
 import com.parem.launcher.helper.appLabelOrNull
 import com.parem.launcher.helper.convertEpochToMidnight
@@ -26,7 +27,6 @@ import kotlinx.coroutines.withContext
 import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Locale
-import java.util.concurrent.ConcurrentHashMap
 import kotlin.math.abs
 
 /**
@@ -41,14 +41,7 @@ class ScreenTimeGraphDialog(
 ) {
 
     companion object {
-        // Completed days can never change, so each historical day's per-app
-        // map is scanned once per process life and only today is re-scanned
-        // on open. Per-app maps (not bare totals) so the weekly top-apps list
-        // costs nothing extra: a day's total is just the map's value sum.
-        // Keyed by the day's start-of-day millis, not its offset, so entries
-        // stay correct across midnight. Deliberately not persisted: prefs
-        // would leak into the settings export.
-        private val completedDayStats = ConcurrentHashMap<Long, Map<String, Long>>()
+        private val completedDayStats = CompletedDayStatsCache()
 
         private const val TOP_APPS_COUNT = 7
     }
@@ -119,6 +112,7 @@ class ScreenTimeGraphDialog(
                 val dayFormat = SimpleDateFormat("EEE", Locale.getDefault())
                 val calendar = Calendar.getInstance()
                 val now = System.currentTimeMillis()
+                val todayStart = now.convertEpochToMidnight()
 
                 fun scanDayPerApp(dayStart: Long, dayEnd: Long): Map<String, Long> =
                     wrapper.aggregateForegroundStats(
@@ -133,7 +127,7 @@ class ScreenTimeGraphDialog(
                 // How much of today has elapsed, so the review weighs the partial day fairly
                 var todayFraction = 1.0
 
-                for (offset in (2 * WeeklyReview.DAYS - 1) downTo 0) {
+                for (offset in CompletedDayStatsCache.COMPLETED_DAYS downTo 0) {
                     calendar.timeInMillis = now
                     calendar.add(Calendar.DAY_OF_YEAR, -offset)
                     val dayLabel = dayFormat.format(calendar.time)
@@ -151,7 +145,7 @@ class ScreenTimeGraphDialog(
                         // consumers use instead of running its own scan
                         UsageStatsHelper.getPerAppUsageToday(appContext)
                     } else {
-                        completedDayStats.getOrPut(dayStart) { scanDayPerApp(dayStart, dayEnd) }
+                        completedDayStats.get(dayStart, todayStart) { scanDayPerApp(dayStart, dayEnd) }
                     }
 
                     if (offset >= WeeklyReview.DAYS) {
