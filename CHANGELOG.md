@@ -4,6 +4,23 @@
 
 - Pause per-app grayscale checks while the screen is off and resume them when it turns on. Launching an app also skips the grayscale list lookup when no apps are marked.
 - Limit the memory used by screen-time history to the days needed for the two-week review.
+- Keep hidden apps out of the app list whichever way it loads, and keep an app picker's hidden apps when its list reloads.
+- Keep the previous swipe or double-tap action when you back out of choosing an app for it.
+- Show a message instead of doing nothing when Android has no usage-access or accessibility settings screen to open.
+- Close the mindful pause and the limit warning together with the screen they opened from.
+- Keep a widget's height when you swap it for another one.
+- Show the whole crash report before you decide to send it.
+- Search: dial numbers that start with +, give -2^2 as -4, never show -0, and read "1,500 km" as fifteen hundred like currency amounts.
+- Pairing to mark an app for grayscale, or to repair grayscale access, no longer turns grayscale on for the whole phone.
+- Importing settings during Focus keeps the session's allowed apps and schedule.
+- Start the theme schedule and the daily wallpaper right after a settings import or a restore, and bring back hidden notifications from apps the import allows.
+- Round the temperature to the nearest degree, and refresh the weather after the clock is set back.
+- Refuse oversized daily wallpaper downloads, and fail one wallpaper update instead of the launcher when an image is too large to decode.
+- Use less memory for app icons and icon packs, and free an icon pack when you switch away from it.
+- Do less work for each new notification while notifications are hidden, and load screen time a little faster on busy days.
+- Stop writing a debug line to the system log on every screen-time check.
+- A work-profile or Private Space copy of an app with a time limit keeps its mindful pause but gets no limit warning, since Parem can't read that profile's screen time. Its app list row no longer shows the personal copy's time.
+- The USB grant page keeps its key in memory only, deletes the key earlier versions stored in the browser, and gives up its USB permission when it finishes.
 
 ## v6.2.1 — 2026-12-02
 

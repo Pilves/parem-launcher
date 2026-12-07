@@ -354,6 +354,8 @@ subject to the audit notes and the product-owner brief.
 
 | M6-WP82 | **Done** (PR #102). Bound the memory retained by the screen-time report | Screen-time graph and completed-day cache, JVM regression tests, changelog and handoff | Keep at most the 13 completed days used by the report. Reopening the report reuses those days, advancing one day needs one new scan, and today's usage keeps its existing freshness policy. |
 
+| M6-WP83 | **Done** (PR #103). Fix the findings of the 2026-12-07 code audit: security, memory, logic and UI | App list, gestures, sheets, omnibox, grayscale pairing, settings import, wallpaper and weather, icon caches, quiet listener, usage scan, profile limits, CI workflows, grant page, tests, changelog and handoff | Every audit finding has a fix with a regression test where the logic is pure, or is recorded as deferred in the handoff. Hidden apps stay out of the launch drawer, a backed-out app pick keeps the previous gesture, an import during Focus keeps the session, both icon caches stay under a byte budget, and an other-profile copy of a limited app keeps its pause without a limit check. |
+
 ## Recurring (no id)
 
 - **Upstream Olauncher review**, about monthly: `git fetch upstream`, verdict
