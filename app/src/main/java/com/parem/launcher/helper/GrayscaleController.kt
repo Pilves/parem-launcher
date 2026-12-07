@@ -11,8 +11,10 @@ import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Handler
+import android.os.HandlerThread
 import android.os.Looper
 import android.os.PowerManager
+import android.os.Process
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
@@ -262,9 +264,17 @@ object GrayscaleController {
 
     // ---- Per-app grayscale (M4-WP21): grey while a marked app is in front ----
 
-    private val handler by lazy { Handler(Looper.getMainLooper()) }
-    // Main thread only
-    private var watch: AppWatch? = null
+    // The watch asks the system for usage events every second, so it has its own thread
+    private val handler by lazy {
+        Handler(HandlerThread("grayscale-watch", Process.THREAD_PRIORITY_BACKGROUND).apply { start() }.looper)
+    }
+    /** For the instrumented test, which reads the watch's queue. */
+    internal val watchLooper: Looper get() = handler.looper
+
+    // Guards [watch] and everything a tick does on its behalf: once Home has stopped the
+    // watch, a tick still running on the watch thread must not turn grey back on
+    private val watchLock = Any()
+    @Volatile private var watch: AppWatch? = null
 
     fun isAppMarked(context: Context, pkg: String) = GrayscalePolicy.isMarked(context.paremPrefs().getString(KEY_APPS, ""), pkg)
 
@@ -298,14 +308,15 @@ object GrayscaleController {
      * stops, so starting later would miss it. Runs in the home process, which
      * Android keeps out of the cached (freezable) range while Parem is home.
      */
-    fun startAppWatch(context: Context, sinceMs: Long) {
-        stopAppWatch()
+    fun startAppWatch(context: Context, sinceMs: Long) = synchronized(watchLock) {
+        watch?.stop()
         val next = AppWatch(context.applicationContext, sinceMs)
-        next.start()
+        // Before start: the first tick runs on the watch thread and checks it is current
         watch = next
+        next.start()
     }
 
-    fun stopAppWatch() {
+    fun stopAppWatch() = synchronized(watchLock) {
         watch?.stop()
         watch = null
     }
@@ -318,7 +329,8 @@ object GrayscaleController {
 
         fun start() {
             val filter = IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) }
-            ContextCompat.registerReceiver(app, this, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            // Delivered on the watch thread, like the ticks
+            ContextCompat.registerReceiver(app, this, filter, null, handler, ContextCompat.RECEIVER_NOT_EXPORTED)
             handler.post(this)
         }
 
@@ -338,8 +350,11 @@ object GrayscaleController {
             val delay = GrayscalePolicy.watchTickMs(power.isInteractive) ?: return
             if (!app.appUsagePermissionGranted()) {
                 // Lost access: fall back to colour, never stay grey blind
-                stopAppWatch()
-                setAppForeground(app, false)
+                synchronized(watchLock) {
+                    if (watch !== this) return
+                    stopAppWatch()
+                    setAppForeground(app, false)
+                }
                 return
             }
             val events = usage.queryEvents(since, System.currentTimeMillis())
@@ -355,11 +370,12 @@ object GrayscaleController {
                     launchable.getOrPut(pkg) { app.packageManager.getLaunchIntentForPackage(pkg) != null }
                 ) front = pkg
             }
-            if (front != null) {
-                val marked = isAppMarked(app, front)
-                if (marked != app.paremPrefs().getBoolean(KEY_APP_FG, false)) setAppForeground(app, marked)
+            val marked = front?.let { isAppMarked(app, it) }
+            synchronized(watchLock) {
+                if (watch !== this) return
+                if (marked != null && marked != app.paremPrefs().getBoolean(KEY_APP_FG, false)) setAppForeground(app, marked)
+                handler.postDelayed(this, delay)
             }
-            handler.postDelayed(this, delay)
         }
     }
 

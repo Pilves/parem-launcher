@@ -356,6 +356,8 @@ subject to the audit notes and the product-owner brief.
 
 | M6-WP83 | **Done** (PR #103). Fix the findings of the 2026-12-07 code audit: security, memory, logic and UI | App list, gestures, sheets, omnibox, grayscale pairing, settings import, wallpaper and weather, icon caches, quiet listener, usage scan, profile limits, CI workflows, grant page, tests, changelog and handoff | Every audit finding has a fix with a regression test where the logic is pure, or is recorded as deferred in the handoff. Hidden apps stay out of the launch drawer, a backed-out app pick keeps the previous gesture, an import during Focus keeps the session, both icon caches stay under a byte budget, and an other-profile copy of a limited app keeps its pause without a limit check. |
 
+| M6-WP84 | **Done** (PR #105). Run the per-app grayscale watch off the main thread | Grayscale controller, watch regression test, changelog and handoff | The watch's usage query and screen broadcasts run on a background thread. A tick still running when Home stops the watch changes nothing, and the screen-off, wake and stop checks of M6-WP81 still pass. |
+
 ## Recurring (no id)
 
 - **Upstream Olauncher review**, about monthly: `git fetch upstream`, verdict
