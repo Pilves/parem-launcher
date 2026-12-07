@@ -1,6 +1,7 @@
 package com.parem.launcher
 
 import android.app.AppOpsManager
+import android.app.role.RoleManager
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
@@ -59,6 +60,10 @@ class GrayscaleAppWatchTest {
         val prefs = context.paremPrefs()
         assumeTrue("requires a fresh grayscale configuration", !GrayscaleController.hasExistingGrayscaleState(context))
         val pkg = context.packageName
+        val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+        // The framework resolver is returned when no specific launcher holds Home.
+        val previousHome = home.resolveActivity(context.packageManager)?.packageName?.takeUnless { it == "android" }
+        val homeRole = RoleManager.ROLE_HOME
         val appOps = context.getSystemService(AppOpsManager::class.java)
         val originalMode = when (appOps.unsafeCheckOpRawNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), pkg)) {
             AppOpsManager.MODE_ALLOWED -> "allow"
@@ -70,6 +75,10 @@ class GrayscaleAppWatchTest {
         try {
             device.wakeUp()
             device.executeShellCommand("wm dismiss-keyguard")
+            if (previousHome != pkg) device.executeShellCommand("cmd role add-role-holder $homeRole $pkg 1")
+            assertTrue("Parem must hold Home for the per-app watch", context.getSystemService(RoleManager::class.java).isRoleHeld(homeRole))
+            device.executeShellCommand("am start -W -a android.intent.action.MAIN -c android.intent.category.HOME")
+            awaitValue("Home in front", pkg) { device.currentPackageName }
             device.executeShellCommand("appops set $pkg GET_USAGE_STATS allow")
             // Keep another app in front so waking the screen doesn't resume the launcher
             // and stop the session through MainActivity.onResume.
@@ -115,6 +124,9 @@ class GrayscaleAppWatchTest {
             device.executeShellCommand("appops set $pkg GET_USAGE_STATS $originalMode")
             device.wakeUp()
             device.executeShellCommand("wm dismiss-keyguard")
+            // RoleManager's DONT_KILL_APP flag keeps the instrumented process alive during cleanup.
+            if (previousHome == null) device.executeShellCommand("cmd role remove-role-holder $homeRole $pkg 1")
+            else if (previousHome != pkg) device.executeShellCommand("cmd role add-role-holder $homeRole $previousHome 1")
             device.pressHome()
         }
     }
