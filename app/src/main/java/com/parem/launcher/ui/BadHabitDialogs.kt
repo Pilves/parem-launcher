@@ -24,7 +24,7 @@ import com.parem.launcher.helper.WebLaunchTarget
 import com.parem.launcher.helper.dpToPx
 import com.parem.launcher.helper.getColorFromAttr
 import com.parem.launcher.helper.formattedTimeSpent
-import com.parem.launcher.helper.showToast
+import com.parem.launcher.helper.openSettingsScreen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
@@ -93,8 +93,7 @@ object BadHabitDialogs {
                     .option(context.getString(R.string.go_back)) {}
                     .option(context.getString(R.string.usage_access_open_settings)) {
                         if (!isActive()) return@option
-                        try { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
-                        catch (_: android.content.ActivityNotFoundException) { context.showToast(R.string.limit_settings_unavailable) }
+                        openUsageAccessSettings(context)
                     }
                     .option(context.getString(R.string.open_anyway), dimmed = true, dismissOnClick = false) {
                         continued = true
@@ -332,11 +331,15 @@ object BadHabitDialogs {
             .title(context.getString(R.string.usage_access))
             .message(context.getString(if (granted) R.string.usage_access_granted_body else R.string.usage_access_limits_body))
             .option(context.getString(R.string.usage_access_open_settings), primaryAction = true) {
-                context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                openUsageAccessSettings(context)
             }
             .option(context.getString(R.string.not_now), dimmed = true) {}
             .show()
     }
+
+    fun openUsageAccessSettings(context: Context) = openSettingsScreen(
+        context, Settings.ACTION_USAGE_ACCESS_SETTINGS, context.getString(R.string.limit_settings_unavailable),
+    )
 
     /** False means the sheet asking for usage access is showing instead; a limit saved without it never fires. */
     fun ensureUsageAccess(context: Context): Boolean {

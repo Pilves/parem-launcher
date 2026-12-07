@@ -313,7 +313,7 @@ class OnboardingFragment : BaseFragment() {
             onAccept = {
                 if (isAdded) {
                     DoubleTapActionManager.setAction(ctx, Constants.GestureAction.LOCK_SCREEN)
-                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                    openLockAccessibilitySettings(ctx)
                 }
             },
             onDecline = {},

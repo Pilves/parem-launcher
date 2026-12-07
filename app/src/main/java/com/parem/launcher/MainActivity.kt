@@ -324,7 +324,7 @@ class MainActivity : AppCompatActivity() {
                     BottomSheetMenu(this)
                         .title(getString(R.string.grayscale))
                         .message(getString(R.string.grayscale_app_needs_usage))
-                        .option(getString(R.string.agree)) { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
+                        .option(getString(R.string.agree)) { com.parem.launcher.ui.BadHabitDialogs.openUsageAccessSettings(this) }
                         .option(getString(R.string.not_now), dimmed = true) {}
                         .show()
                 }

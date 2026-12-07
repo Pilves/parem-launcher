@@ -1,8 +1,6 @@
 package com.parem.launcher.ui
 
 import android.content.Context
-import android.content.Intent
-import android.provider.Settings
 import android.view.Gravity
 import android.view.View
 import android.widget.LinearLayout
@@ -58,7 +56,7 @@ class ScreenTimeLimitDialog(
                 setBackgroundResource(context.selectableBackgroundRes())
                 setOnClickListener {
                     dialog.dismiss()
-                    context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                    BadHabitDialogs.openUsageAccessSettings(context)
                 }
             })
         }
