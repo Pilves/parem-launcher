@@ -106,6 +106,12 @@ class CurrencyConverterTest {
     }
 
     @Test
+    fun parseAmount_leadingZeroIsADecimalComma() {
+        // No number is grouped as "0,xxx", so this can only be a decimal
+        assertEquals(0.125, CurrencyConverter.parseAmount("0,125")!!, 0.0)
+    }
+
+    @Test
     fun convert_eurToEur() {
         assertEquals("10.00 EUR", CurrencyConverter.convert("10 eur eur", rates)!!.format())
     }

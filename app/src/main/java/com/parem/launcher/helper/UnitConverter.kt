@@ -100,7 +100,7 @@ object UnitConverter {
 
     fun convert(input: String): Result? {
         val match = CONVERSION_REGEX.matchEntire(input.trim()) ?: return null
-        val amount = match.groupValues[1].replace(',', '.').toDoubleOrNull() ?: return null
+        val amount = TypedNumber.parse(match.groupValues[1]) ?: return null
         val from = match.groupValues[2].lowercase()
         val to = match.groupValues[3].lowercase()
 

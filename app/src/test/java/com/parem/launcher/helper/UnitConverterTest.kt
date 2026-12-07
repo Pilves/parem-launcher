@@ -201,6 +201,14 @@ class UnitConverterTest {
         assertEquals(3.417542, result!!.value, 0.001)
     }
 
+    @Test
+    fun convert_thousandsSeparator_matchesCurrency() {
+        // "1,500" is fifteen hundred here too, as in "1,500 eur in usd"
+        assertEquals(932.0568, UnitConverter.convert("1,500 km in mi")!!.value, 0.001)
+        assertEquals(-2668.0, UnitConverter.convert("-1,500 c to f")!!.value, 0.0001)
+        assertEquals(125.0, UnitConverter.convert("0,125 km to m")!!.value, 0.0001)
+    }
+
     // --- failure cases: recognized units, wrong pairing ---
 
     @Test
