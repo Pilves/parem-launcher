@@ -13,6 +13,9 @@ jobs:
 
     steps:
       - uses: actions/checkout@v4
+        # No step pushes; the release step takes its own token. Keeps it out of .git/config during the build.
+        with:
+          persist-credentials: false
 
       # Before any ./gradlew: the wrapper jar runs with both signing keys and a write token.
       - name: Validate Gradle wrapper
