@@ -14,9 +14,11 @@ import com.parem.launcher.data.Constants
 import com.parem.launcher.data.Prefs
 import com.parem.launcher.helper.getAppsList
 import com.parem.launcher.helper.AppListRebuilder
+import com.parem.launcher.helper.skipAnimations
 import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertEquals
 import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -38,6 +40,11 @@ class DrawerPickerCaptureTest {
         val font = requireNotNull(args.getString("drawer_picker_font"))
         val ime = requireNotNull(args.getString("drawer_picker_ime"))
         val wantIme = ime == "on"
+        val expectHardware = when (args.getString("drawer_picker_hardware")) {
+            "yes" -> true
+            "no" -> false
+            else -> error("drawer_picker_hardware must be yes or no")
+        }
         Prefs(context).apply {
             firstOpen = false
             onboardingVersionSeen = Constants.ONBOARDING_VERSION
@@ -66,13 +73,15 @@ class DrawerPickerCaptureTest {
                 }
             }
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                try {
+                withFailureEvidence(name, font, ime) {
                     var hardware = false
                     scenario.onActivity { activity ->
                         val config = activity.resources.configuration
                         assertTrue("font scale not applied", kotlin.math.abs(config.fontScale - font.toFloat()) < 0.05f)
                         hardware = config.keyboard != android.content.res.Configuration.KEYBOARD_NOKEYS &&
                             config.hardKeyboardHidden != android.content.res.Configuration.HARDKEYBOARDHIDDEN_YES
+                        assertEquals("Unexpected emulator keyboard (keyboard=${config.keyboard}, hardKeyboardHidden=${config.hardKeyboardHidden})",
+                            expectHardware, hardware)
                         activity.findNavController(R.id.nav_host_fragment).navigate(
                             R.id.appListFragment, bundleOf(Constants.Key.FLAG to flag)
                         )
@@ -144,37 +153,51 @@ class DrawerPickerCaptureTest {
                         assertTrue("menu screenshot failed", device.takeScreenshot(menu))
                         device.executeShellCommand("cp ${menu.absolutePath} /data/local/tmp/parem-drawer-picker-captures/${menu.name}")
                     }
-                } catch (failure: Throwable) {
-                    try {
-                        saveFailureEvidence(name, font, ime)
-                    } catch (diagnostic: Throwable) {
-                        failure.addSuppressed(diagnostic)
-                    }
-                    throw failure
                 }
             }
         }
         if (wantIme) {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
-                scenario.onActivity { activity ->
-                    activity.findNavController(R.id.nav_host_fragment).navigate(
-                        R.id.appListFragment, bundleOf(Constants.Key.FLAG to Constants.FLAG_LAUNCH_APP)
-                    )
+                withFailureEvidence("ordinary", font, ime) {
+                    val imePackage = device.executeShellCommand("settings get secure default_input_method").trim().substringBefore('/')
+                    assertTrue("default IME unavailable", imePackage.isNotBlank() && imePackage != "null")
+                    val homeId = context.resources.getResourceName(R.id.homeAppsLayout)
+                    assertTrue("home missing before the drawer swipe", device.wait(Until.hasObject(By.res(homeId)), 15_000))
+                    scenario.onActivity { activity ->
+                        assertFalse("drawer capture requires the animated entry path", activity.skipAnimations())
+                    }
+                    assertTrue("IME still visible on home", device.wait(Until.gone(By.pkg(imePackage)), 15_000))
+                    device.waitForIdle()
+                    val x = device.displayWidth / 2
+                    val height = device.displayHeight
+                    assertTrue("drawer swipe failed", device.swipe(x, height * 3 / 4, x, height / 4, 20))
+                    val searchId = context.resources.getResourceName(androidx.appcompat.R.id.search_src_text)
+                    assertTrue("drawer search did not take focus after the swipe", device.wait(
+                        Until.hasObject(By.res(searchId).focused(true)), 15_000))
+                    assertTrue("drawer swipe did not open the IME", device.wait(Until.hasObject(By.pkg(imePackage)), 15_000))
+                    scenario.onActivity { activity ->
+                        val ordinaryInputType = activity.findViewById<android.widget.TextView>(androidx.appcompat.R.id.search_src_text).inputType
+                        assertTrue("ordinary drawer and hidden picker input types differ", hiddenInputType == ordinaryInputType)
+                    }
+                    device.waitForIdle()
+                    val file = File(requireNotNull(context.getExternalFilesDir(null)), "ux-pick2-ordinary-font$font-imeon.png")
+                    assertTrue("ordinary drawer screenshot failed", device.takeScreenshot(file))
+                    device.executeShellCommand("cp ${file.absolutePath} /data/local/tmp/parem-drawer-picker-captures/${file.name}")
                 }
-                val searchId = context.resources.getResourceName(androidx.appcompat.R.id.search_src_text)
-                val field = checkNotNull(device.wait(Until.findObject(By.res(searchId)), 15_000))
-                scenario.onActivity { activity ->
-                    val ordinaryInputType = activity.findViewById<android.widget.TextView>(androidx.appcompat.R.id.search_src_text).inputType
-                    assertTrue("ordinary drawer and hidden picker input types differ", hiddenInputType == ordinaryInputType)
-                }
-                field.click()
-                val imePackage = device.executeShellCommand("settings get secure default_input_method").trim().substringBefore('/')
-                assertTrue("ordinary drawer IME missing", device.wait(Until.hasObject(By.pkg(imePackage)), 15_000))
-                device.waitForIdle()
-                val file = File(requireNotNull(context.getExternalFilesDir(null)), "ux-pick2-ordinary-font$font-imeon.png")
-                assertTrue("ordinary drawer screenshot failed", device.takeScreenshot(file))
-                device.executeShellCommand("cp ${file.absolutePath} /data/local/tmp/parem-drawer-picker-captures/${file.name}")
             }
+        }
+    }
+
+    private fun withFailureEvidence(route: String, font: String, ime: String, capture: () -> Unit) {
+        try {
+            capture()
+        } catch (failure: Throwable) {
+            try {
+                saveFailureEvidence(route, font, ime)
+            } catch (diagnostic: Throwable) {
+                failure.addSuppressed(diagnostic)
+            }
+            throw failure
         }
     }
 
