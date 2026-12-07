@@ -17,17 +17,14 @@ internal class GuardianLookback {
 
     private val byPackage = HashMap<String?, MutableList<Event>>()
     private var size = 0
-    private var lastStartup = -1
     // A test skips dream-class events before it checks for a startup
     private var lastNonDreamStartup = -1
 
     fun add(type: Int, packageName: String?, className: String?, timestamp: Long) {
         val index = size++
         when (type) {
-            UsageEvents.Event.DEVICE_STARTUP -> {
-                lastStartup = index
+            UsageEvents.Event.DEVICE_STARTUP ->
                 if (!UsageEventFilter.isDream(className)) lastNonDreamStartup = index
-            }
             UsageEvents.Event.ACTIVITY_RESUMED, 4,
             UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED, 3 ->
                 byPackage.getOrPut(packageName) { mutableListOf() }.add(Event(index, type, className, timestamp))
@@ -47,19 +44,5 @@ internal class GuardianLookback {
             }
         }
         return open
-    }
-
-    /** Whether a dream of [packageName] was still showing at the end. */
-    fun dreamActive(packageName: String): Boolean {
-        var dream = false
-        for (e in byPackage[packageName] ?: return false) {
-            if (e.index < lastStartup) continue
-            when (e.type) {
-                UsageEvents.Event.ACTIVITY_RESUMED, 4 -> dream = UsageEventFilter.dreamActiveAfter(dream, e.className, true)
-                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED, 3 ->
-                    dream = UsageEventFilter.dreamActiveAfter(dream, e.className, false)
-            }
-        }
-        return dream
     }
 }
