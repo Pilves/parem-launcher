@@ -1,12 +1,10 @@
 package com.parem.launcher.helper.usageStats
 
-import android.app.ActivityManager
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
 import android.content.Context
 import android.util.Log
 import com.parem.launcher.helper.UsageEventFilter
-import kotlin.math.min
 
 class EventLogWrapper(context: Context, private val requireEvents: Boolean = false) {
     private val context: Context = context.applicationContext
@@ -27,29 +25,6 @@ class EventLogWrapper(context: Context, private val requireEvents: Boolean = fal
     fun getForegroundStatsByTimestamps(start: Long, end: Long): List<ComponentForegroundStat> {
         var queryStart = start // Can be mutated by DEVICE_STARTUP event
 
-        /*
-         * Because sometimes, open events do not have close events when they should, as a hack / workaround,
-         * we query the apps currently in the foreground and match them against the apps that are currently
-         * in the foreground if the query start date is very recent or in the future. Thus, we are using this
-         * to tell apart True from Faulty unmatched open events.
-         *
-         * We query processes in the beginning of this method call in case querying the event log takes a
-         * little longer.
-         */
-        val foregroundProcesses = mutableListOf<String>()
-        if (end >= System.currentTimeMillis() - 1500) {
-            val activityManager = context.getSystemService(Context.ACTIVITY_SERVICE) as? ActivityManager
-            activityManager?.runningAppProcesses?.forEach { appProcess ->
-                if (appProcess.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_FOREGROUND ||
-                    appProcess.importance == ActivityManager.RunningAppProcessInfo.IMPORTANCE_VISIBLE
-                ) {
-                    if (context.packageName != appProcess.processName) {
-                        foregroundProcesses.add(appProcess.processName)
-                    }
-                }
-            }
-        }
-
         // Assumption: events are ordered chronologically
         val events = usageStatsManager.queryEvents(queryStart, end)
         if (events == null) {
@@ -68,7 +43,6 @@ class EventLogWrapper(context: Context, private val requireEvents: Boolean = fal
         // Map components to the last moveToForeground event. Null value means it was closed.
         val moveToForegroundMap = mutableMapOf<AppClass, Long?>()
         val componentForegroundStats = mutableListOf<ComponentForegroundStat>()
-        val dreamPackages = mutableSetOf<String>()
 
         // Iterate over events
         val event = UsageEvents.Event()
@@ -76,10 +50,7 @@ class EventLogWrapper(context: Context, private val requireEvents: Boolean = fal
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
             if (context.packageName == event.packageName) continue
-            if (UsageEventFilter.isDream(event.className)) {
-                dreamPackages.add(event.packageName)
-                continue
-            }
+            if (UsageEventFilter.isDream(event.className)) continue
 
             val appClass = AppClass(event.packageName, event.className)
 
@@ -183,46 +154,10 @@ class EventLogWrapper(context: Context, private val requireEvents: Boolean = fal
             }
         }
 
-        // Iterate over remaining start events
-        moveToForegroundMap.forEach { (key, value) ->
-            if (value != null) { // If it's a remaining start event
-                // Test if it's a foreground app (True unmatched open event)
-                if (foregroundProcesses.any { it.contains(key.packageName) }) {
-                    componentForegroundStats.add(
-                        ComponentForegroundStat(
-                            value,
-                            min(System.currentTimeMillis(), end),
-                            key.packageName
-                        )
-                    )
-                }
-                // If app is not in foreground, drop event (Assume Faulty unmatched open event)
-            }
-        }
-
-        /* If nothing happened during the timespan but there is an app in the foreground,
-         * then this app was used the whole period time and there was No event for it.
-         * Because the foreground applications API call is documented as not to be used
-         * for purposes like this, we first query whether the process name is a valid
-         * package name and if not, we drop it.
+        /* Opens still unmatched here are dropped, whether the app is still open or lost its
+         * close event. The old check against foreground processes could not tell them apart:
+         * runningAppProcesses lists only the caller's own processes since API 22.
          */
-        if (moveToForegroundMap.isEmpty()) {
-            val packageManager = context.packageManager
-            foregroundProcesses.forEach { foregroundProcess ->
-                if (UsageEventFilter.mayInferForeground(foregroundProcess, dreamPackages) &&
-                    !guardian.dreamActiveAt(foregroundProcess, queryStart) &&
-                    packageManager.getLaunchIntentForPackage(foregroundProcess) != null) {
-                    componentForegroundStats.add(
-                        ComponentForegroundStat(
-                            queryStart,
-                            min(System.currentTimeMillis(), end),
-                            foregroundProcess
-                        )
-                    )
-                    Log.d("EventLogWrapper", "Assuming that application $foregroundProcess has been used the whole query time")
-                }
-            }
-        }
 
         return componentForegroundStats
     }

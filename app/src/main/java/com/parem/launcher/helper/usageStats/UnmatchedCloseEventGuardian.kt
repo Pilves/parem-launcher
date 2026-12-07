@@ -26,7 +26,7 @@ class UnmatchedCloseEventGuardian(private val usageStatsManager: UsageStatsManag
     }
 
     /**
-     * Read the lookback once for unmatched closes and event-free fallback checks.
+     * Read the lookback once for unmatched closes.
      */
     private fun queryLookback(queryStart: Long): GuardianLookback? {
         val usageEvents = usageStatsManager.queryEvents(queryStart - SCAN_INTERVAL, queryStart) ?: run {
@@ -60,11 +60,6 @@ class UnmatchedCloseEventGuardian(private val usageStatsManager: UsageStatsManag
         Log.d("Guardian", "Scanned for package ${event.packageName} and determined event to be $result")
         return open
     }
-
-    /** Exclude an already-running dream from the event-free foreground fallback. */
-    @Synchronized
-    fun dreamActiveAt(packageName: String, queryStart: Long): Boolean =
-        lookbackBefore(queryStart)?.dreamActive(packageName) ?: true
 
     private fun lookbackBefore(queryStart: Long): GuardianLookback? =
         lookbacks[queryStart] ?: queryLookback(queryStart)?.also { lookbacks[queryStart] = it }
