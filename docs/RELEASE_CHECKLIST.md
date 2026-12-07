@@ -199,10 +199,10 @@ is a bug:
 - Quiet notifications: the listener is disabled until the user turns it on;
   per notification it does cheap checks first and binder lookups only for a
   candidate it might hide.
-- Per-app grayscale (M4-WP21): a 1 s main-thread tick while Parem is stopped
-  and an app is marked. With the screen off it skips the query, slows to one
-  tick per 5 s and holds no wake lock; its handler clock stops while the
-  device sleeps.
+- With per-app grayscale active, Parem checks for app switches every second
+  while the screen is interactive. Turning the screen off cancels the timer.
+  Turning it back on resumes from the last usage event. Returning Home
+  removes the screen receiver and any pending check.
 - Home's clock receiver (`TIME_TICK`, date/timezone, and `BATTERY_CHANGED`
   only when the battery % is drawn) exists only while home is resumed.
 
@@ -250,7 +250,7 @@ device. Delete it again once the tag is pushed.
 - [ ] Accepted gap: with no default browser and Focus off, system chooser selection is not subject to a browser-specific limit/pause; record this as an accepted limitation, not a passing gate test
 - [ ] Midnight, timezone changes and Focus expiry refresh enforcement; deny/revoke usage, contacts, notification and accessibility permissions without a crash
 - [ ] Schedule theme/wallpaper and Focus-end grayscale work, restart the process, and confirm on-demand WorkManager still runs each enabled job
-- [ ] Screen-off grayscale polling resumes correctly on unlock; disabling the feature cancels its work; run the battery soak above
+- [ ] With per-app grayscale active, turn the screen off, wake it, then switch between marked and unmarked apps. Verify each app's colour and that returning Home restores the expected colour. Run the battery soak above.
 - [ ] Wallpaper dim toggles independently, survives import/restart, and remains suppressed in e-ink mode; new colours remain readable with TalkBack and large fonts
 - [ ] Final candidate smoke CI passes; release APK builds with R8; tablet release performance and crash/ANR observations are recorded
 

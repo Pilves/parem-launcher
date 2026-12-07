@@ -10,6 +10,7 @@ import com.parem.launcher.helper.GrayscalePolicy.toggle
 import com.parem.launcher.helper.GrayscalePolicy.watchTickMs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
+import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 
@@ -102,8 +103,8 @@ class GrayscalePolicyTest {
     }
 
     @Test
-    fun watchTicksEverySecondOnScreenAndBacksOffWithTheScreenOff() {
+    fun watchTicksEverySecondOnlyWhileInteractive() {
         assertEquals(1_000L, watchTickMs(interactive = true))
-        assertTrue(watchTickMs(interactive = false) >= 5_000L)
+        assertNull(watchTickMs(interactive = false))
     }
 }

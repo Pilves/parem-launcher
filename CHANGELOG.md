@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Pause per-app grayscale checks while the screen is off and resume them when it turns on. Launching an app also skips the grayscale list lookup when no apps are marked.
+
 ## v6.2.1 — 2026-12-02
 
 - Open the keyboard again when the app list or an app picker opens, rising as the list fades in. It mostly stayed closed in the app list since 6.2.0 and in pickers since 6.1.0.
