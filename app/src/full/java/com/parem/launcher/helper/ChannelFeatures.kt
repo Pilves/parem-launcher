@@ -23,15 +23,17 @@ object ChannelFeatures {
             context.getString(R.string.grayscale_grant_wifi) to context.getString(R.string.grayscale_pair_start)
         else null
 
-    fun startPairing(context: Context, askPermission: (String) -> Unit) {
+    /** [turnOnNow] is false when the grant is for an app mark: see [GrayscaleController.finishGrant]. */
+    fun startPairing(context: Context, turnOnNow: Boolean = true, askPermission: (String) -> Unit) {
         if (!GrayscalePairing.isSupported()) return
-        if (GrayscalePairing.canNotify(context)) GrayscalePairing.start(context)
+        if (GrayscalePairing.canNotify(context)) GrayscalePairing.start(context, turnOnNow)
         else askPermission(Manifest.permission.POST_NOTIFICATIONS)
     }
 
     fun onNotificationPermission(activity: Activity, granted: Boolean) {
+        // Only the Grayscale rows' launchers report here; an app mark's prompt just means "tap again"
         if (granted && GrayscalePairing.isSupported()) {
-            GrayscalePairing.start(activity)
+            GrayscalePairing.start(activity, turnOnNow = true)
             return
         }
         activity.showToast(R.string.grayscale_pair_needs_notif)
