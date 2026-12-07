@@ -64,9 +64,11 @@ class SettingsFragment : BaseFragment() {
     private lateinit var importSettingsLauncher: ActivityResultLauncher<Intent>
     private lateinit var requestContactsPermissionLauncher: ActivityResultLauncher<String>
     private lateinit var requestNotificationPermissionLauncher: ActivityResultLauncher<String>
-    private lateinit var appInfoCard: AppInfoSettingsCard
-    private lateinit var homeScreenCard: HomeScreenSettingsCard
-    private lateinit var wellbeingCard: WellbeingSettingsCard
+    // Cards hold the binding, so they live only as long as the view; results arrive
+    // once the fragment is started again, when a new view has new cards
+    private var appInfoCard: AppInfoSettingsCard? = null
+    private var homeScreenCard: HomeScreenSettingsCard? = null
+    private var wellbeingCard: WellbeingSettingsCard? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -74,7 +76,7 @@ class SettingsFragment : BaseFragment() {
             ActivityResultContracts.StartActivityForResult()
         ) { result ->
             if (result.resultCode == android.app.Activity.RESULT_OK) {
-                result.data?.data?.let { uri -> appInfoCard.importSettings(uri) }
+                result.data?.data?.let { uri -> appInfoCard?.importSettings(uri) }
             }
         }
         // Registered here (ActivityResult contracts must register before RESUMED);
@@ -82,13 +84,13 @@ class SettingsFragment : BaseFragment() {
         requestContactsPermissionLauncher = registerForActivityResult(
             ActivityResultContracts.RequestPermission()
         ) { granted ->
-            if (_binding != null) homeScreenCard.onContactsPermissionResult(granted)
+            homeScreenCard?.onContactsPermissionResult(granted)
         }
         // Only launched by the grayscale pairing flow (the code is typed into a notification)
         requestNotificationPermissionLauncher = registerForActivityResult(
             ActivityResultContracts.RequestPermission()
         ) { granted ->
-            if (_binding != null) wellbeingCard.onNotificationPermissionResult(granted)
+            wellbeingCard?.onNotificationPermissionResult(granted)
         }
     }
 
@@ -107,17 +109,14 @@ class SettingsFragment : BaseFragment() {
         viewModel.isParemDefault()
         binding.scrollView.padForSystemBars()
 
-        appInfoCard = AppInfoSettingsCard(this, binding, prefs, viewModel, importSettingsLauncher)
-        appInfoCard.bind()
-        homeScreenCard = HomeScreenSettingsCard(this, binding, prefs, viewModel, requestContactsPermissionLauncher)
-        homeScreenCard.bind()
+        appInfoCard = AppInfoSettingsCard(this, binding, prefs, viewModel, importSettingsLauncher).also { it.bind() }
+        homeScreenCard = HomeScreenSettingsCard(this, binding, prefs, viewModel, requestContactsPermissionLauncher).also { it.bind() }
         AppearanceSettingsCard(this, binding, prefs, viewModel, onWellbeingChanged = ::populateWellbeingSection).bind()
         GesturesSettingsCard(this, binding, prefs, viewModel, onWellbeingChanged = ::populateWellbeingSection).bind()
         wellbeingCard = WellbeingSettingsCard(
             this, binding, prefs, viewModel, onWellbeingChanged = ::populateWellbeingSection,
             requestNotificationPermission = requestNotificationPermissionLauncher,
-        )
-        wellbeingCard.bind()
+        ).also { it.bind() }
 
         populateWellbeingSection()
         Motion.pressChildren(binding.scrollLayout)
@@ -159,7 +158,7 @@ class SettingsFragment : BaseFragment() {
     private fun scrollToSetting(anchorId: Int) {
         val b = _binding ?: return
         if (anchorId == R.id.quietNotifAllowed || anchorId == R.id.quietNotifSilent) {
-            wellbeingCard.openQuietControl(anchorId)
+            wellbeingCard?.openQuietControl(anchorId)
             return
         }
         val actualAnchor = if (anchorId == R.id.setLauncher && b.setLauncherTop.visibility == View.VISIBLE)
@@ -232,6 +231,9 @@ class SettingsFragment : BaseFragment() {
         defaultHomeSearchPending = false
         defaultHomeRefresh?.cancel()
         defaultHomeRefresh = null
+        appInfoCard = null
+        homeScreenCard = null
+        wellbeingCard = null
         _binding = null
     }
 
