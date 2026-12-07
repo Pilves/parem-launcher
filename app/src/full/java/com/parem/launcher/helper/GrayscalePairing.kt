@@ -127,8 +127,9 @@ object GrayscalePairing {
                 try {
                     WirelessAdb.pairAndRun(app, code, "pm grant ${app.packageName} ${Manifest.permission.WRITE_SECURE_SETTINGS}")
                     if (GrayscaleController.isGranted(app)) {
-                        GrayscaleController.finishGrant(app, turnOnIfFresh = turnOnNow)
-                        post(app, app.getString(R.string.grayscale_pair_done), withReply = false, timeoutMs = 15_000)
+                        val turnedOn = GrayscaleController.finishGrant(app, turnOnIfFresh = turnOnNow)
+                        val done = if (turnedOn) R.string.grayscale_pair_done else R.string.grayscale_pair_granted
+                        post(app, app.getString(done), withReply = false, timeoutMs = 15_000)
                     } else {
                         // pm refused (some OEMs need an extra developer toggle)
                         post(app, app.getString(R.string.grayscale_pair_err_refused), withReply = true, turnOnNow = turnOnNow)
