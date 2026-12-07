@@ -312,8 +312,10 @@ class GesturesSettingsCard(
         showLockConsent(
             context,
             onAccept = {
-                if (fragment.isAdded)
-                    fragment.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                if (fragment.isAdded) {
+                    try { fragment.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
+                    catch (_: android.content.ActivityNotFoundException) { context.showToast(R.string.unable_to_open_app) }
+                }
             },
             onDecline = onDecline,
             // A cancelled activation reverts exactly like "Not now"
