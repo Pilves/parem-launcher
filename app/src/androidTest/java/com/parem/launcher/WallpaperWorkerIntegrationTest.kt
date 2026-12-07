@@ -131,6 +131,7 @@ private class LocalWallpaperServer : AutoCloseable {
 
     fun connection(url: URL): HttpURLConnection = object : HttpURLConnection(url) {
         private var socket: Socket? = null
+        private var status = -1
         override fun connect() {
             if (connected) return
             if (!((url.host == "pilves.github.io" && url.path.endsWith("/wallpapers.json")) ||
@@ -144,15 +145,20 @@ private class LocalWallpaperServer : AutoCloseable {
                 val input = s.getInputStream()
                 var matched = 0
                 val end = byteArrayOf(13, 10, 13, 10)
+                val headers = ByteArrayOutputStream()
                 while (matched < end.size) {
                     val byte = input.read()
                     if (byte < 0) throw java.io.EOFException("fixture HTTP headers")
+                    headers.write(byte)
                     matched = if (byte == end[matched].toInt()) matched + 1 else 0
                 }
+                // The app checks the status, which the base class cannot read from this socket
+                status = headers.toString("US-ASCII").substringBefore("\r\n").split(" ").getOrNull(1)?.toIntOrNull() ?: -1
             }
             connected = true
         }
         override fun getInputStream(): java.io.InputStream { connect(); return socket!!.getInputStream() }
+        override fun getResponseCode(): Int { connect(); return status }
         override fun disconnect() { socket?.close(); connected = false }
         override fun usingProxy() = false
     }
