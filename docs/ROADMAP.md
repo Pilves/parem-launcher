@@ -348,6 +348,8 @@ subject to the audit notes and the product-owner brief.
 
 | M6-WP79 | **Done** (PR #86). **Todo**. Run device-independent instrumented tests on one master leg | `@SingleDevice` annotations in `app/src/androidTest/`, `scripts/test-inventory/`, the usage-access reset in `SmokeTest.landscapeFirstRunAndScreenTime`, roadmap and handoff | A test is tagged only if screen size, orientation, fold and API level cannot change its outcome; on every leg and flavour the discovered single-device set equals the reviewed list and partitions the suite; pixel_6 still runs every test in both flavours |
 
+| M6-WP82 | **Done** (PR #102). Bound the memory retained by the screen-time report | Screen-time graph and completed-day cache, JVM regression tests, changelog and handoff | Keep at most the 13 completed days used by the report. Reopening the report reuses those days, advancing one day needs one new scan, and today's usage keeps its existing freshness policy. |
+
 ## Recurring (no id)
 
 - **Upstream Olauncher review**, about monthly: `git fetch upstream`, verdict
