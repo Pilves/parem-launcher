@@ -93,6 +93,13 @@ class OmniboxResolverTest {
     }
 
     @Test
+    fun internationalNumberWithoutSpacesDials() {
+        assertEquals(OmniboxMode.Dial("+37255551234"), resolve("+37255551234"))
+        // A leading sign still starts a sum once another operator follows
+        assertEquals(OmniboxMode.Calc("8"), resolve("+5+3"))
+    }
+
+    @Test
     fun webSearch_needsLeadingSpaceAndText() {
         assertEquals(OmniboxMode.WebSearch, resolve(" weather tallinn"))
         assertEquals(OmniboxMode.None, resolve("   "))

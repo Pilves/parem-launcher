@@ -13,8 +13,9 @@ object ExpressionEvaluator {
 
     private val allowedChars = Regex("^[0-9+\\-*/%^().,\\s]+$")
 
-    // An operator that isn't just a leading unary minus ("-5" is not an expression)
-    private val operatorBeyondStart = Regex("[+*/%^]|(?<=.)-")
+    // An operator that isn't just a leading sign: "-5" is not an expression, and
+    // "+37255551234" is a phone number to dial, not a sum
+    private val operatorBeyondStart = Regex("[*/%^]|(?<=.)[+-]")
 
     fun looksLikeExpression(input: String): Boolean {
         val s = input.trim()

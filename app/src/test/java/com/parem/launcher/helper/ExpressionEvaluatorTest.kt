@@ -93,6 +93,13 @@ class ExpressionEvaluatorTest {
         assertFalse(ExpressionEvaluator.looksLikeExpression("7zip"))
         assertFalse(ExpressionEvaluator.looksLikeExpression("call mom"))
         assertFalse(ExpressionEvaluator.looksLikeExpression("42"))
+        assertFalse(ExpressionEvaluator.looksLikeExpression("+37255551234"))
+    }
+
+    @Test
+    fun looksLikeExpression_leadingSignWithLaterOperator() {
+        assertTrue(ExpressionEvaluator.looksLikeExpression("+5+3"))
+        assertTrue(ExpressionEvaluator.looksLikeExpression("-5-3"))
     }
 
     @Test
