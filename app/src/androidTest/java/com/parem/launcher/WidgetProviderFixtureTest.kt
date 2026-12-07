@@ -157,6 +157,7 @@ class WidgetProviderFixtureTest {
             while (prefs.getWidgetIdList() != listOf(pending, second) && SystemClock.elapsedRealtime() < resultDeadline) SystemClock.sleep(100)
             assertEquals("real configuration result replaced the wrong slot", listOf(pending, second), prefs.getWidgetIdList())
             assertEquals(110, prefs.getWidgetHeight(second))
+            assertEquals("swap dropped the slot's height", 100, Prefs(context).getWidgetHeight(pending))
             onHome { assertEquals(null, it.pendingWidgetOp) }
         } finally {
             device.executeShellCommand("appwidget revokebind --package ${context.packageName} --user 0")

@@ -967,6 +967,9 @@ class HomeWidgetController(
                     releasePendingWidget(widgetId)
                     return
                 }
+                // The swap keeps the slot's height: the default could push home apps off screen,
+                // and bindWidget skips the fit check for swaps because the height does not change
+                prefs.setWidgetHeight(widgetId, prefs.getWidgetHeight(replaceId))
                 prefs.setWidgetIdList(replaced)
                 prefs.setWidgetProvider(widgetId, providerInfo.provider.flattenToString())
                 prefs.removeWidgetProvider(replaceId)
