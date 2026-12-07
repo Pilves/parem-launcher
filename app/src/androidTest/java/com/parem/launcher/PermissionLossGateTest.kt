@@ -132,6 +132,28 @@ class PermissionLossGateTest {
         }
     }
 
+    @SingleDevice @Test fun otherProfileCopyPausesWithoutLimitCheck() {
+        assumeTrue("disposable emulator only", Build.HARDWARE == "ranchu" || Build.PRODUCT.contains("sdk_gphone"))
+        Prefs(context).apply { firstOpen = false; onboardingVersionSeen = Constants.ONBOARDING_VERSION }
+        AppLimitManager.setLimit(context, pkg, 15)
+        AppLimitManager.setPause(context, pkg, true)
+        try {
+            device.executeShellCommand("appops set ${context.packageName} GET_USAGE_STATS ignore")
+            ActivityScenario.launch(MainActivity::class.java).use { scenario ->
+                scenario.onActivity { activity ->
+                    BadHabitDialogs.gateLaunch(activity, activity.lifecycleScope, { !activity.isFinishing }, "Fixture", pkg,
+                        open = {}, ownProfile = false)
+                }
+                assertTrue(device.wait(Until.hasObject(By.text(context.getString(R.string.mindful_pause_question, "Fixture"))), 10_000))
+                assertFalse(device.hasObject(By.text(context.getString(R.string.limit_usage_access_missing))))
+                device.pressBack()
+            }
+        } finally {
+            AppLimitManager.removeLimit(context, pkg)
+            device.executeShellCommand("appops set ${context.packageName} GET_USAGE_STATS default")
+        }
+    }
+
     @SingleDevice @Test fun backCancelsUnavailableWarningOnce() {
         assumeTrue("disposable emulator only", Build.HARDWARE == "ranchu" || Build.PRODUCT.contains("sdk_gphone"))
         Prefs(context).apply { firstOpen = false; onboardingVersionSeen = Constants.ONBOARDING_VERSION }

@@ -1093,6 +1093,7 @@ class AppDrawerFragment : BaseFragment() {
             },
             // Backing out of the pause returns home rather than leaving the drawer open
             onCancel = { if (isAdded) findNavController().popBackStack(R.id.mainFragment, false) },
+            ownProfile = appModel.user == android.os.Process.myUserHandle(),
         )
         return true
     }
