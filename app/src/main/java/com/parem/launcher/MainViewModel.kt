@@ -406,7 +406,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val now = System.currentTimeMillis()
-        if (now - lastWeatherFetch < 30 * 60 * 1000L) return  // 30 min throttle
+        // 30 min throttle; a fetch stamped in the future, from a clock set back since, does not hold it
+        if (now - lastWeatherFetch in 0 until 30 * 60 * 1000L) return
         lastWeatherFetch = now
         viewModelScope.launch(Dispatchers.IO) {
             val temp = WeatherManager.fetchWeather(appContext)

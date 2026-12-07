@@ -40,6 +40,10 @@ class QuietNotificationListener : NotificationListenerService() {
         // hidden for a whole snooze, so it stays short: long enough to cover a burst of posts
         private const val ALWAYS_ALLOWED_REUSE_MS = 5_000L
 
+        // The package-change stamp only moves while Home is alive; without it a launcher
+        // entry answer is trusted this long at most
+        private const val LAUNCHER_ENTRIES_REUSE_MS = 10 * 60_000L
+
         /** Non-null only while the system has us bound and connected. */
         @Volatile
         var instance: QuietNotificationListener? = null
@@ -55,6 +59,7 @@ class QuietNotificationListener : NotificationListenerService() {
     private var alwaysAllowedAt = 0L
     private val launcherEntries = HashMap<Pair<String, UserHandle>, Boolean>()
     private var launcherEntriesStamp = -1L
+    private var launcherEntriesAt = 0L
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -147,9 +152,11 @@ class QuietNotificationListener : NotificationListenerService() {
     private fun hasLauncherActivity(pkg: String, user: UserHandle): Boolean {
         // Package-derived, so trusted only while the package-change stamp holds
         val stamp = PackageChangeTracker.stamp()
-        if (stamp != launcherEntriesStamp) {
+        val now = SystemClock.elapsedRealtime()
+        if (stamp != launcherEntriesStamp || now - launcherEntriesAt >= LAUNCHER_ENTRIES_REUSE_MS) {
             launcherEntries.clear()
             launcherEntriesStamp = stamp
+            launcherEntriesAt = now
         }
         launcherEntries[pkg to user]?.let { return it }
         return try {
