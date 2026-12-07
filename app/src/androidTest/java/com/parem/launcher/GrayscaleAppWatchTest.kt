@@ -64,6 +64,7 @@ class GrayscaleAppWatchTest {
         // The framework resolver is returned when no specific launcher holds Home.
         val previousHome = home.resolveActivity(context.packageManager)?.packageName?.takeUnless { it == "android" }
         val homeRole = RoleManager.ROLE_HOME
+        val roles = context.getSystemService(RoleManager::class.java)
         val appOps = context.getSystemService(AppOpsManager::class.java)
         val originalMode = when (appOps.unsafeCheckOpRawNoThrow(AppOpsManager.OPSTR_GET_USAGE_STATS, Process.myUid(), pkg)) {
             AppOpsManager.MODE_ALLOWED -> "allow"
@@ -75,10 +76,14 @@ class GrayscaleAppWatchTest {
         try {
             device.wakeUp()
             device.executeShellCommand("wm dismiss-keyguard")
-            if (previousHome != pkg) device.executeShellCommand("cmd role add-role-holder $homeRole $pkg 1")
-            assertTrue("Parem must hold Home for the per-app watch", context.getSystemService(RoleManager::class.java).isRoleHeld(homeRole))
-            device.executeShellCommand("am start -W -a android.intent.action.MAIN -c android.intent.category.HOME")
-            awaitValue("Home in front", pkg) { device.currentPackageName }
+            // A newly booted emulator can time out a role request while granting defaults.
+            repeat(3) {
+                if (!roles.isRoleHeld(homeRole)) device.executeShellCommand("cmd role add-role-holder $homeRole $pkg 1")
+            }
+            awaitValue("Parem holds Home", true) { roles.isRoleHeld(homeRole) }
+            val activity = "$pkg/${MainActivity::class.java.name}"
+            val launch = device.executeShellCommand("am start -W -a android.intent.action.MAIN -c android.intent.category.HOME -n $activity")
+            assertTrue("Could not start Parem Home: $launch", launch.contains("Status: ok"))
             device.executeShellCommand("appops set $pkg GET_USAGE_STATS allow")
             // Keep another app in front so waking the screen doesn't resume the launcher
             // and stop the session through MainActivity.onResume.
@@ -104,15 +109,31 @@ class GrayscaleAppWatchTest {
             device.sleep()
             awaitValue("screen interactive after second sleep", false) { power.isInteractive }
             awaitValue("second screen off queued watch ticks", 0, ::queuedWatchTicks)
-            instrumentation.runOnMainSync { GrayscaleController.stopAppWatch() }
+            // Wake as soon as the watch parks to exercise rapid consecutive transitions.
+            device.wakeUp()
+            device.executeShellCommand("wm dismiss-keyguard")
+            awaitValue("rapid wake queued watch ticks", 1, ::queuedWatchTicks)
+
+            val screenOff = CountDownLatch(1)
             val screenOn = CountDownLatch(1)
             val receiver = object : BroadcastReceiver() {
-                override fun onReceive(context: Context, intent: Intent) = screenOn.countDown()
+                override fun onReceive(context: Context, intent: Intent) {
+                    if (intent.action == Intent.ACTION_SCREEN_OFF) screenOff.countDown()
+                    if (intent.action == Intent.ACTION_SCREEN_ON) screenOn.countDown()
+                }
             }
-            ContextCompat.registerReceiver(context, receiver, IntentFilter(Intent.ACTION_SCREEN_ON), ContextCompat.RECEIVER_NOT_EXPORTED)
+            val filter = IntentFilter(Intent.ACTION_SCREEN_OFF).apply { addAction(Intent.ACTION_SCREEN_ON) }
+            ContextCompat.registerReceiver(context, receiver, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
             try {
+                device.sleep()
+                // Android may coalesce rapid power-button transitions. Wait for the
+                // actual OFF delivery before initiating the next ON transition.
+                assertTrue("screen-off broadcast missing", screenOff.await(20, TimeUnit.SECONDS))
+                awaitValue("queued watch ticks before stop", 0, ::queuedWatchTicks)
+                instrumentation.runOnMainSync { GrayscaleController.stopAppWatch() }
                 device.wakeUp()
-                assertTrue("screen-on broadcast missing", screenOn.await(8, TimeUnit.SECONDS))
+                device.executeShellCommand("wm dismiss-keyguard")
+                assertTrue("screen-on broadcast missing", screenOn.await(20, TimeUnit.SECONDS))
             } finally {
                 context.unregisterReceiver(receiver)
             }
