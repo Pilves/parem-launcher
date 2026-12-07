@@ -198,8 +198,9 @@ class AppearanceSettingsCard(
         binding.boldFontRow.bindSwitchRow(prefs.boldFont)
     }
 
+    // No early return when the mode already matches: leaving a schedule for the mode it
+    // had applied changes nothing on screen, but the row must stop naming the schedule
     private fun updateTheme(appTheme: Int) {
-        if (AppCompatDelegate.getDefaultNightMode() == appTheme) return
         prefs.appTheme = appTheme
         populateAppThemeText(appTheme)
         setAppTheme(appTheme)
