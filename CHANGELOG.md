@@ -21,6 +21,7 @@
 - Stop writing a debug line to the system log on every screen-time check.
 - A work-profile or Private Space copy of an app with a time limit keeps its mindful pause but gets no limit warning, since Parem can't read that profile's screen time. Its app list row no longer shows the personal copy's time.
 - The USB grant page keeps its key in memory only, deletes the key earlier versions stored in the browser, and gives up its USB permission when it finishes.
+- Check for app switches for per-app grayscale on a background thread, so the once-a-second check never holds up Home.
 
 ## v6.2.1 — 2026-12-02
 

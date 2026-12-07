@@ -417,5 +417,6 @@ per package; the rest of each of those fragments is still in
 - **M6-WP81 (PR #101):** Per-app grayscale stops polling while the screen is off and resumes from its last usage event when the screen turns on.
 - **M6-WP82 (PR #102):** The screen-time report now retains at most 13 completed days of per-app usage in memory. Today continues to use the shared 60-second cache.
 - **M6-WP83 (PR #103):** One change fixes the findings of the 2026-12-07 code audit, which covered security, memory, logic and UI. The fixes are independent and share a PR so the suite runs once.
+- **M6-WP84 (PR #105):** The per-app grayscale watch runs on its own thread, `grayscale-watch`, created on first use and kept for the process. Its ticks and its screen on/off receiver are both delivered there.
 
 <!-- handoff:end -->
