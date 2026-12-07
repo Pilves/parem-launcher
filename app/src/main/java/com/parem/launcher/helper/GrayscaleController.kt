@@ -3,8 +3,11 @@ package com.parem.launcher.helper
 import android.Manifest
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
+import android.content.BroadcastReceiver
 import android.content.ContentResolver
 import android.content.Context
+import android.content.Intent
+import android.content.IntentFilter
 import android.content.SharedPreferences
 import android.content.pm.PackageManager
 import android.os.Handler
@@ -13,6 +16,7 @@ import android.os.PowerManager
 import android.os.SystemClock
 import android.provider.Settings
 import android.util.Log
+import androidx.core.content.ContextCompat
 import androidx.core.content.edit
 import androidx.work.ExistingWorkPolicy
 import androidx.work.OneTimeWorkRequestBuilder
@@ -260,7 +264,7 @@ object GrayscaleController {
 
     private val handler by lazy { Handler(Looper.getMainLooper()) }
     // Main thread only
-    private var watch: Runnable? = null
+    private var watch: AppWatch? = null
 
     fun isAppMarked(context: Context, pkg: String) = GrayscalePolicy.isMarked(context.paremPrefs().getString(KEY_APPS, ""), pkg)
 
@@ -296,52 +300,67 @@ object GrayscaleController {
      */
     fun startAppWatch(context: Context, sinceMs: Long) {
         stopAppWatch()
-        val app = context.applicationContext
-        val usage = app.getSystemService(UsageStatsManager::class.java)
-        val power = app.getSystemService(PowerManager::class.java)
-        val launchable = HashMap<String, Boolean>()
-        var since = sinceMs
-        val tick = object : Runnable {
-            override fun run() {
-                if (watch !== this) return
-                // Screen off: no query, no wakelock, a slower tick; the next tick catches up
-                val interactive = power.isInteractive
-                if (interactive) {
-                    if (!app.appUsagePermissionGranted()) {
-                        // Lost access: fall back to colour, never stay grey blind
-                        watch = null
-                        setAppForeground(app, false)
-                        return
-                    }
-                    val events = usage.queryEvents(since, System.currentTimeMillis())
-                    val event = UsageEvents.Event()
-                    var front: String? = null
-                    while (events != null && events.hasNextEvent()) {
-                        events.getNextEvent(event)
-                        since = event.timeStamp
-                        val pkg = event.packageName
-                        // Parem's own resume would read as an unmarked app, and apps
-                        // without a launcher entry (permission dialogs, recents,
-                        // SystemUI) would flash colour mid-app
-                        if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED && pkg != app.packageName &&
-                            launchable.getOrPut(pkg) { app.packageManager.getLaunchIntentForPackage(pkg) != null }
-                        ) front = pkg
-                    }
-                    if (front != null) {
-                        val marked = isAppMarked(app, front)
-                        if (marked != app.paremPrefs().getBoolean(KEY_APP_FG, false)) setAppForeground(app, marked)
-                    }
-                }
-                handler.postDelayed(this, GrayscalePolicy.watchTickMs(interactive))
-            }
-        }
-        watch = tick
-        handler.post(tick)
+        val next = AppWatch(context.applicationContext, sinceMs)
+        next.start()
+        watch = next
     }
 
     fun stopAppWatch() {
-        watch?.let { handler.removeCallbacks(it) }
+        watch?.stop()
         watch = null
+    }
+
+    private class AppWatch(private val app: Context, private var since: Long) : BroadcastReceiver(), Runnable {
+        private val usage = app.getSystemService(UsageStatsManager::class.java)
+        private val power = app.getSystemService(PowerManager::class.java)
+        private val launchable = HashMap<String, Boolean>()
+        private val event = UsageEvents.Event()
+
+        fun start() {
+            val filter = IntentFilter(Intent.ACTION_SCREEN_ON).apply { addAction(Intent.ACTION_SCREEN_OFF) }
+            ContextCompat.registerReceiver(app, this, filter, ContextCompat.RECEIVER_NOT_EXPORTED)
+            handler.post(this)
+        }
+
+        fun stop() {
+            handler.removeCallbacks(this)
+            app.unregisterReceiver(this)
+        }
+
+        override fun onReceive(context: Context, intent: Intent) {
+            handler.removeCallbacks(this)
+            // Read the current state in run(): screen broadcasts may be delivered late.
+            run()
+        }
+
+        override fun run() {
+            if (watch !== this) return
+            val delay = GrayscalePolicy.watchTickMs(power.isInteractive) ?: return
+            if (!app.appUsagePermissionGranted()) {
+                // Lost access: fall back to colour, never stay grey blind
+                stopAppWatch()
+                setAppForeground(app, false)
+                return
+            }
+            val events = usage.queryEvents(since, System.currentTimeMillis())
+            var front: String? = null
+            while (events != null && events.hasNextEvent()) {
+                events.getNextEvent(event)
+                since = event.timeStamp
+                val pkg = event.packageName
+                // Parem's own resume would read as an unmarked app, and apps
+                // without a launcher entry (permission dialogs, recents,
+                // SystemUI) would flash colour mid-app
+                if (event.eventType == UsageEvents.Event.ACTIVITY_RESUMED && pkg != app.packageName &&
+                    launchable.getOrPut(pkg) { app.packageManager.getLaunchIntentForPackage(pkg) != null }
+                ) front = pkg
+            }
+            if (front != null) {
+                val marked = isAppMarked(app, front)
+                if (marked != app.paremPrefs().getBoolean(KEY_APP_FG, false)) setAppForeground(app, marked)
+            }
+            handler.postDelayed(this, delay)
+        }
     }
 
     // ---- Focus end while the user is in another app ----
