@@ -373,7 +373,8 @@ class AppDrawerAdapter(
                     return
                 }
 
-                val timeMs = usageStats[appModel.appPackage] ?: 0L
+                // Usage is the personal copy's; another profile's row would show a number that is not its own
+                val timeMs = if (appModel.user == myUserHandle) usageStats[appModel.appPackage] ?: 0L else 0L
                 val opens = openCounts[appModel.appPackage] ?: 0
                 if ((timeMs > 0 || opens > 0) && appModel.appPackage.isNotEmpty()) {
                     val timeText = if (timeMs > 0) root.context.formattedTimeSpent(timeMs) else ""

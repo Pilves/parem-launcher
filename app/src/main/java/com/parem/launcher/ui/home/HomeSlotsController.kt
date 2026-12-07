@@ -335,6 +335,7 @@ class HomeSlotsController(
             ctx, fragment.viewLifecycleOwner.lifecycleScope, { fragment.isAdded },
             appName, packageName,
             open = { openApp(appName, packageName, activityClassName, userString, url, launchBounds) },
+            ownProfile = getUserHandleFromString(ctx, userString) == Process.myUserHandle(),
         )
     }
 

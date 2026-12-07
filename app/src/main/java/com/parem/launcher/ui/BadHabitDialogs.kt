@@ -56,7 +56,8 @@ object BadHabitDialogs {
     /**
      * The gate for app launches: Focus blocks before the mindful pause or limit
      * warning. [onCancel] runs when the
-     * pause is backed out of (button, back, swipe-down).
+     * pause is backed out of (button, back, swipe-down). [ownProfile] is false for a
+     * copy in another profile: it keeps its pause but gets no limit check.
      */
     fun gateLaunch(
         context: Context,
@@ -66,16 +67,17 @@ object BadHabitDialogs {
         packageName: String,
         open: () -> Unit,
         onCancel: () -> Unit = {},
+        ownProfile: Boolean = true,
     ) {
         val allowed = FocusModeManager.isAppAllowed(context, packageName)
-        val gated = AppLimitManager.isGated(context, packageName)
+        val limitMinutes = LaunchGate.measuredLimit(AppLimitManager.getLimit(context, packageName), ownProfile)
+        val pause = AppLimitManager.hasPause(context, packageName)
+        val gated = limitMinutes != null || pause
         when (LaunchGate.decide(allowed, gated, false, false)) {
             LaunchGate.Decision.BLOCK -> { FocusModeManager.showBlocked(context); return }
             LaunchGate.Decision.OPEN -> if (!gated) { open(); return }
             else -> Unit
         }
-        val limitMinutes = AppLimitManager.getLimit(context, packageName)
-        val pause = AppLimitManager.hasPause(context, packageName)
         scope.launch {
             // A pause-only app has no limit to measure against.
             val reading = if (limitMinutes == null) null else withContext(Dispatchers.IO) {

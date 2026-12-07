@@ -31,4 +31,15 @@ class LaunchGateTest {
         assertEquals(LaunchGate.Decision.LIMIT_WARNING, LaunchGate.decide(true, true, false, true))
         assertEquals(LaunchGate.Decision.OPEN, LaunchGate.decide(true, false, false, false))
     }
+
+    @Test fun otherProfileCopyKeepsPauseButSkipsLimit() {
+        assertEquals(30, LaunchGate.measuredLimit(30, ownProfile = true))
+        assertEquals(null, LaunchGate.measuredLimit(30, ownProfile = false))
+        assertEquals(null, LaunchGate.measuredLimit(null, ownProfile = true))
+        // Even heavy personal use must not warn on the other profile's copy
+        val limit = LaunchGate.measuredLimit(30, ownProfile = false)
+        assertEquals(false, MindfulPause.isOverLimit(limit, 120))
+        assertEquals(LaunchGate.Decision.PAUSE, LaunchGate.decide(true, true, true, MindfulPause.isOverLimit(limit, 120)))
+        assertEquals(LaunchGate.Decision.OPEN, LaunchGate.decide(true, limit != null, false, false))
+    }
 }
