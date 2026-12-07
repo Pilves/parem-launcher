@@ -37,7 +37,9 @@ object ExpressionEvaluator {
         if (value == value.toLong().toDouble() && abs(value) < 1e15)
             return value.toLong().toString()
         // Locale.ROOT: device locales with comma decimals would break the trimming
-        return String.format(java.util.Locale.ROOT, "%.6f", value).trimEnd('0').trimEnd('.')
+        val text = String.format(java.util.Locale.ROOT, "%.6f", value).trimEnd('0').trimEnd('.')
+        // A tiny negative rounds to "-0.000000", which trims to "-0"
+        return if (text == "-0") "0" else text
     }
 
     private class Parser(private val s: String) {

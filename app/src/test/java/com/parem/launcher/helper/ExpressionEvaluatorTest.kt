@@ -129,6 +129,11 @@ class ExpressionEvaluatorTest {
     }
 
     @Test
+    fun format_tinyNegative_isZeroNotMinusZero() {
+        assertEquals("0", ExpressionEvaluator.format(ExpressionEvaluator.evaluate("-1/10000000")!!))
+    }
+
+    @Test
     fun format_largeNumber() {
         val result = ExpressionEvaluator.format(1e14)
         assertEquals("100000000000000", result)
