@@ -69,33 +69,36 @@ object ExpressionEvaluator {
             }
         }
 
-        // term := power (('*' | '/' | '%') power)*
+        // term := unary (('*' | '/' | '%') unary)*
         private fun parseTerm(): Double {
-            var v = parsePower()
+            var v = parseUnary()
             while (true) {
                 when (peek()) {
-                    '*' -> { pos++; v *= parsePower() }
-                    '/' -> { pos++; v /= parsePower() }
-                    '%' -> { pos++; v %= parsePower() }
+                    '*' -> { pos++; v *= parseUnary() }
+                    '/' -> { pos++; v /= parseUnary() }
+                    '%' -> { pos++; v %= parseUnary() }
                     else -> return v
                 }
             }
         }
 
-        // power := unary ('^' power)?  — right-associative
-        private fun parsePower(): Double {
-            val base = parseUnary()
-            if (peek() == '^') {
-                pos++
-                return base.pow(parsePower())
-            }
-            return base
-        }
-
+        // unary := ('-' | '+') unary | power  — the sign sits above '^', so
+        // "-2^2" is -(2^2) as in standard notation
         private fun parseUnary(): Double = when (peek()) {
             '-' -> { pos++; -parseUnary() }
             '+' -> { pos++; parseUnary() }
-            else -> parseAtom()
+            else -> parsePower()
+        }
+
+        // power := atom ('^' unary)?  — right-associative; the exponent may be
+        // signed ("2^-2")
+        private fun parsePower(): Double {
+            val base = parseAtom()
+            if (peek() == '^') {
+                pos++
+                return base.pow(parseUnary())
+            }
+            return base
         }
 
         private fun parseAtom(): Double {

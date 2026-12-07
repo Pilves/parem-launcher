@@ -30,6 +30,14 @@ class ExpressionEvaluatorTest {
     }
 
     @Test
+    fun evaluate_unaryMinusBindsLooserThanPower() {
+        assertEquals(-4.0, ExpressionEvaluator.evaluate("-2^2")!!, 0.0)
+        assertEquals(4.0, ExpressionEvaluator.evaluate("(-2)^2")!!, 0.0)
+        assertEquals(0.25, ExpressionEvaluator.evaluate("2^-2")!!, 0.0)
+        assertEquals(-6.0, ExpressionEvaluator.evaluate("2*-3")!!, 0.0)
+    }
+
+    @Test
     fun evaluate_unaryMinus() {
         val result = ExpressionEvaluator.evaluate("-3+4")
         assertEquals(1.0, result!!, 0.0)
