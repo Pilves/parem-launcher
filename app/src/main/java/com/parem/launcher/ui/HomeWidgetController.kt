@@ -542,14 +542,14 @@ class HomeWidgetController(
         val menu = BottomSheetMenu(context)
             .title(context.getString(R.string.widget_options))
         menu.option(context.getString(R.string.swap_widget)) {
-            showWidgetPicker { providerInfo -> bindWidget(providerInfo, replaceId = widgetId) }
+            if (isActive()) showWidgetPicker { providerInfo -> bindWidget(providerInfo, replaceId = widgetId) }
         }
-        menu.option(context.getString(R.string.remove_widget)) { removeWidget(widgetId) }
+        menu.option(context.getString(R.string.remove_widget)) { if (isActive()) removeWidget(widgetId) }
         if (ids.size > 1 && index > 0)
-            menu.option(context.getString(R.string.move_up)) { moveWidget(widgetId, -1) }
+            menu.option(context.getString(R.string.move_up)) { if (isActive()) moveWidget(widgetId, -1) }
         if (ids.size > 1 && index < ids.size - 1)
-            menu.option(context.getString(R.string.move_down)) { moveWidget(widgetId, 1) }
-        menu.show()
+            menu.option(context.getString(R.string.move_down)) { if (isActive()) moveWidget(widgetId, 1) }
+        menu.show().dismissOnDestroy(fragment.viewLifecycleOwner)
     }
 
     private fun moveWidget(widgetId: Int, offset: Int) {
@@ -967,6 +967,9 @@ class HomeWidgetController(
                     releasePendingWidget(widgetId)
                     return
                 }
+                // The swap keeps the slot's height: the default could push home apps off screen,
+                // and bindWidget skips the fit check for swaps because the height does not change
+                prefs.setWidgetHeight(widgetId, prefs.getWidgetHeight(replaceId))
                 prefs.setWidgetIdList(replaced)
                 prefs.setWidgetProvider(widgetId, providerInfo.provider.flattenToString())
                 prefs.removeWidgetProvider(replaceId)

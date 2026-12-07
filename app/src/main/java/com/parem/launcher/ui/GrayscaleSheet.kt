@@ -22,6 +22,7 @@ import com.parem.launcher.helper.dpToPx
 import com.parem.launcher.helper.getColorFromAttr
 import com.parem.launcher.helper.isEinkDisplay
 import com.parem.launcher.helper.isParemDefault
+import com.parem.launcher.helper.openSettingsScreen
 import com.parem.launcher.helper.showToast
 
 /**
@@ -160,8 +161,7 @@ object GrayscaleSheet {
                 showGrant(fragment, onPair, onChanged, recovery = true)
             }
             .option(context.getString(R.string.grayscale_android_settings)) {
-                try { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-                catch (_: android.content.ActivityNotFoundException) { context.showToast(R.string.grayscale_settings_unavailable) }
+                openSettingsScreen(context, Settings.ACTION_ACCESSIBILITY_SETTINGS, context.getString(R.string.grayscale_settings_unavailable))
             }
             .option(context.getString(R.string.not_now), dimmed = true) {}
             .show().dismissOnDestroy(fragment.viewLifecycleOwner)

@@ -5,7 +5,6 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ActivityNotFoundException
-import android.provider.Settings
 import android.view.MotionEvent
 import android.view.View
 import android.view.accessibility.AccessibilityManager
@@ -43,6 +42,7 @@ import com.parem.launcher.ui.dismissOnDestroy
 import com.parem.launcher.ui.dismissLockSheetOnStop
 import com.parem.launcher.ui.QuietListSheet
 import com.parem.launcher.ui.isAlive
+import com.parem.launcher.ui.openLockAccessibilitySettings
 import com.parem.launcher.ui.requestLockAdmin
 import com.parem.launcher.ui.showLockConsent
 import com.parem.launcher.ui.showLockServiceOff
@@ -436,8 +436,7 @@ class HomeGesturesController(
                 showLockConsent(
                     context,
                     onAccept = {
-                        if (fragment.isAdded)
-                            fragment.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        if (fragment.isAdded) openLockAccessibilitySettings(context)
                     },
                     onDecline = onDecline,
                 ).dismissLockSheetOnStop(fragment.viewLifecycleOwner)
@@ -450,8 +449,7 @@ class HomeGesturesController(
                 showLockServiceOff(
                     context,
                     onAccept = {
-                        if (fragment.isAdded)
-                            fragment.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                        if (fragment.isAdded) openLockAccessibilitySettings(context)
                     },
                     onUseAdmin = {
                         (fragment.activity as? MainActivity)?.let { requestLockAdmin(it) {} }

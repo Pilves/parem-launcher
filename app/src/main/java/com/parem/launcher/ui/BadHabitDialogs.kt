@@ -24,7 +24,7 @@ import com.parem.launcher.helper.WebLaunchTarget
 import com.parem.launcher.helper.dpToPx
 import com.parem.launcher.helper.getColorFromAttr
 import com.parem.launcher.helper.formattedTimeSpent
-import com.parem.launcher.helper.showToast
+import com.parem.launcher.helper.openSettingsScreen
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.CoroutineStart
 import kotlinx.coroutines.NonCancellable
@@ -40,13 +40,12 @@ import kotlinx.coroutines.withContext
  */
 object BadHabitDialogs {
 
-    private fun showLimitWarning(context: Context, warning: String, onOpenAnyway: () -> Unit) {
+    private fun showLimitWarning(context: Context, warning: String, onOpenAnyway: () -> Unit): BottomSheetDialog =
         BottomSheetMenu(context)
             .message(warning)
             .option(context.getString(R.string.go_back)) {}
             .option(context.getString(R.string.open_anyway), dimmed = true) { onOpenAnyway() }
             .show()
-    }
 
     private fun limitWarningText(context: Context, appName: String, usageMinutes: Long, limitMinutes: Int): String {
         val usageText = context.formattedTimeSpent(usageMinutes * 60_000L)
@@ -93,8 +92,7 @@ object BadHabitDialogs {
                     .option(context.getString(R.string.go_back)) {}
                     .option(context.getString(R.string.usage_access_open_settings)) {
                         if (!isActive()) return@option
-                        try { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }
-                        catch (_: android.content.ActivityNotFoundException) { context.showToast(R.string.limit_settings_unavailable) }
+                        openUsageAccessSettings(context)
                     }
                     .option(context.getString(R.string.open_anyway), dimmed = true, dismissOnClick = false) {
                         continued = true
@@ -143,7 +141,7 @@ object BadHabitDialogs {
                 LaunchGate.Decision.BLOCK -> FocusModeManager.showBlocked(context)
                 LaunchGate.Decision.OPEN -> open()
                 LaunchGate.Decision.LIMIT_WARNING ->
-                    showLimitWarning(context, warning.orEmpty(), openOverLimit)
+                    showLimitWarning(context, warning.orEmpty(), openOverLimit).dismissWithScope(scope)
                 LaunchGate.Decision.PAUSE -> showPause(
                     context,
                     question = context.getString(R.string.mindful_pause_question, label),
@@ -152,7 +150,7 @@ object BadHabitDialogs {
                     ready = context.getString(R.string.mindful_pause_open, label),
                     onProceed = openOverLimit,
                     onCancel = onCancel,
-                )
+                ).dismissWithScope(scope)
             }
         }
     }
@@ -332,11 +330,15 @@ object BadHabitDialogs {
             .title(context.getString(R.string.usage_access))
             .message(context.getString(if (granted) R.string.usage_access_granted_body else R.string.usage_access_limits_body))
             .option(context.getString(R.string.usage_access_open_settings), primaryAction = true) {
-                context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))
+                openUsageAccessSettings(context)
             }
             .option(context.getString(R.string.not_now), dimmed = true) {}
             .show()
     }
+
+    fun openUsageAccessSettings(context: Context) = openSettingsScreen(
+        context, Settings.ACTION_USAGE_ACCESS_SETTINGS, context.getString(R.string.limit_settings_unavailable),
+    )
 
     /** False means the sheet asking for usage access is showing instead; a limit saved without it never fires. */
     fun ensureUsageAccess(context: Context): Boolean {

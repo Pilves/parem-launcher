@@ -407,7 +407,9 @@ class HomeSlotsController(
     private fun addSlotActions(menu: BottomSheetMenu, slot: Int, snapshot: SlotSnapshot) {
         val occupied = snapshot.folder != null || snapshot.name.isNotEmpty() || snapshot.url.isNotEmpty() || snapshot.packageName.isNotEmpty()
         menu.option(context.getString(if (occupied) R.string.change_app else R.string.select_app)) {
-            if (isActive() && !prefs.homeLayoutLocked) fragment.showAppList(slot, occupied, true)
+            // A folder shows its own name, so a slot name written over it would never be seen
+            val renamable = snapshot.folder == null && (snapshot.url.isNotEmpty() || snapshot.packageName.isNotEmpty())
+            if (isActive() && !prefs.homeLayoutLocked) fragment.showAppList(slot, renamable, true)
         }
         menu.option(context.getString(R.string.add_website)) {
             if (isActive() && !prefs.homeLayoutLocked) WebsiteDialog(context) { url, label ->
