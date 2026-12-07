@@ -1169,6 +1169,10 @@ class AppDrawerFragment : BaseFragment() {
         resultAnnouncement = null
         searchTextView = null
         shownAppList = null
+        // The adapter and layout manager fields outlive the view while this
+        // fragment sits on the back stack; detached, they no longer hold it
+        binding.recyclerView.adapter = null
+        binding.recyclerView.layoutManager = null
         super.onDestroyView()
         _binding = null
     }
