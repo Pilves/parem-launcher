@@ -1,10 +1,37 @@
 // Grants Parem WRITE_SECURE_SETTINGS over WebUSB. Fixed package allowlist:
 // nothing from the URL ever reaches the shell command, so this page cannot
 // be pointed at any other app.
-import { Adb, AdbDaemonTransport, AdbDaemonWebUsbDeviceManager, AdbWebCredentialStore } from "./vendor/tango.bundle.js";
+import { Adb, AdbDaemonTransport, AdbDaemonWebUsbDeviceManager } from "./vendor/tango.bundle.js";
 
 const ALLOWED = ["com.parem.launcher", "com.parem.launcher.debug"];
 const PERMISSION = "android.permission.WRITE_SECURE_SETTINGS";
+
+// pilves.github.io is shared by every Pages site on the account, so anything
+// stored here is readable by them. The adb key therefore lives only in memory
+// and dies with the tab. It stays extractable because Tango signs the AUTH
+// token in JS from the PKCS#8 bytes.
+const credentialStore = {
+  key: undefined,
+  async generateKey() {
+    const { privateKey } = await crypto.subtle.generateKey(
+      { name: "RSASSA-PKCS1-v1_5", modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: "SHA-1" },
+      true,
+      ["sign", "verify"],
+    );
+    this.key = { buffer: new Uint8Array(await crypto.subtle.exportKey("pkcs8", privateKey)), name: `Parem grant page@${location.hostname}` };
+    return this.key;
+  },
+  async *iterateKeys() {
+    if (this.key) yield this.key;
+  },
+};
+
+// Earlier versions of this page kept the key in IndexedDB "Tango"; remove it.
+try {
+  indexedDB.deleteDatabase("Tango");
+} catch {
+  // IndexedDB unavailable or blocked: nothing stored here to remove.
+}
 
 const button = document.getElementById("grant");
 const status = document.getElementById("status");
@@ -28,9 +55,10 @@ if (!pkg) {
 button.addEventListener("click", async () => {
   button.disabled = true;
   let adb;
+  let device;
   try {
     say("Pick your phone in the browser's list…");
-    const device = await manager.requestDevice();
+    device = await manager.requestDevice();
     if (!device) {
       say("No phone picked.");
       return;
@@ -48,7 +76,7 @@ button.addEventListener("click", async () => {
     const transport = await AdbDaemonTransport.authenticate({
       serial: device.serial,
       connection,
-      credentialStore: new AdbWebCredentialStore("Parem grant page"),
+      credentialStore,
     });
     adb = new Adb(transport);
     const shell = adb.subprocess.noneProtocol;
@@ -70,6 +98,9 @@ button.addEventListener("click", async () => {
     say(`Something went wrong: ${e && e.message ? e.message : e}. Unplug the phone, plug it back in, and try again.`);
   } finally {
     if (adb) await adb.close().catch(() => {});
+    // USB permission is per origin too; don't leave the phone reachable by
+    // other sites on pilves.github.io.
+    if (device && typeof device.raw.forget === "function") await device.raw.forget().catch(() => {});
     button.disabled = !pkg || !manager;
   }
 });
