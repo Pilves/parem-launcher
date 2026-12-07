@@ -112,6 +112,18 @@ object GrayscaleController {
             KEY_LIMIT_OVERRIDE, KEY_APP_FG).any { p.getBoolean(it, false) } || hasMarkedApps(context)
     }
 
+    /**
+     * The grant has just arrived, through the sheet or the pairing receiver. A
+     * fresh setup from a Grayscale row turns "Now" on, since that was the intent;
+     * a repair, or a grant for an app mark ([turnOnIfFresh] false), only
+     * reconciles. Returns whether it turned "Now" on.
+     */
+    fun finishGrant(context: Context, turnOnIfFresh: Boolean): Boolean {
+        val fresh = turnOnIfFresh && !hasExistingGrayscaleState(context) && !restorationPending(context)
+        if (fresh) setManual(context, true) else reconcile(context)
+        return fresh
+    }
+
     /** Only the policy can establish that restoration is currently pending. */
     fun restorationPendingWithoutAccess(context: Context): Boolean =
         !isGranted(context) && restorationPending(context)

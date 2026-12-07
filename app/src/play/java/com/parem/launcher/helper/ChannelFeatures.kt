@@ -8,7 +8,7 @@ object ChannelFeatures {
 
     fun pairingPrompt(context: Context): Pair<String, String>? = null
 
-    fun startPairing(context: Context, askPermission: (String) -> Unit) = Unit
+    fun startPairing(context: Context, turnOnNow: Boolean = true, askPermission: (String) -> Unit) = Unit
 
     fun onNotificationPermission(activity: Activity, granted: Boolean) = Unit
 

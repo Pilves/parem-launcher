@@ -23,7 +23,9 @@ import com.parem.launcher.helper.adb.WirelessAdb
  * The in-app grant (Android 11+): Wireless debugging's pairing dialog closes
  * when Settings loses focus, so the code is typed into a notification reply
  * instead, and [Receiver] pairs with the phone's own adbd and runs `pm grant`.
- * Finishing the grant turns grayscale on: tapping "Grayscale" was the intent.
+ * Finishing the grant takes the grant sheet's own fresh-or-repair decision
+ * ([GrayscaleController.finishGrant]); the reply intent carries which flow
+ * started the pairing, since an app mark never asked for full-time grey.
  */
 object GrayscalePairing {
 
@@ -31,6 +33,7 @@ object GrayscalePairing {
     private const val CHANNEL_ID = "grayscale_pairing"
     private const val NOTIFICATION_ID = 0x9a1
     private const val KEY_CODE = "pairing_code"
+    private const val EXTRA_TURN_ON_NOW = "turn_on_now"
 
     fun isSupported() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.R
 
@@ -40,8 +43,8 @@ object GrayscalePairing {
 
     /** Posts the code-entry notification and opens Developer options (or About phone if they are off). */
     @RequiresApi(Build.VERSION_CODES.R)
-    fun start(context: Context) {
-        post(context, context.getString(R.string.grayscale_pair_notif_text), withReply = true)
+    fun start(context: Context, turnOnNow: Boolean) {
+        post(context, context.getString(R.string.grayscale_pair_notif_text), withReply = true, turnOnNow = turnOnNow)
         val devOn = Settings.Global.getInt(context.contentResolver, Settings.Global.DEVELOPMENT_SETTINGS_ENABLED, 0) == 1
         val intent = if (devOn) {
             // Settings scrolls to and highlights this preference key
@@ -56,7 +59,7 @@ object GrayscalePairing {
         }
     }
 
-    private fun post(context: Context, text: String, withReply: Boolean, timeoutMs: Long = 0) {
+    private fun post(context: Context, text: String, withReply: Boolean, timeoutMs: Long = 0, turnOnNow: Boolean = false) {
         if (!canNotify(context)) return
         val nm = context.getSystemService(NotificationManager::class.java)
         if (nm.getNotificationChannel(CHANNEL_ID) == null) {
@@ -79,7 +82,7 @@ object GrayscalePairing {
                 .build()
             // Mutable: the system writes the typed code into this intent
             val pending = PendingIntent.getBroadcast(
-                context, 0, Intent(context, Receiver::class.java),
+                context, 0, Intent(context, Receiver::class.java).putExtra(EXTRA_TURN_ON_NOW, turnOnNow),
                 PendingIntent.FLAG_UPDATE_CURRENT or
                     if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) PendingIntent.FLAG_MUTABLE else 0
             )
@@ -111,8 +114,10 @@ object GrayscalePairing {
             val code = RemoteInput.getResultsFromIntent(intent)?.getCharSequence(KEY_CODE)
                 ?.filter { it.isDigit() }?.toString().orEmpty()
             val app = context.applicationContext
+            // Missing on a notification an older version posted: then only reconcile
+            val turnOnNow = intent.getBooleanExtra(EXTRA_TURN_ON_NOW, false)
             if (code.length != 6) {
-                post(app, app.getString(R.string.grayscale_pair_err_code), withReply = true)
+                post(app, app.getString(R.string.grayscale_pair_err_code), withReply = true, turnOnNow = turnOnNow)
                 return
             }
             // Replace the reply spinner straight away
@@ -122,18 +127,18 @@ object GrayscalePairing {
                 try {
                     WirelessAdb.pairAndRun(app, code, "pm grant ${app.packageName} ${Manifest.permission.WRITE_SECURE_SETTINGS}")
                     if (GrayscaleController.isGranted(app)) {
-                        GrayscaleController.setManual(app, true)
+                        GrayscaleController.finishGrant(app, turnOnIfFresh = turnOnNow)
                         post(app, app.getString(R.string.grayscale_pair_done), withReply = false, timeoutMs = 15_000)
                     } else {
                         // pm refused (some OEMs need an extra developer toggle)
-                        post(app, app.getString(R.string.grayscale_pair_err_refused), withReply = true)
+                        post(app, app.getString(R.string.grayscale_pair_err_refused), withReply = true, turnOnNow = turnOnNow)
                     }
                 } catch (e: WirelessAdb.AdbException) {
                     Log.w(TAG, "pairing failed", e)
-                    post(app, failureText(app, e.failure), withReply = true)
+                    post(app, failureText(app, e.failure), withReply = true, turnOnNow = turnOnNow)
                 } catch (e: Exception) {
                     Log.w(TAG, "pairing failed", e)
-                    post(app, failureText(app, null), withReply = true)
+                    post(app, failureText(app, null), withReply = true, turnOnNow = turnOnNow)
                 } finally {
                     pending.finish()
                 }
