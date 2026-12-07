@@ -50,11 +50,10 @@ class ExpressionEvaluatorTest {
     }
 
     @Test
-    fun evaluate_thousandsSeparator_perNumber() {
-        // The same rule as unit and currency conversion, applied to each number
-        assertEquals(1501.0, ExpressionEvaluator.evaluate("1,500+1")!!, 0.0)
-        assertEquals(3001.5, ExpressionEvaluator.evaluate("1,500*2+1,5")!!, 0.0)
-        assertEquals(1.0, ExpressionEvaluator.evaluate("0,125*8")!!, 0.0)
+    fun evaluate_commaIsAlwaysADecimal() {
+        // Unlike an amount with a unit, where "1,500" is fifteen hundred
+        assertEquals(2.5, ExpressionEvaluator.evaluate("1,500+1")!!, 0.0)
+        assertEquals(9.5, ExpressionEvaluator.evaluate("2,375*4")!!, 0.0)
     }
 
     @Test

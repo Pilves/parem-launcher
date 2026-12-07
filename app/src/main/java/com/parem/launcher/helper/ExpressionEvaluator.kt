@@ -5,16 +5,14 @@ import kotlin.math.pow
 
 /**
  * Tiny arithmetic evaluator behind the app drawer omnibox calculator.
- * Supports + - * / % ^, parentheses and unary minus. Each number reads its
- * comma by [TypedNumber]'s rule ("1,5" decimal, "1,000" thousands), like unit
- * and currency conversion. Recursive descent; returns null on any parse error
+ * Supports + - * / % ^, parentheses, unary minus, and both '.' and ',' as
+ * decimal separators: in a sum "2,375" is a decimal, unlike an amount with a
+ * unit ([TypedNumber]). Recursive descent; returns null on any parse error
  * instead of throwing.
  */
 object ExpressionEvaluator {
 
     private val allowedChars = Regex("^[0-9+\\-*/%^().,\\s]+$")
-
-    private val numberRun = Regex("[0-9.,]+")
 
     // An operator that isn't just a leading sign: "-5" is not an expression, and
     // "+37255551234" is a phone number to dial, not a sum
@@ -29,7 +27,7 @@ object ExpressionEvaluator {
     }
 
     fun evaluate(input: String): Double? = try {
-        val parser = Parser(numberRun.replace(input.trim()) { TypedNumber.normalize(it.value) })
+        val parser = Parser(input.trim().replace(',', '.'))
         val v = parser.parseExpression()
         if (parser.atEnd() && v.isFinite()) v else null
     } catch (_: Exception) {

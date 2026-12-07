@@ -19,6 +19,7 @@ import com.parem.launcher.databinding.FragmentSettingsBinding
 import com.parem.launcher.helper.AppLimitManager
 import com.parem.launcher.helper.CrashReporter
 import com.parem.launcher.helper.FocusModeManager
+import com.parem.launcher.helper.IconPackManager
 import com.parem.launcher.helper.SettingsImport
 import com.parem.launcher.helper.notifications.QuietNotificationListener
 import com.parem.launcher.helper.notifications.QuietNotificationsManager
@@ -189,6 +190,7 @@ class AppInfoSettingsCard(
                 // recreate() keeps the process, so static caches over
                 // imported keys must be dropped by hand
                 AppLimitManager.clearCache()
+                IconPackManager.clearCache()
                 if (!fragment.isAdded) return@launch
                 ctx.showToast(ctx.getString(R.string.settings_imported))
                 activity.recreate()
