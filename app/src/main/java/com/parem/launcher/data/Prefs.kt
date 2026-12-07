@@ -292,6 +292,8 @@ class Prefs(context: Context) {
     }
 
     fun setCachedUsageStats(stats: Map<String, Long>) {
+        // Each drawer open delivers the stats twice, mostly unchanged; skip rewriting the prefs file
+        if (stats == getCachedUsageStats()) return
         usageStatsCache = stats
         prefs.edit {
             putString(CACHED_USAGE_STATS, stats.entries.joinToString(",") { "${it.key}=${it.value}" })
