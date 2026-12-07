@@ -14,10 +14,9 @@ import com.parem.launcher.helper.showToast
  * in memory, so Send and Copy still have it.
  */
 fun showCrashReport(context: Context, report: String) {
-    val preview = report.lineSequence().take(8).joinToString("\n")
     BottomSheetMenu(context)
         .title(context.getString(R.string.crash_report_title))
-        .message(context.getString(R.string.crash_report_body) + "\n\n" + preview)
+        .message(context.getString(R.string.crash_report_body))
         .option(context.getString(R.string.crash_report_send)) {
             val send = Intent(Intent.ACTION_SEND)
                 .setType("text/plain")
@@ -30,6 +29,10 @@ fun showCrashReport(context: Context, report: String) {
             context.showToast(R.string.copied)
         }
         .option(context.getString(R.string.crash_report_discard), dimmed = true) {}
+        // The whole report, as Send and Copy share it. Below the options, so a long
+        // one scrolls with the sheet instead of pushing them out of reach
+        .gap()
+        .message(report)
         .onDismiss { CrashReporter.clear(context) }
         .show()
 }
