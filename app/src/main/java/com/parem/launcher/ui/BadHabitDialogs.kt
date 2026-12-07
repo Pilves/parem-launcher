@@ -40,13 +40,12 @@ import kotlinx.coroutines.withContext
  */
 object BadHabitDialogs {
 
-    private fun showLimitWarning(context: Context, warning: String, onOpenAnyway: () -> Unit) {
+    private fun showLimitWarning(context: Context, warning: String, onOpenAnyway: () -> Unit): BottomSheetDialog =
         BottomSheetMenu(context)
             .message(warning)
             .option(context.getString(R.string.go_back)) {}
             .option(context.getString(R.string.open_anyway), dimmed = true) { onOpenAnyway() }
             .show()
-    }
 
     private fun limitWarningText(context: Context, appName: String, usageMinutes: Long, limitMinutes: Int): String {
         val usageText = context.formattedTimeSpent(usageMinutes * 60_000L)
@@ -142,7 +141,7 @@ object BadHabitDialogs {
                 LaunchGate.Decision.BLOCK -> FocusModeManager.showBlocked(context)
                 LaunchGate.Decision.OPEN -> open()
                 LaunchGate.Decision.LIMIT_WARNING ->
-                    showLimitWarning(context, warning.orEmpty(), openOverLimit)
+                    showLimitWarning(context, warning.orEmpty(), openOverLimit).dismissWithScope(scope)
                 LaunchGate.Decision.PAUSE -> showPause(
                     context,
                     question = context.getString(R.string.mindful_pause_question, label),
@@ -151,7 +150,7 @@ object BadHabitDialogs {
                     ready = context.getString(R.string.mindful_pause_open, label),
                     onProceed = openOverLimit,
                     onCancel = onCancel,
-                )
+                ).dismissWithScope(scope)
             }
         }
     }
