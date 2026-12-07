@@ -50,6 +50,14 @@ class ExpressionEvaluatorTest {
     }
 
     @Test
+    fun evaluate_thousandsSeparator_perNumber() {
+        // The same rule as unit and currency conversion, applied to each number
+        assertEquals(1501.0, ExpressionEvaluator.evaluate("1,500+1")!!, 0.0)
+        assertEquals(3001.5, ExpressionEvaluator.evaluate("1,500*2+1,5")!!, 0.0)
+        assertEquals(1.0, ExpressionEvaluator.evaluate("0,125*8")!!, 0.0)
+    }
+
+    @Test
     fun evaluate_modulo() {
         val result = ExpressionEvaluator.evaluate("10%3")
         assertEquals(1.0, result!!, 0.0)
