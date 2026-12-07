@@ -281,7 +281,10 @@ object GrayscaleController {
 
     fun setAppForeground(context: Context, on: Boolean) {
         val p = context.paremPrefs()
-        if (p.getBoolean(KEY_APP_FG, false) != on) p.edit(commit = true) { putBoolean(KEY_APP_FG, on) }
+        // apply, not commit: this runs on the launch tap. reconcile reads the
+        // in-memory value, a value lost in a crash is reset by the next home
+        // resume, and APPLIED, which guards the screen write, is still committed first
+        if (p.getBoolean(KEY_APP_FG, false) != on) p.edit { putBoolean(KEY_APP_FG, on) }
         reconcile(context)
     }
 
