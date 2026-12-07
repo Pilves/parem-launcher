@@ -17,6 +17,9 @@ import com.parem.launcher.data.Constants
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.ByteArrayOutputStream
+import java.io.IOException
+import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
 import java.text.SimpleDateFormat
@@ -48,11 +51,48 @@ fun setPlainWallpaper(context: Context, color: Int) {
 internal fun wallpaperSampleSize(srcWidth: Int, srcHeight: Int, width: Int, height: Int): Int {
     if (width <= 0 || height <= 0) return 1
     var sample = 1
-    while (srcWidth >= sample * 2 * width && srcHeight >= sample * 2 * height) sample *= 2
+    // Long, so a header claiming billions of pixels cannot overflow this into an endless loop
+    while (srcWidth >= sample * 2L * width && srcHeight >= sample * 2L * height) sample *= 2
     return sample
 }
 
-/** Sampled down as far as [wallpaperSampleSize] allows for a [width]x[height] screen. */
+// The worker decodes in the launcher's own process, so a hostile or broken image must not take Home down
+internal const val MAX_WALLPAPER_BYTES = 16 * 1024 * 1024
+internal const val MAX_WALLPAPER_LIST_BYTES = 1024 * 1024
+// 64 MB as ARGB_8888; daily wallpapers decode at about 6 million pixels
+internal const val MAX_WALLPAPER_DECODE_PIXELS = 4096L * 4096L
+
+/**
+ * [wallpaperSampleSize], sampled further only when that decode would exceed
+ * [MAX_WALLPAPER_DECODE_PIXELS] or four screens, whichever is more: an extreme aspect ratio
+ * keeps one axis large while the other stops the sampling. A decode under twice the screen on
+ * both axes is never over four screens, so only an image more than twice the screen in one
+ * direction can come out softer.
+ */
+internal fun wallpaperDecodeSampleSize(srcWidth: Int, srcHeight: Int, width: Int, height: Int): Int {
+    val maxPixels = maxOf(MAX_WALLPAPER_DECODE_PIXELS, 4L * width * height)
+    var sample = wallpaperSampleSize(srcWidth, srcHeight, width, height)
+    // Rounded up, as the JPEG decoder may round a sampled edge up
+    fun decodedPixels(s: Int) = ((srcWidth.toLong() + s - 1) / s) * ((srcHeight.toLong() + s - 1) / s)
+    while (decodedPixels(sample) > maxPixels) sample *= 2
+    return sample
+}
+
+/** The whole stream, or null as soon as it runs past [limit] bytes. */
+internal fun InputStream.readAtMost(limit: Int): ByteArray? {
+    val out = ByteArrayOutputStream()
+    val chunk = ByteArray(8192)
+    var total = 0L
+    while (true) {
+        val n = read(chunk)
+        if (n < 0) return out.toByteArray()
+        total += n
+        if (total > limit) return null
+        out.write(chunk, 0, n)
+    }
+}
+
+/** Sampled down as far as [wallpaperDecodeSampleSize] allows for a [width]x[height] screen. */
 suspend fun getBitmapFromURL(src: String?, width: Int, height: Int): Bitmap? {
     return withContext(Dispatchers.IO) {
         var bitmap: Bitmap? = null
@@ -64,15 +104,26 @@ suspend fun getBitmapFromURL(src: String?, width: Int, height: Int): Bitmap? {
             connection.readTimeout = 15_000
             connection.doInput = true
             connection.connect()
+            if (connection.responseCode != HttpURLConnection.HTTP_OK) {
+                Log.w("Utils", "Wallpaper download returned HTTP ${connection.responseCode}")
+                return@withContext null
+            }
             // In memory: the size pass and the decode both read the image from the start
-            val bytes = connection.inputStream.use { it.readBytes() }
+            val bytes = connection.inputStream.use { it.readAtMost(MAX_WALLPAPER_BYTES) }
+            if (bytes == null) {
+                Log.w("Utils", "Wallpaper download is larger than $MAX_WALLPAPER_BYTES bytes")
+                return@withContext null
+            }
             val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
             BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-            options.inSampleSize = wallpaperSampleSize(options.outWidth, options.outHeight, width, height)
+            options.inSampleSize = wallpaperDecodeSampleSize(options.outWidth, options.outHeight, width, height)
             options.inJustDecodeBounds = false
             bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         } catch (e: Exception) {
             Log.e("Utils", "Failed to decode bitmap from URL", e)
+        } catch (e: OutOfMemoryError) {
+            // Fails this update, which the worker retries, instead of the whole launcher
+            Log.e("Utils", "Out of memory decoding wallpaper", e)
         } finally {
             connection?.disconnect()
         }
@@ -175,8 +226,12 @@ suspend fun getTodaysWallpaper(wallType: String, firstOpenTime: Long): String {
             connection.readTimeout = 15_000
             connection.doInput = true
             connection.connect()
+            if (connection.responseCode != HttpURLConnection.HTTP_OK)
+                throw IOException("Wallpaper list returned HTTP ${connection.responseCode}")
 
-            val result = connection.inputStream.bufferedReader().use { it.readText() }
+            val bytes = connection.inputStream.use { it.readAtMost(MAX_WALLPAPER_LIST_BYTES) }
+                ?: throw IOException("Wallpaper list is larger than $MAX_WALLPAPER_LIST_BYTES bytes")
+            val result = String(bytes, Charsets.UTF_8)
 
             val json = JSONObject(result)
             val wallpapers = json.getString(key)
