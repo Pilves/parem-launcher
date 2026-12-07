@@ -158,6 +158,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 prefs.appPackageSwipeLeft = appModel.appPackage
                 prefs.appUserSwipeLeft = appModel.user.toString()
                 prefs.appActivityClassNameSwipeLeft = appModel.activityClassName
+                // The settings card leaves the action alone until an app is picked
+                prefs.swipeLeftAction = Constants.GestureAction.OPEN_APP
+                prefs.swipeLeftEnabled = true
                 updateSwipeApps.postValue(Unit)
             }
 
@@ -166,6 +169,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 prefs.appPackageSwipeRight = appModel.appPackage
                 prefs.appUserSwipeRight = appModel.user.toString()
                 prefs.appActivityClassNameSwipeRight = appModel.activityClassName
+                // The settings card leaves the action alone until an app is picked
+                prefs.swipeRightAction = Constants.GestureAction.OPEN_APP
+                prefs.swipeRightEnabled = true
                 updateSwipeApps.postValue(Unit)
             }
 
@@ -188,6 +194,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     appModel.activityClassName ?: "",
                     appModel.user.toString()
                 )
+                com.parem.launcher.helper.DoubleTapActionManager.setAction(appContext, Constants.GestureAction.OPEN_APP)
             }
 
             Constants.FLAG_SET_GESTURE_LETTER_APP -> {

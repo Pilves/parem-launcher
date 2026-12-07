@@ -211,6 +211,14 @@ class DrawerAssignmentPickerTest {
                     else -> requireNotNull(com.parem.launcher.helper.GestureLetterManager.getMapping(context, 'A')).let { it.first to it.third }
                 }
                 assertEquals("wrong selected package/profile for flag $flag", fixture.appPackage to fixture.user.toString(), selected)
+                // Settings stores Open app only when the pick lands, so the pick must store it
+                val action = when (flag) {
+                    Constants.FLAG_SET_SWIPE_LEFT_APP -> prefs.swipeLeftAction
+                    Constants.FLAG_SET_SWIPE_RIGHT_APP -> prefs.swipeRightAction
+                    Constants.FLAG_SET_DOUBLE_TAP_APP -> com.parem.launcher.helper.DoubleTapActionManager.getAction(context)
+                    else -> null
+                }
+                if (action != null) assertEquals("action not stored for flag $flag", Constants.GestureAction.OPEN_APP, action)
             }
         }
     }
