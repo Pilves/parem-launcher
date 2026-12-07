@@ -332,7 +332,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return started
     }
 
+    // What the last getAppList asked appList to hold; a picker repeats it when it reloads
+    var appListIncludesHidden = false
+        private set
+
     fun getAppList(includeHiddenApps: Boolean = false) {
+        appListIncludesHidden = includeHiddenApps
         viewModelScope.launch(Dispatchers.IO) {
             // Always includes private apps: appList is shared by every non-hidden
             // drawer flag, so AppDrawerAdapter.setAppList gates them per flag.

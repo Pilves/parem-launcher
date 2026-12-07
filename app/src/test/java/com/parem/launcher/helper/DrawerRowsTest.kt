@@ -127,6 +127,21 @@ class DrawerRowsTest {
     }
 
     @Test
+    fun withoutHidden_dropsHiddenRegularAppsOnly() {
+        val hiddenSet = setOf("b", "a")
+        assertEquals(
+            listOf(privateA, regularC),
+            DrawerRows.withoutHidden(listOf(regularB, privateA, regularC), hiddenSet, { it.isPrivate }) { it.name }
+        )
+    }
+
+    @Test
+    fun withoutHidden_keepsEverythingWhenNothingIsHidden() {
+        val apps = listOf(regularB, privateA, regularC)
+        assertEquals(apps, DrawerRows.withoutHidden(apps, emptySet(), { it.isPrivate }) { it.name })
+    }
+
+    @Test
     fun gate_pickersNeverSeePrivate() {
         assertEquals(
             listOf(regularB, regularC),

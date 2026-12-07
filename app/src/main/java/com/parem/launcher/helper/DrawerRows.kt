@@ -27,6 +27,16 @@ object DrawerRows {
         if (isLaunchDrawer) apps else apps.filterNot(isPrivate)
 
     /**
+     * Hidden apps never reach the launch drawer. Pickers load them into the
+     * same shared list, which a launch drawer receives as a replay before its
+     * own reload lands, or alone when it opens without one (Settings'
+     * alignment long-press). Private apps ignore the hidden set, as in
+     * AppListRebuilder.
+     */
+    fun <T> withoutHidden(apps: List<T>, hiddenApps: Set<String>, isPrivate: (T) -> Boolean, hiddenKey: (T) -> String): List<T> =
+        if (hiddenApps.isEmpty()) apps else apps.filterNot { !isPrivate(it) && hiddenKey(it) in hiddenApps }
+
+    /**
      * Regular rows, then [header] (if any), then private rows, then shortcut
      * rows (M4-WP14, private parents included), then [padding] (if any). The
      * splits are stable partitions, so a usage sort applied before them is

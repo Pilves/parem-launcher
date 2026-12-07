@@ -93,6 +93,12 @@ class AppDrawerFragment : BaseFragment() {
     // so a seeded query is re-applied when the fresh list lands. Cleared on
     // hide/rename/uninstall: their reload could narrow to one match and auto-launch it.
     private var reapplyQueryOnReload = false
+    // Opening replays the last list and then reloads it, usually unchanged;
+    // the equal second delivery would only redo the whole list pass
+    private var shownAppList: List<AppModel>? = null
+    // The opener loaded the shared list with or without hidden apps; a reload
+    // after this picker's menu keeps that, or hiding one would drop them all
+    private var includeHiddenApps = false
     private var scrollListener: RecyclerView.OnScrollListener? = null
     private var searchTextView: TextView? = null
     private var resultAnnouncement: Runnable? = null
@@ -163,6 +169,7 @@ class AppDrawerFragment : BaseFragment() {
             if (savedInstanceState == null)
                 typedQuery = it.getString(Constants.Key.QUERY).orEmpty()
         }
+        includeHiddenApps = flag != Constants.FLAG_LAUNCH_APP && viewModel.appListIncludesHidden
         if (flag == Constants.FLAG_LAUNCH_APP && drawerOpenIndex == null) {
             drawerOpenIndex = savedInstanceState?.takeIf { it.containsKey("drawer_open_index") }?.getInt("drawer_open_index") ?: prefs.searchHintOpens.also {
                 if (it < SearchHints.MAX_OPENS) prefs.searchHintOpens = it + 1
@@ -681,7 +688,9 @@ class AppDrawerFragment : BaseFragment() {
     private fun reloadAfterMenuChange() {
         if (!isAdded || _binding == null) return
         reapplyQueryOnReload = false
-        viewModel.getAppList()
+        // Menu changes (limit, pause, grayscale) can leave the list equal and still need it re-shown
+        shownAppList = null
+        viewModel.getAppList(includeHiddenApps)
         if (flag == Constants.FLAG_LAUNCH_APP) loadHiddenLabels()
         viewModel.getHiddenApps()
     }
@@ -866,7 +875,7 @@ class AppDrawerFragment : BaseFragment() {
             if (viewModel.hiddenApps.value == null) viewModel.getHiddenApps()
             viewModel.hiddenApps.observe(viewLifecycleOwner) {
                 it?.let {
-                    adapter.setAppList(it.toMutableList())
+                    adapter.setAppList(it.toMutableList(), prefs.hiddenApps)
                     if (binding.search.query.isNotBlank()) adapter.filter.filter(binding.search.query)
                 }
             }
@@ -875,9 +884,11 @@ class AppDrawerFragment : BaseFragment() {
                 loadHiddenLabels()
             }
             viewModel.appList.observe(viewLifecycleOwner) {
+                if (it == shownAppList) return@observe
+                shownAppList = it
                 it?.let { appModels ->
                     showCurrentPickerSelection(appModels)
-                    adapter.setAppList(appModels.toMutableList())
+                    adapter.setAppList(appModels.toMutableList(), prefs.hiddenApps)
                     refreshRecent()
                     if (typedQuery.isNotEmpty()) {
                         // Keys typed after the drawer took focus follow the first one
@@ -894,6 +905,8 @@ class AppDrawerFragment : BaseFragment() {
         }
         if (requireContext().appUsagePermissionGranted()) {
             viewModel.perAppScreenTime.observe(viewLifecycleOwner) { stats ->
+                // Replayed on open and then reloaded, mostly unchanged: nothing to re-sort
+                if (stats == adapter.usageStats) return@observe
                 adapter.usageStats = stats
                 prefs.setCachedUsageStats(stats)
                 adapter.filter.filter(binding.search.query)
@@ -1155,6 +1168,11 @@ class AppDrawerFragment : BaseFragment() {
         resultAnnouncement?.let { searchTextView?.removeCallbacks(it) }
         resultAnnouncement = null
         searchTextView = null
+        shownAppList = null
+        // The adapter and layout manager fields outlive the view while this
+        // fragment sits on the back stack; detached, they no longer hold it
+        binding.recyclerView.adapter = null
+        binding.recyclerView.layoutManager = null
         super.onDestroyView()
         _binding = null
     }
