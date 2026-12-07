@@ -7,7 +7,7 @@ import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.os.Build
-import android.os.Looper
+import android.os.Handler
 import android.os.PowerManager
 import android.os.Process
 import android.os.SystemClock
@@ -32,14 +32,18 @@ class GrayscaleAppWatchTest {
     private val context = instrumentation.targetContext
     private val device = UiDevice.getInstance(instrumentation)
 
-    // Sample between dispatches on the main looper. The positive interactive check
+    // Sample between dispatches on the watch's own looper. The positive interactive check
     // also proves that the platform's queue dump identifies this production callback.
     private fun queuedWatchTicks(): Int {
         var count = 0
         val callback = "callback=" + GrayscaleController::class.java.name + "$"
-        instrumentation.runOnMainSync {
-            Looper.getMainLooper().dump({ line -> if (line.contains(callback)) count++ }, "")
+        val looper = GrayscaleController.watchLooper
+        val sampled = CountDownLatch(1)
+        Handler(looper).post {
+            looper.dump({ line -> if (line.contains(callback)) count++ }, "")
+            sampled.countDown()
         }
+        assertTrue("watch thread did not answer", sampled.await(5, TimeUnit.SECONDS))
         return count
     }
 
