@@ -4,7 +4,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.content.res.Resources
+import android.graphics.Bitmap
+import android.graphics.drawable.BitmapDrawable
 import android.graphics.drawable.Drawable
+import android.util.LruCache
+import androidx.core.graphics.drawable.toBitmap
 import org.xmlpull.v1.XmlPullParser
 
 /**
@@ -24,7 +28,9 @@ object IconPackManager {
 
     /**
      * Cache: icon-pack package name  ->  (componentName -> drawableName).
-     * Cleared when the process dies; that is acceptable for a launcher.
+     * These pack caches hold the selected pack only: settings clears them on
+     * a pack switch or icons off, and a package change only when it is the
+     * pack's own.
      */
     private val cache = java.util.concurrent.ConcurrentHashMap<String, Map<String, String>>()
 
@@ -45,11 +51,17 @@ object IconPackManager {
     private val packResourcesCache = java.util.concurrent.ConcurrentHashMap<String, Resources>()
 
     /**
-     * Decoded-icon cache, keyed like resIdCache. Stores ConstantState, never
-     * a Drawable: bounds/callbacks are per-instance, so sharing one instance
-     * across views would corrupt rendering — each hit gets newDrawable().
+     * Decoded-icon cache, keyed like resIdCache, pre-rendered at the 20 dp the
+     * icons are drawn at and bounded by bytes. Stores the Bitmap, never a
+     * Drawable: bounds/callbacks are per-instance, so sharing one instance
+     * across views would corrupt rendering — each hit gets its own
+     * BitmapDrawable over the shared, never-mutated bitmap.
      */
-    private val iconStateCache = java.util.concurrent.ConcurrentHashMap<String, Drawable.ConstantState>()
+    private val iconBitmapCache = object : LruCache<String, Bitmap>(
+        IconCachePolicy.budgetBytes(Runtime.getRuntime().maxMemory())
+    ) {
+        override fun sizeOf(key: String, value: Bitmap): Int = value.allocationByteCount
+    }
 
     /**
      * Returns a list of installed icon packs as (packageName, appLabel) pairs.
@@ -86,7 +98,10 @@ object IconPackManager {
             }
 
             val cacheKey = "$iconPackPackage|$appPackage|${activityClassName.orEmpty()}"
-            iconStateCache[cacheKey]?.let { return it.newDrawable(packResources) }
+            val sizePx = IconCachePolicy.ICON_SIZE_DP.dpToPx()
+            // A display-size change alters the pixel size: render again.
+            iconBitmapCache.get(cacheKey)?.takeIf { it.width == sizePx }
+                ?.let { return BitmapDrawable(context.resources, it) }
 
             val resId = resIdCache.getOrPut(cacheKey) {
                 val map = loadIconPack(context, iconPackPackage)
@@ -108,9 +123,9 @@ object IconPackManager {
             if (resId == 0) return null
 
             @Suppress("DEPRECATION")
-            val drawable = packResources.getDrawable(resId, null)
-            drawable?.constantState?.let { iconStateCache[cacheKey] = it }
-            drawable
+            val bitmap = packResources.getDrawable(resId, null)?.toBitmap(sizePx, sizePx) ?: return null
+            iconBitmapCache.put(cacheKey, bitmap)
+            BitmapDrawable(context.resources, bitmap)
         } catch (e: Exception) {
             CrashReporter.reportNonFatal("IconPackManager", e)
             null
@@ -219,11 +234,21 @@ object IconPackManager {
         }
     }
 
+    /**
+     * Pack icons come from the pack alone, so an app update can't change
+     * them: keep the parsed appfilter and Resources unless the pack itself
+     * changed, which spares a main-thread re-parse after routine updates.
+     * A null [changedPackages] means unknown and clears everything.
+     */
+    fun onPackagesChanged(changedPackages: Collection<String>?) {
+        if (IconCachePolicy.affectsPacks(packResourcesCache.keys + cache.keys, changedPackages)) clearCache()
+    }
+
     fun clearCache() {
         cache.clear()
         packageIndex.clear()
         resIdCache.clear()
         packResourcesCache.clear()
-        iconStateCache.clear()
+        iconBitmapCache.evictAll()
     }
 }

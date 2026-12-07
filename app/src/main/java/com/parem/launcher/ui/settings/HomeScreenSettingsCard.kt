@@ -206,6 +206,8 @@ class HomeScreenSettingsCard(
         } else {
             prefs.showIcons = false
             prefs.iconPackPackage = ""
+            // Nothing reads the pack's map, Resources or icons until it is chosen again
+            IconPackManager.clearCache()
         }
         populateShowIcons()
         viewModel.refreshHome.postValue(false)
@@ -222,6 +224,8 @@ class HomeScreenSettingsCard(
     }
 
     private fun applyIconPack(pkg: String) {
+        // The old pack's caches would otherwise stay until the next change to its package
+        if (pkg != prefs.iconPackPackage) IconPackManager.clearCache()
         prefs.showIcons = true
         prefs.iconPackPackage = pkg
         populateShowIcons()
