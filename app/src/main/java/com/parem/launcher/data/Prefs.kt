@@ -570,6 +570,10 @@ class Prefs(context: Context) {
         PERIODIC_SELF_RECREATE_ENABLED
     ) + deviceOnlyKeys
 
+    // What the Focus sheet locks while a session runs: importing them mid-session
+    // would skip the end-early countdown.
+    private val focusSessionKeys = setOf("FOCUS_MODE_WHITELIST", "FOCUS_SCHEDULE", "FOCUS_SCHEDULE_ENABLED")
+
     fun exportToJson(): JSONObject {
         val json = JSONObject()
         json.put("__parem_export_version", 1)
@@ -591,7 +595,7 @@ class Prefs(context: Context) {
         return json
     }
 
-    fun importFromJson(json: JSONObject) {
+    fun importFromJson(json: JSONObject, keepFocusSettings: Boolean = false) {
         if (!json.has("__parem_export_version")) {
             throw IllegalArgumentException("Not a valid Parem Launcher settings file")
         }
@@ -615,8 +619,9 @@ class Prefs(context: Context) {
         // Import is a replacement, but older exports have no text-size key.
         val retainedTextSize = if (TEXT_SIZE_SCALE !in validated)
             prefs.getFloat(TEXT_SIZE_SCALE, TextScale.DEFAULT) else null
+        val keptKeys = if (keepFocusSettings) exportExcludeKeys + focusSessionKeys else exportExcludeKeys
         val excludedValues = mutableMapOf<String, Any?>()
-        for (key in exportExcludeKeys) {
+        for (key in keptKeys) {
             if (prefs.contains(key)) {
                 excludedValues[key] = prefs.all[key]
             }
@@ -635,7 +640,7 @@ class Prefs(context: Context) {
                 }
             }
             for ((key, value) in validated) {
-                if (key in exportExcludeKeys) continue
+                if (key in keptKeys) continue
                 when (value) {
                     is Boolean -> putBoolean(key, value)
                     is String -> putString(key, value)

@@ -18,6 +18,7 @@ import com.parem.launcher.data.Prefs
 import com.parem.launcher.databinding.FragmentSettingsBinding
 import com.parem.launcher.helper.AppLimitManager
 import com.parem.launcher.helper.CrashReporter
+import com.parem.launcher.helper.FocusModeManager
 import com.parem.launcher.helper.SettingsImport
 import com.parem.launcher.helper.onOff
 import com.parem.launcher.helper.openAppInfo
@@ -175,7 +176,8 @@ class AppInfoSettingsCard(
                 withContext(Dispatchers.IO) {
                     val stream = ctx.contentResolver.openInputStream(uri) ?: throw IOException("Cannot open settings")
                     val jsonString = stream.use { SettingsImport.readBounded(it) }
-                    prefs.importFromJson(JSONObject(jsonString))
+                    // Mid-session the file must not loosen Focus: ending it early goes through the countdown
+                    prefs.importFromJson(JSONObject(jsonString), keepFocusSettings = FocusModeManager.isActive(ctx))
                 }
                 // recreate() keeps the process, so static caches over
                 // imported keys must be dropped by hand
