@@ -19,6 +19,10 @@ class ParemBackupAgent : BackupAgent() {
     override fun onRestore(data: BackupDataInput?, appVersionCode: Int, newState: ParcelFileDescriptor?) = Unit
 
     override fun onRestoreFinished() {
-        Prefs(this).clearDeviceOnlyState()
+        val prefs = Prefs(this)
+        prefs.clearDeviceOnlyState()
+        // WorkManager's database is not backed up, and a restore can run in a
+        // restricted process where on-demand WorkManager is unavailable
+        prefs.scheduledJobsStale = true
     }
 }

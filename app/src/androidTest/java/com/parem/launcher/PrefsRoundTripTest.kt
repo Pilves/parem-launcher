@@ -179,6 +179,28 @@ class PrefsRoundTripTest {
 
     @SingleDevice
     @Test
+    fun importDuringFocusKeepsTheSessionsSettings() {
+        sp.edit().remove("FOCUS_SCHEDULE_SKIP_UNTIL").commit()
+        val prefs = Prefs(context)
+        FocusModeManager.setWhitelist(context, setOf("example.allowed"))
+        FocusModeManager.setSchedule(context, listOf(FocusSchedule.Window(FocusSchedule.ALL_DAYS, 0, 0)))
+        FocusModeManager.setScheduleEnabled(context, true)
+        val file = JSONObject().put("__parem_export_version", 1)
+            .put("FOCUS_MODE_WHITELIST", "example.blocked")
+            .put("FOCUS_SCHEDULE", "")
+            .put("FOCUS_SCHEDULE_ENABLED", false)
+        prefs.importFromJson(JSONObject(file.toString()), keepFocusSettings = true)
+        assertTrue(FocusModeManager.isActive(context))
+        assertEquals(setOf("example.allowed"), FocusModeManager.getWhitelist(context))
+        assertTrue(prefs.scheduledJobsStale)
+
+        prefs.importFromJson(JSONObject(file.toString()))
+        assertFalse(FocusModeManager.isScheduleEnabled(context))
+        assertEquals(setOf("example.blocked"), FocusModeManager.getWhitelist(context))
+    }
+
+    @SingleDevice
+    @Test
     fun calmGestureAssignmentsRoundTripAndOldExportsKeepDefaults() {
         val prefs = Prefs(context)
         prefs.swipeLeftAction = Constants.GestureAction.FOCUS_25_MIN

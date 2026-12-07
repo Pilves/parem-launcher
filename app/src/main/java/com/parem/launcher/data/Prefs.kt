@@ -90,6 +90,7 @@ class Prefs(context: Context) {
     private val CALENDAR_APP_PACKAGE = "CALENDAR_APP_PACKAGE"
     private val CALENDAR_APP_USER = "CALENDAR_APP_USER"
     private val CALENDAR_APP_CLASS_NAME = "CALENDAR_APP_CLASS_NAME"
+    private val SCHEDULED_JOBS_STALE = "SCHEDULED_JOBS_STALE"
 
     private val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, 0)
 
@@ -537,6 +538,13 @@ class Prefs(context: Context) {
 
     fun setAppRenameLabel(appPackage: String, renameLabel: String) = prefs.edit { putString("RENAME_$appPackage", renameLabel) }
 
+    // Import and restore write the theme-schedule and daily-wallpaper settings
+    // without their WorkManager jobs; MainActivity reschedules on its next create.
+    // A flag rather than a check on every start keeps WorkManager off cold start.
+    var scheduledJobsStale: Boolean
+        get() = prefs.getBoolean(SCHEDULED_JOBS_STALE, false)
+        set(value) = prefs.edit { putBoolean(SCHEDULED_JOBS_STALE, value) }
+
     // State that describes this device at this moment (which service is bound,
     // whether grayscale is applied right now, a paused schedule). Android
     // backup and device transfer carry the whole prefs file, so a restored
@@ -547,7 +555,8 @@ class Prefs(context: Context) {
         HOME_GUIDANCE_INITIALIZED, HOME_GUIDANCE_NEW_INSTALL, HOME_GUIDANCE_SWIPE, HOME_GUIDANCE_LONG_PRESS, SEARCH_HINT_OPENS,
         "FOCUS_MODE_ENABLED", "FOCUS_MODE_END_TIME", "FOCUS_SCHEDULE_SKIP_UNTIL",
         "GRAYSCALE_MANUAL", "GRAYSCALE_APPLIED", "GRAYSCALE_SUPPRESSED", "GRAYSCALE_LIMIT_OVERRIDE",
-        "GRAYSCALE_LEFT_SINCE_OVERRIDE", "GRAYSCALE_PREV_ENABLED", "GRAYSCALE_PREV_MODE", "GRAYSCALE_APP_FG"
+        "GRAYSCALE_LEFT_SINCE_OVERRIDE", "GRAYSCALE_PREV_ENABLED", "GRAYSCALE_PREV_MODE", "GRAYSCALE_APP_FG",
+        SCHEDULED_JOBS_STALE
     )
 
     fun clearDeviceOnlyState() = prefs.edit { for (key in deviceOnlyKeys) remove(key) }
@@ -562,6 +571,10 @@ class Prefs(context: Context) {
         "ONBOARDING_COMPLETE", ONBOARDING_VERSION_SEEN,
         PERIODIC_SELF_RECREATE_ENABLED
     ) + deviceOnlyKeys
+
+    // What the Focus sheet locks while a session runs: importing them mid-session
+    // would skip the end-early countdown.
+    private val focusSessionKeys = setOf("FOCUS_MODE_WHITELIST", "FOCUS_SCHEDULE", "FOCUS_SCHEDULE_ENABLED")
 
     fun exportToJson(): JSONObject {
         val json = JSONObject()
@@ -584,7 +597,7 @@ class Prefs(context: Context) {
         return json
     }
 
-    fun importFromJson(json: JSONObject) {
+    fun importFromJson(json: JSONObject, keepFocusSettings: Boolean = false) {
         if (!json.has("__parem_export_version")) {
             throw IllegalArgumentException("Not a valid Parem Launcher settings file")
         }
@@ -608,8 +621,9 @@ class Prefs(context: Context) {
         // Import is a replacement, but older exports have no text-size key.
         val retainedTextSize = if (TEXT_SIZE_SCALE !in validated)
             prefs.getFloat(TEXT_SIZE_SCALE, TextScale.DEFAULT) else null
+        val keptKeys = if (keepFocusSettings) exportExcludeKeys + focusSessionKeys else exportExcludeKeys
         val excludedValues = mutableMapOf<String, Any?>()
-        for (key in exportExcludeKeys) {
+        for (key in keptKeys) {
             if (prefs.contains(key)) {
                 excludedValues[key] = prefs.all[key]
             }
@@ -628,7 +642,7 @@ class Prefs(context: Context) {
                 }
             }
             for ((key, value) in validated) {
-                if (key in exportExcludeKeys) continue
+                if (key in keptKeys) continue
                 when (value) {
                     is Boolean -> putBoolean(key, value)
                     is String -> putString(key, value)
@@ -638,6 +652,7 @@ class Prefs(context: Context) {
                     is Set<*> -> @Suppress("UNCHECKED_CAST") putStringSet(key, value as Set<String>)
                 }
             }
+            putBoolean(SCHEDULED_JOBS_STALE, true)
         }
         if (!omniboxHistoryEnabled) omniboxHistory = ""
     }

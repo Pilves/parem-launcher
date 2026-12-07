@@ -33,6 +33,7 @@ import com.parem.launcher.helper.GrayscaleController
 import com.parem.launcher.helper.HomeKeyInput
 import com.parem.launcher.helper.NightModeChange
 import com.parem.launcher.helper.TextScale
+import com.parem.launcher.helper.ThemeScheduleManager
 import com.parem.launcher.helper.WidgetViewCache
 import com.parem.launcher.helper.getColorFromAttr
 import com.parem.launcher.helper.isDarkThemeOn
@@ -193,6 +194,13 @@ class MainActivity : AppCompatActivity() {
             prefs.firstOpenTime = System.currentTimeMillis()
             viewModel.setDefaultClockApp()
             // No role prompt here: onboarding asks for home with context, on the user's tap
+        }
+
+        if (prefs.scheduledJobsStale) {
+            prefs.scheduledJobsStale = false
+            if (prefs.dailyWallpaper) viewModel.setWallpaperWorker() else viewModel.cancelWallpaperWorker()
+            if (ThemeScheduleManager.getMode(this) == Constants.ThemeScheduleMode.MANUAL) ThemeScheduleManager.cancelWorker(this)
+            else ThemeScheduleManager.startWorker(this)
         }
 
         initObservers(viewModel)
