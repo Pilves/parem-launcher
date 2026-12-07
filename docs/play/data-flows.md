@@ -96,7 +96,7 @@ Device transfer (S2) and settings import also bring back on/off flags. After And
 | Pairing code | `full` build only: typed into a notification reply | Local variable; ephemeral RSA key in memory | Loopback only | `helper/GrayscalePairing.kt:111`, `helper/adb/WirelessAdb.kt:53` |
 | Display colour setting | `WRITE_SECURE_SETTINGS`, granted through adb | Android settings; previous state in main prefs (device-only keys) | No | `helper/GrayscaleController.kt:152`, `data/Prefs.kt:516` |
 | Battery level, torch state | Read for display | Memory | No | `ui/home/HomeClockController.kt:101`, `ui/home/HomeGesturesController.kt:75` |
-| Logcat lines, can include package names | Not stripped in release | Android's device log | No | `MainViewModel.kt:267`, `helper/usageStats/EventLogWrapper.kt:216`, `app/proguard-rules.pro:1` |
+| Logcat lines, can include package names | Not stripped in release | Android's device log | No | `MainViewModel.kt:267`, `helper/usageStats/UnmatchedCloseEventGuardian.kt:60`, `app/proguard-rules.pro:1` |
 
 ## 3. Storage matrix
 
