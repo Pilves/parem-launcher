@@ -28,6 +28,8 @@ jobs:
         include:
           - profile: pixel_6
             hardware: 'no'
+            # The x86 guest also enumerates a PS/2 keyboard independently of hw.keyboard.
+            keyboard-options: -qemu -append i8042.nokbd
           - profile: pixel_tablet
             hardware: 'yes'
     steps:
@@ -55,7 +57,7 @@ jobs:
           pre-emulator-launch-script: |
             sed -i '/^hw\.keyboard[[:space:]]*=/d' "$ANDROID_AVD_HOME/test.avd/config.ini"
             echo 'hw.keyboard=${{ matrix.hardware }}' >> "$ANDROID_AVD_HOME/test.avd/config.ini"
-          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim ${{ matrix.keyboard-options }}
           script: bash scripts/capture-drawer-picker-ux.sh ${{ matrix.hardware }}
       - uses: actions/upload-artifact@v4
         if: always()
