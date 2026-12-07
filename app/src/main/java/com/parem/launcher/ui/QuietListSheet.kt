@@ -185,6 +185,7 @@ object QuietListSheet {
                         context, fragment.viewLifecycleOwner.lifecycleScope, isAlive,
                         app, sbn.packageName,
                         open = { listener.open(context, sbn.key) },
+                        ownProfile = sbn.user == android.os.Process.myUserHandle(),
                     )
                 }
             }

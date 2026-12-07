@@ -22,6 +22,7 @@ import com.parem.launcher.helper.dpToPx
 import com.parem.launcher.helper.getColorFromAttr
 import com.parem.launcher.helper.isEinkDisplay
 import com.parem.launcher.helper.isParemDefault
+import com.parem.launcher.helper.openSettingsScreen
 import com.parem.launcher.helper.showToast
 
 /**
@@ -51,7 +52,8 @@ object GrayscaleSheet {
         val context = fragment.context ?: return
         when {
             GrayscaleController.isAppMarked(context, pkg) -> GrayscaleController.toggleAppMark(context, pkg)
-            !GrayscaleController.isGranted(context) -> showGrant(fragment, onPair = { startPairing(fragment) }, onChanged = {}, recovery = GrayscaleController.hasExistingGrayscaleState(context))
+            // recovery: the grant is for this app's mark, never a request for full-time grey
+            !GrayscaleController.isGranted(context) -> showGrant(fragment, onPair = { startPairing(fragment) }, onChanged = {}, recovery = true)
             !context.appUsagePermissionGranted() -> showDialog(Constants.Dialog.GRAYSCALE_USAGE_ACCESS)
             !isParemDefault(context) -> showDialog(Constants.Dialog.GRAYSCALE_DEFAULT_HOME)
             else -> GrayscaleController.toggleAppMark(context, pkg)
@@ -61,7 +63,7 @@ object GrayscaleSheet {
     /** Settings has its own permission launcher; from an app menu, a refused prompt just means "tap again". */
     private fun startPairing(fragment: Fragment) {
         val context = fragment.context ?: return
-        ChannelFeatures.startPairing(context) { permission ->
+        ChannelFeatures.startPairing(context, turnOnNow = false) { permission ->
             ActivityCompat.requestPermissions(fragment.requireActivity(), arrayOf(permission), 0)
         }
     }
@@ -129,10 +131,7 @@ object GrayscaleSheet {
                 return@Runnable
             }
             dialog.dismiss()
-            val restoring = recovery || GrayscaleController.hasExistingGrayscaleState(context) || GrayscaleController.restorationPending(context)
-            if (restoring) GrayscaleController.reconcile(context)
-            else GrayscaleController.setManual(context, true)
-            if (!restoring) context.showToast(R.string.grayscale_ready)
+            if (GrayscaleController.finishGrant(context, turnOnIfFresh = !recovery)) context.showToast(R.string.grayscale_ready)
             onChanged()
             if (fragment.isAdded && fragment.view != null) showToggles(fragment, onPair, onChanged)
         }
@@ -160,8 +159,7 @@ object GrayscaleSheet {
                 showGrant(fragment, onPair, onChanged, recovery = true)
             }
             .option(context.getString(R.string.grayscale_android_settings)) {
-                try { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }
-                catch (_: android.content.ActivityNotFoundException) { context.showToast(R.string.grayscale_settings_unavailable) }
+                openSettingsScreen(context, Settings.ACTION_ACCESSIBILITY_SETTINGS, context.getString(R.string.grayscale_settings_unavailable))
             }
             .option(context.getString(R.string.not_now), dimmed = true) {}
             .show().dismissOnDestroy(fragment.viewLifecycleOwner)

@@ -276,6 +276,7 @@ class WidgetAvailabilityTest {
                     assertTrue(activity.appWidgetManager.bindAppWidgetIdIfAllowed(newWidget, provider))
                     prefs.setWidgetIdList(listOf(second, first)) // Target moved after the picker opened.
                     prefs.setWidgetHeight(second, 234)
+                    prefs.setWidgetHeight(first, 156)
                     activity.pendingWidgetOp = Bundle().apply {
                         putInt("stage", 2); putInt("widgetId", newWidget); putInt("replaceId", first)
                     }
@@ -287,6 +288,7 @@ class WidgetAvailabilityTest {
                     SystemClock.sleep(50)
                 assertEquals("swap replaced a different widget", listOf(second, newWidget), prefs.getWidgetIdList())
                 assertEquals("other widget height changed", 234, prefs.getWidgetHeight(second))
+                assertEquals("swap dropped the slot's height", 156, Prefs(context).getWidgetHeight(newWidget))
 
                 var abandoned = -1
                 scenario.onActivity { activity ->

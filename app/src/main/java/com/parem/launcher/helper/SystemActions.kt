@@ -2,6 +2,7 @@ package com.parem.launcher.helper
 
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.annotation.SuppressLint
+import android.content.ActivityNotFoundException
 import android.content.Context
 import android.content.Intent
 import android.content.pm.LauncherApps
@@ -54,6 +55,15 @@ private fun Context.startOrLog(intent: Intent, what: String) {
         startActivity(intent)
     } catch (e: Exception) {
         Log.e("Utils", "Failed to open $what", e)
+    }
+}
+
+/** Some builds ship without a given Settings screen; [unavailable] then says where to find it. */
+fun openSettingsScreen(context: Context, action: String, unavailable: String) {
+    try {
+        context.startActivity(Intent(action))
+    } catch (_: ActivityNotFoundException) {
+        context.showToast(unavailable)
     }
 }
 

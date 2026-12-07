@@ -30,6 +30,14 @@ class ExpressionEvaluatorTest {
     }
 
     @Test
+    fun evaluate_unaryMinusBindsLooserThanPower() {
+        assertEquals(-4.0, ExpressionEvaluator.evaluate("-2^2")!!, 0.0)
+        assertEquals(4.0, ExpressionEvaluator.evaluate("(-2)^2")!!, 0.0)
+        assertEquals(0.25, ExpressionEvaluator.evaluate("2^-2")!!, 0.0)
+        assertEquals(-6.0, ExpressionEvaluator.evaluate("2*-3")!!, 0.0)
+    }
+
+    @Test
     fun evaluate_unaryMinus() {
         val result = ExpressionEvaluator.evaluate("-3+4")
         assertEquals(1.0, result!!, 0.0)
@@ -39,6 +47,13 @@ class ExpressionEvaluatorTest {
     fun evaluate_commaDecimalSeparator() {
         val result = ExpressionEvaluator.evaluate("1,5+1")
         assertEquals(2.5, result!!, 0.0)
+    }
+
+    @Test
+    fun evaluate_commaIsAlwaysADecimal() {
+        // Unlike an amount with a unit, where "1,500" is fifteen hundred
+        assertEquals(2.5, ExpressionEvaluator.evaluate("1,500+1")!!, 0.0)
+        assertEquals(9.5, ExpressionEvaluator.evaluate("2,375*4")!!, 0.0)
     }
 
     @Test
@@ -93,6 +108,13 @@ class ExpressionEvaluatorTest {
         assertFalse(ExpressionEvaluator.looksLikeExpression("7zip"))
         assertFalse(ExpressionEvaluator.looksLikeExpression("call mom"))
         assertFalse(ExpressionEvaluator.looksLikeExpression("42"))
+        assertFalse(ExpressionEvaluator.looksLikeExpression("+37255551234"))
+    }
+
+    @Test
+    fun looksLikeExpression_leadingSignWithLaterOperator() {
+        assertTrue(ExpressionEvaluator.looksLikeExpression("+5+3"))
+        assertTrue(ExpressionEvaluator.looksLikeExpression("-5-3"))
     }
 
     @Test
@@ -111,6 +133,11 @@ class ExpressionEvaluatorTest {
     fun format_decimal() {
         val result = ExpressionEvaluator.format(2.5)
         assertEquals("2.5", result)
+    }
+
+    @Test
+    fun format_tinyNegative_isZeroNotMinusZero() {
+        assertEquals("0", ExpressionEvaluator.format(ExpressionEvaluator.evaluate("-1/10000000")!!))
     }
 
     @Test

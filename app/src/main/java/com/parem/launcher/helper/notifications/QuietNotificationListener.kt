@@ -8,10 +8,12 @@ import android.content.pm.LauncherApps
 import android.os.Build
 import android.os.Bundle
 import android.os.SystemClock
+import android.os.UserHandle
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import android.util.Log
 import com.parem.launcher.helper.AppOpenCounter
+import com.parem.launcher.helper.PackageChangeTracker
 import java.util.concurrent.ConcurrentHashMap
 
 /**
@@ -34,6 +36,14 @@ class QuietNotificationListener : NotificationListenerService() {
     companion object {
         private const val TAG = "QuietNotifications"
 
+        // A default dialer or SMS app chosen inside this window can have a notification
+        // hidden for a whole snooze, so it stays short: long enough to cover a burst of posts
+        private const val ALWAYS_ALLOWED_REUSE_MS = 5_000L
+
+        // The package-change stamp only moves while Home is alive; without it a launcher
+        // entry answer is trusted this long at most
+        private const val LAUNCHER_ENTRIES_REUSE_MS = 10 * 60_000L
+
         /** Non-null only while the system has us bound and connected. */
         @Volatile
         var instance: QuietNotificationListener? = null
@@ -42,6 +52,14 @@ class QuietNotificationListener : NotificationListenerService() {
 
     /** Keys we released, to the elapsed-realtime deadline until which their repost is left alone. */
     private val passThrough = ConcurrentHashMap<String, Long>()
+
+    // Posts arrive on the main thread, so the filter's binder lookups are kept from one
+    // post to the next. Only onNotificationPosted touches these.
+    private var alwaysAllowedCache: Set<String>? = null
+    private var alwaysAllowedAt = 0L
+    private val launcherEntries = HashMap<Pair<String, UserHandle>, Boolean>()
+    private var launcherEntriesStamp = -1L
+    private var launcherEntriesAt = 0L
 
     override fun onListenerConnected() {
         super.onListenerConnected()
@@ -112,24 +130,42 @@ class QuietNotificationListener : NotificationListenerService() {
             isClearable = sbn.isClearable,
             isGroupSummary = n.flags and Notification.FLAG_GROUP_SUMMARY != 0,
             isMedia = n.extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true,
-            hasLauncherActivity = { hasLauncherActivity(pkg, sbn) },
+            hasLauncherActivity = { hasLauncherActivity(pkg, sbn.user) },
             allowed = { QuietNotificationsManager.getAllowed(this) },
-            alwaysAllowed = {
-                QuietFilter.alwaysAllowed(
-                    packageName,
-                    QuietNotificationsManager.defaultDialer(this),
-                    QuietNotificationsManager.defaultSms(this),
-                )
-            },
+            alwaysAllowed = { alwaysAllowed() },
         )
     }
 
-    private fun hasLauncherActivity(pkg: String, sbn: StatusBarNotification): Boolean = try {
-        val launcherApps = getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
-        launcherApps.getActivityList(pkg, sbn.user).isNotEmpty()
-    } catch (e: Exception) {
-        // Unknown means untouched: a wrong "no" only leaves a notification in the shade
-        false
+    private fun alwaysAllowed(): Set<String> {
+        val now = SystemClock.elapsedRealtime()
+        alwaysAllowedCache?.let { if (now - alwaysAllowedAt < ALWAYS_ALLOWED_REUSE_MS) return it }
+        return QuietFilter.alwaysAllowed(
+            packageName,
+            QuietNotificationsManager.defaultDialer(this),
+            QuietNotificationsManager.defaultSms(this),
+        ).also {
+            alwaysAllowedCache = it
+            alwaysAllowedAt = now
+        }
+    }
+
+    private fun hasLauncherActivity(pkg: String, user: UserHandle): Boolean {
+        // Package-derived, so trusted only while the package-change stamp holds
+        val stamp = PackageChangeTracker.stamp()
+        val now = SystemClock.elapsedRealtime()
+        if (stamp != launcherEntriesStamp || now - launcherEntriesAt >= LAUNCHER_ENTRIES_REUSE_MS) {
+            launcherEntries.clear()
+            launcherEntriesStamp = stamp
+            launcherEntriesAt = now
+        }
+        launcherEntries[pkg to user]?.let { return it }
+        return try {
+            val launcherApps = getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
+            launcherApps.getActivityList(pkg, user).isNotEmpty().also { launcherEntries[pkg to user] = it }
+        } catch (e: Exception) {
+            // Unknown means untouched, and is asked again: a wrong "no" only leaves a notification in the shade
+            false
+        }
     }
 
     private fun snoozed(): List<StatusBarNotification>? = try {

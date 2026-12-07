@@ -158,6 +158,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 prefs.appPackageSwipeLeft = appModel.appPackage
                 prefs.appUserSwipeLeft = appModel.user.toString()
                 prefs.appActivityClassNameSwipeLeft = appModel.activityClassName
+                // The settings card leaves the action alone until an app is picked
+                prefs.swipeLeftAction = Constants.GestureAction.OPEN_APP
+                prefs.swipeLeftEnabled = true
                 updateSwipeApps.postValue(Unit)
             }
 
@@ -166,6 +169,9 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                 prefs.appPackageSwipeRight = appModel.appPackage
                 prefs.appUserSwipeRight = appModel.user.toString()
                 prefs.appActivityClassNameSwipeRight = appModel.activityClassName
+                // The settings card leaves the action alone until an app is picked
+                prefs.swipeRightAction = Constants.GestureAction.OPEN_APP
+                prefs.swipeRightEnabled = true
                 updateSwipeApps.postValue(Unit)
             }
 
@@ -188,6 +194,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     appModel.activityClassName ?: "",
                     appModel.user.toString()
                 )
+                com.parem.launcher.helper.DoubleTapActionManager.setAction(appContext, Constants.GestureAction.OPEN_APP)
             }
 
             Constants.FLAG_SET_GESTURE_LETTER_APP -> {
@@ -325,7 +332,12 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         return started
     }
 
+    // What the last getAppList asked appList to hold; a picker repeats it when it reloads
+    var appListIncludesHidden = false
+        private set
+
     fun getAppList(includeHiddenApps: Boolean = false) {
+        appListIncludesHidden = includeHiddenApps
         viewModelScope.launch(Dispatchers.IO) {
             // Always includes private apps: appList is shared by every non-hidden
             // drawer flag, so AppDrawerAdapter.setAppList gates them per flag.
@@ -394,7 +406,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             return
         }
         val now = System.currentTimeMillis()
-        if (now - lastWeatherFetch < 30 * 60 * 1000L) return  // 30 min throttle
+        // 30 min throttle; a fetch stamped in the future, from a clock set back since, does not hold it
+        if (now - lastWeatherFetch in 0 until 30 * 60 * 1000L) return
         lastWeatherFetch = now
         viewModelScope.launch(Dispatchers.IO) {
             val temp = WeatherManager.fetchWeather(appContext)

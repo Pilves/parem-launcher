@@ -41,13 +41,13 @@ object PackageChangeTracker {
             val launcherApps = context.applicationContext
                 .getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
             val cb = object : LauncherApps.Callback() {
-                override fun onPackageRemoved(packageName: String?, user: UserHandle?) = invalidate()
-                override fun onPackageAdded(packageName: String?, user: UserHandle?) = invalidate()
-                override fun onPackageChanged(packageName: String?, user: UserHandle?) = invalidate()
-                override fun onPackagesAvailable(packageNames: Array<out String>?, user: UserHandle?, replacing: Boolean) = invalidate()
-                override fun onPackagesUnavailable(packageNames: Array<out String>?, user: UserHandle?, replacing: Boolean) = invalidate()
-                override fun onPackagesSuspended(packageNames: Array<out String>?, user: UserHandle?) = invalidate()
-                override fun onPackagesUnsuspended(packageNames: Array<out String>?, user: UserHandle?) = invalidate()
+                override fun onPackageRemoved(packageName: String?, user: UserHandle?) = invalidate(packageName?.let { listOf(it) })
+                override fun onPackageAdded(packageName: String?, user: UserHandle?) = invalidate(packageName?.let { listOf(it) })
+                override fun onPackageChanged(packageName: String?, user: UserHandle?) = invalidate(packageName?.let { listOf(it) })
+                override fun onPackagesAvailable(packageNames: Array<out String>?, user: UserHandle?, replacing: Boolean) = invalidate(packageNames?.asList())
+                override fun onPackagesUnavailable(packageNames: Array<out String>?, user: UserHandle?, replacing: Boolean) = invalidate(packageNames?.asList())
+                override fun onPackagesSuspended(packageNames: Array<out String>?, user: UserHandle?) = invalidate(packageNames?.asList())
+                override fun onPackagesUnsuspended(packageNames: Array<out String>?, user: UserHandle?) = invalidate(packageNames?.asList())
                 override fun onShortcutsChanged(packageName: String, shortcuts: MutableList<ShortcutInfo>, user: UserHandle) {
                     shortcutStamp.incrementAndGet()
                 }
@@ -66,11 +66,14 @@ object PackageChangeTracker {
         }
     }
 
-    fun invalidate() {
+    /** [changedPackages] null means the caller can't tell, so every icon is dropped. */
+    fun invalidate(changedPackages: Collection<String>? = null) {
         stamp.incrementAndGet()
-        // An updated app may ship a new icon; both icon caches key on package
-        // name alone and can't tell, so drop them wholesale (cheap, rare).
-        IconPackManager.clearCache()
-        AppIconCache.clear()
+        // An updated app may ship a new icon, so its system icon goes; the
+        // icon pack's parse goes only when the pack itself changed, since
+        // re-parsing a large appfilter on the main thread after every
+        // overnight update is what this scoping avoids.
+        IconPackManager.onPackagesChanged(changedPackages)
+        if (changedPackages == null) AppIconCache.clear() else AppIconCache.remove(changedPackages)
     }
 }

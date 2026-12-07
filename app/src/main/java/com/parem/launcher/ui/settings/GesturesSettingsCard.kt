@@ -3,8 +3,6 @@ package com.parem.launcher.ui.settings
 import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
-import android.content.Intent
-import android.provider.Settings
 import android.util.Log
 import android.view.View
 import androidx.core.os.bundleOf
@@ -27,6 +25,7 @@ import com.parem.launcher.ui.BottomSheetMenu
 import com.parem.launcher.ui.SettingsFragment
 import com.parem.launcher.ui.dismissOnDestroy
 import com.parem.launcher.ui.dismissLockSheetOnStop
+import com.parem.launcher.ui.openLockAccessibilitySettings
 import com.parem.launcher.ui.requestLockAdmin
 import com.parem.launcher.ui.showLockConsent
 
@@ -202,6 +201,11 @@ class GesturesSettingsCard(
                 (if (isLeft) binding.swipeLeftApp.text else binding.swipeRightApp.text).toString()
             else null
             menu.option(label, summary = summary, checked = actionValue == selected, singleChoice = true) {
+                // Open app is stored by the pick (MainViewModel.selectedApp), so backing out keeps the old action
+                if (actionValue == Constants.GestureAction.OPEN_APP) {
+                    showAppListForSwipe(if (isLeft) Constants.FLAG_SET_SWIPE_LEFT_APP else Constants.FLAG_SET_SWIPE_RIGHT_APP)
+                    return@option
+                }
                 val previous = if (isLeft) prefs.swipeLeftAction else prefs.swipeRightAction
                 if (isLeft) {
                     prefs.swipeLeftAction = actionValue
@@ -210,11 +214,7 @@ class GesturesSettingsCard(
                     prefs.swipeRightAction = actionValue
                     prefs.swipeRightEnabled = true
                 }
-                if (actionValue == Constants.GestureAction.OPEN_APP) {
-                    showAppListForSwipe(if (isLeft) Constants.FLAG_SET_SWIPE_LEFT_APP else Constants.FLAG_SET_SWIPE_RIGHT_APP)
-                } else {
-                    populateSwipeApps()
-                }
+                populateSwipeApps()
                 if (actionValue == Constants.GestureAction.LOCK_SCREEN) {
                     ensureLockPermission(onDecline = {
                         val reverted = revertedLockAction(previous)
@@ -274,11 +274,13 @@ class GesturesSettingsCard(
             .sortedByDescending { it.second == Constants.GestureAction.LOCK_SCREEN }
         for ((label, actionValue) in choices) {
             menu.option(label, checked = actionValue == DoubleTapActionManager.getAction(context), singleChoice = true) {
-                val previous = DoubleTapActionManager.getAction(context)
-                DoubleTapActionManager.setAction(context, actionValue)
+                // Open app is stored by the pick (MainViewModel.selectedApp), so backing out keeps the old action
                 if (actionValue == Constants.GestureAction.OPEN_APP) {
                     showAppListForSwipe(Constants.FLAG_SET_DOUBLE_TAP_APP)
+                    return@option
                 }
+                val previous = DoubleTapActionManager.getAction(context)
+                DoubleTapActionManager.setAction(context, actionValue)
                 if (actionValue == Constants.GestureAction.LOCK_SCREEN) {
                     ensureLockPermission(onDecline = {
                         if (DoubleTapActionManager.getAction(context) == Constants.GestureAction.LOCK_SCREEN)
@@ -309,8 +311,7 @@ class GesturesSettingsCard(
         showLockConsent(
             context,
             onAccept = {
-                if (fragment.isAdded)
-                    fragment.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                if (fragment.isAdded) openLockAccessibilitySettings(context)
             },
             onDecline = onDecline,
             // A cancelled activation reverts exactly like "Not now"

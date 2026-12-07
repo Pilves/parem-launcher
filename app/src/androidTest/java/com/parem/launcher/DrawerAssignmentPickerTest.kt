@@ -211,6 +211,14 @@ class DrawerAssignmentPickerTest {
                     else -> requireNotNull(com.parem.launcher.helper.GestureLetterManager.getMapping(context, 'A')).let { it.first to it.third }
                 }
                 assertEquals("wrong selected package/profile for flag $flag", fixture.appPackage to fixture.user.toString(), selected)
+                // Settings stores Open app only when the pick lands, so the pick must store it
+                val action = when (flag) {
+                    Constants.FLAG_SET_SWIPE_LEFT_APP -> prefs.swipeLeftAction
+                    Constants.FLAG_SET_SWIPE_RIGHT_APP -> prefs.swipeRightAction
+                    Constants.FLAG_SET_DOUBLE_TAP_APP -> com.parem.launcher.helper.DoubleTapActionManager.getAction(context)
+                    else -> null
+                }
+                if (action != null) assertEquals("action not stored for flag $flag", Constants.GestureAction.OPEN_APP, action)
             }
         }
     }
@@ -338,6 +346,30 @@ class DrawerAssignmentPickerTest {
             assertTrue(device.wait(Until.hasObject(By.desc(context.getString(R.string.a11y_app_info))), timeout))
             assertFalse(device.hasObject(By.desc(context.getString(R.string.open_app))))
         }
+    }
+
+    @Test fun hiddenAppStaysOutOfTheLaunchDrawerButNotPickers() {
+        val prefs = Prefs(context)
+        val before = prefs.hiddenApps
+        prefs.hiddenApps = mutableSetOf(com.parem.launcher.helper.AppListRebuilder.hiddenKey(fixture.appPackage, fixture.user.toString()))
+        try {
+            ActivityScenario.launch(MainActivity::class.java).useWithEvidence { scenario ->
+                scenario.open(Constants.FLAG_SET_HOME_APP_1)
+                assertTrue("picker lost the hidden app", device.wait(Until.hasObject(By.text("Picker Fixture")), timeout))
+            }
+            ActivityScenario.launch(MainActivity::class.java).useWithEvidence { scenario ->
+                scenario.awaitInitialAppList()
+                scenario.onActivity { activity ->
+                    activity.findNavController(R.id.nav_host_fragment).navigate(
+                        R.id.appListFragment, bundleOf(Constants.Key.FLAG to Constants.FLAG_LAUNCH_APP)
+                    )
+                    // What a picker that loaded hidden apps leaves in the shared list
+                    ViewModelProvider(activity)[MainViewModel::class.java].appList.value = listOf(fixture, launchFixture)
+                }
+                assertTrue(device.wait(Until.hasObject(By.text("Hidden Launch Fixture")), timeout))
+                assertFalse("launch drawer listed a hidden app", device.hasObject(By.text("Picker Fixture")))
+            }
+        } finally { prefs.hiddenApps = before }
     }
 
     @Test fun emptyHiddenAppsShowsEmptyStateDespitePaddingRow() {

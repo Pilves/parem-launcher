@@ -18,7 +18,11 @@ import com.parem.launcher.data.Prefs
 import com.parem.launcher.databinding.FragmentSettingsBinding
 import com.parem.launcher.helper.AppLimitManager
 import com.parem.launcher.helper.CrashReporter
+import com.parem.launcher.helper.FocusModeManager
+import com.parem.launcher.helper.IconPackManager
 import com.parem.launcher.helper.SettingsImport
+import com.parem.launcher.helper.notifications.QuietNotificationListener
+import com.parem.launcher.helper.notifications.QuietNotificationsManager
 import com.parem.launcher.helper.onOff
 import com.parem.launcher.helper.openAppInfo
 import com.parem.launcher.helper.openUrl
@@ -172,14 +176,21 @@ class AppInfoSettingsCard(
         val activity = fragment.requireActivity()
         fragment.viewLifecycleOwner.lifecycleScope.launch {
             try {
-                withContext(Dispatchers.IO) {
+                val newlyAllowed = withContext(Dispatchers.IO) {
                     val stream = ctx.contentResolver.openInputStream(uri) ?: throw IOException("Cannot open settings")
                     val jsonString = stream.use { SettingsImport.readBounded(it) }
-                    prefs.importFromJson(JSONObject(jsonString))
+                    val allowedBefore = QuietNotificationsManager.getAllowed(ctx)
+                    // Mid-session the file must not loosen Focus: ending it early goes through the countdown
+                    prefs.importFromJson(JSONObject(jsonString), keepFocusSettings = FocusModeManager.isActive(ctx))
+                    QuietNotificationsManager.getAllowed(ctx) - allowedBefore
                 }
+                // As in QuietNotificationsManager.setAllowed: a snoozed key would
+                // swallow a newly allowed app's posts until its snooze ends
+                if (newlyAllowed.isNotEmpty()) QuietNotificationListener.instance?.release(newlyAllowed)
                 // recreate() keeps the process, so static caches over
                 // imported keys must be dropped by hand
                 AppLimitManager.clearCache()
+                IconPackManager.clearCache()
                 if (!fragment.isAdded) return@launch
                 ctx.showToast(ctx.getString(R.string.settings_imported))
                 activity.recreate()

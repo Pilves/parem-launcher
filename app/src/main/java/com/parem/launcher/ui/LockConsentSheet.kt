@@ -4,6 +4,7 @@ import android.app.admin.DevicePolicyManager
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.provider.Settings
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
@@ -11,6 +12,8 @@ import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.parem.launcher.MainActivity
 import com.parem.launcher.R
 import com.parem.launcher.helper.ChannelFeatures
+import com.parem.launcher.helper.openSettingsScreen
+import com.parem.launcher.helper.settingsPath
 import com.parem.launcher.listener.DeviceAdmin
 
 /** A lock disclosure must not survive its screen moving to the background. */
@@ -84,6 +87,16 @@ fun showLockServiceOff(context: Context, onAccept: () -> Unit, onUseAdmin: (() -
     return menu.option(context.getString(R.string.lock_consent_decline), dimmed = true) {}
         .show()
 }
+
+/**
+ * Where an accepted lock disclosure leads. A build without the Accessibility
+ * settings screen leaves the service off, so the toast points at Settings ›
+ * Gestures, where the device-admin fallback lives.
+ */
+fun openLockAccessibilitySettings(context: Context) = openSettingsScreen(
+    context, Settings.ACTION_ACCESSIBILITY_SETTINGS,
+    context.getString(R.string.lock_service_off_toast, context.settingsPath(R.string.gestures)),
+)
 
 /**
  * Opens the system device-admin activation screen for the lock fallback. The

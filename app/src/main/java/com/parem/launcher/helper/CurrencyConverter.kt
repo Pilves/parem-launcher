@@ -76,17 +76,8 @@ object CurrencyConverter {
         return Result(amount / fromRate * toRate, to, rates.date)
     }
 
-    /**
-     * "1,5" is a decimal comma; "1,000" is a thousands separator (a comma
-     * followed by exactly three digits), not one unit — the regex allows a
-     * single separator, so the two shapes can't be confused with each other.
-     */
-    fun parseAmount(text: String): Double? {
-        val normalized = if (THOUSANDS.matches(text)) text.replace(",", "") else text.replace(',', '.')
-        return normalized.toDoubleOrNull()
-    }
-
-    private val THOUSANDS = Regex("\\d{1,3},\\d{3}")
+    /** "1,5" is one and a half, "1,000" a thousand: see [TypedNumber]. */
+    fun parseAmount(text: String): Double? = TypedNumber.parse(text)
 
     private fun rateOf(code: String, rates: Rates): Double? =
         if (code == "EUR") 1.0 else rates.perEur[code]

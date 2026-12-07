@@ -17,7 +17,6 @@ class LaunchSiteAllowlistTest {
         }.toList().sorted()
         // Reasons distinguish gated dispatch from deliberately exempt configuration and actions.
         val allowed = listOf(
-            "MainActivity.kt|.option(getString(R.string.agree)) { startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }" to "Usage access configuration",
             "MainViewModel.kt|appContext.startActivity(intent)" to "App and shortcut dispatch after the selected-app gate",
             "MainViewModel.kt|launcherApps.startShortcut(appModel.appPackage, shortcutId, sourceBounds, null, appModel.user)" to "App and shortcut dispatch after the selected-app gate",
             "MainViewModel.kt|launcherApps.startMainActivity(component, userHandle, sourceBounds, null)" to "App and shortcut dispatch after the selected-app gate",
@@ -26,6 +25,7 @@ class LaunchSiteAllowlistTest {
             "helper/Extensions.kt|startActivity(intent)" to "Search dispatched after its caller gate",
             "helper/SystemActions.kt|startActivity(intent)" to "Exempt camera and dialer gestures",
             "helper/SystemActions.kt|context.startActivity(intent)" to "Exempt timer alarm and event actions",
+            "helper/SystemActions.kt|context.startActivity(Intent(action))" to "Usage access and accessibility settings, with a message when the screen is missing",
             "helper/Utils.kt|startActivity(intent)" to "Settings and recovery links",
             "helper/notifications/QuietNotificationListener.kt|n.contentIntent?.send(context, 0, null, null, null, null, backgroundStartOptions())" to "Notification pending intent dispatched after quiet-list gate",
             "helper/notifications/QuietNotificationsManager.kt|context.startActivity(detail)" to "Notification permission and app-details configuration",
@@ -33,19 +33,11 @@ class LaunchSiteAllowlistTest {
             "helper/notifications/QuietNotificationsManager.kt|context.startActivity(" to "Notification permission and app-details configuration",
             "ui/AppDrawerFragment.kt|startActivity(" to "Exempt dialer action",
             "ui/BadHabitDialogs.kt|context.startActivity(Intent(intent).apply { if (packageName.isNotEmpty()) setPackage(packageName) })" to "Intent dispatch after gate",
-            "ui/BadHabitDialogs.kt|context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))" to "Usage access configuration",
-            "ui/BadHabitDialogs.kt|try { context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS)) }" to "Usage access recovery from an unavailable limit check",
             "ui/CrashReportSheet.kt|context.startActivity(Intent.createChooser(send, null))" to "Crash report sharing",
             "ui/GrayscaleSheet.kt|context.startActivity(Intent.createChooser(send, null))" to "Sharing",
-            "ui/GrayscaleSheet.kt|try { context.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS)) }" to "Grayscale recovery configuration",
             "ui/OnboardingFragment.kt|startActivity(Intent(Settings.ACTION_HOME_SETTINGS))" to "Home and accessibility configuration",
             "ui/OnboardingFragment.kt|startActivity(Intent(Settings.ACTION_MANAGE_DEFAULT_APPS_SETTINGS))" to "Home and accessibility configuration",
-            "ui/OnboardingFragment.kt|startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))" to "Home and accessibility configuration",
-            "ui/ScreenTimeLimitDialog.kt|context.startActivity(Intent(Settings.ACTION_USAGE_ACCESS_SETTINGS))" to "Usage access configuration",
-            "ui/home/HomeGesturesController.kt|fragment.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))" to "Accessibility or wallpaper configuration",
-            "ui/home/HomeGesturesController.kt|fragment.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))" to "Accessibility or wallpaper configuration",
             "ui/home/HomeGesturesController.kt|fragment.startActivity(Intent(Intent.ACTION_SET_WALLPAPER))" to "Accessibility or wallpaper configuration",
-            "ui/settings/GesturesSettingsCard.kt|fragment.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))" to "Accessibility permission configuration",
         )
         assertEquals("Review every added, removed, or changed launch site", allowed.map { it.first }.sorted(), observed)
     }

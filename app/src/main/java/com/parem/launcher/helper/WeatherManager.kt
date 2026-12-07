@@ -11,6 +11,7 @@ import org.json.JSONObject
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
+import kotlin.math.roundToInt
 
 data class CityResult(
     val name: String,
@@ -106,6 +107,13 @@ object WeatherManager {
         return WeatherStaleness.classify(age)
     }
 
+    // A timestamp in the future, from a clock set back since, counts as due instead of stuck
+    internal fun isFetchDue(now: Long, lastFetched: Long): Boolean =
+        now - lastFetched !in 0 until FETCH_INTERVAL_MS
+
+    // Nearest degree: truncation would show 2.9 as 2 and -1.9 as -1
+    internal fun formatTemperature(celsius: Double): String = "${celsius.roundToInt()}\u00B0"
+
     /** Null means the search itself failed, as opposed to finding nothing. */
     suspend fun searchCities(query: String): List<CityResult>? = withContext(Dispatchers.IO) {
         if (query.isBlank() || query.length < 2) return@withContext emptyList()
@@ -157,7 +165,7 @@ object WeatherManager {
         val lastFetched = p.getLong(WEATHER_LAST_FETCHED, 0L)
         val now = System.currentTimeMillis()
 
-        if (now - lastFetched < FETCH_INTERVAL_MS) {
+        if (!isFetchDue(now, lastFetched)) {
             val cached = getCachedTemp(context)
             return@withContext cached.ifEmpty { null }
         }
@@ -187,7 +195,7 @@ object WeatherManager {
             val json = JSONObject(response)
             val currentWeather = json.getJSONObject("current_weather")
             val temperature = currentWeather.getDouble("temperature")
-            val formatted = "${temperature.toInt()}\u00B0"
+            val formatted = formatTemperature(temperature)
 
             p.edit {
                 putString(WEATHER_CACHED_TEMP, formatted)

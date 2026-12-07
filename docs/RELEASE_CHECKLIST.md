@@ -251,6 +251,11 @@ device. Delete it again once the tag is pushed.
 - [ ] Midnight, timezone changes and Focus expiry refresh enforcement; deny/revoke usage, contacts, notification and accessibility permissions without a crash
 - [ ] Schedule theme/wallpaper and Focus-end grayscale work, restart the process, and confirm on-demand WorkManager still runs each enabled job
 - [ ] With per-app grayscale active, turn the screen off, wake it, then switch between marked and unmarked apps. Verify each app's colour and that returning Home restores the expected colour. Run the battery soak above.
+- [ ] M6-WP83, grant page: run the USB grant from the website on a computer. Verify the phone asks to allow the computer each time, and that the page needs its USB permission again on the next visit
+- [ ] M6-WP83, full build: from a clean install, mark an app for grayscale and pair when asked. Verify the phone stays in colour outside that app and the notification says grayscale is set up. Then pair from the Grayscale row on another clean install and verify grayscale turns on
+- [ ] M6-WP83, icons: with an icon pack and then with system icons, check that app list, home and screen-time icons are sharp; switch packs and turn icons off and on
+- [ ] M6-WP83, profiles: with a work profile or Private Space, set a limit and a pause on an app present in both. The personal copy shows the limit warning; the other copy shows only the pause and no screen time on its row
+- [ ] M6-WP83, import: start Focus, import a settings file with a different allowed list and verify the session keeps its own; import a file with a theme schedule and daily wallpaper and verify both start without reopening Settings
 - [ ] Wallpaper dim toggles independently, survives import/restart, and remains suppressed in e-ink mode; new colours remain readable with TalkBack and large fonts
 - [ ] Final candidate smoke CI passes; release APK builds with R8; tablet release performance and crash/ANR observations are recorded
 

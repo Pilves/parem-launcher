@@ -23,7 +23,7 @@ private fun ev(type: Int, pkg: String?, ts: Long, cls: String? = "$pkg.Main") = 
 private fun boot(ts: Long, cls: String? = null) = Ev(STARTUP, "android", cls, ts)
 
 /**
- * UnmatchedCloseEventGuardian.test and dreamActiveAt as of ddaa007, copied with a
+ * UnmatchedCloseEventGuardian.test as of ddaa007, copied with a
  * plain list in place of the queried lookback: the real ones need UsageStatsManager.
  */
 private object LegacyGuardianScan {
@@ -51,20 +51,6 @@ private object LegacyGuardianScan {
             }
         }
         return open
-    }
-
-    fun dreamActiveAt(events: List<Ev>, packageName: String): Boolean {
-        var dream = false
-        for ((type, pkg, className) in events) {
-            if (type == UsageEvents.Event.DEVICE_STARTUP) dream = false
-            if (pkg != packageName) continue
-            when (type) {
-                UsageEvents.Event.ACTIVITY_RESUMED, 4 -> dream = UsageEventFilter.dreamActiveAfter(dream, className, true)
-                UsageEvents.Event.ACTIVITY_PAUSED, UsageEvents.Event.ACTIVITY_STOPPED, 3 ->
-                    dream = UsageEventFilter.dreamActiveAfter(dream, className, false)
-            }
-        }
-        return dream
     }
 }
 
@@ -142,22 +128,6 @@ private val GOLDENS = listOf(
         listOf(ev(RESUMED, "a", 300), ev(PAUSED, "a", 200)), "a", 1_000, false),
 )
 
-private class DreamGolden(val name: String, val lookback: List<Ev>, val expected: Boolean)
-
-private const val CLOCK = "com.android.deskclock"
-
-private val DREAM_GOLDENS = listOf(
-    DreamGolden("dream started before the query", listOf(ev(RESUMED, CLOCK, 100, DREAM)), true),
-    DreamGolden("the clock app resumed after the dream",
-        listOf(ev(RESUMED, CLOCK, 100, DREAM), ev(RESUMED, CLOCK, 200, "$CLOCK.DeskClock")), false),
-    DreamGolden("a normal close leaves the dream showing",
-        listOf(ev(RESUMED, CLOCK, 100, DREAM), ev(PAUSED, CLOCK, 150, "$CLOCK.DeskClock")), true),
-    DreamGolden("the dream closed", listOf(ev(RESUMED, CLOCK, 100, DREAM), ev(PAUSED, CLOCK, 150, DREAM)), false),
-    DreamGolden("a startup ends the dream", listOf(ev(RESUMED, CLOCK, 100, DREAM), boot(200)), false),
-    DreamGolden("another package's dream", listOf(ev(RESUMED, "other", 100, DREAM)), false),
-    DreamGolden("empty lookback", emptyList(), false),
-)
-
 private fun grouped(events: List<Ev>) =
     GuardianLookback().apply { events.forEach { add(it.type, it.packageName, it.className, it.timestamp) } }
 
@@ -172,14 +142,6 @@ class UnmatchedCloseEventGuardianTest {
         for (g in GOLDENS) {
             assertEquals(g.name, g.expected, LegacyGuardianScan.test(g.lookback, g.pkg, g.cls, g.ts))
             assertEquals(g.name, g.expected, grouped(g.lookback).test(g.pkg, g.cls, g.ts))
-        }
-    }
-
-    @Test
-    fun goldens_pinTodaysDreamAnswers() {
-        for (g in DREAM_GOLDENS) {
-            assertEquals(g.name, g.expected, LegacyGuardianScan.dreamActiveAt(g.lookback, CLOCK))
-            assertEquals(g.name, g.expected, grouped(g.lookback).dreamActive(CLOCK))
         }
     }
 
@@ -200,9 +162,6 @@ class UnmatchedCloseEventGuardianTest {
                     if (LegacyGuardianScan.test(events, pkg, cls, ts) != lookback.test(pkg, cls, ts)) {
                         fail("run $run: test($pkg, $cls, $ts) on $events")
                     }
-                }
-                if (pkg != null && LegacyGuardianScan.dreamActiveAt(events, pkg) != lookback.dreamActive(pkg)) {
-                    fail("run $run: dreamActiveAt($pkg) on $events")
                 }
             }
         }

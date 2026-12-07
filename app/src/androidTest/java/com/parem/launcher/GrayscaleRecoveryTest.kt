@@ -110,6 +110,24 @@ class GrayscaleRecoveryTest {
                 assertFalse(prefs.getBoolean(GrayscaleController.KEY_APPLIED, true))
                 assertEquals("11", device.executeShellCommand("settings get secure $modeKey").trim())
                 assertEquals("1", device.executeShellCommand("settings get secure $enabledKey").trim())
+
+                // A fresh grant asked for by an app's Grayscale row is not a request for full-time grey.
+                device.pressBack()
+                prefs.edit().putBoolean(GrayscaleController.KEY_SUPPRESSED, false)
+                    .putBoolean(GrayscaleController.KEY_LIMIT_OVERRIDE, false)
+                    .remove(GrayscaleController.KEY_APPS).commit()
+                device.executeShellCommand("settings put secure $enabledKey 0")
+                device.executeShellCommand("pm revoke ${context.packageName} android.permission.WRITE_SECURE_SETTINGS")
+                scenario.onActivity { activity ->
+                    assertFalse(GrayscaleController.hasExistingGrayscaleState(activity))
+                    val nav = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
+                    GrayscaleSheet.toggleApp(checkNotNull(nav.childFragmentManager.primaryNavigationFragment), "com.android.settings") {}
+                }
+                assertTrue(device.wait(Until.hasObject(By.text(context.getString(R.string.grayscale_grant_title))), 10_000))
+                device.executeShellCommand("pm grant ${context.packageName} android.permission.WRITE_SECURE_SETTINGS")
+                assertTrue(device.wait(Until.hasObject(By.desc(context.getString(R.string.grayscale_now))), 10_000))
+                assertFalse("an app mark's grant turned on manual grayscale", prefs.getBoolean(GrayscaleController.KEY_MANUAL, true))
+                assertEquals("0", device.executeShellCommand("settings get secure $enabledKey").trim())
             }
         } finally {
             context.paremPrefs().edit().putBoolean(GrayscaleController.KEY_APPLIED, false)

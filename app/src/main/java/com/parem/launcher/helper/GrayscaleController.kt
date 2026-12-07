@@ -116,6 +116,18 @@ object GrayscaleController {
             KEY_LIMIT_OVERRIDE, KEY_APP_FG).any { p.getBoolean(it, false) } || hasMarkedApps(context)
     }
 
+    /**
+     * The grant has just arrived, through the sheet or the pairing receiver. A
+     * fresh setup from a Grayscale row turns "Now" on, since that was the intent;
+     * a repair, or a grant for an app mark ([turnOnIfFresh] false), only
+     * reconciles. Returns whether it turned "Now" on.
+     */
+    fun finishGrant(context: Context, turnOnIfFresh: Boolean): Boolean {
+        val fresh = turnOnIfFresh && !hasExistingGrayscaleState(context) && !restorationPending(context)
+        if (fresh) setManual(context, true) else reconcile(context)
+        return fresh
+    }
+
     /** Only the policy can establish that restoration is currently pending. */
     fun restorationPendingWithoutAccess(context: Context): Boolean =
         !isGranted(context) && restorationPending(context)
@@ -134,7 +146,19 @@ object GrayscaleController {
             p.getBoolean(KEY_SUPPRESSED, false), read(context.contentResolver)) == Action.RESTORE
     }
 
+    // reconcile runs on the main thread, the focus-end worker and the pairing
+    // receiver's thread. Unserialised, two of them can plan from the same reads:
+    // both RESTORE (the second writes the default over the saved state) or one
+    // reads the other's restored colour as a user override.
+    private val reconcileLock = Any()
+
     fun reconcile(context: Context) {
+        // Outside the lock, so a WorkManager call never holds up the next plan
+        if (synchronized(reconcileLock) { reconcileLocked(context) }) scheduleFocusEnd(context)
+    }
+
+    /** Returns whether the focus-end job is needed. */
+    private fun reconcileLocked(context: Context): Boolean {
         val p = context.paremPrefs()
         val cr = context.contentResolver
         val current = read(cr)
@@ -153,7 +177,7 @@ object GrayscaleController {
         try {
             when (action) {
                 Action.APPLY_AND_SAVE -> {
-                    if (!isGranted(context)) return
+                    if (!isGranted(context)) return false
                     // APPLIED before the write: a crash in between then reads as a
                     // user override (colour stays), never as grey nobody owns
                     p.edit(commit = true) {
@@ -181,9 +205,9 @@ object GrayscaleController {
             // access returns. A failed application must not claim screen ownership.
             Log.w(TAG, "WRITE_SECURE_SETTINGS missing", e)
             if (action != Action.RESTORE) p.edit(commit = true) { clearApplied() }
-            return
+            return false
         }
-        if (p.getBoolean(KEY_APPLIED, false) && onFocus && focusActive) scheduleFocusEnd(context)
+        return p.getBoolean(KEY_APPLIED, false) && onFocus && focusActive
     }
 
     private fun SharedPreferences.Editor.clearApplied() {
@@ -261,7 +285,10 @@ object GrayscaleController {
 
     fun setAppForeground(context: Context, on: Boolean) {
         val p = context.paremPrefs()
-        if (p.getBoolean(KEY_APP_FG, false) != on) p.edit(commit = true) { putBoolean(KEY_APP_FG, on) }
+        // apply, not commit: this runs on the launch tap. reconcile reads the
+        // in-memory value, a value lost in a crash is reset by the next home
+        // resume, and APPLIED, which guards the screen write, is still committed first
+        if (p.getBoolean(KEY_APP_FG, false) != on) p.edit { putBoolean(KEY_APP_FG, on) }
         reconcile(context)
     }
 

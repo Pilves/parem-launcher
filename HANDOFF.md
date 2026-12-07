@@ -416,5 +416,6 @@ per package; the rest of each of those fragments is still in
 - **M6-WP80 (PR #100):** The drawer capture checks that swiping up on Home focuses search and shows the keyboard automatically at 100% and 200% system font size, on an API 34 Pixel 6 and Pixel Tablet emulator.
 - **M6-WP81 (PR #101):** Per-app grayscale stops polling while the screen is off and resumes from its last usage event when the screen turns on.
 - **M6-WP82 (PR #102):** The screen-time report now retains at most 13 completed days of per-app usage in memory. Today continues to use the shared 60-second cache.
+- **M6-WP83 (PR #103):** One change fixes the findings of the 2026-12-07 code audit, which covered security, memory, logic and UI. The fixes are independent and share a PR so the suite runs once.
 
 <!-- handoff:end -->
