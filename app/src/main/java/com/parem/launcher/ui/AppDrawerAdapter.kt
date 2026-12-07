@@ -18,6 +18,7 @@ import com.parem.launcher.data.AppModel
 import com.parem.launcher.data.Constants
 import com.parem.launcher.databinding.AdapterAppDrawerBinding
 import com.parem.launcher.helper.AppIconCache
+import com.parem.launcher.helper.AppListRebuilder
 import com.parem.launcher.helper.DrawerRows
 import com.parem.launcher.helper.DrawerFilterState
 import com.parem.launcher.helper.IconPackManager
@@ -240,9 +241,13 @@ class AppDrawerAdapter(
         }
     }
 
-    fun setAppList(appsList: MutableList<AppModel>) {
+    fun setAppList(appsList: MutableList<AppModel>, hiddenApps: Set<String>) {
         // Must stay first: every picker observes the same appList as the launch drawer
-        val list = DrawerRows.gate(appsList, flag == Constants.FLAG_LAUNCH_APP) { it.isPrivate }.toMutableList()
+        val launchDrawer = flag == Constants.FLAG_LAUNCH_APP
+        val gated = DrawerRows.gate(appsList, launchDrawer) { it.isPrivate }
+        val list = (if (!launchDrawer) gated else DrawerRows.withoutHidden(gated, hiddenApps, { it.isPrivate }) {
+            AppListRebuilder.hiddenKey(it.appPackage, it.user.toString())
+        }).toMutableList()
         val generation = synchronized(appListLock) {
             val token = filterState.invalidate()
             this.appsList = list

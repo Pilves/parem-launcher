@@ -500,7 +500,7 @@ class SmokeTest {
                     }
                 }
             }
-            adapter.setAppList(mutableListOf(alpha, beta))
+            adapter.setAppList(mutableListOf(alpha, beta), emptySet())
             adapter.filter.filter("Alpha Fixture")
         }
         assertTrue("controlled launch sequence did not finish", done.await(10, TimeUnit.SECONDS))
@@ -578,7 +578,7 @@ class SmokeTest {
                     }
                 }
             }
-            adapter.setAppList(mutableListOf(fixture))
+            adapter.setAppList(mutableListOf(fixture), emptySet())
             adapter.filter.filter("zzz")
         }
         assertTrue("controlled launch sequence did not finish", done.await(10, TimeUnit.SECONDS))
