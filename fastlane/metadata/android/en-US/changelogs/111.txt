@@ -1,0 +1,1 @@
+Search dials numbers that start with +, gives -2^2 as -4 and reads "1,500 km" as fifteen hundred. Hidden apps stay out of the app list, a swapped widget keeps its height, and importing settings during Focus keeps the session. Per-app grayscale checks pause while the screen is off and no longer hold up Home. Parem also uses less memory for app icons and screen-time history.
