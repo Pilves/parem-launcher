@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v6.2.2 — 2026-12-08
+
 - Pause per-app grayscale checks while the screen is off and resume them when it turns on. Launching an app also skips the grayscale list lookup when no apps are marked.
 - Limit the memory used by screen-time history to the days needed for the two-week review.
 - Keep hidden apps out of the app list whichever way it loads, and keep an app picker's hidden apps when its list reloads.
