@@ -85,7 +85,8 @@ object SettingsImport {
     private val integers = setOf(
         "HOME_APPS_NUM", "HOME_ALIGNMENT", "APP_LABEL_ALIGNMENT", "DATE_TIME_VISIBILITY", "APP_THEME",
         "SWIPE_DOWN_ACTION", "SWIPE_LEFT_ACTION", "SWIPE_RIGHT_ACTION", "THEME_SCHEDULE_MODE", "DOUBLE_TAP_ACTION",
-        "WIDGET_ID", "WIDGET_PLACEMENT", "ONBOARDING_VERSION_SEEN", "GRAYSCALE_PREV_MODE", "SEARCH_HINT_OPENS"
+        "WIDGET_ID", "WIDGET_PLACEMENT", "ONBOARDING_VERSION_SEEN", "GRAYSCALE_PREV_MODE", "SEARCH_HINT_OPENS",
+        "FONT_CHOICE"
     )
     private val strings = setOf(
         "DAILY_WALLPAPER_URL", "ICON_PACK_PACKAGE", "APP_NAME_SWIPE_LEFT", "APP_NAME_SWIPE_RIGHT",
@@ -132,6 +133,7 @@ object SettingsImport {
             "SWIPE_DOWN_ACTION" -> valid is Int && valid in 1..2
             "SWIPE_LEFT_ACTION", "SWIPE_RIGHT_ACTION" -> valid is Int && valid in -1..9
             "DOUBLE_TAP_ACTION" -> valid is Int && valid in 0..9
+            "FONT_CHOICE" -> valid is Int && valid in 0..4
             // Pre-6.0 text scales ranged from 0.6; older exports may contain 2.0.
             "TEXT_SIZE_SCALE" -> valid is Float && valid in 0.6f..2.0f
             "FIRST_OPEN_TIME", "SCREEN_TIME_LAST_UPDATED", "LAUNCHER_RECREATE_TIMESTAMP" -> valid is Long && valid >= 0L

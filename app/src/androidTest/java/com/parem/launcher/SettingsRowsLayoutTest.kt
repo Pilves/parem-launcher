@@ -45,7 +45,7 @@ class SettingsRowsLayoutTest {
                 R.id.showIconsRow, R.id.widgetPlacementRow, R.id.weatherRow, R.id.autoShowKeyboardRow,
                 R.id.sortByUsageLayout, R.id.contactSearchLayout, R.id.hiddenAppsRow, R.id.autoLaunchRow,
                 R.id.swipeLeftRow, R.id.swipeRightRow, R.id.flSwipeDown, R.id.doubleTapRow,
-                R.id.gestureLettersRow, R.id.appThemeRow, R.id.textSizeRow, R.id.boldFontRow,
+                R.id.gestureLettersRow, R.id.appThemeRow, R.id.textSizeRow, R.id.fontRow,
                 R.id.dailyWallpaperRow, R.id.dimWallpaperRow, R.id.statusBarRow, R.id.crashReportsRow,
             )
             val width = (450 * context.resources.displayMetrics.density).toInt()

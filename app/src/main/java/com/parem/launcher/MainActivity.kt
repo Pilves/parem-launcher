@@ -29,6 +29,7 @@ import com.parem.launcher.helper.CrashReporter
 import com.parem.launcher.data.Constants
 import com.parem.launcher.data.Prefs
 import com.parem.launcher.databinding.ActivityMainBinding
+import com.parem.launcher.helper.FontChoice
 import com.parem.launcher.helper.GrayscaleController
 import com.parem.launcher.helper.HomeKeyInput
 import com.parem.launcher.helper.NightModeChange
@@ -120,7 +121,7 @@ class MainActivity : AppCompatActivity() {
             ?.getBoolean("pendingWidgetResult")
         super.onCreate(savedInstanceState)
         nightMode = resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK
-        if (prefs.boldFont) theme.applyStyle(R.style.BoldFontOverlay, true)
+        FontChoice.overlay(prefs.fontChoice)?.let { theme.applyStyle(it, true) }
         if (isEinkDisplay()) theme.applyStyle(R.style.ThemeOverlay_Parem_Eink, true)
 
         appWidgetManager = AppWidgetManager.getInstance(this)

@@ -358,6 +358,8 @@ subject to the audit notes and the product-owner brief.
 
 | M6-WP84 | **Done** (PR #105). Run the per-app grayscale watch off the main thread | Grayscale controller, watch regression test, changelog and handoff | The watch's usage query and screen broadcasts run on a background thread. A tick still running when Home stops the watch changes nothing, and the screen-off, wake and stop checks of M6-WP81 still pass. |
 
+| M6-WP85 | Replace the Bold font switch with a Font choice (GitHub issue #106) | Appearance settings row and card, `FontChoice`, theme overlays, `Prefs`, settings import, screen-time graph text, tests, strings (en, et), release checklist, changelog and handoff | Settings › Font offers Light, Regular, Condensed, Serif and Monospace and applies at once to all of Parem's text, including the screen-time graph. An install with Bold on shows Regular, and an export that only has the Bold switch imports as before. |
+
 ## Recurring (no id)
 
 - **Upstream Olauncher review**, about monthly: `git fetch upstream`, verdict

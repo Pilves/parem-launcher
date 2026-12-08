@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Choose Parem's font in Settings: Light, Regular, Condensed, Serif or Monospace. The Font row replaces the Bold font switch; if you had Bold on, you now have Regular, which is the same text.
+
 ## v6.2.2 — 2026-12-08
 
 - Pause per-app grayscale checks while the screen is off and resume them when it turns on. Launching an app also skips the grayscale list lookup when no apps are marked.

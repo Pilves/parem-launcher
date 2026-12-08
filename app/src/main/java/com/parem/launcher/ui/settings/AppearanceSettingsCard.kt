@@ -11,6 +11,7 @@ import com.parem.launcher.R
 import com.parem.launcher.data.Constants
 import com.parem.launcher.data.Prefs
 import com.parem.launcher.databinding.FragmentSettingsBinding
+import com.parem.launcher.helper.FontChoice
 import com.parem.launcher.helper.TextScale
 import com.parem.launcher.helper.ThemeScheduleManager
 import com.parem.launcher.helper.WeatherManager
@@ -28,7 +29,7 @@ import java.util.Locale
 
 /**
  * Card 3 ("Appearance"): theme mode (incl. scheduled/sunrise-sunset), text
- * size, bold font, daily wallpaper, notification bar, and weather (city picker).
+ * size, font, daily wallpaper, notification bar, and weather (city picker).
  *
  * Extracted from SettingsFragment; mirrors HomeWidgetController's shape.
  */
@@ -46,7 +47,7 @@ class AppearanceSettingsCard(
         populateWallpaperText()
         populateAppThemeText()
         populateTextSize()
-        populateBoldFont()
+        populateFont()
         populateStatusBar()
 
         initClickListeners()
@@ -55,7 +56,7 @@ class AppearanceSettingsCard(
     private fun initClickListeners() {
         binding.appThemeRow.setOnClickListener(this)
         binding.textSizeRow.setOnClickListener(this)
-        binding.boldFontRow.setOnClickListener(this)
+        binding.fontRow.setOnClickListener(this)
         binding.dailyWallpaperUrl.setOnClickListener(this)
         binding.dailyWallpaperRow.setOnClickListener(this)
         binding.dimWallpaperRow.setOnClickListener(this)
@@ -78,7 +79,7 @@ class AppearanceSettingsCard(
             R.id.statusBarRow -> toggleStatusBar()
             R.id.appThemeRow -> showThemePicker()
             R.id.textSizeRow -> showTextSizePicker()
-            R.id.boldFontRow -> toggleBoldFont()
+            R.id.fontRow -> showFontPicker()
 
             R.id.weatherRow -> {
                 if (WeatherManager.isEnabled(context)) {
@@ -186,16 +187,25 @@ class AppearanceSettingsCard(
         binding.textSizeRow.bindValueRow(binding.textSizeValue.text)
     }
 
-    private fun toggleBoldFont() {
-        prefs.boldFont = !prefs.boldFont
-        populateBoldFont()
-        // The font lives in a theme overlay applied in MainActivity.onCreate
-        fragment.activity?.recreate()
+    private fun showFontPicker() {
+        val menu = BottomSheetMenu(context).title(context.getString(R.string.font))
+        FontChoice.labels.forEach { (choice, label) ->
+            menu.option(context.getString(label), checked = prefs.fontChoice == choice, singleChoice = true) {
+                if (prefs.fontChoice == choice) return@option
+                prefs.fontChoice = choice
+                // The font lives in a theme overlay applied in MainActivity.onCreate
+                fragment.activity?.recreate()
+            }
+        }
+        menu.show().dismissOnDestroy(fragment.viewLifecycleOwner)
     }
 
-    private fun populateBoldFont() {
-        binding.boldFont.text = context.onOff(prefs.boldFont)
-        binding.boldFontRow.bindSwitchRow(prefs.boldFont)
+    private fun populateFont() {
+        val current = prefs.fontChoice
+        binding.fontValue.text = context.getString(
+            FontChoice.labels.firstOrNull { it.first == current }?.second ?: R.string.font_light
+        )
+        binding.fontRow.bindValueRow(binding.fontValue.text)
     }
 
     // No early return when the mode already matches: leaving a schedule for the mode it
