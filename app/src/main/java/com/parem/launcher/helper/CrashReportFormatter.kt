@@ -3,8 +3,8 @@ package com.parem.launcher.helper
 import java.time.Instant
 
 /**
- * Builds the plain-text crash report the user sees and sends themselves
- * (M3-WP11). Only the stack trace and build/device identifiers go in: no
+ * Builds the plain-text crash report the user sees and sends themselves.
+ * Only the stack trace and build/device identifiers go in: no
  * prefs, app lists, logcat or contacts.
  */
 object CrashReportFormatter {

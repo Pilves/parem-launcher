@@ -3,7 +3,7 @@ package com.parem.launcher.helper
 import java.text.CollationKey
 
 /**
- * Rebuilds the visible app list from cached raw system-query data (PAREM-117).
+ * Rebuilds the visible app list from cached raw system-query data.
  *
  * Prefs-driven state — rename labels and the hidden-apps set — is re-applied
  * on every call, so hide/unhide and rename stay correct without any cache

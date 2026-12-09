@@ -215,7 +215,7 @@ class OmniboxResolverTest {
         assertEquals(OmniboxMode.Calc("6"), OmniboxResolver.resolve("2*3", contacts, null, listOf(SettingsSearch.Row("2*3", 1))))
     }
 
-    // --- single-match auto-launch guard (M4-WP27) ---
+    // --- single-match auto-launch guard ---
 
     @Test
     fun blocksAutoLaunch_forValues() {
@@ -240,7 +240,7 @@ class OmniboxResolverTest {
         assertFalse(OmniboxResolver.blocksAutoLaunch("timer 10m"))
     }
 
-    // --- setting x screen reader x value guard (M4-WP46) ---
+    // --- setting x screen reader x value guard ---
 
     @Test
     fun autoLaunchAllowed_gating() {

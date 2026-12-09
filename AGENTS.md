@@ -15,7 +15,7 @@ widgets or the lock path.
 2. Do that task and nothing else. Surgical scope only. Branch from `master` as `<type>/<slug>` (`fix/…`, `feat/…`, `chore/…`, `ci/…`). Packages marked **design first** stop at a written proposal until Patric signs off.
 3. Run the checks below. All must exit 0.
 4. Write the handoff in the PR body using `.github/PULL_REQUEST_TEMPLATE.md`: concern, files owned, check output, what was and was not verified.
-   **If the PR closes a work package it must also add one fragment, `docs/handoff/<WP-id>.md`** — front matter (`wp`, `pr`, `date`) and 3–8 lines: what now exists, the frozen contract, what was not verified, what is easy to get wrong. Format: `docs/handoff/README.md`. Never manually edit `HANDOFF.md` between its `handoff:begin` / `handoff:end` markers or flip a row in `docs/ROADMAP.md`. Run `node scripts/build-handoff.mjs` and commit both generated files with the fragment. `.github/workflows/handoff.yml` fails the PR if the output is stale.
+   **If the PR closes a work package it must also add one fragment, `docs/handoff/<WP-id>.md`** — front matter (`wp`, `date`, and `pr` if the number is known) and 3–8 lines: what now exists, the frozen contract, what was not verified, what is easy to get wrong. Format: `docs/handoff/README.md`. Never manually edit `HANDOFF.md` between its `handoff:begin` / `handoff:end` markers or flip a row in `docs/ROADMAP.md`. Run `node scripts/build-handoff.mjs` and commit both generated files with the fragment. `.github/workflows/handoff.yml` fails the PR if the output is stale.
 5. Commits: plain imperative mood ("remove the cap", not "removed"), no conventional-commit prefix, no signature or co-author line.
 6. Report back: commit hash + one line on what happened. If blocked, stop and report — don't invent scope.
 
@@ -43,7 +43,7 @@ gradle's. Both flavours must build: `play` and `full` differ
 - Bottom sheets, app launching, storage and fragment callbacks follow
   `ARCHITECTURE.md`, Conventions. New exported pref keys need type
   registration in `Prefs` (`LONG_PREF_KEYS` / `exportExcludeKeys`).
-- Strings: Put user-facing text in `res/values/strings.xml`. Translate it in the locales required by the work package; if an English fallback is deliberately deferred, record the affected keys/locales and release follow-up. Mark truly non-translatable values `translatable="false"`; preserve format arguments and flavor overrides.
+- Strings: put user-facing text in `res/values/strings.xml`. English is the only language kept complete; the other locales are community translations and never block a change. Do not add machine translations. When an English string changes meaning, delete that key from the other locales so they fall back to English. Mark truly non-translatable values `translatable="false"`; preserve format arguments and flavor overrides.
 - Behaviour changes add a line under `## [Unreleased]` in `CHANGELOG.md`.
 
 ## Release

@@ -93,7 +93,7 @@ object WeatherManager {
 
 
     /**
-     * Staleness of the cached reading, per PAREM-106. A cache with no
+     * Staleness of the cached reading (thresholds in WeatherStaleness). A cache with no
      * WEATHER_LAST_SUCCESS yet (pre-upgrade installs) is treated as STALE
      * rather than FRESH or EXPIRED: it self-heals silently on the next
      * successful fetch (throttled to roughly hourly) instead of either

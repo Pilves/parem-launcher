@@ -31,7 +31,7 @@ object GrayscalePolicy {
     fun desired(manual: Boolean, onFocus: Boolean, focusActive: Boolean, onLimit: Boolean, limitOverride: Boolean, appForeground: Boolean): Boolean =
         manual || (onFocus && focusActive) || (onLimit && limitOverride) || appForeground
 
-    /** Per-app marks (M4-WP21), stored as a CSV of package names like the mindful-pause list. */
+    /** Per-app marks, stored as a CSV of package names like the mindful-pause list. */
     fun isMarked(csv: String?, pkg: String): Boolean = !csv.isNullOrEmpty() && pkg in MindfulPause.parse(csv)
 
     /** While the screen is off, only the next screen broadcast resumes the watch. */

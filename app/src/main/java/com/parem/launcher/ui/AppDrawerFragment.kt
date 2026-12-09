@@ -139,7 +139,7 @@ class AppDrawerFragment : BaseFragment() {
     // The installer sets RESULT_OK only after PackageManager has removed the app,
     // so this live reload can't re-cache the old list the way a reload on
     // regaining focus could, and it doesn't wait for the LauncherApps callback,
-    // which one phone missed until a reboot (M6-WP16).
+    // which one phone missed until a reboot.
     private val uninstallLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) {
         if (it.resultCode == Activity.RESULT_OK) {
             PackageChangeTracker.invalidate()
@@ -193,7 +193,7 @@ class AppDrawerFragment : BaseFragment() {
     private fun showDrawerGuidance() = flag == Constants.FLAG_LAUNCH_APP &&
         SearchHints.showGuidance(prefs.homeGuidanceNewInstall, drawerOpenIndex ?: SearchHints.MAX_OPENS)
 
-    /** App shortcuts (M4-WP14): empty unless Parem is the default home. */
+    /** App shortcuts: empty unless Parem is the default home. */
     private fun loadShortcuts() {
         if (flag != Constants.FLAG_LAUNCH_APP) return
         val appContext = requireContext().applicationContext

@@ -220,7 +220,7 @@
             tools:visibility="visible" />
 
         <!-- Shown only while touch exploration (TalkBack) is on: a visible route to
-             the drawer for people who can't swipe up (UX-2) -->
+             the drawer for people who can't swipe up -->
         <TextView
             android:id="@+id/homeAllApps"
             style="@style/TextOnWallpaper"

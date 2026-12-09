@@ -12,7 +12,7 @@ sealed interface QuickAction {
 }
 
 /**
- * Omnibox quick actions (M4-WP15): "alarm 7:30", "timer 10m", "event friday
+ * Omnibox quick actions: "alarm 7:30", "timer 10m", "event friday
  * 3pm dentist", "remind me 5pm call mum". Keyword first and the whole query
  * must parse, so an app search can never turn into an action; anything that
  * doesn't fit falls through to app search. Pure, no Android deps.

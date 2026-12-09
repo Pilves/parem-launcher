@@ -3,7 +3,7 @@ package com.parem.launcher.helper
 /**
  * The custom accessibility actions home exposes on mainLayout and on each slot.
  * TalkBack, Switch Access and Voice Access consume the raw swipes and the
- * long-press, so every place a gesture leads to needs one of these too (UX-2).
+ * long-press, so every place a gesture leads to needs one of these too.
  */
 object HomeAccessibilityActions {
 

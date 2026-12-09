@@ -265,7 +265,7 @@ class Prefs(context: Context) {
         get() = prefs.getLong(SCREEN_TIME_LAST_UPDATED, 0L)
         set(value) = prefs.edit { putLong(SCREEN_TIME_LAST_UPDATED, value) }
 
-    // PAREM-108 phase 3 removed the 4-hour self-recreate; its two pref keys
+    // The 4-hour self-recreate was removed; its two pref keys
     // (KEY_LAUNCHER_RECREATE_TIMESTAMP, PERIODIC_SELF_RECREATE_ENABLED) stay
     // registered in LONG_PREF_KEYS / exportExcludeKeys so exports from older
     // versions still import with the right types and existing installs don't

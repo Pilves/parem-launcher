@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// Performance baseline + regression gate (M3-WP10). Drives an attached device
+// Performance baseline + regression gate. Drives an attached device
 // or emulator over adb: cold start and return-to-home via `am start -W`, drawer
 // scroll and omnibox typing frame timing via `dumpsys gfxinfo`.
 //

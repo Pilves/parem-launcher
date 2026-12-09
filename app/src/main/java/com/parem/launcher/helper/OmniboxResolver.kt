@@ -56,7 +56,7 @@ object OmniboxResolver {
 
     /**
      * True when a drawer query reads as maths, a conversion, currency or a
-     * phone number, so a single matching app must not auto-launch (M4-WP27):
+     * phone number, so a single matching app must not auto-launch:
      * the user is typing a value, not an app name.
      */
     fun blocksAutoLaunch(query: String): Boolean {
@@ -69,7 +69,7 @@ object OmniboxResolver {
     }
 
     /**
-     * The single-match auto-launch decision (M4-WP46): the setting must be on,
+     * The single-match auto-launch decision: the setting must be on,
      * no screen reader may be active (touch exploration or spoken feedback),
      * and the query must not be a value (see [blocksAutoLaunch]).
      */

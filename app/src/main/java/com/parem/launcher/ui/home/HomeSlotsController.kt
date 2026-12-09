@@ -257,7 +257,7 @@ class HomeSlotsController(
     }
 
     private fun setHomeAppText(textView: TextView, appName: String, packageName: String, userString: String): Boolean {
-        // Cached check: up to 8 per-slot getActivityList IPCs per resume before PAREM-117
+        // Cached check, so a resume doesn't cost up to 8 per-slot getActivityList IPCs
         val installed = try {
             isPackageInstalledCached(context, packageName, userString)
         } catch (e: Exception) {

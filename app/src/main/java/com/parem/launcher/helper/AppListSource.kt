@@ -16,14 +16,14 @@ import kotlinx.coroutines.withContext
 
 /**
  * The app-list source: the raw LauncherApps query and its stamp-keyed snapshot
- * cache (PAREM-117), plus the installed-package and user-handle lookups that
+ * cache, plus the installed-package and user-handle lookups that
  * ride on the same snapshot.
  */
 private val collator: java.text.Collator by lazy { java.text.Collator.getInstance() }
 
 /**
  * Snapshot of the raw LauncherApps query, valid only while [stamp] still
- * equals PackageChangeTracker's current stamp (PAREM-117). Immutable and
+ * equals PackageChangeTracker's current stamp. Immutable and
  * swapped whole, so concurrent IO readers see a complete snapshot or none.
  */
 private class RawAppSnapshot(val stamp: Long, val apps: List<AppListRebuilder.RawApp<UserHandle>>)
@@ -154,7 +154,7 @@ private class ShortcutSnapshot(val stamp: Long, val shortcutStamp: Long, val raw
 private var shortcutSnapshot: ShortcutSnapshot? = null
 
 /**
- * App shortcuts for the omnibox (M4-WP14). Only the default launcher may read
+ * App shortcuts for the omnibox. Only the default launcher may read
  * them, so this is empty otherwise. Labels are joined per app list by the
  * caller, so a rename never goes stale here.
  */
@@ -224,7 +224,7 @@ fun isPackageInstalled(context: Context, packageName: String, userString: String
     context.isPackageInstalled(packageName, getUserHandleFromString(context, userString))
 
 /**
- * Cache-aware [isPackageInstalled] for the home-resume hot path (PAREM-117).
+ * Cache-aware [isPackageInstalled] for the home-resume hot path.
  * A hit in a still-valid raw snapshot answers true with zero binder IPCs;
  * everything else (no snapshot, stale stamp, package absent, odd user string)
  * falls through to the live check, so a home slot is only ever cleared on a

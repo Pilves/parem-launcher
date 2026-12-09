@@ -31,7 +31,7 @@ object ScreenTimeFreshness {
     /**
      * Whether a guardian kept from an earlier scan may serve this one. Its lookback
      * holds only on the same day and zone, with no clock step since it was made, after
-     * a successful read (M6-WP52, M6-WP55). Android drops an uninstalled app's older
+     * a successful read. Android drops an uninstalled app's older
      * events, so a package change resets too. Otherwise the scan starts cold, as all did.
      */
     fun guardianReusable(

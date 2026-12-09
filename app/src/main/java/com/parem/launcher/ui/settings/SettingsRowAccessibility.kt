@@ -23,7 +23,7 @@ internal fun View.bindSwitchRow(on: Boolean) {
     })
 }
 
-/** A row that opens a picker or sheet reads "label, current value"; no role until UX-12 rebuilds it. */
+/** A row that opens a picker or sheet reads "label, current value", with no role. */
 internal fun View.bindValueRow(value: CharSequence?) {
     ViewCompat.setStateDescription(this, value)
 }

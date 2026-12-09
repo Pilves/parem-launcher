@@ -1,7 +1,7 @@
 package com.parem.launcher.helper
 
 /**
- * Opt-in omnibox history (M4-WP16): the most recent drawer launches and
+ * Opt-in omnibox history: the most recent drawer launches and
  * submitted queries, newest first, shown while the search field is empty.
  * Android-free; storage lives in Prefs (a device-only file, outside both the
  * settings export and cloud backup).

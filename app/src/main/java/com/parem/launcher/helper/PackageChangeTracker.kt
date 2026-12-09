@@ -9,7 +9,7 @@ import java.util.concurrent.atomic.AtomicLong
 /**
  * One process-wide [LauncherApps.Callback] that turns every package change
  * (install, uninstall, update, profile availability, suspension) into a bump
- * of a monotonic stamp (PAREM-117).
+ * of a monotonic stamp.
  *
  * Caches of package-derived data record the stamp at fill time and are only
  * trusted while it still equals [stamp] — see the raw app-list snapshot in

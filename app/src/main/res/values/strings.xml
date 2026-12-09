@@ -341,7 +341,7 @@
     <string name="onboarding_set_up">Set up</string>
     <string name="onboarding_footer">Change these later in Settings</string>
     <string name="onboarding_done">Done</string>
-    <!-- Screen-reader routes out of home (UX-2) -->
+    <!-- Screen-reader routes out of home -->
     <string name="a11y_all_apps">All apps</string>
     <string name="a11y_open_app">Open %1$s</string>
     <string name="a11y_app_info">App info</string>
@@ -369,7 +369,7 @@
     <string name="screen_time_a11y_day">%1$s, %2$s</string>
     <string name="screen_time_a11y_day_today">%1$s, today, %2$s</string>
     <string name="auto_launch_single_match">Open single match automatically</string>
-    <!-- Consistent app and home menus (M4-WP53). -->
+    <!-- Consistent app and home menus. -->
     <string name="app_menu_time_limit">Time limit</string>
     <string name="app_menu_no_limit">No limit</string>
     <string name="app_menu_mindful_pause">Mindful pause</string>
@@ -395,7 +395,7 @@
     <string name="app_menu_unlock">Unlock</string>
     <string name="app_menu_layout_locked">Home layout is locked</string>
 
-    <!-- Optional onboarding feature explanations (M4-WP57). -->
+    <!-- Optional onboarding feature explanations. -->
     <string name="onboarding_feature_guide">Feature guide (optional)</string>
     <string name="onboarding_guide_expanded">Expanded</string>
     <string name="onboarding_guide_collapsed">Collapsed</string>

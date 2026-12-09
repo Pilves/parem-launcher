@@ -10,7 +10,7 @@ import androidx.core.content.edit
 import com.parem.launcher.data.paremPrefs
 
 /**
- * Opt-in omnibox contact search (PAREM-104). Owns its own preference key in the
+ * Opt-in omnibox contact search. Owns its own preference key in the
  * shared prefs file, mirroring the other feature managers (WeatherManager etc.).
  *
  * Privacy contract: [loadContacts] is the ONLY place that touches the contacts

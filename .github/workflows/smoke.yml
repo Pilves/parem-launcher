@@ -1,5 +1,5 @@
 # Release smoke tests (app/src/androidTest) and the performance regression
-# gate (scripts/perf-budget.mjs, M3-WP10) on x86_64 emulators.
+# gate (scripts/perf-budget.mjs) on x86_64 emulators.
 # A pull request runs one leg: pixel_6 API 34, Play flavour, every test, no
 # performance comparison. A push to master and a manual run use the whole
 # matrix: four emulators, both flavours, and the comparison on pixel_6.

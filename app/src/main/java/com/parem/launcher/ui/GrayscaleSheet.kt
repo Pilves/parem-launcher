@@ -44,7 +44,7 @@ object GrayscaleSheet {
     }
 
     /**
-     * The app menu's "Grayscale" row (M4-WP21). Marking walks the user through
+     * The app menu's "Grayscale" row. Marking walks the user through
      * what the feature needs, one step per tap: the grant, usage access, Parem
      * as default home. The app is marked only once all three are in place, so a
      * mark never waits on a settings screen. Unmarking never asks.

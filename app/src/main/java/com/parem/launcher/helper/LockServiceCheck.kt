@@ -7,7 +7,7 @@ package com.parem.launcher.helper
  * listed as enabled but not bound swallows the lock click silently — so a
  * service that has worked here before gets one explanation, not the
  * first-time consent sheet and not silence. An active device admin is the
- * fallback (M4-WP18): it locks via lockNow(), which costs biometric unlock, so
+ * fallback: it locks via lockNow(), which costs biometric unlock, so
  * a running service always wins over it.
  */
 object LockServiceCheck {
