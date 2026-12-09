@@ -1,10 +1,8 @@
 name: Unit tests
 
 on:
+  # No path filter here: the `changes` job skips documentation-only pull requests.
   pull_request:
-    # A change to documentation alone cannot change the app. handoff.yml still
-    # checks the generated files on every pull request.
-    paths-ignore: ['docs/**', '*.md']
 
 permissions:
   contents: read
@@ -15,7 +13,31 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # Branch protection requires this workflow's check on every pull request, so
+  # a documentation-only change is skipped here and not by a path filter: a
+  # workflow that never starts would leave the required check waiting forever.
+  changes:
+    runs-on: ubuntu-latest
+    outputs:
+      code: ${{ steps.diff.outputs.code }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 2
+      - id: diff
+        # On a pull request HEAD is the merge commit and HEAD^1 the base branch.
+        # The list goes through a variable: grep -q in a pipe can end git early,
+        # and pipefail would then read a match as a failure.
+        run: |
+          code=true
+          files=$(git diff --name-only HEAD^1 HEAD)
+          if [ "$GITHUB_EVENT_NAME" = pull_request ] && ! grep -qvE '^docs/|^[^/]+\.md$' <<<"$files"; then code=false; fi
+          echo "code=$code" >> "$GITHUB_OUTPUT"
+
+  # Required by branch protection. Skipped counts as passed there.
   unit:
+    needs: changes
+    if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4

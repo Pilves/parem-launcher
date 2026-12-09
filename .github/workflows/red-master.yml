@@ -10,13 +10,10 @@ on:
       - Debug APK
       - Handoff
       - Smoke tests
-      - Legacy text size device transfer
-      - Large text small phone capture
       - Minified release smoke
       - Quiet notification fixture
       - Widget provider fixture
       - Widget picker profile and captures
-      - Picker UX captures
       - Drawer picker UX captures
       - Pages
     types: [completed]
