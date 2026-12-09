@@ -48,9 +48,8 @@ scripts/check-reproducible.sh [ref] [signed.apk]
 Builds the unsigned release APK of `ref` twice from fresh clones at different
 paths and fails if the two differ. Given a signed APK (the GitHub release
 asset), it also compares its entries against the build with signature files
-ignored. On CI: Actions, then "Reproducible build", then Run workflow
-(optionally with a release tag). It needs two full release builds, so on the
-Pi expect it to take a while and run it while nothing else is building.
+ignored. Run it on CI only: Actions, then "Reproducible build", then Run
+workflow (optionally with a release tag). It needs two full release builds.
 
 The entry comparison is a quick check, not F-Droid's own. F-Droid copies our
 signature onto its build with `apksigcopier` and runs `apksigner verify`,
@@ -64,12 +63,14 @@ with `diffoscope` on the kept build directories.
 
 ## Submitting (Patric)
 
-1. Select the published release tag to submit; the 6.0 releases have already
-   been tagged. Verify the chosen tag and APK before filling the draft recipe.
+1. Select the published release tag to submit. Verify the chosen tag and APK
+   before filling the draft recipe.
 2. Run the "Reproducible build" workflow with that tag. It must pass.
-3. Fill the TODOs in `com.parem.launcher.yml` (here): author name,
-   versionName/versionCode of the tag, and the signing certificate's SHA-256
-   (`apksigner verify --print-certs ParemLauncher-<tag>.apk`).
+3. Fill the TODOs in `com.parem.launcher.yml` (here): the author name, and the
+   signing certificate's SHA-256
+   (`apksigner verify --print-certs ParemLauncher-<tag>.apk`). If the tag is not
+   the one the recipe names, also change `versionName`, `versionCode`,
+   `commit`, `CurrentVersion` and `CurrentVersionCode` to match it.
 4. Fork https://gitlab.com/fdroid/fdroiddata, add the file as
    `metadata/com.parem.launcher.yml`, check it with
    `fdroid readmeta && fdroid lint com.parem.launcher && fdroid build -v -l com.parem.launcher`
@@ -84,6 +85,7 @@ with `diffoscope` on the kept build directories.
 > for apps, calculator, unit and currency conversion and quick actions; screen
 > time, app limits, focus mode, quiet notifications and optional grayscale.
 > Fork of Olauncher (already in F-Droid), GPL-3.0-only.
+> Parem is written by AI coding agents under Patrick's direction.
 >
 > - Source: https://github.com/Pilves/parem-launcher
 > - Reproducibility candidate: `Binaries` names the signed release APK and
@@ -101,7 +103,9 @@ with `diffoscope` on the kept build directories.
 >   `PACKAGE_USAGE_STATS` powers screen time and app limits, read on the
 >   device only; the notification listener is disabled until the user turns
 >   on quiet notifications; device admin is an optional fallback for screen
->   lock when the accessibility service is off.
+>   lock when the accessibility service is off; `POST_NOTIFICATIONS` is asked
+>   for only when grayscale pairing starts, because the pairing code is typed
+>   into a notification.
 > - Fastlane metadata, screenshots and changelogs are in the repo.
 >
 > I am the developer and agree to the app being published in F-Droid.

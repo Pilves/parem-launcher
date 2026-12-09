@@ -1,5 +1,5 @@
 # Draft for fdroiddata: metadata/com.parem.launcher.yml (see README.md here).
-# Fill the three TODOs at submission time. Summary, description, screenshots
+# Fill the two TODOs at submission time. Summary, description, screenshots
 # and changelogs come from fastlane/metadata/android/ in the repo.
 Categories:
   - Launcher
@@ -25,9 +25,9 @@ Repo: https://github.com/Pilves/parem-launcher.git
 Binaries: https://github.com/Pilves/parem-launcher/releases/download/%v/ParemLauncher-%v.apk
 
 Builds:
-  - versionName: v6.0.0 # TODO: the first tag submitted
-    versionCode: 103 # TODO: versionCode of that tag
-    commit: v6.0.0
+  - versionName: v6.3.0
+    versionCode: 112
+    commit: v6.3.0
     subdir: app
     gradle:
       - full
@@ -37,10 +37,10 @@ Builds:
       - web/grant/vendor
 
 # TODO: SHA-256 of the release signing certificate, lowercase, no colons:
-#   apksigner verify --print-certs ParemLauncher-v6.0.0.apk
+#   apksigner verify --print-certs ParemLauncher-v6.3.0.apk
 AllowedAPKSigningKeys: 0000000000000000000000000000000000000000000000000000000000000000
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9]+\.[0-9]+\.[0-9]+$
-CurrentVersion: v6.0.0
-CurrentVersionCode: 103
+CurrentVersion: v6.3.0
+CurrentVersionCode: 112

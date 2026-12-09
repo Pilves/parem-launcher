@@ -58,7 +58,8 @@ android {
     }
     // play is the Google Play bundle. full is the APK for GitHub, F-Droid and
     // IzzyOnDroid, and adds in-app adb pairing, which stays out of Play
-    // (docs/design/DECISIONS.md). Same applicationId and signing.
+    // (docs/design/DECISIONS.md). Same applicationId; Play signs its own APKs
+    // with a different key (ARCHITECTURE.md, "Play App Signing").
     flavorDimensions "channel"
     productFlavors {
         full { dimension "channel" }

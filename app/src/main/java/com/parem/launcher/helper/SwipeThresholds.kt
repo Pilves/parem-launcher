@@ -5,7 +5,7 @@ import kotlin.math.max
 
 /**
  * Decides whether a finished touch was a swipe, and in which direction, from
- * numbers the listeners read off ViewConfiguration (DESIGN.md section 9).
+ * numbers the listeners read off ViewConfiguration (DESIGN.md "Gestures").
  *
  * A swipe needs on-axis distance >= max(3 x touch slop, 48dp) or on-axis
  * velocity >= 4 x minimum fling velocity, with off-axis movement under half

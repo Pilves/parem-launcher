@@ -166,7 +166,7 @@ class OnboardingFragment : BaseFragment() {
         }
     }
 
-    // Order per DESIGN.md §14: each row's prerequisite comes before it
+    // Each row's prerequisite comes before it
     private fun addCalmRows() {
         val on = getString(R.string.on)
         val setUp = getString(R.string.onboarding_set_up)

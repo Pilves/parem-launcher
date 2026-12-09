@@ -236,7 +236,7 @@ suspend fun getTodaysWallpaper(wallType: String, firstOpenTime: Long): String {
             val json = JSONObject(result)
             val wallpapers = json.getString(key)
             val wallpapersJson = JSONObject(wallpapers)
-            // The list has a blank entry (1_30 dark); an empty URL would fail silently and keep yesterday's
+            // The list has blank dark entries (1_30 is one); an empty URL would fail silently and keep yesterday's
             wallpaperUrl = wallpapersJson.getString(wallType).ifBlank { getBackupWallpaper(wallType) }
             wallpaperUrl
 

@@ -6,19 +6,12 @@ One sentence: what this PR does and which roadmap work package it closes
 ## Files owned
 
 List the directories or files this PR was allowed to touch. If you changed a
-hot file (`app/build.gradle`, `CHANGELOG.md`, `strings.xml`, `Prefs.kt`,
-`AndroidManifest.xml`), say why.
+hot file (`docs/ROADMAP.md`, Hot files), say why.
 
 ## Checks
 
-Paste the final lines. Exit 0 or it is not ready.
-
-```
-./gradlew compileFullDebugKotlin compilePlayDebugKotlin  →
-./gradlew testFullDebugUnitTest testPlayDebugUnitTest    →
-./gradlew assembleFullDebug assemblePlayDebug            →
-node --test scripts/build-handoff.test.mjs  →
-```
+Paste the final lines of each check in `AGENTS.md`, Checks, or link the CI
+run. Exit 0 or it is not ready.
 
 ## Verified
 
@@ -29,9 +22,9 @@ node --test scripts/build-handoff.test.mjs  →
 
 - [ ] One concern only; diff touches only the files above
 - [ ] Rebased on current `master`, no conflicts
-- [ ] Traps in `ARCHITECTURE.md` checked (lock view, widget IDs, package-change stamp)
+- [ ] Traps in `ARCHITECTURE.md` checked
 - [ ] New exported prefs registered in `Prefs`; export/import still round-trips
-- [ ] New strings in `strings.xml` (`translatable="false"` unless translated)
+- [ ] New strings in `strings.xml`, translated or the deferred keys and locales recorded (`AGENTS.md`, Code rules)
 - [ ] Behaviour change → line under `## [Unreleased]` in `CHANGELOG.md`
 - [ ] No keystores, secrets or `local.properties` values in the diff
 - [ ] Closes a work package → `docs/handoff/<WP-id>.md` fragment added (`docs/handoff/README.md`); `node scripts/build-handoff.mjs` output committed without manual edits

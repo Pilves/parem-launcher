@@ -199,7 +199,7 @@ class GestureLetterOverlayView @JvmOverloads constructor(
         invalidate()
     }
 
-    /** DESIGN 8: a rejected letter buzzes and its trail fades over 150 ms (instantly when animations are off). */
+    /** A rejected letter buzzes and its trail fades over 150 ms (instantly when animations are off). */
     private fun rejectTrail() {
         Haptics.reject(this)
         if (context.skipAnimations()) {

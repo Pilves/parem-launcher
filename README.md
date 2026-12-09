@@ -66,7 +66,7 @@ Every calm tool is optional, and each says what it needs first.
 - **Focus mode:** timed sessions or weekly schedules. Up to 5 allowed apps; the default phone app is allowed when Android identifies it.
 - **Screen time:** today's total on home, a 7-day graph and a weekly review.
 - **App limits:** a daily allowance per app, then a warning you can override.
-- **Grayscale:** now, during focus, after a limit, or per app. Needs a one-time developer-tools permission, granted from a computer. The GitHub APK can also do this on the phone.
+- **Grayscale:** now, during focus, after a limit, or per app. Needs a one-time developer-tools permission, granted from a computer.
 
 Screen time, app limits and initial pause-only setup need usage access. A configured pause can run without it. Quiet notifications need notification access.
 
@@ -90,7 +90,7 @@ Limits, pause and focus cover apps opened through Parem. They are speed bumps, n
 - Add multiple widgets to your home screen (long-press > Add widget)
 - Drag the handle under a widget to resize it
 - Swap, remove, reorder or place widgets above or below your app list
-- Search and filter in the widget picker
+- Search in the widget picker
 
 ### Digital wellbeing
 
@@ -98,18 +98,18 @@ Limits, pause and focus cover apps opened through Parem. They are speed bumps, n
 - **Screen time graph:** 7-day usage bar chart. Tap the home screen time display to view it
 - **Screen time limits:** soft per-app time limits with warnings when exceeded
 - **Mindful pause:** add a five-second pause before opening a configured app through Parem. A time limit is optional
-- **Configurable double tap:** lock screen, open app, notifications, search, camera, flashlight or nothing
+- **Configurable double tap:** lock screen, open app, notifications, search, camera, flashlight, a 25-minute focus session, grayscale on or off, or nothing
 
 ### App drawer
 
 - Per-app daily usage time and open count ("1h 23m · 7×") shown next to apps with recorded activity; usage time requires usage access
 - Sort apps by usage time
-- Long-press menu: uninstall, rename, hide, set time limit, app info
+- Long-press menu: uninstall, rename, hide, set time limit, mindful pause, grayscale, app info
 - App renaming and per-profile (work profile) support
 
 ### Gestures and shortcuts
 
-- **Custom swipe actions:** left and right swipes can open an app, notifications, the quiet list, search, lock screen, camera, flashlight, or do nothing
+- **Custom swipe actions:** left and right swipes can open an app, notifications, the quiet list, search, lock screen, camera, flashlight, a 25-minute focus session, grayscale on or off, or do nothing
 - **Gesture letters:** draw letter shapes (A, C, L, M, N, O, S, V, W, Z) on the home screen to launch assigned apps
 - **App folders:** group up to 4 apps into a named folder on any home screen slot
 
@@ -140,7 +140,7 @@ Like any connection, these show the service your IP address and the time, and An
 
 Parem's crash reports are off by default and sent only by you. On the Play build, Android can also report crashes to Google if your phone shares diagnostics.
 
-From 6.0.0, Android cloud backup leaves Parem out, and Export settings moves your setup. A phone-to-phone transfer you start on Android 12 or later can still carry your settings.
+Android cloud backup leaves Parem out, and Export settings moves your setup. A phone-to-phone transfer you start on Android 12 or later can still carry your settings.
 
 Double tap to lock is optional. After you agree, it uses Android's accessibility service only to lock the screen. The service sees only taps inside Parem and cannot read your screen. An optional device admin fallback also only locks the screen.
 
@@ -152,11 +152,11 @@ Parem is directed by Patrick and written by AI coding agents, building on [Olaun
 
 | Check | What runs |
 |---|---|
-| Unit tests | 400+ JVM tests on every push to `master`, for both build flavours |
+| Unit tests | 500+ JVM tests on every pull request and every push to `master`, for both build flavours |
 | Device tests | A smoke suite on every pull request on a phone emulator; after merge, on phone, foldable and tablet emulators running Android 14, plus a tablet on Android 16 |
 | Upgrades | Every pull request builds v5.5.1, seeds it, upgrades in place and verifies the result |
-| Performance | A run on `master` fails if cold start or return to home gets more than 20% worse than a reference build, beyond a noise floor; scrolling and typing frame times are reported |
-| Release builds | Minified APKs of both flavours can be installed and smoke tested by the release-smoke workflow, on every push to `master` or run manually |
+| Performance | A run on `master` fails if cold start, return to home, or the share of janky frames while scrolling the app list or typing a search gets more than 20% worse than a reference build, beyond a noise floor |
+| Release builds | Minified APKs of both flavours are installed and smoke tested on an emulator on every push to `master`, or when run manually |
 | Real hardware | The release build has been checked on a Nothing phone and a Samsung tablet |
 
 Runtime dependencies are Kotlin, AndroidX and Material Components. There are no Google Play Services, Firebase or analytics SDKs.
@@ -183,7 +183,7 @@ The GitHub APK can also grant grayscale by pairing over wireless debugging on th
 
 ### Feedback
 
-Send bugs and rough edges to [info@chaidla.ee](mailto:info@chaidla.ee) or open an [issue](https://github.com/Pilves/parem-launcher/issues). To include a crash report, turn on Settings > Parem Launcher > Crash reports. After a crash, Parem offers the report the next time it starts, and you choose whether to send it.
+Send bugs and rough edges to [info@chaidla.ee](mailto:info@chaidla.ee) or open an [issue](https://github.com/Pilves/parem-launcher/issues). To include a crash report, turn on Settings > Backup and about > Crash reports. After a crash, Parem offers the report the next time it starts, and you choose whether to send it.
 
 ## Development
 
@@ -194,8 +194,7 @@ Send bugs and rough edges to [info@chaidla.ee](mailto:info@chaidla.ee) or open a
 
 The debug APK lands at `app/build/outputs/apk/full/debug/app-full-debug.apk`.
 
-- [ARCHITECTURE.md](ARCHITECTURE.md): code map, release process, and notes on building on ARM64 hosts (e.g. a Raspberry Pi)
-- [ONBOARDING.md](ONBOARDING.md): how to find your way around the code and ship a first change
+- [ARCHITECTURE.md](ARCHITECTURE.md): code map, conventions, how to trace a feature through the code, and the release process
 - [CONTRIBUTING.md](CONTRIBUTING.md): build checks and pull-request guidance
 - [CHANGELOG.md](CHANGELOG.md): what changed in each release
 
