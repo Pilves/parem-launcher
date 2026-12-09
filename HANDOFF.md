@@ -8,9 +8,8 @@ Rules: `AGENTS.md`. Code map and traps: `ARCHITECTURE.md`.
 
 ## Phase
 
-v6.3.0 (versionCode 112, the Font choice) is the latest release, tagged and
-public on GitHub on 2026-12-09. v6.2.2 (versionCode 111) went to Play closed
-testing on 2026-12-08; the Play state of 6.3.0 is not recorded here.
+v6.3.0 (versionCode 112, the Font choice) is the latest release: tagged, public
+on GitHub and sent to Play closed testing on 2026-12-09.
 M0–M6 are closed. Open work is M7 in `docs/ROADMAP.md`: an upstream review,
 the translation follow-up, the unstarted performance packages, one CI step and
 one hardening fix. Design gates and owner tasks are listed there; the product
