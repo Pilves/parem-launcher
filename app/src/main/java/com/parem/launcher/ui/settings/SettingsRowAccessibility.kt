@@ -6,7 +6,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import com.parem.launcher.R
 
-// DESIGN 6.3: a settings row is one spoken node. The XML marks the container
+// DESIGN.md "Accessibility": a settings row is one spoken node. The XML marks the container
 // screenReaderFocusable with its label as contentDescription and silences the
 // label and value children, so the row itself must carry the value as state.
 

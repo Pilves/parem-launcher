@@ -202,7 +202,7 @@ class QuietNotificationListener : NotificationListenerService() {
         val n = sbn.notification
         try {
             n.contentIntent?.send(context, 0, null, null, null, null, backgroundStartOptions())
-            // Open counts are exported, so only the personal profile's package name lands there
+            // Open counts sit in the main prefs file, which a device transfer copies, so only the personal profile's package name lands there
             if (sbn.user == android.os.Process.myUserHandle()) AppOpenCounter.increment(this, sbn.packageName)
             // Only after the send: an item that failed to open stays in the list
             QuietNotificationsManager.markDismissed(this, mapOf(key to n.`when`))

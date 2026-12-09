@@ -43,5 +43,10 @@ per package; the rest of each of those fragments is still in
   Read an archived file with `git show archive/docs-2026-12-09:<path>`; no live file links into the removed paths.
   Not verified: nothing on a device; the open items lifted into M7 were taken from the archived audits and only spot-checked against the code.
   Easy to get wrong: a fragment whose roadmap row is gone makes the generator treat its milestone as open and print it in full, so remove rows and fragments together.
+- **M7-WP11 (PR #114):** The documents that stay were checked against the code and corrected: 34 Markdown files became 32, and `docs/design/DESIGN.md` went from 524 lines to 83.
+  Contract: rules and check commands live once, in `AGENTS.md`; `CLAUDE.md`, `CONTRIBUTING.md`, the PR template and the roadmap point there. `ARCHITECTURE.md` holds the code map, conventions, traps, "Tracing the code" and Play signing. `DESIGN.md` describes the shipped app by heading, without section numbers, and code comments cite those headings.
+  `ONBOARDING.md`, `docs/play/compliance.md` and `docs/play/signing.md` are removed and are under the tag `archive/docs-2026-12-09`. Why in-app pairing left the Play build, which older text cited from `compliance.md`, is now written into `docs/design/DECISIONS.md`.
+  Not verified: nothing on a device. The Play upload key and the release certificate fingerprint in `ARCHITECTURE.md` come from the removed signing note and are an owner task to confirm. Line numbers in `docs/play/data-flows.md` were corrected only in the rows that changed.
+  Easy to get wrong: a new rule goes into `AGENTS.md`, not into the files that point to it; `DESIGN.md` names exceptions where the code breaks a rule, so remove the exception when the code is fixed.
 
 <!-- handoff:end -->

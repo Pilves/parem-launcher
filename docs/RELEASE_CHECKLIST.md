@@ -29,7 +29,9 @@ int, string, boolean, string set) intact and leaves excluded keys local.
 
 - [ ] Swipe down runs its configured action
 - [ ] Swipe left / right launch their apps; disabled ones do nothing
-- [ ] Long press on empty home: haptic tick, menu with Add widget and Settings
+- [ ] Long press on empty home: haptic tick, menu with All apps, Notifications,
+      Add widget, Wallpaper, Focus for 25 min, Manual grayscale on/off (only
+      once grayscale is granted) and Settings; each does what it says
 - [ ] Draw each mapped gesture letter — the right app launches; a fast letter
       does not also fire a swipe
 - [ ] Flashlight action toggles the torch, and stays in sync after toggling it
@@ -116,27 +118,13 @@ worse than the pinned reference (996ef0c), measured on the same emulator after
 functional tests warm Android. Both APKs use the current scroll driver. The
 reference and candidate numbers, and screenshots of each frame phase, are in
 its `perf-result` artifact and job summary. Invalid measurements fail the gate.
-`scripts/perf-baseline.json` remains the historical default for manual runs;
+`scripts/perf-baseline.json` is the default baseline for manual runs;
 CI passes its same-runner reference with `--baseline`.
 
-Emulator baseline (CI, debug APK, 2026-10-03, medians of four runs on the
-same app code; the spread also covers a fifth run, which passed the gate,
-and 10 samples per start metric). These are regression
-references, not quality numbers: a software-rendered emulator is no phone.
-
-| metric | baseline | spread | gated (floor) | budget, mid-range phone |
-|---|---|---|---|---|
-| cold start to first home frame (`am start -W`) | 724 ms | 691–770 | yes (10 ms) | < 300 ms |
-| return home from Settings | 49.5 ms | 45.5–53.5 | yes (10 ms) | < 100 ms |
-| drawer scroll, janky frames | 8.4% of 286 | 8.4–8.7% | yes (5 points) | < 1% |
-| drawer scroll, worst frame | 150 ms | — | no | ≤ 32 ms |
-| omnibox typing, janky frames | 55.8% of ~118 | 50–62.7% | yes (5 points) | < 1% |
-| omnibox typing, worst frame | 150 ms | — | no | ≤ 32 ms |
-
-The table above is historical: its runner state and scroll workload differ
-from the current driver. Do not overwrite it to make a failing run pass. A
-change to the pinned reference or regression thresholds needs explicit evidence
-and review; paired CI measurements keep runner drift out of that decision.
+Do not change `scripts/perf-baseline.json` to make a failing run pass. A
+change to the pinned reference or the regression thresholds needs explicit
+evidence and review; paired CI measurements keep runner drift out of that
+decision.
 
 Budgets are checked on a device, release build:
 
@@ -151,13 +139,13 @@ Record the release build, not debug: debug has no R8 and StrictMode logging.
 
 | metric | tablet (release, `adb` over Tailscale) | phone (release) | budget |
 |---|---|---|---|
-| cold start | 181 ms (median of 10 `Displayed` samples) | 175 ms | < 300 ms |
-| return home from Settings | 56 ms (one sample) | 53 ms | < 100 ms |
+| cold start | _ ms | _ ms | < 300 ms |
+| return home from Settings | _ ms | _ ms | < 100 ms |
 | drawer scroll, janky frames | _ % | _ % | < 1% |
 | drawer scroll, worst frame | _ ms | _ ms | ≤ 32 ms |
 | omnibox typing, janky frames | _ % | _ % | < 1% |
 | omnibox typing, worst frame | _ ms | _ ms | ≤ 32 ms |
-| release APK on disk | _ MB | — | see the perf audit |
+| release APK on disk | _ MB | — | no budget set |
 
 The same numbers by hand, when the script cannot run (e.g. a build that is
 not past onboarding). `P=com.parem.launcher`; the release APK is the one
@@ -238,41 +226,16 @@ Rewrite this section for each release from `[Unreleased]` in CHANGELOG.md and
 the roadmap rows that landed: one line per change, saying what to try on the
 device. Delete it again once the tag is pushed.
 
-**Historical example: v6.0.0-beta.2 (versionCode 104).** These rows describe that candidate and its tablet-only owner instruction, not the current release. Replace them with this release's checks. Its recorded results are in `docs/releases/v6.0.0-beta.2-validation.md` under the tag `archive/docs-2026-12-09`.
-
-- [ ] Upgrade the same package without clearing data; retain folders, home slots, widgets and app limits; export/import all preference types including wallpaper dimming
-- [ ] On a spare phone with the published, signed v5.5.1 full APK, configure home slots, a folder, a bound widget and a non-default theme; install the signed 6.0.0 full release over it without clearing data. Verify home opens and all four survive. Record the phone and Android version. CI's same-debug-key upgrade does not verify the release signing key.
-- [ ] Existing and newly added widgets render after resize, portrait/landscape rotation and process restart; API31+ options include nonempty size lists
-- [ ] At 200% font, light/dark/system themes and keyboard open, Focus, App limits, folder, website and widget sheets reach their last action; no tiny tablet column
-- [ ] Home gestures retain thresholds and double-tap lock; per-slot swipe-up opens all apps; TalkBack cannot focus the invisible lock view
-- [ ] Hidden-only searches offer the hint; locked Private Space never exposes a hidden-app hint; unlock refreshes the list
-- [ ] App-limit and Focus gates work for home, folders, gestures, notification opens and web routes; test default browser, blocked default, and no default
-- [ ] Accepted gap: with no default browser and Focus off, system chooser selection is not subject to a browser-specific limit/pause; record this as an accepted limitation, not a passing gate test
-- [ ] Midnight, timezone changes and Focus expiry refresh enforcement; deny/revoke usage, contacts, notification and accessibility permissions without a crash
-- [ ] Schedule theme/wallpaper and Focus-end grayscale work, restart the process, and confirm on-demand WorkManager still runs each enabled job
-- [ ] With per-app grayscale active, turn the screen off, wake it, then switch between marked and unmarked apps. Verify each app's colour and that returning Home restores the expected colour. Run the battery soak above.
-- [ ] M6-WP83, grant page: run the USB grant from the website on a computer. Verify the phone asks to allow the computer each time, and that the page needs its USB permission again on the next visit
-- [ ] M6-WP83, full build: from a clean install, mark an app for grayscale and pair when asked. Verify the phone stays in colour outside that app and the notification says grayscale is set up. Then pair from the Grayscale row on another clean install and verify grayscale turns on
-- [ ] M6-WP83, icons: with an icon pack and then with system icons, check that app list, home and screen-time icons are sharp; switch packs and turn icons off and on
-- [ ] M6-WP83, profiles: with a work profile or Private Space, set a limit and a pause on an app present in both. The personal copy shows the limit warning; the other copy shows only the pause and no screen time on its row
-- [ ] M6-WP83, import: start Focus, import a settings file with a different allowed list and verify the session keeps its own; import a file with a theme schedule and daily wallpaper and verify both start without reopening Settings
-- [ ] M6-WP85, font: in Settings › Font pick each of Light, Regular, Condensed, Serif and Monospace. The clock, home apps, app list, settings, sheets and the screen-time graph all change at once; with Monospace at Larger text nothing on Home is cut off. On an install that had Bold font on before the update, the row shows Regular. Choose a font file and pick a TTF: every screen and sheet changes, including the screen-time graph and the titles and buttons of the theme-schedule time pickers, and home-screen widgets keep their own fonts. Choose a file that is not a font: it is refused with a message and the font does not change. With a font that has no Estonian or CJK glyphs, text in those scripts still shows, from the system font. Export settings with Custom chosen and import them on a device without the file: Parem shows Light
-- [ ] Wallpaper dim toggles independently, survives import/restart, and remains suppressed in e-ink mode; new colours remain readable with TalkBack and large fonts
-- [ ] Final candidate smoke CI passes; release APK builds with R8; tablet release performance and crash/ANR observations are recorded
-
 ## UX device checks from 6.0
 
-These checks originated in the 6.0 UX packages. One subsection per UX package;
-each package appends its own lines (append-only, see DESIGN.md 13.2). Run with
-TalkBack on unless a line says otherwise.
+These checks came from the 6.0 UX packages, one subsection per package. Run
+with TalkBack on unless a line says otherwise.
 
 ### UX-2 — TalkBack users can leave home (M4-WP32)
 
 - [ ] **Merge gate (trap #1):** TalkBack on, first swipe right on home lands on
       the clock or a slot — never on "lock layout description…"; linear
       navigation never reaches it at all
-- [ ] **Merge gate (trap #1):** TalkBack off, accessibility lock service on,
-      double tap on empty home still locks the phone
 - [ ] TalkBack on: the "All apps" row shows under the slots (portrait and
       landscape) and opens the drawer; turning TalkBack off from the volume-key
       shortcut while home is showing hides it again
@@ -301,7 +264,7 @@ TalkBack on unless a line says otherwise.
 ### UX-5 — Accessibility semantics (M4-WP35)
 
 - [ ] TalkBack walk of Settings reads each row once as "label, role, state"
-      ("Bold text, switch, off"; "Theme mode, Dark"); no orphan "Off" nodes
+      ("Auto show keyboard, switch, off"; "Theme mode, Dark"); no orphan "Off" nodes
 - [ ] Heading navigation jumps between the settings sections and the
       BottomSheetMenu titles
 - [ ] App limits: each row names its app, usage today and limit; picking a
@@ -315,7 +278,6 @@ TalkBack on unless a line says otherwise.
 
 ### UX-8 — Locale-correct copy (M4-WP48)
 
-- [ ] Hebrew: "Left" in Settings puts the home apps on the left of the screen.
 - [ ] The focus-blocked toast fits 2 lines at 200% font on the Tab S8.
 
 ### Polish (M4-WP30)
@@ -326,7 +288,8 @@ TalkBack on unless a line says otherwise.
 
 ## Never checked on a device
 
-Collected on 2026-12-09 from the "not verified" lines of closed work packages.
+Collected on 2026-12-09 from the "not verified" lines of closed work packages
+and from the per-release rows of 6.0 to 6.3.
 Nothing in the repo records that any of these was ever run. Tick one off by
 running it and deleting the line; a failure becomes a roadmap row.
 
@@ -367,13 +330,6 @@ running it and deleting the line; a failure becomes a roadmap row.
 - [ ] With daily wallpaper on and the network off for the download, so a fallback image is used: the lock screen shows that image, not a blank one.
 - [ ] On an OEM ROM (Samsung, Xiaomi), dismiss the default-home prompt once, then tap "Set as default launcher" again: the system prompt or its settings screen opens.
 
-## Sign-off
-
-- [ ] Every box above ticked on: device / Android version ___
-- [ ] Tablet pass on: device / Android version ___
-- [ ] CHANGELOG `[Unreleased]` renamed, fastlane changelog added, version
-      bumped — then tag `v*` and push
-
 ## Phone pass — both flavours
 
 These checks originated in the 6.0.0 final phone pass; adapt them to the current
@@ -405,6 +361,9 @@ Do not clear the daily phone's data or change its wallpaper for this test.
       Play build offers the computer route and no in-app wireless pairing; verify
       Full offers its pairing route and that cancelling it leaves colour intact.
       Test the grant, enabling grayscale and restoring colour on each flavour.
+- [ ] Run the USB grant from the website on a computer. Verify the phone asks
+      to allow the computer each time, and that the page needs its USB
+      permission again on the next visit.
 - [ ] Full: turn wireless debugging off and on, then pair in Parem with a fresh
       code; verify the grant succeeds even if a stale local mDNS entry remains.
 - [ ] Open home, app, folder, limit, focus, widget and lock/consent sheets;
@@ -424,10 +383,33 @@ Do not clear the daily phone's data or change its wallpaper for this test.
       identify anything missing, and verify weather and optional access state;
       permissions must be re-granted when Android requires it. Cloud and device
       transfer are different paths and must not substitute for one another.
-- [ ] Verify settings export/import on test data; restart and check the restored
-      values. Check weather requests only after opt-in and turning it off clears
+- [ ] Check weather requests only after opt-in and turning it off clears
       saved temperature as described in the weather sheet.
 
 Record failures and device-specific behaviour without marking this gate complete
 until both release flavours have passed. Cloud backup and transfer need suitable
 spare devices and accounts; if unavailable, leave those boxes open.
+
+**From the release rows of 6.0 to 6.3**
+
+These were written for one release each and no result is on record.
+
+- [ ] On a spare phone with the published, signed v5.5.1 full APK, configure home slots, a folder, a bound widget and a non-default theme; install this release's signed full APK over it without clearing data. Home opens and all four survive. CI's upgrade run uses one debug key and does not prove the release signing key.
+- [ ] Existing and newly added widgets render after resize, rotation and a process restart.
+- [ ] Hidden-only searches offer the hint; locked Private Space never exposes a hidden-app hint; unlock refreshes the list
+- [ ] App-limit and Focus gates work for home, folders, gestures, notification opens and web routes; test default browser, blocked default, and no default
+- [ ] Midnight, timezone changes and Focus expiry refresh enforcement; deny/revoke usage, contacts, notification and accessibility permissions without a crash
+- [ ] Schedule theme/wallpaper and Focus-end grayscale work, restart the process, and confirm on-demand WorkManager still runs each enabled job
+- [ ] With per-app grayscale active, turn the screen off, wake it, then switch between marked and unmarked apps. Verify each app's colour and that returning Home restores the expected colour.
+- [ ] Full build: from a clean install, mark an app for grayscale and pair when asked. Verify the phone stays in colour outside that app and the notification says grayscale is set up. Then pair from the Grayscale row on another clean install and verify grayscale turns on
+- [ ] Icons: with an icon pack and then with system icons, check that app list, home and screen-time icons are sharp; switch packs and turn icons off and on
+- [ ] Profiles: with a work profile or Private Space, set a limit and a pause on an app present in both. The personal copy shows the limit warning; the other copy shows only the pause and no screen time on its row
+- [ ] Import: start Focus, import a settings file with a different allowed list and verify the session keeps its own; import a file with a theme schedule and daily wallpaper and verify both start without reopening Settings
+- [ ] Font (6.3): in Settings › Font pick each of Light, Regular, Condensed, Serif and Monospace. The clock, home apps, app list, settings, sheets and the screen-time graph all change at once; with Monospace at Larger text nothing on Home is cut off. On an install that had Bold font on before the update, the row shows Regular. Choose a font file and pick a TTF: every screen and sheet changes, including the screen-time graph and the titles and buttons of the theme-schedule time pickers, and home-screen widgets keep their own fonts. Choose a file that is not a font: it is refused with a message and the font does not change. With a font that has no Estonian or CJK glyphs, text in those scripts still shows, from the system font. Export settings with Custom chosen and import them on a device without the file: Parem shows Light
+
+## Sign-off
+
+- [ ] Every box above ticked on: device / Android version ___
+- [ ] Tablet pass on: device / Android version ___
+- [ ] CHANGELOG `[Unreleased]` renamed, fastlane changelog added, version
+      bumped — then tag `v*` and push

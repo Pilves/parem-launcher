@@ -10,9 +10,9 @@
     <attr name="primaryColorInverseTrans80" format="color" />
     <attr name="primaryShadeColor" format="color" />
     <attr name="primaryShadeDarkColor" format="color" />
-    <!-- Drawer and settings root over the wallpaper: 85% surface (DESIGN 5) -->
+    <!-- Drawer and settings root over the wallpaper: 90% surface (DESIGN.md "Colour") -->
     <attr name="surfaceScrimColor" format="color" />
-    <!-- End colour of the opt-in home gradient behind the text (DESIGN 5) -->
+    <!-- End colour of the opt-in home gradient behind the text (DESIGN.md "Colour") -->
     <attr name="wallpaperDimColor" format="color" />
     <attr name="mainFontFamily" format="string" />
     <attr name="textColor" format="color" />

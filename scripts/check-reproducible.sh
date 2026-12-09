@@ -8,7 +8,7 @@
 # the GitHub release asset for that tag) it also compares that APK's entries
 # against the build, ignoring signature files: that is what F-Droid checks
 # before it publishes our signed APK. Each clone runs a full release build, one
-# after the other (one gradle build at a time on the Pi).
+# after the other.
 set -euo pipefail
 
 repo=$(cd "$(dirname "$0")/.." && pwd)

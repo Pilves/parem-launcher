@@ -5,8 +5,8 @@ import kotlin.math.max
 
 /**
  * Parem's text size is a relative step on top of the system font scale
- * (DESIGN.md 3.1). The system value is never reduced; Parem's extra step may
- * not push the product past 2.0.
+ * (DESIGN.md "Text scale"). Only the Smaller step goes below the system value, and
+ * never below 0.85; Parem's step may not push the product past 2.0.
  */
 object TextScale {
     const val SMALLER = 0.85f

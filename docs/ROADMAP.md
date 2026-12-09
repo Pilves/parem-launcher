@@ -1,17 +1,13 @@
 # Parem Launcher roadmap
 
-Owner: Patric. Updated: 2026-12-09. v6.3.0 (versionCode 112, the Font choice)
-is the latest release: tagged, public on GitHub and sent to Play closed testing
-on 2026-12-09. Open work is M7, right after the hot files; M0–M6 below it are
-history.
+Owner: Patric. Updated: 2026-12-09. Open work is M7, right after the hot files.
 Current state: `HANDOFF.md`. Rules: `AGENTS.md`. Code map and traps:
 `ARCHITECTURE.md`. Who is on what: `scripts/claim-wp.sh list`.
 Tickets before this roadmap (PAREM-101…122) and everything else removed from
 the tree are under the tag `archive/docs-2026-12-09` (see Closed milestones).
 
 This file is the work queue. Every row with an id is a **work package (WP)**:
-one outcome, one contributor, one branch, one PR. Up to M4 one milestone was
-one release; M6 and M7 are rolling queues that span several.
+one outcome, one contributor, one branch, one PR.
 Packages inside a milestone are disjoint by file unless the row says otherwise.
 
 **Owner tasks** are listed under each milestone without an id, on purpose:
@@ -22,25 +18,12 @@ is not Done.
 
 ## How to pick up work
 
-0. **Claim first, before reading any code.** `scripts/claim-wp.sh next` takes
-   the first package in this file that you actually win.
-   `scripts/claim-wp.sh claim <id>` takes a specific one, `list` shows what is
-   taken. The claim is a ref on `origin` called `claim/<id>`; the second
-   contributor to push it is refused. Release it with
-   `scripts/claim-wp.sh release <id>` when the PR lands or you drop the work.
-1. Take the lowest unclaimed WP in the current milestone. Check its
-   "Depends on" first.
-2. Branch from `master`: `<type>/<slug>` (`fix/…`, `feat/…`, `refactor/…`,
-   `chore/…`).
-3. Touch only what the WP owns. If you must change a hot file, say so in the PR
-   and keep the change minimal.
-4. Packages marked **design first** stop after a written proposal (in the PR
-   or issue) and wait for Patric's sign-off before code.
-5. Done means the three `./gradlew` checks in `AGENTS.md`
-   and `node --test scripts/build-handoff.test.mjs scripts/claim-wp.test.mjs` exit 0, plus the WP's own done criteria. State
-   what you did **not** verify — on-device behaviour especially.
-6. Closing a WP: add `docs/handoff/<WP-id>.md`, run
-   `node scripts/build-handoff.mjs`, commit its output (`docs/handoff/README.md`).
+The workflow and checks are in `AGENTS.md`. Specific to this file:
+
+- `scripts/claim-wp.sh next` takes the first row here that is not Done and not
+  claimed. A claim is a ref on `origin` called `claim/<id>`; the second
+  contributor to push it is refused.
+- Rows are in suggested priority order. If a row names a sequence, follow it.
 
 ### Hot files
 
@@ -48,12 +31,11 @@ is not Done.
 |---|---|---|
 | `app/build.gradle` | SDK levels, versionCode/versionName | Version bumps only in the release task |
 | `CHANGELOG.md` | Every behaviour change adds a line | Append under `## [Unreleased]` only; rebase before the PR |
-| `app/src/main/res/values/strings.xml` | Every UI WP adds strings | Append at the end, `translatable="false"` unless translated |
+| `app/src/main/res/values/strings.xml` | Every UI WP adds strings | Append at the end; translate or record the deferred keys (`AGENTS.md`, Code rules) |
 | `app/src/main/java/**/data/Prefs.kt` | New exported keys need type registration | Append to the key lists, never reorder |
 | `AndroidManifest.xml` | Permissions, activities | Say why in the PR; permission changes need Patric's sign-off |
 | `ARCHITECTURE.md` | Code map, traps, known issues | Edit only the lines your WP changed the truth of |
 | `HANDOFF.md`, this file's Done markers | Generated | `node scripts/build-handoff.mjs`; never hand-edit between the markers |
-| `docs/handoff/` | Nothing conflicts here | One file per WP |
 
 ---
 
@@ -80,6 +62,8 @@ at `0625d6c6`.
 | M7-WP8 | **Done** (PR #113). Remove finished documentation from the tree: closed milestones M0–M6 with their handoff fragments, and the finished design proposals, UX reviews, plans, audits and pre-roadmap tickets. Everything stays under the tag `archive/docs-2026-12-09` | `docs/ROADMAP.md`, `docs/handoff/`, `HANDOFF.md`, `docs/design/`, `docs/plans/`, `docs/audit/`, `docs/archive/`, one release record, `scripts/build-handoff.mjs` and its test, the lines that pointed at removed files | No live file points at a removed one; the generator runs with no fragments; warnings from the removed fragments that code and `ARCHITECTURE.md` did not already carry are kept; harness tests pass |
 | M7-WP9 | The scheduled theme switches on time. After the mode is set, only the periodic `ThemeScheduleWorker` re-applies the schedule, so a switch can be up to 3 h late (2026-10-16 battery audit). Re-check when Home resumes | `helper/ThemeScheduleManager.kt`, `helper/ThemeScheduleWorker.kt`, the Home resume path in `MainActivity.kt`, tests | Opening Home after a scheduled time shows the right theme without waiting for the worker; no extra wake-ups; JVM test for the decision |
 | M7-WP10 | A cloud restore keeps the Large text default. `ParemBackupAgent.onRestoreFinished` writes `scheduledJobsStale` into the main prefs, which a cloud backup does not carry, so `Prefs.initializeTextSize` no longer sees an empty store and picks Default where a fresh install gets Large (found in review 2026-12-09, not reproduced on a device). Treat a store that holds only device-only keys as fresh | `data/Prefs.kt` (`initializeTextSize`), `PrefsRoundTripTest` or a JVM test | A store holding only device-only keys initialises to Large; an upgrade with real settings still gets Default; existing explicit choices are untouched |
+| M7-WP11 | **Done** (PR #114). The documents that stay say what is true. Rules and check commands live once, in `AGENTS.md`; `ONBOARDING.md` is folded into `ARCHITECTURE.md` ("Tracing the code"); `docs/design/DESIGN.md` is rewritten from the shipped resources; the Play notes keep only what the next listing change needs; `docs/play/compliance.md` and `docs/play/signing.md` are removed (the tag `archive/docs-2026-12-09` has them) | Every Markdown file outside `docs/handoff/` and `docs/releases/`, comments that cite them | No document names a file, section, setting or host that does not exist; each statement checked against the code by the pass that wrote it |
+| M7-WP12 | User-facing text that is no longer true. `onboarding_guide_appearance_body` still says "bold font", a setting #109 replaced with Font (English and the two locales that translate it). `fastlane/metadata/android/et/full_description.txt` says the interface is in English, while `values-et` translates most of it. Patric approves the Estonian wording, since the listing is public | That string key in `res/values*/strings.xml`, the Estonian `full_description.txt`, `CHANGELOG.md` | The onboarding guide names the Font setting in every locale that has the key; the Estonian listing no longer says the interface is English |
 
 **Waiting on a device or a decision** (no id, so `claim-wp.sh next` skips them)
 - Generated widget previews do not show on a real Android 15 device (reported 2026-11-14, cause unknown). It needs a device repro before it can be a package.
@@ -88,11 +72,15 @@ at `0625d6c6`.
 - Queued on 2026-11-14 and not re-checked since: the remaining copy cuts, the Quiet consent layout and the daily wallpaper overlay proposal. Patric picks which become packages.
 - An image-host allowlist for daily wallpaper and weather content (from the 6.0 hardening note): not decided.
 - PAREM-107: the device repro of gesture-letter against swipe conflicts was never recorded.
+- Layout tokens defined and never used: `home_keyline` (so the tablet keyline values do nothing), `row_padding_vertical` and the `space_*` tokens. Wire them in or delete them (`docs/design/DESIGN.md`, "Space and qualifiers").
+- Settings rows still ripple on e-ink (`selectableItemBackground`) while sheet rows use the plain `bg_eink_control`. Decide whether they should match.
+- Privacy gaps still open in `docs/play/data-flows.md`: no in-app disclosure for daily wallpaper (G2), an English-only policy (G12), and weather and wallpaper switching back on after a restore or import (G13).
+- A licence row in the app. The About row opens the repository and nothing shows the GPL notices (`docs/play/listing.md`, "GPL attribution").
 - Whether limits, the Focus allow-list and renames should be per profile, and how to tell same-name apps apart. Limits are keyed by package name today (`helper/AppLimitManager.kt`).
 
 **Deferred** (no id; give one a new M7 id when it is taken up)
-- Store screenshot automation (was M4-WP10; proposed drop). Listing text and screenshots already exist. The original outcome was scripted screenshots (fastlane screengrab on an emulator) of home, omnibox, the Calm-phone features and screen time, with one command regenerating them all. Do not build it without a fresh need.
-- In-app adb pairing in the `play` build (was M4-WP65; **design first**). Play pairing is disabled. Bringing it back means re-evaluating L1 in `docs/play/compliance.md` against Key Mapper's precedent and the policy text current at the time, and first fixing the TLS trust manager in `app/src/full/java/.../helper/adb/WirelessAdb.kt`, which accepts any non-empty certificate chain (still true at `0625d6c6`). Patric signs off before any Play upload carries pairing.
+- Store screenshot automation (was M4-WP10; proposed drop). The listing text exists; the screenshots in `fastlane/metadata` are still upstream's (an owner task below). The original outcome was scripted screenshots (fastlane screengrab on an emulator) of home, omnibox, the Calm-phone features and screen time, with one command regenerating them all. Do not build it without a fresh need.
+- In-app adb pairing in the `play` build (was M4-WP65; **design first**). Play pairing is disabled. Bringing it back means re-evaluating the reason it was removed (an app that grants itself `WRITE_SECURE_SETTINGS` through an embedded adb client risks a Play Malware finding for Elevated Privilege Abuse; `docs/design/DECISIONS.md`) against Key Mapper's precedent and the policy text current at the time, and first fixing the TLS trust manager in `app/src/full/java/.../helper/adb/WirelessAdb.kt`, which accepts any non-empty certificate chain (still true at `0625d6c6`). Patric signs off before any Play upload carries pairing.
 - targetSdk 37: Play requires it for updates from August 2027; `app/build.gradle` targets 36.
 - Table-top posture on foldables, deferred from 6.0 (`docs/design/DECISIONS.md`).
 - v7 direction: the October 2026 planning notes (`docs/design/v7/` under the archive tag) are not promoted to this queue. The items from them that were still open are in the lists above.
@@ -103,7 +91,10 @@ at `0625d6c6`.
 - Tab S8 before/after measurements for the merged performance PRs (#80, #81, #83, #84), using the APK pair from `.github/workflows/perf-apks.yml` (M6-WP78).
 - Device checks still open in `docs/RELEASE_CHECKLIST.md`, including the WebUSB grant page on a real phone over USB and its "Never checked on a device" list.
 - Review the Estonian text when M7-WP2 lands. The 18 machine-drafted translations of the Quiet access disclosure (M6-WP28) have had no native review either.
-- IzzyOnDroid listing request and F-Droid submission, carried over from M4 (draft in `docs/fdroid/`).
+- IzzyOnDroid listing request and F-Droid submission, carried over from M4 (draft in `docs/fdroid/`). The recipe still needs the author name and the release certificate in `AllowedAPKSigningKeys`.
+- Check two statements in `ARCHITECTURE.md`, "Play App Signing", that the repo cannot prove: that Play Console shows the `parem-upload` certificate as the upload key, and that the release certificate fingerprint matches a published APK (`apksigner verify --print-certs`).
+- Replace the feature graphic and the seven screenshots in `fastlane/metadata/android/en-US/images/`: they are upstream's (`docs/play/listing.md`, "Graphics"). F-Droid reads them from there.
+- The German and Estonian listing text has no native review on record.
 
 ---
 

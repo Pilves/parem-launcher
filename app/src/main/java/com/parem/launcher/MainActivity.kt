@@ -98,7 +98,7 @@ class MainActivity : AppCompatActivity() {
         val prefs = Prefs(context)
         prefs.initializeTextSize()
         val delta = Configuration()
-        // Parem's step rides on top of the system font size; it never replaces it (DESIGN.md 3.1)
+        // Parem's step rides on top of the system font size; it never replaces it (DESIGN.md "Text scale")
         delta.fontScale = TextScale.effective(
             context.resources.configuration.fontScale,
             TextScale.nearestStep(prefs.textSizeScale)

@@ -314,7 +314,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
     ): Boolean {
         val started = try {
             launcherApps.startMainActivity(component, userHandle, sourceBounds, null)
-            // Open counts are exported; a private package name must never land there
+            // Open counts sit in the main prefs file, which a device transfer copies; a private package name must never land there
             if (!isPrivate) AppOpenCounter.increment(appContext, packageName)
             true
         } catch (e: Exception) {

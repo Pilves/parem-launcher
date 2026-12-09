@@ -5,7 +5,7 @@ import android.view.HapticFeedbackConstants
 import android.view.View
 
 /**
- * Haptics per DESIGN.md section 8: always View.performHapticFeedback with no
+ * Haptics per DESIGN.md "Haptics": always View.performHapticFeedback with no
  * flags, so the system touch-feedback setting is honoured.
  * CONFIRM and REJECT exist from API 30; minSdk is 29.
  */

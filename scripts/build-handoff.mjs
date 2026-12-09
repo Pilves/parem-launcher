@@ -2,8 +2,8 @@
 // Regenerates the "What exists" section of HANDOFF.md from the per-work-package
 // fragments in docs/handoff/, and marks each of those packages Done in
 // docs/ROADMAP.md. Fragments of a milestone whose roadmap rows are all Done are
-// emitted as their first line only; the rest stays in docs/handoff/. Run by
-// `npm run handoff` before committing; CI checks that the output is current.
+// emitted as their first line only; the rest stays in docs/handoff/. Run
+// `node scripts/build-handoff.mjs` before committing; CI checks that the output is current.
 // Output depends only on the fragments and roadmap, not the checkout or clock.
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';

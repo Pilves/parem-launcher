@@ -1,11 +1,11 @@
-# Parem Launcher v6.0.0: data flows
+# Parem Launcher: data flows
 
 Evidence behind `web/privacy.html`, and the table the Play Data safety form is checked against.
 
-- **Audited:** `release/v6.0.0` at `0c95907` (`versionName v6.0.0-beta.2`, `versionCode 104`), 2026-11-05.
-- **Updated:** 2026-11-05 for the fixes on `release/v6.0.0` through `1540c10` and the weather request clamp and 0.05° rounding. Line numbers in rows those fixes did not touch are from the audit commit and may have drifted.
+- **Source audit:** 2026-11-05, against the 6.0.0 release branch. Line numbers in the rows come from that audit and have drifted; find the code by file and symbol.
+- **Rechecked:** 2026-12-09 against `v6.3.0` (versionCode 112): network hosts and request code, backup, transfer and export rules, and the wallpaper list.
 - **Method:** source and resource reading, plus the live wallpaper list and Open-Meteo geocoder fetched from a desk machine. Nothing ran on a phone. Anything marked *platform default* is Android behaviour and was not observed as traffic.
-- **Re-check before each release.** Section 8 has the commands.
+- **Re-check before each release.** Section 7 has the commands.
 
 Paths are relative to `app/src/main/java/com/parem/launcher/`, except `Manifest` (`app/src/main/AndroidManifest.xml`), `res/` (`app/src/main/res/`) and `fastlane/`, `docs/`, `web/` (repo root). `helper/adb/` and `helper/GrayscalePairing.kt` are under `app/src/full/java/com/parem/launcher/`; tests are under `app/src/test/`.
 
@@ -21,12 +21,8 @@ Every row also exposes **connection metadata** to the host: IP address, time, TL
 | N2 | `api.open-meteo.com/v1/forecast` | Home resume while weather is on | Off | Latitude of the picked place clamped to −84°…84°, then latitude and longitude rounded to the nearest 0.05° (`helper/WeatherPrivacy.kt`) | About hourly on success. After an exception, retry from 10 min. After a non-200 response, no backoff is written. The in-memory 30 min throttle resets with the process | `helper/WeatherManager.kt:175`, `helper/WeatherManager.kt:157`, `helper/WeatherManager.kt:182`, `helper/WeatherManager.kt:162`, `MainViewModel.kt:382`, `MainViewModel.kt:384`, `ui/HomeFragment.kt:103`, `ui/settings/WeatherSettingsDialog.kt:102` | As N1 |
 | N3 | `www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml` | Drawer query shaped like `<amount> <code> [to/in] <code>`, both codes known, and saved rates older than 24 h | No switch; dormant until such a query | Nothing: fixed URL, typed text is not sent | At most one success per 24 h; 10 min backoff; one attempt per drawer view | `helper/CurrencyRates.kt:25`, `helper/CurrencyRates.kt:39`, `helper/CurrencyRates.kt:45`, `helper/CurrencyConverter.kt:62`, `ui/AppDrawerFragment.kt:300`, `ui/AppDrawerFragment.kt:347` | ECB, under Regulation (EU) 2018/1725. Logs max 10 months, personal data max 14 months; Myra Security GmbH sees IPs ([statement](https://www.ecb.europa.eu/services/data-protection/privacy-statements/html/ecb.privacy_statement_website.en.html)) |
 | N4 | `pilves.github.io/parem-launcher/wallpapers.json` | WorkManager job while Daily wallpaper is on and Parem is default home | Off | Nothing: fixed URL | Every 8 h, needs network and battery not low | `data/Constants.kt:100`, `helper/WallpaperUtils.kt:148`, `helper/WallpaperWorker.kt:21`, `helper/WallpaperWorker.kt:25`, `MainViewModel.kt:359`, `MainViewModel.kt:360`, `MainViewModel.kt:362`, `ui/settings/AppearanceSettingsCard.kt:142` | GitHub, Inc. / GitHub B.V., as the Pages host. The list is `web/wallpapers.json`, owned by the publisher. At the 2026-11-05 audit the list required a Pages deployment from `master`; verify the live endpoint separately before relying on it |
-| N5 | `images.unsplash.com` | As N4, when the list's URL for today differs from the stored URL; also the hard-coded fallback if N4 fails or the entry is blank | Off | The photo chosen reflects light or dark theme and, during the first 10 days, time since installation; afterwards it reflects the date. An image host could infer install age during that initial period | **v6.0.0:** the URL is stored before application; a retry with the same URL is skipped even if application failed | `helper/WallpaperWorker.kt`, `helper/WallpaperUtils.kt`, `data/Constants.kt` at `v6.0.0` | Unsplash Inc. |
-| N6 | Any host named in `web/wallpapers.json`. Historical 2026-11-05 tally at commit `e13e12d`: 765 URLs, plus one blank entry (`1_30` dark): `images.unsplash.com` 741, `i.redd.it` 10, `images.pexels.com` 8, `images2.imgbox.com` 6 | As N5 | Off | As N5 | As N5 | `helper/WallpaperUtils.kt:160`, `helper/WallpaperUtils.kt:49`, `helper/WallpaperUtils.kt:50` | Those four hosts were in that snapshot; all 765 URLs used HTTPS |
-
-**Source-tree update (2026-11-13):** At `dddc9da`, the tracked `web/wallpapers.json` has 749 nonempty HTTPS URLs: 741 Unsplash and 8 Pexels. Commit `496a650` removed the Reddit and imgbox entries after the historical tally. This is a source-tree count, not a live endpoint or redirect check; the publisher can change the list.
-
-**Wallpaper retry update:** In the post-WP27 source at `c843bd1` (merged after v6.0.2, not yet released), N5/N6 store the candidate URL only after successful application. A failed download or application can therefore be attempted again; an unchanged successfully applied URL is skipped. Neither version's network behavior was re-run for this documentation update.
+| N5 | `images.unsplash.com` | As N4, when the list's URL for today differs from the stored URL; also the hard-coded fallback if N4 fails or the entry is blank | Off | The photo chosen reflects light or dark theme and, during the first 10 days, time since installation; afterwards it reflects the date. An image host could infer install age during that initial period | As N4. The URL is stored only after the wallpaper is applied, so a failed download or apply is tried again; an unchanged applied URL is skipped | `WallpaperWorker.doWork` (`helper/WallpaperWorker.kt`), `getTodaysWallpaper` and `setWallpaper` (`helper/WallpaperUtils.kt`), `URL_DEFAULT_DARK_WALLPAPER` and `URL_DEFAULT_LIGHT_WALLPAPER` (`data/Constants.kt`) | Unsplash Inc. |
+| N6 | Any host named in `web/wallpapers.json`. In the tracked file at `v6.3.0`: 749 nonempty HTTPS URLs, 741 on `images.unsplash.com` and 8 on `images.pexels.com`, plus 17 blank dark entries that fall back to N5 | As N5 | Off | As N5 | As N5 | `getTodaysWallpaper` and `getBitmapFromURL` (`helper/WallpaperUtils.kt`) | The publisher can change the list without a release; this is a source-tree count, not a live endpoint or redirect check |
 
 **Provider-policy scope (checked 2026-11-13):** Open-Meteo's linked terms describe 90-day webserver logs for its free non-commercial API and specify usage limits and conditions; check applicability to the intended distribution. The ECB figures in N3 come from its website privacy statement, not a verified trace of the exchange-rate endpoint. The proposed Data safety answers below need a fresh review against current Play guidance and the actual flows before submission.
 
@@ -63,7 +59,7 @@ The app opens no socket here. The user acts, and an Android intent passes the da
 Device transfer (S2) and settings import also bring back on/off flags. After Android restore, `ParemBackupAgent` clears `Prefs.deviceOnlyKeys`; settings import validates the input, preserves local excluded keys and does not apply imported copies. Neither mechanism excludes the switches below from export. So `WEATHER_ENABLED`, `DAILY_WALLPAPER`, `CRASH_REPORTS_ENABLED` and `OMNIBOX_HISTORY_ENABLED` return as saved:
 
 - **Weather:** N2 resumes on the new phone with no action there (`helper/WeatherManager.kt:45`, `ui/HomeFragment.kt:103`). A place that arrives with weather off is erased at the next home resume, unless the sunrise theme uses it (`MainViewModel.getWeather`).
-- **Daily wallpaper:** the flag returns, but the WorkManager job does not, because backup covers shared preferences only. It restarts on a theme change (`MainActivity.kt:277`).
+- **Daily wallpaper:** the flag returns, and N4 resumes with no action on the new phone. Backup covers shared preferences only, so the WorkManager job does not come over, but `ParemBackupAgent.onRestoreFinished` and `Prefs.importFromJson` set `scheduledJobsStale`, and the next `MainActivity.onCreate` schedules the job again.
 - **Contact search:** inert without the permission (`helper/ContactSearchManager.kt:45`).
 - **Notification filter:** does not return, because its state is the component, not a pref (`helper/notifications/QuietNotificationsManager.kt:43`).
 
@@ -125,28 +121,11 @@ Zero hits in `app/src/main`, unless noted:
 - **Identifiers:** no `ANDROID_ID`, advertising ID, `TelephonyManager` or `getDeviceId`.
 - **Other readers:** no `READ_CALENDAR` (calendar use is intents only), no `MediaStore` reads, no `getPrimaryClip`. The contacts read is the only `ContentResolver.query` in the app.
 
-The merged manifest was not inspected, because no build output exists here. WorkManager normally adds `ACCESS_NETWORK_STATE`, `WAKE_LOCK`, `RECEIVE_BOOT_COMPLETED` and `FOREGROUND_SERVICE`. Check the final bundle in Play Console.
+CI runs `scripts/check-play-build.sh` on the Play debug APK (`unit.yml`, `debug-build.yml`). It fails on pairing code, the pairing receiver or `POST_NOTIFICATIONS`, and does not check the rest of the merged manifest. WorkManager normally adds `ACCESS_NETWORK_STATE`, `WAKE_LOCK`, `RECEIVE_BOOT_COMPLETED` and `FOREGROUND_SERVICE`. Check the final bundle in Play Console.
 
-## 5. Conflicts with existing claims
+## 5. Data safety mapping (proposal)
 
-| Claim | Where | Finding | Status |
-|---|---|---|---|
-| ECB URL "carrying no user data" and "one daily anonymous download" | the M2-WP3 roadmap row and the M3-WP4 design note (both under the tag `archive/docs-2026-12-09`) | URL is fixed and carries no query, but the IP and User-Agent reach the ECB. "Anonymous" is too strong | Policy words it accurately |
-| Crash reports "sent only by the user" | the M2 owner tasks in the roadmap (under the tag `archive/docs-2026-12-09`) | True of Parem's report. Crashes still reach Android vitals (S3) | Policy discloses it |
-| Roadmap destination list | the M2-WP3 roadmap row (under the same tag) | Omits N4 to N6, H1 to H3, S1 and S3 | Policy lists them |
-| "Nothing is collected or sent anywhere. Everything is counted on your device." | `res/values/strings.xml:97`, `res/values/strings.xml:98`, `res/values/strings.xml:390` | Reworded to say what happens, and these counts left cloud backup (S1) | Fixed |
-| "No icons, no ads, no data collection." | `fastlane/metadata/android/en-US/full_description.txt:1` | Weather sends a location to a third party, and Play defines collection as sending data off the device | Fixed: the listing no longer says it |
-| "Nothing is stored or sent anywhere." | `res/values/strings.xml:317` | Keys and the allowlist are stored. Parem does not intentionally save titles or bodies, but an app-chosen tag in a stored key may itself contain identifying or other text | Fixed |
-| Crash report holds "No apps, contacts or settings." | `res/values/strings.xml:79` | No lists are included, but free-form exception text can name a package or URL (`helper/CrashReportFormatter.kt:33`). 43 `reportNonFatal` sites | Fixed: the string says so |
-| INTERNET "Used only for downloading wallpapers" | `Manifest:8` | Weather and currency use it too. The M4-WP15 design note said disclosures are written from these comments | Fixed |
-| "Daily wallpapers … downloaded from Unsplash" | `docs/fdroid/com.parem.launcher.yml:17`, `docs/fdroid/com.parem.launcher.yml:18` | The 2026-11-05 list also included Reddit, Pexels and imgbox (N6); hosts subsequently changed | Draft recipe describes third-party image hosts without fixing a host list |
-| "Open counts are exported" | `helper/notifications/QuietNotificationListener.kt:136` | Excluded from export (`data/Prefs.kt:525`) and from cloud backup; device transfer can carry them | Stale comment |
-
-Source check: READ_CONTACTS is opt-in; the ECB fetch is triggered by a currency query; Parem crash reports are opt-in and offered to the user to send; the listener component is disabled by default. Parem does not deliberately save notification titles or bodies, but an app-chosen tag in a stored key can contain arbitrary text. These are source observations, not traffic or device tests.
-
-## 6. Data safety mapping (proposal)
-
-`docs/play/compliance.md` owns the final answers. Definitions are from [Play's Data safety help](https://support.google.com/googleplay/android-developer/answer/10787469), which says collection means transmitting data off the device, and on-device-only processing need not be disclosed.
+These are proposals, not submitted answers. The owner answers the Console form against the uploaded bundle, the live policy and the current form wording. Definitions are from [Play's Data safety help](https://support.google.com/googleplay/android-developer/answer/10787469), which says collection means transmitting data off the device, and on-device-only processing need not be disclosed.
 
 | Form item | Flows | Proposed answer | Reason |
 |---|---|---|---|
@@ -161,10 +140,15 @@ Source check: READ_CONTACTS is opt-in; the ECB fetch is triggered by a currency 
 | N3 to N6 | Metadata only | No declaration, policy discloses | Same open call as in the M3-WP4 design note, Patric's decision |
 | Encrypted in transit | N1 to N6 | Yes for the audited HTTPS addresses | Historical snapshot; image URLs and redirects can change. Recheck the final build and live list |
 | Deletion | S5 | No account. Requests by email | Policy "How to delete your data". The publisher cannot delete third-party logs, and the policy says so |
+| Independent security review | None | No | No independent security audit has been done |
+| Ads, advertising ID | None | No ads; no advertising ID | No ad SDK or ID read in source (section 4). A library could still add the AD_ID permission: check the uploaded bundle's manifest |
+| Accessibility API | None | Optional home lock only | `res/xml/accessibility_service_config.xml`: own package, click events, no window content. The declaration, reviewer instructions and demo video are owner tasks |
+| Foreground service | None | Not used | `Manifest` removes `FOREGROUND_SERVICE` and WorkManager's `SystemForegroundService`; `SmokeTest.wallpaperWorkRunsAndPeriodicJobIsScheduledWithoutForegroundService` checks it. Confirm in the uploaded bundle |
+| App category, contact, privacy policy | None | Personalization; `info@chaidla.ee`; `Constants.URL_PAREM_PRIVACY` | Category reasoning is in `docs/play/listing.md` |
 
-## 7. Gaps and suggested changes
+## 6. Gaps and suggested changes
 
-Status after the 2026-11-05 fixes. Still open: G2's wallpaper half, G4's single host, G9's confirmation in `compliance.md`, and G11 to G14.
+Still open: G2's wallpaper half, G4's single host, G9 if a paid or ad feature is ever added, and G12 to G14.
 
 | ID | Gap | Suggested fix | Cost |
 |---|---|---|---|
@@ -176,9 +160,9 @@ Status after the 2026-11-05 fixes. Still open: G2's wallpaper half, G4's single 
 | G6 | Coordinates were unrounded | **Clamped and rounded:** forecast latitude is clamped to −84°…84° before both coordinates are rounded to 0.05°. At 84° a cell is about 3.2 km². The geocoder still receives the typed place query; review the final Console declaration against all data flows | Trivial |
 | G7 | Listing says "no data collection" | **Done** | Trivial |
 | G8 | Backups run without end-to-end encryption on phones with no screen lock | **Moot:** nothing Parem stores reaches cloud backup | Trivial |
-| G9 | Open-Meteo's free API is for non-commercial use: "private or non-profit" apps without subscriptions or ads | Confirm donations fit | Decision |
-| G10 | The privacy row is hidden (`data/Constants.kt:98`). Play also requires a link or text inside the app | **Done** (M2-WP3). The page is live only after G11 | Small |
-| G11 | Pages deploys on merge to `master` (`.github/workflows/pages.yml:7`), so the URL is not live before that. Merging unfilled would publish literal placeholders | Fill the three placeholders first: replace all occurrences in `web/privacy.html` | Trivial |
+| G9 | Open-Meteo's free API is for non-commercial use: "private or non-profit" apps without subscriptions or ads | Parem has no ads, subscriptions, purchases or donations. Recheck the terms before adding any | Decision, only if that changes |
+| G10 | The privacy row is hidden (`Constants.URL_PAREM_PRIVACY`). Play also requires a link or text inside the app | **Done** (M2-WP3) | Small |
+| G11 | Pages deploys on merge to `master` (`.github/workflows/pages.yml`), so the URL is not live before that | **Done:** `web/privacy.html` names the publisher and contact and has no placeholders | Trivial |
 | G12 | The policy is English only | Add an Estonian version if the app is marketed in Estonia | Decision |
 | G13 | A restored phone or imported file restarts weather requests with no action on that phone. The policy discloses this, but it weakens per-device consent | Add `WEATHER_ENABLED` and `DAILY_WALLPAPER` to `Prefs.deviceOnlyKeys`, which also drops them from export, so the user turns them on again | Trivial |
 | G14 | Notification keys outlive the filter when it is turned off | **Narrowed** (M6-WP18): turning off attempts to release tracked keys the connected listener can reach and forgets successful requests. Unreachable or failed keys remain; once the filter is on and the listener connects or the list is built, unlisted keys older than 8 h plus 10 min are pruned. This cleanup depends on those paths running | Small |
@@ -187,7 +171,7 @@ Publisher commitments in the policy that need Patric's agreement: reply within o
 
 The legal bases in policy section 6 are a reasoned choice, not legal advice. Weakest spot: consent for daily wallpaper rests on the policy until G2's wallpaper half lands.
 
-## 8. How to re-check
+## 7. How to re-check
 
 ```sh
 # URLs and hosts

@@ -1,7 +1,7 @@
 <resources>
 
     <!-- Everything that does not change between light and dark. AppTheme adds the colours;
-         values-night/styles.xml overrides AppTheme with colour items only (DESIGN 5). -->
+         values-night/styles.xml overrides AppTheme with colour items only (DESIGN.md "Colour"). -->
     <style name="Base.AppTheme" parent="Theme.AppCompat.DayNight.NoActionBar">
 
         <item name="android:forceDarkAllowed">false</item>
@@ -94,7 +94,7 @@
         <item name="android:inputType">textCapSentences|textNoSuggestions</item>
     </style>
 
-    <!-- DESIGN 3.2 type scale. Sizes come from dimens (values / values-sw600dp). -->
+    <!-- Type roles (DESIGN.md "Type roles"). Sizes come from dimens (values / values-sw600dp). -->
     <style name="TextAppearance.Parem" parent="@android:style/TextAppearance">
         <item name="android:textColor">@drawable/text_colors_default</item>
         <item name="android:textColorHint">?attr/textSecondaryColor</item>

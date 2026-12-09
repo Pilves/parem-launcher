@@ -1,6 +1,6 @@
 # Architecture
 
-Parem Launcher is a single-module Android app: Kotlin, classic Views with ViewBinding (no Compose), one main activity + Navigation-component fragments, no database and no DI framework. Main code lives under `app/src/main/java/com/parem/launcher/`; JVM tests live in `app/src/test/` and instrumented tests in `app/src/androidTest/`.
+Parem Launcher is an Android app in one module, `app`: Kotlin, classic Views with ViewBinding (no Compose), one main activity + Navigation-component fragments, no database and no DI framework. A second module, `release-smoke-driver`, is included only with `-PreleaseSmoke` (`minified-release-smoke.yml`). Main code lives under `app/src/main/java/com/parem/launcher/`; JVM tests live in `app/src/test/` (plus `app/src/testFull/` for the `full`-only adb code) and instrumented tests in `app/src/androidTest/`.
 
 ## Code map
 
@@ -11,6 +11,9 @@ MainActivity.kt            Single activity. Hosts the nav graph, the AppWidgetHo
 MainViewModel.kt           Shared across all fragments (activity-scoped). App list
                            loading, app launching, screen-time queries, weather,
                            WorkManager scheduling, and selectedApp(flag) dispatch.
+ParemApp.kt                Application: installs CrashReporter; WorkManager is
+                           built on first use, not at startup.
+ParemBackupAgent.kt        Clears Prefs.deviceOnlyKeys after a restore or transfer.
 
 ui/
   HomeFragment.kt          Home screen shell: lifecycle, observers, click/long-press
@@ -32,10 +35,14 @@ ui/
                            conversion, dial, web, quick actions, contacts and settings). The active mode
                            is a single OmniboxMode (sealed, declared in
                            helper/OmniboxResolver.kt).
-  AppDrawerAdapter.kt      Drawer rows, long-press menu, rename, auto-launch logic.
+  AppDrawerAdapter.kt      Drawer rows and single-match auto-launch.
+  AppMenu.kt               The app long-press menu and rename, shared by drawer and home.
+  AppPickerAdapter.kt      Searchable app checklist inside the Focus, folder,
+                           time-limit and quiet-list sheets.
   SettingsFragment.kt      Binding lifecycle, constructs/wires the settings/ cards,
                            and cross-section bits (populateWellbeingSection and
-                           the import ActivityResultLauncher).
+                           the ActivityResult launchers: import, contacts,
+                           notifications, font file).
   settings/                One class per settings card, mirroring HomeWidgetController's
                            shape (fragment/binding/prefs[/viewModel] in the constructor,
                            a bind() that populates + wires clicks + observers):
@@ -43,6 +50,9 @@ ui/
                            AppearanceSettingsCard, GesturesSettingsCard,
                            WellbeingSettingsCard. Plus two extracted dialogs:
                            WeatherSettingsDialog, GestureLetterConfigDialog.
+                           SettingsSearchIndex lists every row the omnibox can
+                           open; SettingsRowAccessibility gives rows their
+                           switch/value accessibility state.
   BottomSheetMenu.kt       THE way to build bottom sheets (handle + title + rows).
   BadHabitDialogs.kt       Launch gate for limited apps (mindful pause, "limit
                            reached" warning) + time-limit picker. Home app launches
@@ -50,6 +60,12 @@ ui/
                            check the gate when the app has a limit or pause. Web
                            opens use gateWebOpen to select and gate the handler.
                            Omnibox quick actions and dial intents bypass this gate.
+  QuietListSheet.kt        Quiet notifications: turn-on flow, access sheet, the quiet list.
+  GrayscaleSheet.kt        Grayscale grant sheet, trigger toggles, the app menu's row.
+  LockConsentSheet.kt      Accessibility disclosure before the lock gesture works.
+  CrashReportSheet.kt      Offers a saved crash report after the next start.
+  CreateFolderDialog.kt, WebsiteDialog.kt  Folder and website-shortcut sheets.
+  Motion.kt                Window and view animations; off on e-ink and when system animations are off.
   FocusModeDialog.kt, ScreenTimeGraphDialog.kt, ScreenTimeLimitDialog.kt,
   GestureLetterOverlayView.kt, ScreenTimeGraphView.kt, Onboarding*.kt
 
@@ -61,7 +77,7 @@ helper/
   DoubleTapActionManager, ThemeScheduleManager (+ Worker), IconPackManager,
   FontChoice (the Font setting's numbers and theme overlays) + CustomFont
   (the user's font file, handed to each window's text views),
-  AppIconCache (bounded ConstantState cache for default app icons),
+  AppIconCache (byte-bounded LRU of pre-rendered default app icon bitmaps),
   WallpaperWorker, ExpressionEvaluator (omnibox calculator),
   UnitConverter (omnibox unit conversion),
   ContactMatcher (Android-free contact match/rank) + ContactSearchManager
@@ -73,9 +89,21 @@ helper/
   ops + daily-wallpaper HTTP fetch), SystemActions.kt (system intents:
   notification drawer, dialer/camera/alarm/calendar, app info, uninstall,
   accessibility check),
-  Utils.kt (small leftovers: toasts, theme/color helpers, isTablet, clipboard,
+  Utils.kt (small leftovers: toasts, theme/color helpers, clipboard,
   openUrl, default-launcher checks) / Extensions.kt (free functions),
-  usageStats/ (UsageEvents parsing).
+  usageStats/ (UsageEvents parsing) behind UsageStatsHelper (the queries
+  callers use),
+  LaunchGate (the block/open/pause/limit decision BadHabitDialogs shows),
+  FocusSchedule (weekly focus windows, read from the clock at check time),
+  GrayscaleController + GrayscalePolicy (system grayscale via the daltonizer;
+  needs WRITE_SECURE_SETTINGS),
+  notifications/ (quiet notifications: QuietNotificationListener service,
+  QuietNotificationsManager state, QuietFilter rules),
+  CurrencyConverter + CurrencyRates (omnibox currency, ECB rates fetched at
+  most daily),
+  SettingsSearch (matches a query to a settings row),
+  CrashReporter (opt-in crash capture to noBackupFilesDir),
+  WidgetIdBookkeeping.kt (widget ID reconciliation + WidgetViewCache).
   MyAccessibilityService.kt  Locks the screen (see "Traps" below).
   FakeHomeActivity.kt        Default-launcher switching trick.
 
@@ -91,7 +119,7 @@ listener/
 
 ## Conventions
 
-- **Storage**: core launcher state is in SharedPreferences `"com.parem.launcher"` (`Prefs.PREFS_NAME`), through `data/Prefs.kt` or feature managers in `helper/`. Search history and quiet-notification keys use separate SharedPreferences files, excluded from settings export and backup. Opt-in crash reports are files in `noBackupFilesDir`. When adding a key that must survive settings export/import with a specific type, register it in `Prefs.LONG_PREF_KEYS`/`FLOAT_PREF_KEYS`, and add device-specific keys to `exportExcludeKeys`.
+- **Storage**: core launcher state is in SharedPreferences `"com.parem.launcher"` (`Prefs.PREFS_NAME`), through `data/Prefs.kt` or feature managers in `helper/`. Search history and quiet-notification keys use separate SharedPreferences files, excluded from settings export and backup. Opt-in crash reports are files in `noBackupFilesDir`. When adding a key that must survive settings export/import with a specific type, register it in `Prefs.LONG_PREF_KEYS`/`FLOAT_PREF_KEYS`; `PrefsRegistrationTest` fails on an unregistered Long or Float key. Add device-specific keys to `exportExcludeKeys`, and keys that describe this phone's current state to `deviceOnlyKeys` instead: they are excluded from export too, and `ParemBackupAgent` clears them after a restore or device transfer. A new SharedPreferences file must also be excluded in `res/xml/backup_rules.xml` and `res/xml/data_extraction_rules.xml`, or cloud backup takes it.
 - **Network**: the app contacts Open-Meteo, the ECB, the wallpaper list on GitHub Pages, the image hosts it names and a fixed Unsplash fallback. A new host, or a change to what is sent, must also go into `web/privacy.html`, `docs/play/data-flows.md` and the `NonFreeNet` text in `docs/fdroid/com.parem.launcher.yml`; nothing checks that they agree.
 - **Bottom sheets**: build them with `ui/BottomSheetMenu`. Don't hand-assemble LinearLayouts.
   A sheet built outside `BottomSheetMenu` (a direct `BottomSheetDialog`) must call `disableAnimationsOnEink()` before it shows, or it slides on e-ink.
@@ -103,63 +131,47 @@ listener/
 
 ## Traps a new maintainer should know
 
-1. **The invisible `lock` view is load-bearing.** `HomeFragment`'s `R.id.lock -> {}` click handler looks dead but isn't: `HomeGesturesController.lockPhone()` calls `binding.lock.performClick()`, and clicking that FrameLayout emits an accessibility event which `MyAccessibilityService` matches *by contentDescription* to run `GLOBAL_ACTION_LOCK_SCREEN`. Renaming `lock_layout_description` or removing the view (or its no-op handler) breaks double-tap-to-lock on Android 9+. The service also only receives clicks from the packages in `android:packageNames` (`res/xml/accessibility_service_config.xml`), so a new application id or suffix must be added there (the `.perf*` measurement builds are not, and cannot lock).
+1. **The invisible `lock` view is load-bearing.** `HomeFragment`'s `R.id.lock -> {}` click handler looks dead but isn't: `HomeGesturesController.lockPhone()` calls `binding.lock.performClick()`, and clicking that FrameLayout emits an accessibility event which `MyAccessibilityService` matches *by contentDescription* to run `GLOBAL_ACTION_LOCK_SCREEN`. Renaming `lock_layout_description` or removing the view (or its no-op handler) breaks every lock gesture (double tap and swipe actions) whenever the accessibility service is on. The device-admin fallback is used only when the service is off (`helper/LockServiceCheck`). The service also only receives clicks from the packages in `android:packageNames` (`res/xml/accessibility_service_config.xml`), so a new application id or suffix must be added there (the `.perf*` measurement builds are not, and cannot lock).
 2. **Widget IDs are stateful three ways**: the AppWidgetHost allocation, `prefs.widgetIds` (CSV), and `prefs.widgetProviders` (id:component map, written on add, swap and legacy migration and dropped on removal; only tests read it, and a widget the OS invalidated shows as unavailable with Swap and Remove rather than being re-bound). `HomeWidgetController.restoreWidgets()` reconciles the host allocations with `prefs.widgetIds`; keep all three in sync when touching widget code. A fourth, activity-scoped store, `MainActivity.widgetViews` (`WidgetViewCache`), keeps host views across Home rebuilds: any new path that deletes an ID must go through `appWidgetHost.deleteAppWidgetId` (which evicts), and a cached view is reused only for the same provider@profile, package stamp and configuration.
 3. **`FLAG_SET_HOME_APP_1..8` are the literal ints 1..8**, and the app-drawer "rename" path writes `prefs.setHomeAppName(flag, …)` using the flag as the slot number.
 4. **Screen-time numbers come from `helper/usageStats/`**, a hand-rolled UsageEvents aggregator (see `UnmatchedCloseEventGuardian`), not `queryUsageStats` — Android's summary API is wildly inaccurate.
 5. **The app list is cached against a package-change stamp** (`helper/PackageChangeTracker`); any new cache of package-derived data must check that stamp too — bypassing the tracker will serve stale data after installs/uninstalls/updates. The stamp only moves while `MainViewModel` exists, so a cache read from a listener, worker or service also needs a time limit.
 
+## Tracing the code
+
+Follow a user action through the layers instead of reading files top to bottom.
+
+1. **Tapping an app in the drawer.** `AppDrawerAdapter` passes the row click to `AppDrawerFragment.onAppClick()`. The fragment handles the Private Space header, then `launchSelectedApp()` checks the launch gate (`checkBadHabitAndLaunch`) and calls `MainViewModel.selectedApp(appModel, flag)`. The same drawer serves every "pick an app" flow. The `FLAG_` constants in `data/Constants.kt` say which one, and `selectedApp` branches on them.
+2. **Typing `5 km in mi` in the drawer.** `AppDrawerFragment.updateOmniboxState()` calls `OmniboxResolver.resolve()`. It tries calculator, unit conversion, currency, dial, leading-space web search, quick actions, contacts and settings, in that order; the first that resolves the query wins. The drawer filters the app list alongside. `OmniboxResolverTest` and `UnitConverterTest` hold the parser contracts.
+3. **Flipping a settings toggle.** `SettingsFragment` hands its rows to the cards in `ui/settings/`. A card can own rows in more than one visual section, so find the owner by searching `ui/settings/` for the row's view id from `fragment_settings.xml`.
+
+Finding things:
+
+- Code behind a visible label: search `app/src/main/res/values/strings.xml` for the text, then search the code for `R.string.<name>`.
+- Where a pref lives: search for its key. A key in `Prefs.kt` is core state; a key in a `helper/` manager belongs to that feature.
+- Why code looks odd: `git log -L :funcName:path/to/File.kt`. Some code inherited from Olauncher is load-bearing; read trap 1 before removing anything that looks dead.
+
+Compiling is not verification for a UI change. Install the debug APK and use the changed screen.
+
 ## Build & release
 
-- Flavours: `play` is the Google Play bundle. `full` is the APK for GitHub and F-Droid. Both flavours use the same applicationId; signing may differ by distribution channel. `full` adds in-app adb pairing, in `app/src/full/` (`helper/adb/`, `GrayscalePairing`, its receiver, POST_NOTIFICATIONS and the pairing strings). `play` has none of that code, and `scripts/check-play-build.sh` fails CI if any comes back (`docs/design/DECISIONS.md`). Shared code reaches the difference only through `helper/ChannelFeatures`, which exists once per flavour. Strings in `app/src/full/res/` override the wording in `main`, which is Play's.
-- Debug: `./gradlew assembleFullDebug` → `app/build/outputs/apk/full/debug/app-full-debug.apk`, likewise `play` (package id gets a `.debug` suffix so it installs alongside release). CI: `.github/workflows/debug-build.yml` runs tests + build of both flavours on every master push (or manually via workflow_dispatch) and uploads the APKs as an artifact. A manual run also builds the `full` release APK and `play` bundle, signed with that run's debug key, as a `play-check` artifact: the way to prove the bundle before a tag, because `release.yml` publishes. Note the CI debug keystore differs per run — updating a CI-built debug install usually needs an uninstall first.
+- Flavours: `play` is the Google Play bundle. `full` is the APK for GitHub and F-Droid. Both flavours use the same applicationId; signing may differ by distribution channel. `full` adds in-app adb pairing, in `app/src/full/` (`helper/adb/`, `AdbConnectPorts`, `GrayscalePairing`, its receiver, POST_NOTIFICATIONS and the pairing strings in `res/values`, `values-de` and `values-et`). `play` has none of that code, and `scripts/check-play-build.sh` fails CI if any comes back (`docs/design/DECISIONS.md`). Shared code reaches the difference only through `helper/ChannelFeatures`, which exists once per flavour. Strings in `app/src/full/res/` override the wording in `main`, which is Play's.
+- Debug: `./gradlew assembleFullDebug` → `app/build/outputs/apk/full/debug/app-full-debug.apk`, likewise `play` (package id gets a `.debug` suffix so it installs alongside release). CI: `.github/workflows/debug-build.yml` runs tests + build of both flavours on every master push that changes more than documentation (or manually via workflow_dispatch) and uploads the APKs as an artifact. A manual run also builds the `full` release APK and `play` bundle, signed with that run's debug key, as a `play-check` artifact: the way to prove the bundle before a tag, because `release.yml` publishes. Note the CI debug keystore differs per run — updating a CI-built debug install usually needs an uninstall first.
+- Tests: JVM tests cover pure logic; run both flavour tasks, `testFullDebugUnitTest` and `testPlayDebugUnitTest`. Instrumented tests run on CI emulators. Neither replaces a real-device check for gestures, accessibility, permissions and device-specific behaviour.
 - Every behavior-changing PR adds an entry under `## [Unreleased]` in CHANGELOG.md; at release time, rename that section to the version and prepend a fresh `## [Unreleased]`.
 - Privacy page: every master push that touches `web/**` publishes `web/privacy.html`, so it must describe the build users run. A change to what Parem stores, which hosts it contacts or a settings path the page names goes into `web/privacy.html` and `docs/play/data-flows.md` in that version's release-prep PR, not earlier. Release builds keep `Log.*` calls, so anything logged counts as data handled.
-- Release: run the device pass in [`docs/RELEASE_CHECKLIST.md`](docs/RELEASE_CHECKLIST.md) first. Then bump `versionCode`/`versionName` in `app/build.gradle`, add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` and a CHANGELOG.md entry, add `docs/releases/<tag>-notes.md`, then push a tag matching `v*` → `.github/workflows/release.yml` builds a signed APK (keystore comes from repo secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`) and the Play bundle. It uploads the AAB and R8 `mapping.txt` as the run's `play-<tag>` artifact for 90 days before attaching the APK to a GitHub release; the AAB and mappings are not public release assets. The AAB carries the same mapping as `BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map`, so a Play upload needs no separate file. The first upload's signing key matters: see "Play App Signing" below.
+- Release: run the device pass in [`docs/RELEASE_CHECKLIST.md`](docs/RELEASE_CHECKLIST.md) first. Then bump `versionCode`/`versionName` in `app/build.gradle`, add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` and a CHANGELOG.md entry, add `docs/releases/<tag>-notes.md`, then push a tag matching `v*` → `.github/workflows/release.yml` builds the `full` APK signed with the release key (secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`) and the Play bundle signed with the upload key (`UPLOAD_KEYSTORE_BASE64`, `UPLOAD_KEYSTORE_PASSWORD`, `UPLOAD_KEY_ALIAS`). It uploads the AAB and R8 `mapping.txt` as the run's `play-<tag>` artifact for 90 days before attaching the APK to a GitHub release; the AAB and mappings are not public release assets. The AAB carries the same mapping as `BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map`, so a Play upload needs no separate file.
 - Dependency versions live in `gradle/libs.versions.toml`. AGP 8.9.1 / Gradle 8.11.1 / Kotlin 2.1.20; JDK 17+ (21 works).
 
 ### Play App Signing
 
-Decided 2026-11-06: **Google generates the app signing key, with a new, separate upload key** (`docs/play/signing.md`). The existing keystore stays the release key for GitHub and F-Droid, and is never given to Play.
-
-| Option | Play and GitHub certificate | Cost |
-|---|---|---|
-| **Google-generated signing key, new upload key** (recommended) | Different | One more set of repo secrets |
-| Google-generated signing key, existing keystore as upload key | Different | Saves those secrets, but one key holds two roles. Recoverable with an upload key reset |
-| Copy of the existing key to Google (PEPK), new upload key | Same | Google permanently holds the key every sideloaded install trusts, and one leak hits all channels. Cannot be taken back |
-
-- The existing key (certificate SHA-256 `e3f739b2acf8094cbd61fe6016c532d6b102af36f8fb3b083c89dd78cf0fbc0f`, RSA 2048, valid to 2053, read from the published APK) qualifies for either role, so this is a choice rather than a constraint.
-- That key cannot be replaced: GitHub and F-Droid installs accept updates only from it, and the draft F-Droid recipe pins it in `AllowedAPKSigningKeys`. An upload key can be reset in Play Console. Keep the replaceable key apart from the irreplaceable one.
-- Sharing the key buys one thing: an in-place move from GitHub to Play. All published APKs together have 37 downloads (2026-11-05), and `docs/fdroid/README.md` already plans Play as a separate install, so that does not pay for the permanent cost.
-- "Updates must keep the same signing key" holds per channel, and the GitHub channel does not change. Moving between Play and a sideload channel means uninstalling, which erases app data, so users export their settings first.
-- **The trap:** with a Google-generated key, whichever key signs the first uploaded bundle becomes the upload key. `release.yml` signs the bundle with `UPLOAD_KEYSTORE_*` for that reason, so check the bundle's certificate against `docs/play/signing.md` before the first upload.
-- The 2026-11-06 decision assumed the signing key could still change in closed testing. Verify current Play Console policy before relying on that assumption.
-- Android developer verification ties a package name to signing keys, so `com.parem.launcher` needs both fingerprints registered: the existing certificate, and Play's from the Play App Signing page. Google may ask for proof of the existing key: an APK signed with it, carrying the console's snippet in `assets/adi-registration.properties`.
-- GitHub secrets are write-only and Play cannot recover this key, so keep an offline backup of the keystore.
-
-### Building on ARM64 hosts (Raspberry Pi etc.)
-
-Google ships no ARM64 Linux `aapt2`, so plain `assembleDebug` fails at `processDebugResources`. Working setup (as configured on the maintainer's Pi 5):
-
-1. Install `qemu-user-static` and extract amd64 `libc6`/`libgcc-s1` debs into a sysroot (e.g. `/opt/amd64-sysroot`; plain multiarch install fails on Raspberry Pi OS because of its `+rpt` libc versions).
-2. Copy the official x86_64 aapt2 out of gradle's cache (`~/.gradle/caches/**/aapt2-*-linux/aapt2`) and wrap it:
-   `exec qemu-x86_64-static -L /opt/amd64-sysroot /path/to/aapt2-x86_64.bin "$@"`
-3. Point gradle at the wrapper in `~/.gradle/gradle.properties`:
-   `android.aapt2FromMavenOverride=/path/to/wrapper`
-4. On an 8 GB Pi also cap `org.gradle.jvmargs=-Xmx2560m` there (the project default of 4.5 GB will swap).
-
-After an AGP upgrade, re-copy the new aapt2 binary — the override pins a specific version.
+- Google holds the Play app-signing key. `release.yml` signs the Play bundle with a separate upload key: RSA 4096, alias `parem-upload`, valid to 2076, certificate SHA-256 `D3:FC:30:BC:93:17:90:5D:CD:74:C3:98:55:DA:71:A7:F3:EF:33:85:75:FF:96:7E:0E:3A:E2:0F:B0:02:F4:94`. Check the bundle's certificate against it before an upload. The upload key can be reset in Play Console. The manual `play-check` bundle from `debug-build.yml` is signed with a debug key and is never an upload candidate.
+- The release keystore (certificate SHA-256 `e3f739b2acf8094cbd61fe6016c532d6b102af36f8fb3b083c89dd78cf0fbc0f`, RSA 2048, valid to 2053) signs the GitHub and F-Droid APK and is never given to Play. It cannot be replaced: installs from those channels accept updates only from it. GitHub secrets are write-only, so keep an offline backup of both keystores and their passwords.
+- Play and GitHub builds carry different certificates. Moving between them means uninstalling, which erases app data, so users export their settings first.
+- The F-Droid recipe (`docs/fdroid/com.parem.launcher.yml`) holds a placeholder in `AllowedAPKSigningKeys`. It needs the release certificate's SHA-256 before submission.
+- Android developer verification ties `com.parem.launcher` to signing keys. Register both certificates: the release key's and Play's, from the Play App Signing page.
 
 ## Known issues / debt
 
-- Weather staleness (PAREM-106): cache age is tracked via a success-only
-  `WEATHER_LAST_SUCCESS_MS` key (separate from `WEATHER_LAST_FETCHED`, which
-  a failed fetch also rewrites for retry-backoff). `HomeFragment` dims the
-  temperature at 3-24h old and hides it past 24h old; classification lives
-  in `helper/WeatherStaleness`. Still no per-fetch failure toast/indicator
-  beyond that (by design — the home screen stays quiet).
-- Gesture-letter drawing and swipe gestures both see the same touch stream; a fast letter draw can also register as a swipe.
-- JVM unit tests cover pure logic in `app/src/test`; run both flavour tasks
-  `testFullDebugUnitTest` and `testPlayDebugUnitTest`. Instrumented tests in
-  `app/src/androidTest` run on CI emulators, but do not replace real-device
-  checks for gestures, accessibility, permissions and device-specific behaviour.
+- A failed weather fetch shows no indicator, by design. The temperature dims at 3-24 h old and disappears after 24 h (`helper/WeatherStaleness`, drawn by `ui/home/HomeClockController`).
+- Gesture letters and swipes share one touch stream. `HomeGesturesController.forwardToLetterOverlay` withholds a stroke from the swipe listener once the overlay starts capturing; a fast stroke before that point may still count as a swipe. Not checked on a device.

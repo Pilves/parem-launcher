@@ -4,8 +4,9 @@
 generated: the "What exists" section between `<!-- handoff:begin -->` and
 `<!-- handoff:end -->` is built from the files in this directory by
 `node scripts/build-handoff.mjs`. Run it and commit its output with the
-fragment. `.github/workflows/handoff.yml` regenerates the files on every PR and
-master push and fails on stale output; it never pushes. **Never edit that
+fragment. `.github/workflows/handoff.yml` regenerates the files on every PR and on
+master pushes that touch its inputs, and fails on stale output; it never
+pushes. **Never edit that
 section, or the `Last updated` line, by hand.**
 
 Fragments describe their work package at the time it landed. Later packages may
@@ -18,31 +19,7 @@ both fragments and rerun the generator after resolving the roadmap source.
 
 ## Format
 
-Front matter, then a body of 3–8 lines:
-
-```markdown
----
-wp: M1-WP5
-pr: 32
-date: 2026-09-19
----
-What now exists, in one or two lines — the state, not the diff.
-Contract: the signatures, routes, columns or enum values other packages build on.
-Not verified: what the checks did not cover, so the next person plans around it.
-Easy to get wrong: the fact that will burn whoever touches this next.
-```
-
-- `wp` — the roadmap id, exactly as `docs/ROADMAP.md` spells it (`M1-WP3a`).
-- `pr` — the PR number, digits only. Work that landed on `next` by branch
-  merge without a PR uses `pr: 0` and records the evidence in extra `commit:`
-  and `branch:` lines; the generator ignores keys it does not know.
-- `date` — the merge date, `YYYY-MM-DD` (for `pr: 0`, the commit date).
-- Body lines are prose, one thought per line, no bullets and no headings. The
-  generator joins them into a single bullet under the package's id.
-
-## Template
-
-Copy this, fill it in, keep it under eight lines.
+Front matter, then a body of 3–8 lines. Copy this template:
 
 ```markdown
 ---
@@ -50,11 +27,18 @@ wp: <M1-WP6>
 pr: <number>
 date: <YYYY-MM-DD>
 ---
-<What exists now that did not before.>
-Contract: <what is frozen for other packages.>
-Not verified: <what nobody checked.>
-Easy to get wrong: <the non-obvious fact.>
+<What exists now that did not before, in one or two lines: the state, not the diff.>
+Contract: <the signatures, routes, columns or enum values other packages build on.>
+Not verified: <what the checks did not cover, so the next person plans around it.>
+Easy to get wrong: <the fact that will burn whoever touches this next.>
 ```
+
+- `wp` — the roadmap id, exactly as `docs/ROADMAP.md` spells it (`M1-WP3a`).
+- `pr` — the PR number, digits only. Use `0` before the PR exists; changing it
+  to the real number later rewrites the roadmap's `**Done** (PR #0)` marker.
+- `date` — the merge date, `YYYY-MM-DD`.
+- Body lines are prose, one thought per line, no bullets and no headings. The
+  generator joins them into a single bullet under the package's id.
 
 ## What the generator does
 
