@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v6.3.0 — 2026-12-09
+
 - Choose Parem's font in Settings: Light, Regular, Condensed, Serif, Monospace, or your own font file (TTF or OTF). The Font row replaces the Bold font switch; if you had Bold on, you now have Regular, which is the same text.
 
 ## v6.2.2 — 2026-12-08
