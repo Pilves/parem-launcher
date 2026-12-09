@@ -301,7 +301,7 @@ running it and deleting the line; a failure becomes a roadmap row.
 From the second lean round of 2026-12-09 (layouts and sheets rebuilt on shared code):
 
 - [ ] Settings screen at Default and at the largest text size: every row's spacing matches 6.3.0, and TalkBack reads each row as one item.
-- [ ] Weather sheet: it opens as a rounded sheet with a drag handle, the keyboard pushes the result list up without covering it, and picking a place updates the Weather row.
+- [ ] Weather sheet: it opens as a rounded sheet with a drag handle, the keyboard pushes the result list up without covering it, and picking a place updates the Weather row. Repeat in landscape with the keyboard open: the search field stays visible and the results can be reached. Rotating with the sheet open closes it cleanly.
 - [ ] Home slots in portrait and landscape: a long app name wraps to two lines and ends in an ellipsis; a tap, a long press and d-pad focus each work on a slot.
 - [ ] Folders and gesture-letter mappings made on 6.3.0 still load after the update.
 - [ ] Focus sheet: change the allowed apps, save, reopen: same apps in the same order. Closing the sheet refreshes the Focus row.

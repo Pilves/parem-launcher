@@ -1016,7 +1016,7 @@ class AppDrawerFragment : BaseFragment() {
             )
         } catch (e: Exception) {
             CrashReporter.reportNonFatal("AppDrawerFragment", e)
-            requireContext().showToast(R.string.unable_to_open_app)
+            context?.showToast(R.string.unable_to_open_app)
         }
     }
 
