@@ -58,9 +58,24 @@
         <item name="colorControlActivated">@color/parem_accent_light</item>
     </style>
 
-    <!-- Applied over AppTheme in MainActivity when bold font is on -->
-    <style name="BoldFontOverlay">
+    <!-- The Font setting: MainActivity applies one of these over AppTheme (FontChoice).
+         Light is the theme itself. mainFontFamily is the clock, titles and sheets;
+         android:fontFamily reaches every other text view, and beats a text appearance's
+         own family, so the three families below set both to the same value. -->
+    <style name="FontOverlay.Regular" parent="">
         <item name="mainFontFamily">sans-serif</item>
+    </style>
+    <style name="FontOverlay.Condensed" parent="">
+        <item name="mainFontFamily">sans-serif-condensed</item>
+        <item name="android:fontFamily">sans-serif-condensed</item>
+    </style>
+    <style name="FontOverlay.Serif" parent="">
+        <item name="mainFontFamily">serif</item>
+        <item name="android:fontFamily">serif</item>
+    </style>
+    <style name="FontOverlay.Monospace" parent="">
+        <item name="mainFontFamily">monospace</item>
+        <item name="android:fontFamily">monospace</item>
     </style>
 
     <style name="WindowAnimationTransition">

@@ -17,6 +17,7 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.customview.widget.ExploreByTouchHelper
 import kotlin.math.abs
 import com.parem.launcher.R
+import com.parem.launcher.helper.CustomFont
 import com.parem.launcher.helper.ScreenTimeGraphText
 import com.parem.launcher.helper.dpToPx
 import com.parem.launcher.helper.getColorFromAttr
@@ -57,6 +58,13 @@ class ScreenTimeGraphView @JvmOverloads constructor(
 
     private val secondaryColor = context.getColorFromAttr(R.attr.textSecondaryColor)
     private val outlineColor = context.getColorFromAttr(R.attr.outlineColor)
+
+    // The Font setting's family: the user's own file, else the theme's; without either this is the system default
+    private val typeface: Typeface = CustomFont.active(context)
+        ?: context.obtainStyledAttributes(intArrayOf(android.R.attr.fontFamily)).let { a ->
+            Typeface.create(a.getString(0), Typeface.NORMAL).also { a.recycle() }
+        }
+    private val boldTypeface: Typeface = Typeface.create(typeface, Typeface.BOLD)
 
     // Colour and typeface are swapped per bar in onDraw (today vs. past days)
     private val barPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
@@ -220,8 +228,8 @@ class ScreenTimeGraphView @JvmOverloads constructor(
             barPaint.color = if (isToday) primaryColor else outlineColor
             textPaint.color = if (isToday) primaryColor else secondaryColor
             labelPaint.color = if (isToday) primaryColor else secondaryColor
-            textPaint.typeface = if (isToday) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
-            labelPaint.typeface = if (isToday) Typeface.DEFAULT_BOLD else Typeface.DEFAULT
+            textPaint.typeface = if (isToday) boldTypeface else typeface
+            labelPaint.typeface = if (isToday) boldTypeface else typeface
             val centerX = sidePadding + slotWidth * i + slotWidth / 2f
 
             // Minimum stub height so zero-usage days stay visible on the axis

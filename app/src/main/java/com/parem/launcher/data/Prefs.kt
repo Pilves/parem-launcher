@@ -6,6 +6,7 @@ import android.view.Gravity
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.content.edit
 import com.parem.launcher.helper.CsvPairs
+import com.parem.launcher.helper.FontChoice
 import com.parem.launcher.helper.SettingsImport
 import com.parem.launcher.helper.TextScale
 import org.json.JSONObject
@@ -60,6 +61,7 @@ class Prefs(context: Context) {
     private val SWIPE_DOWN_ACTION = "SWIPE_DOWN_ACTION"
     private val TEXT_SIZE_SCALE = "TEXT_SIZE_SCALE"
     private val BOLD_FONT = "BOLD_FONT"
+    private val FONT_CHOICE = "FONT_CHOICE"
     private val HIDE_SET_DEFAULT_LAUNCHER = "HIDE_SET_DEFAULT_LAUNCHER"
     private val SCREEN_TIME_LAST_UPDATED = "SCREEN_TIME_LAST_UPDATED"
     private val PERIODIC_SELF_RECREATE_ENABLED = "PERIODIC_SELF_RECREATE_ENABLED"
@@ -242,9 +244,10 @@ class Prefs(context: Context) {
         get() = prefs.getFloat(TEXT_SIZE_SCALE, 1.0f)
         set(value) = prefs.edit { putFloat(TEXT_SIZE_SCALE, value) }
 
-    var boldFont: Boolean
-        get() = prefs.getBoolean(BOLD_FONT, false)
-        set(value) = prefs.edit { putBoolean(BOLD_FONT, value) }
+    /** A [FontChoice]. Before 6.3 there was only the Bold switch, whose "on" is Regular. */
+    var fontChoice: Int
+        get() = prefs.getInt(FONT_CHOICE, if (prefs.getBoolean(BOLD_FONT, false)) FontChoice.REGULAR else FontChoice.LIGHT)
+        set(value) = prefs.edit { putInt(FONT_CHOICE, value) }
 
     var hideSetDefaultLauncher: Boolean
         get() = prefs.getBoolean(HIDE_SET_DEFAULT_LAUNCHER, false)

@@ -26,6 +26,7 @@ import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.parem.launcher.helper.CrashReporter
+import com.parem.launcher.helper.CustomFont
 import com.parem.launcher.MainActivity
 import com.parem.launcher.R
 import com.parem.launcher.data.Constants
@@ -717,7 +718,7 @@ class HomeWidgetController(
                         val textView = (convertView as? TextView) ?: TextView(context)
                         textView.text = item.first
                         textView.textSize = 14f
-                        textView.setTypeface(null, android.graphics.Typeface.BOLD)
+                        textView.setTypeface(textView.typeface, android.graphics.Typeface.BOLD)
                         textView.setTextColor(headerColor)
                         textView.alpha = 0.6f
                         textView.setPadding(16.dpToPx(), 12.dpToPx(), 16.dpToPx(), 4.dpToPx())
@@ -737,6 +738,8 @@ class HomeWidgetController(
                                 override fun onInterceptTouchEvent(ev: MotionEvent?) = true
                             }.apply {
                                 importantForAccessibility = View.IMPORTANT_FOR_ACCESSIBILITY_NO_HIDE_DESCENDANTS
+                                // The preview is the provider's RemoteViews, so its text keeps the provider's font
+                                CustomFont.leave(this)
                                 setPadding(24.dpToPx(), 0, 16.dpToPx(), 8.dpToPx())
                             })
                         }

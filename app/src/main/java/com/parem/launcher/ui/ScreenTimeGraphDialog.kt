@@ -223,7 +223,7 @@ class ScreenTimeGraphDialog(
             text = context.getString(R.string.weekly_review_title)
             textSize = 14f
             setTextColor(context.getColorFromAttr(R.attr.textSecondaryColor))
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             setPadding(24.dpToPx(), 12.dpToPx(), 24.dpToPx(), 4.dpToPx())
         })
 
@@ -266,7 +266,7 @@ class ScreenTimeGraphDialog(
             text = headerText
             textSize = 14f
             setTextColor(context.getColorFromAttr(R.attr.textSecondaryColor))
-            setTypeface(null, Typeface.BOLD)
+            setTypeface(typeface, Typeface.BOLD)
             setPadding(24.dpToPx(), 12.dpToPx(), 24.dpToPx(), 8.dpToPx())
         }
         column.addView(header)

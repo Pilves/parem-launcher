@@ -64,7 +64,15 @@
     <string name="double_tap_lock">Lukusta topeltpuudutusega</string>
     <string name="disable">Lülita välja</string>
     <string name="text_size">Teksti suurus</string>
-    <string name="bold_font">Paks kiri</string>
+    <string name="font">Kirjatüüp</string>
+    <string name="font_light">Õhuke</string>
+    <string name="font_regular">Tavaline</string>
+    <string name="font_condensed">Kitsas</string>
+    <string name="font_serif">Seriifidega</string>
+    <string name="font_monospace">Püsisammuga</string>
+    <string name="font_custom">Oma kirjatüüp</string>
+    <string name="font_choose_file">Vali kirjatüübi fail…</string>
+    <string name="font_file_unusable">Parem ei saa seda faili kasutada. Vali TTF- või OTF-kirjatüüp.</string>
     <string name="enabled">Lubatud</string>
     <string name="disabled">Keelatud</string>
     <string name="please_turn_on_double_tap_to_unlock">Lülita topeltpuudutusega lukustamine sisse</string>

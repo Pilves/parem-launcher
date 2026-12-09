@@ -26,6 +26,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.LifecycleOwner
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.parem.launcher.R
+import com.parem.launcher.helper.CustomFont
 import com.parem.launcher.helper.dpToPx
 import com.parem.launcher.helper.getColorFromAttr
 import com.parem.launcher.helper.onOff
@@ -381,6 +382,7 @@ class BottomSheetMenu(private val context: Context) {
             insets
         }
         dialog.setContentView(content)
+        dialog.window?.let { CustomFont.follow(it.decorView) }
         dialog.transparentSheetFrame()
         dialog.disableAnimationsOnEink()
         Motion.configureWindow(dialog, R.style.ParemSheetWindowAnimation)

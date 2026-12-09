@@ -32,7 +32,7 @@ object SettingsSearchIndex {
         R.string.widget_placement to R.id.widgetPlacement,
         R.string.theme_mode to R.id.appThemeText,
         R.string.text_size to R.id.textSizeValue,
-        R.string.bold_font to R.id.boldFont,
+        R.string.font to R.id.fontValue,
         R.string.daily_wallpaper_update to R.id.dailyWallpaperUrl,
         R.string.dim_wallpaper to R.id.dimWallpaper,
         R.string.settings_status_bar to R.id.statusBar,

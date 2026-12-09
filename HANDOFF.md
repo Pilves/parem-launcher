@@ -4,7 +4,7 @@ Current state only. History is `git log`, `CHANGELOG.md` and
 `docs/archive/TODO-pre-roadmap.md`. Work queue: `docs/ROADMAP.md`.
 Rules: `AGENTS.md`. Code map and traps: `ARCHITECTURE.md`.
 
-**Last updated:** 2026-12-07 — latest handoff date
+**Last updated:** 2026-12-09 — latest handoff date
 
 ## Phase
 
@@ -418,5 +418,6 @@ per package; the rest of each of those fragments is still in
 - **M6-WP82 (PR #102):** The screen-time report now retains at most 13 completed days of per-app usage in memory. Today continues to use the shared 60-second cache.
 - **M6-WP83 (PR #103):** One change fixes the findings of the 2026-12-07 code audit, which covered security, memory, logic and UI. The fixes are independent and share a PR so the suite runs once.
 - **M6-WP84 (PR #105):** The per-app grayscale watch runs on its own thread, `grayscale-watch`, created on first use and kept for the process. Its ticks and its screen on/off receiver are both delivered there.
+- **M6-WP85 (PR #109):** Settings has one Font row where the Bold font switch was: Light, Regular, Condensed, Serif, Monospace, or Custom, the user's own TTF or OTF file (GitHub issue #106).
 
 <!-- handoff:end -->

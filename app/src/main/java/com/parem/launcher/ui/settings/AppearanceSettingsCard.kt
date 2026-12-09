@@ -1,16 +1,21 @@
 package com.parem.launcher.ui.settings
 
 import android.app.TimePickerDialog
+import android.net.Uri
 import android.view.View
 import android.widget.Toast
+import androidx.activity.result.ActivityResultLauncher
 import androidx.appcompat.app.AppCompatDelegate
 import androidx.core.view.doOnAttach
+import androidx.lifecycle.lifecycleScope
 import com.parem.launcher.MainViewModel
 import com.parem.launcher.ui.Motion
 import com.parem.launcher.R
 import com.parem.launcher.data.Constants
 import com.parem.launcher.data.Prefs
 import com.parem.launcher.databinding.FragmentSettingsBinding
+import com.parem.launcher.helper.CustomFont
+import com.parem.launcher.helper.FontChoice
 import com.parem.launcher.helper.TextScale
 import com.parem.launcher.helper.ThemeScheduleManager
 import com.parem.launcher.helper.WeatherManager
@@ -24,11 +29,14 @@ import com.parem.launcher.helper.showToast
 import com.parem.launcher.ui.BottomSheetMenu
 import com.parem.launcher.ui.SettingsFragment
 import com.parem.launcher.ui.dismissOnDestroy
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /**
  * Card 3 ("Appearance"): theme mode (incl. scheduled/sunrise-sunset), text
- * size, bold font, daily wallpaper, notification bar, and weather (city picker).
+ * size, font, daily wallpaper, notification bar, and weather (city picker).
  *
  * Extracted from SettingsFragment; mirrors HomeWidgetController's shape.
  */
@@ -38,6 +46,7 @@ class AppearanceSettingsCard(
     private val prefs: Prefs,
     private val viewModel: MainViewModel,
     private val onWellbeingChanged: () -> Unit,
+    private val fontFileLauncher: ActivityResultLauncher<Array<String>>,
 ) : View.OnClickListener, View.OnLongClickListener {
 
     private val context get() = binding.root.context
@@ -46,7 +55,7 @@ class AppearanceSettingsCard(
         populateWallpaperText()
         populateAppThemeText()
         populateTextSize()
-        populateBoldFont()
+        populateFont()
         populateStatusBar()
 
         initClickListeners()
@@ -55,7 +64,7 @@ class AppearanceSettingsCard(
     private fun initClickListeners() {
         binding.appThemeRow.setOnClickListener(this)
         binding.textSizeRow.setOnClickListener(this)
-        binding.boldFontRow.setOnClickListener(this)
+        binding.fontRow.setOnClickListener(this)
         binding.dailyWallpaperUrl.setOnClickListener(this)
         binding.dailyWallpaperRow.setOnClickListener(this)
         binding.dimWallpaperRow.setOnClickListener(this)
@@ -78,7 +87,7 @@ class AppearanceSettingsCard(
             R.id.statusBarRow -> toggleStatusBar()
             R.id.appThemeRow -> showThemePicker()
             R.id.textSizeRow -> showTextSizePicker()
-            R.id.boldFontRow -> toggleBoldFont()
+            R.id.fontRow -> showFontPicker()
 
             R.id.weatherRow -> {
                 if (WeatherManager.isEnabled(context)) {
@@ -186,16 +195,63 @@ class AppearanceSettingsCard(
         binding.textSizeRow.bindValueRow(binding.textSizeValue.text)
     }
 
-    private fun toggleBoldFont() {
-        prefs.boldFont = !prefs.boldFont
-        populateBoldFont()
-        // The font lives in a theme overlay applied in MainActivity.onCreate
-        fragment.activity?.recreate()
+    private fun showFontPicker() {
+        val current = fontInEffect()
+        val menu = BottomSheetMenu(context).title(context.getString(R.string.font))
+        FontChoice.labels.forEach { (choice, label) ->
+            menu.option(context.getString(label), checked = current == choice, singleChoice = true) {
+                if (prefs.fontChoice == choice) return@option
+                prefs.fontChoice = choice
+                // The font lives in a theme overlay applied in MainActivity.onCreate
+                fragment.activity?.recreate()
+            }
+        }
+        if (CustomFont.file(context).exists()) {
+            menu.option(context.getString(R.string.font_custom), checked = current == FontChoice.CUSTOM, singleChoice = true) {
+                if (prefs.fontChoice == FontChoice.CUSTOM) return@option
+                prefs.fontChoice = FontChoice.CUSTOM
+                fragment.activity?.recreate()
+            }
+        }
+        menu.gap().option(context.getString(R.string.font_choose_file)) {
+            // The launcher is unregistered once the fragment is destroyed
+            if (fragment.isAdded) fontFileLauncher.launch(FONT_TYPES)
+        }
+        menu.show().dismissOnDestroy(fragment.viewLifecycleOwner)
     }
 
-    private fun populateBoldFont() {
-        binding.boldFont.text = context.onOff(prefs.boldFont)
-        binding.boldFontRow.bindSwitchRow(prefs.boldFont)
+    /** Called from the fragment's registerForActivityResult callback. */
+    fun installFont(uri: Uri) {
+        val appContext = context.applicationContext
+        fragment.viewLifecycleOwner.lifecycleScope.launch {
+            // The copy cannot be interrupted, so the choice is stored with it: leaving
+            // Settings mid-copy must not swap the file and leave the setting behind
+            val installed = withContext(Dispatchers.IO) {
+                CustomFont.install(appContext, uri).also { if (it) prefs.fontChoice = FontChoice.CUSTOM }
+            }
+            if (!fragment.isAdded || !fragment.isBindingAlive()) return@launch
+            // Also when Custom was already chosen: the file behind it changed
+            if (installed) fragment.activity?.recreate()
+            else context.showToast(R.string.font_file_unusable)
+        }
+    }
+
+    /**
+     * Custom can be stored without a usable file (an import or device transfer carries the
+     * number, not the file); the activity then draws Light, so settings must say Light.
+     */
+    private fun fontInEffect(): Int {
+        val choice = prefs.fontChoice
+        return if (choice == FontChoice.CUSTOM && CustomFont.active(context) == null) FontChoice.LIGHT else choice
+    }
+
+    private fun populateFont() {
+        val current = fontInEffect()
+        binding.fontValue.text = context.getString(
+            if (current == FontChoice.CUSTOM) R.string.font_custom
+            else FontChoice.labels.firstOrNull { it.first == current }?.second ?: R.string.font_light
+        )
+        binding.fontRow.bindValueRow(binding.fontValue.text)
     }
 
     // No early return when the mode already matches: leaving a schedule for the mode it
@@ -304,5 +360,13 @@ class AppearanceSettingsCard(
                 .also(Motion::showPopup).dismissOnDestroy(owner)
         }, lightH, lightM, true).apply { setTitle(ctx.getString(R.string.light_theme_from)) }
             .also(Motion::showPopup).dismissOnDestroy(owner)
+    }
+
+    private companion object {
+        // Many file providers report fonts as octet-stream
+        val FONT_TYPES = arrayOf(
+            "font/*", "application/x-font-ttf", "application/x-font-otf",
+            "application/vnd.ms-opentype", "application/octet-stream",
+        )
     }
 }

@@ -14,6 +14,7 @@ import android.view.View
 import android.view.ViewGroup
 import android.view.animation.DecelerateInterpolator
 import com.parem.launcher.R
+import com.parem.launcher.helper.CustomFont
 import com.parem.launcher.helper.skipAnimations
 
 /** Visual feedback only: never owns a touch listener or delays an action. */
@@ -21,6 +22,8 @@ internal object Motion {
     fun showPopup(dialog: Dialog) {
         configureWindow(dialog, R.style.ParemPopupWindowAnimation)
         dialog.show()
+        // After show(): a platform dialog only builds its content then
+        dialog.window?.let { CustomFont.follow(it.decorView) }
         watchWindow(dialog, R.style.ParemPopupWindowAnimation)
     }
 

@@ -3,4 +3,6 @@
     <!-- Virtual anchors route settings search to the matching quiet sheet control. -->
     <item type="id" name="quietNotifAllowed" />
     <item type="id" name="quietNotifSilent" />
+    <!-- Tag: this view keeps its own typeface when the font is the user's file (CustomFont.leave). -->
+    <item type="id" name="keepsOwnFont" />
 </resources>

@@ -15,6 +15,7 @@ import androidx.lifecycle.LifecycleEventObserver
 import com.parem.launcher.R
 import com.parem.launcher.data.Constants
 import com.parem.launcher.helper.ChannelFeatures
+import com.parem.launcher.helper.CustomFont
 import com.parem.launcher.helper.GrayscaleController
 import com.parem.launcher.helper.appUsagePermissionGranted
 import com.parem.launcher.helper.copyToClipboard
@@ -98,6 +99,7 @@ object GrayscaleSheet {
             text = shortUrl
             TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Parem_SheetBody)
             typeface = Typeface.MONOSPACE
+            CustomFont.leave(this)
             setTextIsSelectable(true)
             setTextColor(context.getColorFromAttr(R.attr.textColor))
             setPadding(24.dpToPx(), 4.dpToPx(), 24.dpToPx(), 8.dpToPx())
