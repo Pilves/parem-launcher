@@ -1,0 +1,1 @@
+Choose Parem's font in Settings: Light, Regular, Condensed, Serif, Monospace, or your own font file (TTF or OTF). Your font is used for all of Parem's text, and characters it doesn't have are shown in the system font. The Font row replaces the Bold font switch: if you had Bold on, you now have Regular, which is the same text.
