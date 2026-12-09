@@ -1,6 +1,6 @@
 ---
 wp: M7-WP8
-pr: 0
+pr: 113
 date: 2026-12-09
 ---
 Finished documentation is out of the tree: the M0–M6 roadmap sections with their 146 handoff fragments, and 42 design proposals, UX reviews, plans, audits and records; all of it is under the tag `archive/docs-2026-12-09`.
