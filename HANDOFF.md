@@ -8,9 +8,9 @@ Rules: `AGENTS.md`. Code map and traps: `ARCHITECTURE.md`.
 
 ## Phase
 
-v6.2.2 (versionCode 111) is the latest release: public on GitHub and sent to
-Play closed testing on 2026-12-08. v6.3.0 (versionCode 112) is prepared on
-master and adds the Font choice; Patric tags it after the device pass.
+v6.3.0 (versionCode 112, the Font choice) is the latest release, tagged and
+public on GitHub on 2026-12-09. v6.2.2 (versionCode 111) went to Play closed
+testing on 2026-12-08; the Play state of 6.3.0 is not recorded here.
 M0–M6 are closed. Open work is M7 in `docs/ROADMAP.md`: an upstream review,
 the translation follow-up, the unstarted performance packages, one CI step and
 one hardening fix. Design gates and owner tasks are listed there; the product
@@ -184,6 +184,6 @@ per package; the rest of each of those fragments is still in
 - **M6-WP83 (PR #103):** One change fixes the findings of the 2026-12-07 code audit, which covered security, memory, logic and UI. The fixes are independent and share a PR so the suite runs once.
 - **M6-WP84 (PR #105):** The per-app grayscale watch runs on its own thread, `grayscale-watch`, created on first use and kept for the process. Its ticks and its screen on/off receiver are both delivered there.
 - **M6-WP85 (PR #109):** Settings has one Font row where the Bold font switch was: Light, Regular, Condensed, Serif, Monospace, or Custom, the user's own TTF or OTF file (GitHub issue #106).
-- **M6-WP86 (PR #111):** The roadmap and the handoff Phase describe v6.2.2 as released and v6.3.0 as prepared; M0–M6 are closed and M7 at the top of the roadmap is the live queue.
+- **M6-WP86 (PR #111):** The roadmap and the handoff Phase describe v6.3.0 as the latest release; M0–M6 are closed and M7 at the top of the roadmap is the live queue.
 
 <!-- handoff:end -->

@@ -1,9 +1,9 @@
 # Parem Launcher roadmap
 
-Owner: Patric. Updated: 2026-12-09. v6.2.2 (versionCode 111) is the latest
-release: public on GitHub and sent to Play closed testing on 2026-12-08.
-v6.3.0 (versionCode 112, the Font choice) is prepared on master and waits for
-Patric's tag. Open work is M7, right after the hot files; M0–M6 below it are
+Owner: Patric. Updated: 2026-12-09. v6.3.0 (versionCode 112, the Font choice)
+is the latest release, tagged and public on GitHub on 2026-12-09. v6.2.2
+(versionCode 111) went to Play closed testing on 2026-12-08; the Play state of
+6.3.0 is not recorded here. Open work is M7, right after the hot files; M0–M6 below it are
 history.
 Current state: `HANDOFF.md`. Rules: `AGENTS.md`. Code map and traps:
 `ARCHITECTURE.md`. Who is on what: `scripts/claim-wp.sh list`.
@@ -93,7 +93,7 @@ at `0625d6c6`.
 - v7 direction: `docs/design/v7/` is a planning snapshot from October 2026. Nothing in it is promoted to this queue.
 
 **Owner tasks**
-- Tag `v6.3.0` (versionCode 112, prepared in #110) after the device pass and upload it to the closed test; close GitHub issue #106 once it is out.
+- Upload `v6.3.0` (versionCode 112, tagged 2026-12-09) to the closed test if that is not done yet, and close GitHub issue #106, which it answers.
 - Apply for Play production access once the closed-test requirement (12 testers opted in for 14 days) is met.
 - Tab S8 before/after measurements for the merged performance PRs (#80, #81, #83, #84), using the APK pair from `.github/workflows/perf-apks.yml` (M6-WP78).
 - Device checks still open in `docs/RELEASE_CHECKLIST.md`, including the WebUSB grant page on a real phone over USB.
@@ -294,7 +294,7 @@ Pricing: free, no ads, no accounts, donations only — the privacy story is the 
 
 ## M6 — v6.0.2 to v6.3.0: follow-ups, polish and performance (closed)
 
-Closed 2026-12-09. Covers the work from v6.0.2 to the v6.3.0 preparation: the
+Closed 2026-12-09. Covers the work from v6.0.2 to v6.3.0: the
 6.1 navigation, sheet, settings and Estonian packages, the picker redesign, the
 November performance sprint, the December audit fixes and the Font choice.
 Rows carried over from M4 keep their M4 ids, so claims and handoff fragments
