@@ -8,6 +8,7 @@ import com.parem.launcher.data.paremPrefs
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
+import java.io.IOException
 import java.net.HttpURLConnection
 import java.net.URL
 import java.net.URLEncoder
@@ -42,6 +43,10 @@ object WeatherManager {
     private const val WEATHER_CITY_NAME = "WEATHER_CITY_NAME"
 
     private const val FETCH_INTERVAL_MS = 60 * 60 * 1000L // 1 hour
+
+    // A forecast reply is under 1 KB and ten geocoding results with their postcode
+    // lists stay in the tens of KB; anything far past that is not a reply to read.
+    private const val MAX_RESPONSE_BYTES = 256 * 1024
 
     fun isEnabled(context: Context): Boolean =
         context.paremPrefs().getBoolean(WEATHER_ENABLED, false)
@@ -114,6 +119,13 @@ object WeatherManager {
     // Nearest degree: truncation would show 2.9 as 2 and -1.9 as -1
     internal fun formatTemperature(celsius: Double): String = "${celsius.roundToInt()}\u00B0"
 
+    /** The reply as text; an oversized one throws, so it fails like any other bad fetch. */
+    private fun readResponse(connection: HttpURLConnection): String {
+        val bytes = connection.inputStream.use { it.readAtMost(MAX_RESPONSE_BYTES) }
+            ?: throw IOException("Open-Meteo reply is larger than $MAX_RESPONSE_BYTES bytes")
+        return String(bytes, Charsets.UTF_8)
+    }
+
     /** Null means the search itself failed, as opposed to finding nothing. */
     suspend fun searchCities(query: String): List<CityResult>? = withContext(Dispatchers.IO) {
         if (query.isBlank() || query.length < 2) return@withContext emptyList()
@@ -131,7 +143,7 @@ object WeatherManager {
                 return@withContext null
             }
 
-            val response = connection.inputStream.bufferedReader().use { it.readText() }
+            val response = readResponse(connection)
             val json = JSONObject(response)
 
             if (!json.has("results")) return@withContext emptyList()
@@ -189,7 +201,7 @@ object WeatherManager {
                 return@withContext null
             }
 
-            val response = connection.inputStream.bufferedReader().use { it.readText() }
+            val response = readResponse(connection)
             val json = JSONObject(response)
             val currentWeather = json.getJSONObject("current_weather")
             val temperature = currentWeather.getDouble("temperature")

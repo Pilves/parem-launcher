@@ -23,6 +23,7 @@ import com.parem.launcher.helper.UsageReadCache
 import com.parem.launcher.helper.WebLaunchTarget
 import com.parem.launcher.helper.dpToPx
 import com.parem.launcher.helper.getColorFromAttr
+import com.parem.launcher.helper.isEinkDisplay
 import com.parem.launcher.helper.formattedTimeSpent
 import com.parem.launcher.helper.openSettingsScreen
 import kotlinx.coroutines.CoroutineScope
@@ -287,7 +288,7 @@ object BadHabitDialogs {
                         // Live only for this one change: the countdown ticks above stay silent
                         ViewCompat.setAccessibilityLiveRegion(openRow, ViewCompat.ACCESSIBILITY_LIVE_REGION_POLITE)
                         openRow.text = ready
-                        openRow.setBackgroundResource(context.selectableBackgroundRes())
+                        openRow.setBackgroundResource(if (context.isEinkDisplay()) R.drawable.bg_eink_control else context.selectableBackgroundRes())
                         openRow.setOnClickListener {
                             proceeded = true
                             dialog.dismiss()

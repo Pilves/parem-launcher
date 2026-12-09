@@ -52,7 +52,8 @@ class GestureLetterConfigDialog(
             }
 
             val letterTv = TextView(context).apply {
-                text = if (appLabel != null) "$letter  →  $appLabel" else "$letter  —  Not set"
+                text = if (appLabel != null) "$letter  →  $appLabel"
+                    else "$letter  —  ${context.getString(R.string.gesture_letter_not_set)}"
                 textSize = 16f
                 setTextColor(context.getColorFromAttr(R.attr.textColor))
                 layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f)
@@ -68,7 +69,21 @@ class GestureLetterConfigDialog(
                     text = "✕"
                     textSize = 16f
                     setTextColor(context.getColorFromAttr(R.attr.textSecondaryColor))
-                    setPadding(12.dpToPx(), 0, 0, 0)
+                    contentDescription = context.getString(R.string.a11y_gesture_letter_clear, letter.toString())
+                    gravity = Gravity.CENTER
+                    val target = resources.getDimensionPixelSize(R.dimen.touch_target_min)
+                    minimumWidth = target
+                    minimumHeight = target
+                    // Grows into the row's padding so the row keeps its height and the
+                    // glyph keeps its place: 14dp is the row's vertical padding, and the
+                    // end margin keeps the glyph's centre about 30dp from the row's end
+                    layoutParams = LinearLayout.LayoutParams(
+                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT,
+                    ).apply {
+                        topMargin = -14.dpToPx()
+                        bottomMargin = -14.dpToPx()
+                        marginEnd = -18.dpToPx()
+                    }
                     setOnClickListener {
                         GestureLetterManager.removeMapping(context, letter)
                         dialog.dismiss()

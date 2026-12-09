@@ -491,11 +491,11 @@ class HomeWidgetController(
         if (prefs.widgetPlacement == Constants.WidgetPlacement.ABOVE) {
             binding.widgetScrollViewAbove.visibility = if (hasWidgets) View.VISIBLE else View.GONE
             binding.widgetScrollViewBelow.visibility = View.GONE
-            binding.widgetContainerBelow.removeAllViews()
+            clearWrappers(binding.widgetContainerBelow)
         } else {
             binding.widgetScrollViewBelow.visibility = if (hasWidgets) View.VISIBLE else View.GONE
             binding.widgetScrollViewAbove.visibility = View.GONE
-            binding.widgetContainerAbove.removeAllViews()
+            clearWrappers(binding.widgetContainerAbove)
         }
 
         resizeWidgetWrappers()

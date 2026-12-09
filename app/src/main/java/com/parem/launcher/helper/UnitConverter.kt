@@ -21,7 +21,7 @@ object UnitConverter {
         // notation for tiny nonzero results instead.
         fun format(): String {
             val number =
-                if (value != 0.0 && kotlin.math.abs(value) < 1e-6) String.format("%.3e", value)
+                if (value != 0.0 && kotlin.math.abs(value) < 1e-6) String.format(java.util.Locale.ROOT, "%.3e", value)
                 else ExpressionEvaluator.format(value)
             return "$number $symbol"
         }

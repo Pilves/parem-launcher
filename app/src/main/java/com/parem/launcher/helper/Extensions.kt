@@ -27,7 +27,9 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.parem.launcher.R
-import com.parem.launcher.data.Constants
+import java.time.Instant
+import java.time.ZoneId
+import java.time.temporal.ChronoUnit
 import java.util.Calendar
 import java.util.Locale
 
@@ -227,8 +229,18 @@ fun Long.convertEpochToMidnight(): Long {
     return calendar.timeInMillis
 }
 
-fun Long.isDaySince(): Int = ((System.currentTimeMillis().convertEpochToMidnight() - this.convertEpochToMidnight())
-        / Constants.ONE_DAY_IN_MILLIS).toInt()
+fun Long.isDaySince(): Int = calendarDaysBetween(this, System.currentTimeMillis(), ZoneId.systemDefault())
+
+/**
+ * Calendar days from [fromMs] to [toMs] in [zone]; negative when [toMs] is earlier.
+ * Counted on dates, not 24-hour steps: a spring-forward night makes that day 23 hours
+ * long, and dividing by 24 hours came out a day short.
+ */
+internal fun calendarDaysBetween(fromMs: Long, toMs: Long, zone: ZoneId): Int =
+    ChronoUnit.DAYS.between(
+        Instant.ofEpochMilli(fromMs).atZone(zone).toLocalDate(),
+        Instant.ofEpochMilli(toMs).atZone(zone).toLocalDate()
+    ).toInt()
 
 fun Int.dpToPx(): Int {
     return (this * Resources.getSystem().displayMetrics.density).toInt()

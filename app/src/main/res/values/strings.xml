@@ -235,6 +235,8 @@
     <!-- Gesture Letters -->
     <string name="gesture_letters">Gesture letters</string>
     <string name="no_app_for_letter">No app assigned to letter %s</string>
+    <string name="gesture_letter_not_set">Not set</string>
+    <string name="a11y_gesture_letter_clear">Clear letter %1$s</string>
 
     <!-- Wellbeing section -->
     <string name="wellbeing">Digital Wellbeing</string>

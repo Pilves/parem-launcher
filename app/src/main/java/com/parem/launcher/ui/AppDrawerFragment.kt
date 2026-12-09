@@ -116,6 +116,8 @@ class AppDrawerFragment : BaseFragment() {
     private var contacts: List<ContactMatcher.Contact> = emptyList()
 
     // Built on the first query; only the launch drawer resolves omnibox modes.
+    // Which rows are offered depends on usage access, granted or revoked
+    // outside Parem, so onStart drops them.
     private var settingsRows: List<SettingsSearch.Row>? = null
     private var settingPrefixKeys: List<SearchMatcher.LabelKey>? = null
 
@@ -1095,6 +1097,7 @@ class AppDrawerFragment : BaseFragment() {
         super.onStart()
         cachedIsCjkKeyboard = null
         privateProfileCache = null
+        settingsRows = null
         // Further typing must land in the field even with keyboard auto-show off. This
         // stays in onStart because the list observer empties typedQuery once started;
         // Fragment gives the focus back on resume.

@@ -15,18 +15,25 @@ object AppOpenCounter {
     private const val KEY_DAY = "OPEN_COUNTS_DAY"
     private const val KEY_COUNTS = "OPEN_COUNTS"
 
+    // Launches and the quiet list's open both count, from different threads: two
+    // unserialised read-modify-writes would lose one. apply() updates the in-memory
+    // prefs before returning, so the next holder of the lock reads this write.
+    private val lock = Any()
+
     fun increment(context: Context, packageName: String) {
         if (packageName.isBlank()) return
-        val p = context.paremPrefs()
-        val today = LocalDate.now().toEpochDay()
-        val counts = if (p.getLong(KEY_DAY, -1L) == today)
-            parse(p.getString(KEY_COUNTS, "") ?: "")
-        else
-            mutableMapOf()
-        counts[packageName] = (counts[packageName] ?: 0) + 1
-        p.edit {
-            putLong(KEY_DAY, today)
-            putString(KEY_COUNTS, counts.entries.joinToString(",") { "${it.key}=${it.value}" })
+        synchronized(lock) {
+            val p = context.paremPrefs()
+            val today = LocalDate.now().toEpochDay()
+            val counts = if (p.getLong(KEY_DAY, -1L) == today)
+                parse(p.getString(KEY_COUNTS, "") ?: "")
+            else
+                mutableMapOf()
+            counts[packageName] = (counts[packageName] ?: 0) + 1
+            p.edit {
+                putLong(KEY_DAY, today)
+                putString(KEY_COUNTS, counts.entries.joinToString(",") { "${it.key}=${it.value}" })
+            }
         }
     }
 

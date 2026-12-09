@@ -265,11 +265,11 @@ class Prefs(context: Context) {
         get() = prefs.getLong(SCREEN_TIME_LAST_UPDATED, 0L)
         set(value) = prefs.edit { putLong(SCREEN_TIME_LAST_UPDATED, value) }
 
-    // The 4-hour self-recreate was removed. KEY_LAUNCHER_RECREATE_TIMESTAMP stays
-    // in LONG_PREF_KEYS so exports from older versions still import with the
-    // right type; PERIODIC_SELF_RECREATE_ENABLED stays in exportExcludeKeys so
-    // existing installs don't export it. The timestamp is not excluded, so an
-    // install that still holds it exports it.
+    // The 4-hour self-recreate was removed. Installs from before then may still
+    // hold its two keys (KEY_LAUNCHER_RECREATE_TIMESTAMP,
+    // PERIODIC_SELF_RECREATE_ENABLED): both are in exportExcludeKeys so they stay
+    // out of new exports, and the timestamp stays in LONG_PREF_KEYS so an older
+    // export that carries it still passes import validation.
 
     var widgetId: Int
         get() = prefs.getInt(WIDGET_ID, -1)
@@ -529,7 +529,7 @@ class Prefs(context: Context) {
         "WEATHER_CACHED_TEMP", "WEATHER_LAST_FETCHED", "WEATHER_LAST_SUCCESS_MS",
         "CURRENCY_RATES", "CURRENCY_LAST_SUCCESS_MS", "CURRENCY_LAST_ATTEMPT_MS",
         "ONBOARDING_COMPLETE", ONBOARDING_VERSION_SEEN,
-        PERIODIC_SELF_RECREATE_ENABLED
+        PERIODIC_SELF_RECREATE_ENABLED, KEY_LAUNCHER_RECREATE_TIMESTAMP
     ) + deviceOnlyKeys
 
     // What the Focus sheet locks while a session runs: importing them mid-session
