@@ -95,7 +95,7 @@ class AppDrawerAdapter(
     @Volatile var appFilteredList: MutableList<AppModel> = mutableListOf()
     @Volatile private var labelKeys: Map<String, SearchMatcher.LabelKey> = emptyMap()
 
-    /** App shortcuts (M4-WP14); only the launch drawer sets them. */
+    /** App shortcuts; only the launch drawer sets them. */
     @Volatile var shortcutRaws: List<ShortcutMatcher.Raw> = emptyList()
         set(value) {
             synchronized(appListLock) {

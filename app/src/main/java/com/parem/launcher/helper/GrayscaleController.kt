@@ -262,7 +262,7 @@ object GrayscaleController {
         reconcile(context)
     }
 
-    // ---- Per-app grayscale (M4-WP21): grey while a marked app is in front ----
+    // ---- Per-app grayscale: grey while a marked app is in front ----
 
     // The watch asks the system for usage events every second, so it has its own thread
     private val handler by lazy {

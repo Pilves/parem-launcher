@@ -24,7 +24,7 @@ Front matter, then a body of 3–8 lines. Copy this template:
 ```markdown
 ---
 wp: <M1-WP6>
-pr: <number>
+pr: <number, optional>
 date: <YYYY-MM-DD>
 ---
 <What exists now that did not before, in one or two lines: the state, not the diff.>
@@ -34,8 +34,9 @@ Easy to get wrong: <the fact that will burn whoever touches this next.>
 ```
 
 - `wp` — the roadmap id, exactly as `docs/ROADMAP.md` spells it (`M1-WP3a`).
-- `pr` — the PR number, digits only. Use `0` before the PR exists; changing it
-  to the real number later rewrites the roadmap's `**Done** (PR #0)` marker.
+- `pr` — optional: the PR number, digits only. Leave the line out and the
+  marker reads `**Done**`; the squash commit on `master` carries the number
+  anyway. An existing `0` still becomes the real number when it is filled in.
 - `date` — the merge date, `YYYY-MM-DD`.
 - Body lines are prose, one thought per line, no bullets and no headings. The
   generator joins them into a single bullet under the package's id.

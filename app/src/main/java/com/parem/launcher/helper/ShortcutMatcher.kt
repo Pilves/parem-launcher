@@ -2,7 +2,7 @@ package com.parem.launcher.helper
 
 /**
  * Matches app shortcuts (LauncherApps manifest/dynamic/pinned) against the
- * drawer query (M4-WP14). Android-free so it is testable on the JVM.
+ * drawer query. Android-free so it is testable on the JVM.
  *
  * A shortcut is matched on its own label; the app label only joins in for a
  * multi-word query ("maps home"), so a single word never matches across the

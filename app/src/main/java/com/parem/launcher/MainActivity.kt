@@ -375,9 +375,9 @@ class MainActivity : AppCompatActivity() {
         else setPlainWallpaper(this, android.R.color.white)
     }
 
-    // PAREM-108 phase 3: the inherited Olauncher 4-hour self-recreate +
-    // cacheDir wipe is gone. This force-recreate on wrong resolved theme
-    // colors is a separate mechanism and stays.
+    // Not the inherited Olauncher 4-hour self-recreate + cacheDir wipe, which
+    // was removed: this force-recreate on wrong resolved theme colors is a
+    // separate mechanism.
     private fun checkTheme() {
         timerJob?.cancel()
         timerJob = lifecycleScope.launch {

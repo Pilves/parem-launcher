@@ -82,3 +82,9 @@ Recorded 2026-10-03 after the design/manager review round. These override the
   "Dismiss all" no longer cancels or forgets the key: Parem records the item's
   `Notification.when`, hides it until the app posts a newer one under that key,
   and attempts to cancel the unchanged item when it comes back at expiry.
+- **Languages (2026-12-09, owner).** English is the only language kept complete.
+  Every other locale, Estonian and German included, is a community translation:
+  it is welcome, it needs a native speaker's review, and no change waits for it.
+  A string whose English meaning changes is removed from the other locales so
+  they show the English, not a wrong translation. This drops the package that
+  would have brought every locale up to the 6.1 English (was M7-WP2).

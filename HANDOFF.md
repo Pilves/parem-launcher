@@ -56,5 +56,9 @@ per package; the rest of each of those fragments is still in
   Same PR, no work package: `fastlane` now holds the feature graphic and six screenshots that the Play listing uses, in place of upstream's; the F-Droid recipe names the author (CHAIDLA) and the release certificate; `ARCHITECTURE.md` records that the upload key matched Play Console and the release certificate matched the published v6.3.0 APK on 2026-12-09.
   Not verified: no native speaker reviewed the Estonian wording. The Play Console listing was not changed, so its Estonian description still has the old sentence until it is pasted there.
   Easy to get wrong: Play and F-Droid read the same `fastlane` files, but Play only through a manual paste; a listing change is not live until that is done.
+- **M7-WP13:** Five small things that make the repo easier to keep up by hand: a fragment's `pr:` is optional; the single-device inventory test names the line to add or remove; `handoff.yml` runs every harness test; comments state their reason instead of a ticket id; and the language rule is written down.
+  Contract: English is the only complete language, and other locales never block a change (`AGENTS.md`, Code rules; `docs/design/DECISIONS.md`). A fragment without `pr:` yields a plain `**Done**` marker.
+  Not verified: nothing on a device; the comment rewrites were checked against the code and the archived rows, not against behaviour.
+  Easy to get wrong: a stale translation is worse than none, so when an English string changes meaning, delete that key from the other locales.
 
 <!-- handoff:end -->

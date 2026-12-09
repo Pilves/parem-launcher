@@ -8,4 +8,6 @@ CI runs the instrumented tests on emulators. UI, accessibility, device
 permissions and hardware-specific behaviour also need the device checks in
 [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md).
 
-Translation changes need a review by a native speaker of the language.
+English is the only language kept complete. The other languages are community
+translations: a translation change needs a review by a native speaker, and no
+other change waits for one.

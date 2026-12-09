@@ -332,7 +332,7 @@ class GesturesSettingsCard(
             prefs.getEffectiveSwipeRightAction() == Constants.GestureAction.LOCK_SCREEN
 
     /**
-     * The device-admin lock fallback's one permanent entry point (M4-WP18).
+     * The device-admin lock fallback's one permanent entry point.
      * [adminActive] is passed after a removal because removeActiveAdmin
      * finishes asynchronously and isAdminActive can still say true.
      */

@@ -8,7 +8,7 @@ import com.parem.launcher.data.Prefs
 import java.io.File
 
 /**
- * Opt-in crash capture (M3-WP11). With the setting off nothing is written.
+ * Opt-in crash capture. With the setting off nothing is written.
  * With it on, the report is saved to no-backup storage and offered on the next
  * start; it leaves the phone only if the user sends it.
  */

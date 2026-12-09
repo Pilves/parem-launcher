@@ -6,7 +6,7 @@ import com.parem.launcher.helper.SettingsSearch
 import com.parem.launcher.helper.appUsagePermissionGranted
 
 /**
- * Every settings row the omnibox can open (M4-WP17): its title and the view
+ * Every settings row the omnibox can open: its title and the view
  * the settings screen scrolls to — the row's value view, or the row itself
  * when it has none. SettingsSearchIndexTest fails when a row title in
  * fragment_settings.xml is missing here.

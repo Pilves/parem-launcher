@@ -24,10 +24,11 @@ function parseFragment(name) {
     if (colon < 0) throw new Error(`docs/handoff/${name}: bad front matter line "${line}"`);
     meta[line.slice(0, colon).trim()] = line.slice(colon + 1).trim();
   }
-  for (const field of ['wp', 'pr', 'date']) {
+  for (const field of ['wp', 'date']) {
     if (!meta[field]) throw new Error(`docs/handoff/${name}: front matter needs "${field}"`);
   }
-  if (!/^\d+$/.test(meta.pr)) throw new Error(`docs/handoff/${name}: "pr" must be digits only`);
+  // pr is optional: the squash commit on master already carries the number.
+  if (meta.pr !== undefined && !/^\d+$/.test(meta.pr)) throw new Error(`docs/handoff/${name}: "pr" must be digits only`);
   const body = parts[2].trim().split('\n').map((line) => line.trim()).filter(Boolean);
   if (!body.length) throw new Error(`docs/handoff/${name}: empty body`);
   return { ...meta, body };
@@ -65,7 +66,7 @@ const roadmapPath = join(root, 'docs/ROADMAP.md');
 let roadmap = readFileSync(roadmapPath, 'utf8');
 const unlisted = new Set();
 for (const { wp, pr } of fragments) {
-  const done = `**Done** (PR #${pr})`;
+  const done = pr ? `**Done** (PR #${pr})` : '**Done**';
   // Two formats live in the roadmap: table rows `| M0-WP7 | outcome |` and
   // headings `**M1-WP5 — title**`. A provisional PR #0 can become a PR
   // number after opening the PR; established Done markers stay unchanged.
@@ -78,7 +79,7 @@ for (const { wp, pr } of fragments) {
     continue;
   }
   if (/\*\*Done/.test(match[2].split('|')[0])) {
-    if (pr !== '0') {
+    if (pr && pr !== '0') {
       const outcome = match[2].split('|')[0];
       const updated = outcome.replace('**Done** (PR #0)', done);
       roadmap = roadmap.replace(match[0], () => match[1] + updated + match[2].slice(outcome.length));
@@ -117,7 +118,7 @@ if (begin < 0 || end < begin) throw new Error(`HANDOFF.md: missing the ${BEGIN} 
 const bullets = fragments
   .map((f) => {
     const body = finished(f.wp) ? f.body.slice(0, 1) : f.body;
-    return `- **${f.wp} (PR #${f.pr}):** ${body.join('\n  ')}`;
+    return `- **${f.wp}${f.pr ? ` (PR #${f.pr})` : ''}:** ${body.join('\n  ')}`;
   })
   .join('\n');
 handoff = `${handoff.slice(0, begin)}${BEGIN}\n\n${bullets}\n\n${handoff.slice(end)}`;

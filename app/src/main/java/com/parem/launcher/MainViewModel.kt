@@ -365,8 +365,8 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
     fun isParemDefault() {
         viewModelScope.launch(Dispatchers.IO) {
-            // resolveActivity is a binder IPC; it ran on the main thread on
-            // every home resume before PAREM-117
+            // resolveActivity is a binder IPC, so it stays off the main thread
+            // on every home resume
             isParemDefault.postValue(isParemDefault(appContext))
         }
     }
@@ -434,7 +434,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         viewModelScope.launch(Dispatchers.IO) {
             val endTime = System.currentTimeMillis()
             // Total = sum of the shared per-app map, so the home screen, drawer
-            // and limit checks all reuse one cached event-log scan (PAREM-115).
+            // and limit checks all reuse one cached event-log scan.
             val timeSpent = UsageStatsHelper.getPerAppUsageToday(appContext).values.sum()
             screenTimeValue.postValue(timeSpent)
             prefs.screenTimeLastUpdated = endTime

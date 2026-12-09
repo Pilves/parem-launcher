@@ -1,7 +1,7 @@
 package com.parem.launcher.helper
 
 /**
- * Row layout of the app drawer around Private Space (M4-WP6). Android-free:
+ * Row layout of the app drawer around Private Space. Android-free:
  * [T] stands in for AppModel so this is testable on the JVM.
  */
 object DrawerRows {
@@ -38,7 +38,7 @@ object DrawerRows {
 
     /**
      * Regular rows, then [header] (if any), then private rows, then shortcut
-     * rows (M4-WP14, private parents included), then [padding] (if any). The
+     * rows (private parents included), then [padding] (if any). The
      * splits are stable partitions, so a usage sort applied before them is
      * kept within each section, and shortcuts stay under every app row.
      */

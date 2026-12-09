@@ -120,7 +120,7 @@ class HomeGesturesController(
     }
 
     /**
-     * Non-gesture routes out of home (UX-2): TalkBack, Switch Access and Voice
+     * Non-gesture routes out of home: TalkBack, Switch Access and Voice
      * Access consume the swipes and the long-press, so mainLayout and every slot
      * carry custom actions, and a visible "All apps" row appears while touch
      * exploration is on. Called from onResume so changed swipe apps show up.

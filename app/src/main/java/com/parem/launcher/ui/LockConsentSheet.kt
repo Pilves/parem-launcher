@@ -38,7 +38,7 @@ fun BottomSheetDialog.dismissLockSheetOnStop(owner: LifecycleOwner): BottomSheet
  * Exactly one of [onAccept] / [onDecline] runs per sheet. The dismiss listener
  * fires after every option tap (BottomSheetMenu dismisses first, Dialog posts
  * the listener), so [decided] keeps a swipe-away from also declining after accept.
- * [onUseAdmin], when given, adds the device-admin fallback (M4-WP18); picking it
+ * [onUseAdmin], when given, adds the device-admin fallback; picking it
  * runs neither of the other two.
  */
 fun Context.withRestrictedNote(body: String): String =
@@ -72,7 +72,7 @@ fun showLockConsent(context: Context, onAccept: () -> Unit, onDecline: () -> Uni
  * turned it off. Unlike [showLockConsent], dismissing leaves the gesture set:
  * the user already chose double-tap lock, Android undid it. It still carries
  * the full disclosure and an explicit accept, because it routes into
- * accessibility settings (M2-WP5: consent before every such route).
+ * accessibility settings, and every such route needs consent first.
  */
 fun showLockServiceOff(context: Context, onAccept: () -> Unit, onUseAdmin: (() -> Unit)? = null): BottomSheetDialog {
     val body = context.withRestrictedNote(

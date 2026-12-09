@@ -4,7 +4,7 @@ package com.parem.launcher.helper
  * Pure classification of how old a cached weather reading is, so a fetch
  * failure doesn't silently keep showing an arbitrarily stale temperature.
  *
- * Thresholds per PAREM-106 sign-off:
+ * Thresholds:
  * - younger than 3h: FRESH (shown normally)
  * - 3h-24h: STALE (shown dimmed)
  * - older than 24h: EXPIRED (hidden entirely)

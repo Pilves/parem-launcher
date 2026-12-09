@@ -24,7 +24,7 @@ run. Exit 0 or it is not ready.
 - [ ] Rebased on current `master`, no conflicts
 - [ ] Traps in `ARCHITECTURE.md` checked
 - [ ] New exported prefs registered in `Prefs`; export/import still round-trips
-- [ ] New strings in `strings.xml`, translated or the deferred keys and locales recorded (`AGENTS.md`, Code rules)
+- [ ] New strings in `strings.xml`, in English; a string whose meaning changed is removed from the other locales (`AGENTS.md`, Code rules)
 - [ ] Behaviour change → line under `## [Unreleased]` in `CHANGELOG.md`
 - [ ] No keystores, secrets or `local.properties` values in the diff
 - [ ] Closes a work package → `docs/handoff/<WP-id>.md` fragment added (`docs/handoff/README.md`); `node scripts/build-handoff.mjs` output committed without manual edits

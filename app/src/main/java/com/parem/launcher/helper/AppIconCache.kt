@@ -25,7 +25,7 @@ import androidx.core.graphics.drawable.toBitmap
  * Uses the main-profile icon for all profiles, same as the call sites it
  * replaced. An app updating its icon mid-process would go stale here, so
  * PackageChangeTracker drops changed packages, or everything when it can't
- * tell which changed (PAREM-117).
+ * tell which changed.
  */
 object AppIconCache {
 

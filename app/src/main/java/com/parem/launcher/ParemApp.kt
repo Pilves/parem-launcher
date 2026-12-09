@@ -11,7 +11,7 @@ import com.parem.launcher.helper.CrashReporter
 // Configuration.Provider + the removed WorkManagerInitializer node in the
 // manifest: WorkManager is built on first use (a settings toggle, or the
 // system's job service when a scheduled worker fires) instead of on every
-// cold start of the home process (M3-WP10).
+// cold start of the home process.
 class ParemApp : Application(), Configuration.Provider {
     override fun onCreate() {
         if (BuildConfig.DEBUG) installStrictMode()

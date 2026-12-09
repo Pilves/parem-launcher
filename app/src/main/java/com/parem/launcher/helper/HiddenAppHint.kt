@@ -1,8 +1,8 @@
 package com.parem.launcher.helper
 
 /**
- * Whether the launch drawer's empty result should offer the hidden-apps list
- * (M4-WP45). Android-free so the gating is testable on the JVM.
+ * Whether the launch drawer's empty result should offer the hidden-apps list.
+ * Android-free so the gating is testable on the JVM.
  */
 object HiddenAppHint {
 

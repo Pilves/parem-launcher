@@ -11,7 +11,7 @@ import com.parem.launcher.data.AppModel
 import com.parem.launcher.helper.dpToPx
 
 /**
- * Omnibox history rows (M4-WP16) above the app list while the search is
+ * Omnibox history rows above the app list while the search is
  * empty: a "Recent" label, then recent launches and queries, newest first.
  */
 class RecentHistoryAdapter(

@@ -74,6 +74,15 @@ test('generates stable handoff docs without Git metadata and refreshes completed
     assert.equal(closed[1], '| id | Outcome |\n|---|---|\n| M4-WP1 | Open task |\n');
     generate();
     assert.deepEqual(output(), closed);
+
+    // The PR number is optional: without it the marker and the bullet carry none.
+    writeFileSync(join(root, 'docs/handoff/M4-WP1.md'), '---\nwp: M4-WP1\ndate: 2026-09-29\n---\nOpen task is done.\n');
+    generate();
+    const unnumbered = output();
+    assert.ok(unnumbered[0].includes('- **M4-WP1:** Open task is done.'));
+    assert.equal(unnumbered[1], '| id | Outcome |\n|---|---|\n| M4-WP1 | **Done**. Open task |\n');
+    generate();
+    assert.deepEqual(output(), unnumbered);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

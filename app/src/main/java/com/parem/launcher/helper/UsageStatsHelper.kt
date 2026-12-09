@@ -32,7 +32,7 @@ object UsageStatsHelper {
 
     private fun read(context: Context): UsageReadCache.Reading = cache.read(
         System.currentTimeMillis(), LocalDate.now().toEpochDay(),
-        // A read that finds no access sends the next scan in cold (M6-WP55)
+        // A read that finds no access sends the next scan in cold
         hasAccess = { context.appUsagePermissionGranted().also { if (!it) lastReadAvailable = false } },
         query = { scanToday(context) },
     )

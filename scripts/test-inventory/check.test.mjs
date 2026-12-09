@@ -30,6 +30,9 @@ test('reviewed inventory matches exactly the annotated source methods', async ()
     return tagged.map(m => `com.parem.launcher.${name}#${m[1]}`);
   }).sort();
   const reviewed = readFileSync('scripts/test-inventory/single-device.txt','utf8').trim().split(/\r?\n/).sort();
+  const missing = actual.filter(t => !reviewed.includes(t)), stale = reviewed.filter(t => !actual.includes(t));
+  assert.ok(!missing.length && !stale.length, 'scripts/test-inventory/single-device.txt does not match the @SingleDevice tests.'
+    + `\nAdd: ${missing.join(', ') || 'nothing'}\nRemove: ${stale.join(', ') || 'nothing'}`);
   assert.deepEqual(actual, reviewed);
 });
 

@@ -1,7 +1,7 @@
 package com.parem.launcher.helper
 
 /**
- * Finds the settings row a drawer query names (M4-WP17). Pure, no Android
+ * Finds the settings row a drawer query names. Pure, no Android
  * deps: [Row.anchor] is an opaque view id the settings screen scrolls to.
  */
 object SettingsSearch {

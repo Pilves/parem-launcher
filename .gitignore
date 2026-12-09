@@ -25,3 +25,6 @@ keystore.b64
 
 # agent worktrees
 .claude/worktrees/
+
+# browser automation logs and page snapshots
+.playwright-mcp/
