@@ -42,6 +42,10 @@ object Constants {
         const val NOTIFICATIONS = 2
     }
 
+    // Stored and exported as plain ints: append only, never renumber. A new
+    // value must also widen the ranges in SettingsImport.validate, or an export
+    // that uses it is rejected whole. executeGestureAction must handle every
+    // value an import can put on any gesture, QUIET_LIST on double tap included.
     object GestureAction {
         const val OPEN_APP = 0
         const val OPEN_NOTIFICATIONS = 1
