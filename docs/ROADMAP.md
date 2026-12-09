@@ -1,20 +1,24 @@
 # Parem Launcher roadmap
 
-Owner: Patric. Updated: 2026-11-13. v6.0.2 (versionCode 107) is
-published and in Play closed testing; PR #17 is merged after that release and
-is unreleased. The next milestone is v6.1, focused on everyday polish.
+Owner: Patric. Updated: 2026-12-09. v6.3.0 (versionCode 112, the Font choice)
+is the latest release: tagged, public on GitHub and sent to Play closed testing
+on 2026-12-09. Open work is M7, right after the hot files; M0–M6 below it are
+history.
 Current state: `HANDOFF.md`. Rules: `AGENTS.md`. Code map and traps:
 `ARCHITECTURE.md`. Who is on what: `scripts/claim-wp.sh list`.
 Tickets before this roadmap (PAREM-101…122) are archived in
 `docs/archive/TODO-pre-roadmap.md`.
 
 This file is the work queue. Every row with an id is a **work package (WP)**:
-one outcome, one contributor, one branch, one PR. One milestone is one release.
+one outcome, one contributor, one branch, one PR. Up to M4 one milestone was
+one release; M6 and M7 are rolling queues that span several.
 Packages inside a milestone are disjoint by file unless the row says otherwise.
 
 **Owner tasks** are listed under each milestone without an id, on purpose:
 `scripts/claim-wp.sh next` only walks id rows, so an agent can never claim
 work that needs Patric's hands (a device, a store console, a decision).
+Deferred work has no id for the same reason: `next` offers every id row that
+is not Done.
 
 ## How to pick up work
 
@@ -53,9 +57,53 @@ work that needs Patric's hands (a device, a store console, a decision).
 
 ---
 
-M0–M4 below preserve historical release plans and owner-task lists; their
-old release statuses and task timing are not the live queue. Open work moved to
-M6. The explicitly labelled 6.1 hardening follow-ups remain deferred notes.
+## M7 — open work after v6.3.0
+
+Opened 2026-12-09 from what was still open when M6 closed: the unstarted parts
+of the 2026-11-16 performance audit, the translation follow-up to the 6.1 copy
+pass, the last step of the CI plan and one hardening leftover. That audit and
+the CI plan are Patric's working notes and are not in this repository (the
+audit is not `docs/plans/2026-10-16-perf-audit.md`), so each row carries what
+it needs. The order is a suggested priority; rows are independent unless one
+names a sequence. Several findings were written weeks ago, so re-check each
+against the current code before building. A row says which ones were confirmed
+at `0625d6c6`.
+
+| id | Outcome | Owns | Done |
+|---|---|---|---|
+| M7-WP1 | Upstream Olauncher review since `66712f7` (last reviewed 2026-10-03, due about monthly): `git fetch upstream`, a verdict per commit, port fixes only. Features become proposals for Patric, never ports | Review notes in the PR; each accepted fix becomes an `M7-WP1a`, `M7-WP1b`, … row; the log line under Recurring | Every upstream commit since `66712f7` has a verdict; the log line is added |
+| M7-WP2 | Bring the locale files up to the current English. M6-WP69 shortened 43 base-English strings and left every locale on the older text; M6-WP58 and the picker round left the English fallbacks listed in `docs/plans/2026-11-14-wp58-string-fallbacks.md` and `docs/plans/2026-11-14-ux-pick2-string-fallbacks.md`. Start with an inventory of the keys that still differ, because later PRs touched some of them. Estonian first | `res/values-*/strings.xml`, the two fallback lists | Estonian matches the current English and is listed for Patric's review; every other locale is updated or its remaining fallbacks are listed; format arguments and flavour overrides are preserved |
+| M7-WP3 | Home populate does less work (2026-11-16 performance audit, PERF-3). Findings: an empty slot goes through the installed-app lookup and two prefs writes on every populate; the first frame lays out with placeholder padding and the fitting pass then moves the rows; populate and the date redraw run several times per Home rebuild; the torch callback is registered on every Home view creation, whether or not a torch gesture is mapped; `AppCompatDelegate.setDefaultNightMode` is set in `MainActivity` after the context is built. The last two were confirmed at `0625d6c6` | `ui/home/HomeSlotsController.kt`, `ui/HomeFragment.kt`, `ui/home/HomeClockController.kt`, `ui/home/HomeGesturesController.kt` (torch registration only), `MainActivity.kt` and `ParemApp.kt` (night mode only) | Each finding is fixed or dropped with a reason; no behaviour change; JVM tests for any extracted logic; traps #1 and #2 untouched; the tablet before/after is listed as not verified |
+| M7-WP4 | Icon-pack work off the main thread (PERF-6; only with icons on, which is off by default). M6-WP83 already evicts only the changed apps' icons and keeps the pack caches unless a pack changed (`IconCachePolicy`). Left from the audit: the pack's `appfilter.xml` map is parsed on the calling thread, which on the next Home resume is the main thread inside `setHomeAppText`, and missing slot icons load there too | `helper/IconPackManager.kt`, the icon path in `ui/home/HomeSlotsController.kt`, tests | Pack parsing and slot icon loads run off the main thread, with a stamp and pack check so a stale result is never shown; trap #5 respected; the device check with an icon pack is listed as not verified. Sequence: after M7-WP3, which shares `HomeSlotsController.kt` |
+| M7-WP5 | Rendering polish (PERF-7), small independent items: full-screen fragment fades animate alpha without a hardware layer; the landscape Home root animates every rebuild through `animateLayoutChanges` (confirmed at `0625d6c6`); the screen-time graph, quiet list, limits sheet and widget picker resolve icons, labels or previews on the main thread; Settings repeats its bind-time populate on resume | `ui/BaseFragment.kt` and `res/animator/fade_*.xml`, `layout-land/fragment_home.xml`, `ui/ScreenTimeGraphDialog.kt`, `ui/QuietListSheet.kt`, `ui/ScreenTimeLimitDialog.kt`, the picker in `ui/HomeWidgetController.kt`, `ui/SettingsFragment.kt` and `ui/Motion.kt` | Each item is fixed or dropped with a reason; nothing looks different except smoother frames; `skipAnimations()` still gates all motion |
+| M7-WP6 | **Design first** (one paragraph). Run the Full flavour's instrumented suite only for tests that touch flavour-specific code (`app/src/full`, `app/src/play`, `ChannelFeatures`, grayscale pairing, consent strings with Full overrides); everything else runs in Play only. This is the last step of the 2026-11-14 CI plan; one PR leg (#79), single-device tagging (M6-WP79) and an issue on a red master (#94) are done | `.github/workflows/smoke.yml`, `scripts/run-instrumented.sh`, `scripts/test-inventory/`, annotations in `app/src/androidTest/` | Patric approves the tagging rule first. Inventories per leg and flavour prove no test disappeared; master matrix time before and after is recorded |
+| M7-WP7 | Bound the weather and currency responses. `WeatherManager` and `CurrencyRates` read the whole HTTP body with `readText()` (confirmed at `0625d6c6`); the wallpaper paths already stop at a byte limit through `readAtMost` in `helper/WallpaperUtils.kt`. Reuse it | `helper/WeatherManager.kt`, `helper/CurrencyRates.kt`, tests | An oversized response is rejected and the cached value is kept; a JVM test covers the limit |
+
+**Waiting on a device or a decision** (no id, so `claim-wp.sh next` skips them)
+- Generated widget previews do not show on a real Android 15 device (reported 2026-11-14, cause unknown). It needs a device repro before it can be a package.
+- Incremental screen-time scan (PERF-4b; **design first** if it is built): each refresh replays today's usage events from the start of the day, and the fix would query only the events since the last committed point. Gate set 2026-11-16: read the `ParemUsageScan` log line (M6-WP74) on the Tab S8 after a full day of use. Under 30 ms off the main thread with no limited-app tap visibly waiting, it is closed unbuilt. `helper/usageStats/ForegroundSessions` (M6-WP83) already holds the event replay as Android-free code.
+- Drawer first-keystroke rebind (PERF-1 item 8): the range-update fix was tried and reverted in #81. Decide after the tablet typing measurement.
+- Queued on 2026-11-14 and not re-checked since: the remaining copy cuts, the Quiet consent layout and the daily wallpaper overlay proposal. Patric picks which become packages.
+- An image-host allowlist for daily wallpaper and weather content (from the 6.0 hardening note): not decided.
+
+**Deferred** (no id; give one a new M7 id when it is taken up)
+- Store screenshot automation (was M4-WP10; proposed drop). Listing text and screenshots already exist. The original outcome was scripted screenshots (fastlane screengrab on an emulator) of home, omnibox, the Calm-phone features and screen time, with one command regenerating them all. Do not build it without a fresh need.
+- In-app adb pairing in the `play` build (was M4-WP65; **design first**). Play pairing is disabled. Bringing it back means re-evaluating L1 in `docs/play/compliance.md` against Key Mapper's precedent and the policy text current at the time, and first fixing the TLS trust manager in `app/src/full/java/.../helper/adb/WirelessAdb.kt`, which accepts any non-empty certificate chain (still true at `0625d6c6`). Patric signs off before any Play upload carries pairing.
+- v7 direction: `docs/design/v7/` is a planning snapshot from October 2026. Nothing in it is promoted to this queue.
+
+**Owner tasks**
+- Close GitHub issue #106 (custom font), which v6.3.0 answers.
+- Apply for Play production access once the closed-test requirement (12 testers opted in for 14 days) is met.
+- Tab S8 before/after measurements for the merged performance PRs (#80, #81, #83, #84), using the APK pair from `.github/workflows/perf-apks.yml` (M6-WP78).
+- Device checks still open in `docs/RELEASE_CHECKLIST.md`, including the WebUSB grant page on a real phone over USB.
+- Review the Estonian text when M7-WP2 lands.
+- IzzyOnDroid listing request and F-Droid submission, carried over from M4 (draft in `docs/fdroid/`).
+
+---
+
+M0–M6 below are closed. They preserve historical release plans and owner-task
+lists; their old release statuses and task timing are not the live queue. Open
+work is in M7 above.
 
 ## M0 — agent harness
 
@@ -223,11 +271,11 @@ Tiers: **BLOCKS 6.0** must land before the Play submission; **should land**; **c
 
 | M4-WP64 | **Done** (PR #0). Prepare v6.0.0-beta.2 and verify release edge cases | Release metadata, release checklist and evidence, integration fixes for WP24/WP60/WP61/WP63 | Full compile/JVM/debug/release build, smoke CI on exact candidate, tablet-only upgrade/UI/recovery checks; owner tags after sign-off |
 
-**6.1 hardening follow-ups:** Bound remote response bytes and image decode sizes,
-and consider an image-host allowlist for daily wallpaper and weather content.
-For the WebUSB grant page, delete the stored browser adb key and forget the USB
-device after a successful grant; verify that flow on a real phone over USB.
-These are deferred from 6.0 and are not implemented by this note.
+**6.1 hardening follow-ups (status 2026-12-09):** wallpaper downloads and
+decodes are bounded (M6-WP71, M6-WP83), and the WebUSB grant page removes its
+stored adb key and forgets the USB device (M6-WP83). Still open: weather and
+currency response sizes (M7-WP7), the image-host allowlist (undecided, listed
+under M7) and the grant-page check on a real phone over USB (owner task).
 
 **Launch quality bars** (Play vitals bad-behaviour lines are 1.09% crash / 0.47% ANR):
 crash-free ≥ 99.8%, ANR < 0.2%, battery < 1%/day, APK < 10 MB, no RAM growth over 24 h.
@@ -243,15 +291,15 @@ Pricing: free, no ads, no accounts, donations only — the privacy story is the 
   lead time), store listing, Data safety incl. notification access; device
   pass; tag `v6.0.0`.
 
-## M6 — v6.0 follow-ups and v6.1: the calm launcher that feels finished
+## M6 — v6.0.2 to v6.3.0: follow-ups, polish and performance (closed)
 
-Priorities: navigation (WP55), then sheets (WP52), then the two WP51 PRs,
-then Estonian (WP9) against final labels. Calm quick actions (WP54) follow
-WP55 and WP52 landing. WP49 is approved for one PR after WP55 merges. WP10 and WP65 are deferred.
-Existing M4 identifiers
-are retained so claims and handoff fragments remain stable. Audit is against
-master `fedca29`; the earlier detailed acceptance criteria below are context,
-subject to the audit notes and the product-owner brief.
+Closed 2026-12-09. Covers the work from v6.0.2 to v6.3.0: the
+6.1 navigation, sheet, settings and Estonian packages, the picker redesign, the
+November performance sprint, the December audit fixes and the Font choice.
+Rows carried over from M4 keep their M4 ids, so claims and handoff fragments
+stay stable. The detailed acceptance criteria in the carried-over rows were
+context, subject to the 2026-11-13 audit against master `fedca29`. The two rows
+deferred here (M4-WP10, M4-WP65) are now in M7's deferred list.
 
 | id | Outcome | Owns | Done |
 |---|---|---|---|
@@ -261,8 +309,6 @@ subject to the audit notes and the product-owner brief.
 | M4-WP54 | **Done** (PR #33). **Audit:** Neither quick action is implemented. Start after WP55 and WP52 land, due to shared files. Tier: can slip to 6.1. Split out of UX-13 as new features. The empty-home long-press sheet gains Calm quick actions when available: 'Focus for 25 min' (uses the existing timed focus) and 'Grayscale on/off' (only once M4-WP5's grant exists and is granted). The same two actions become assignable gesture actions. (UX-16) | Depends on: UX-13, M4-WP5 (grayscale action only; ship the focus action alone if WP5 isn't done). Sequence: HomeGesturesController after UX-13; GesturesSettingsCard after UX-14; Constants.kt after UX-1. Files: ui/home/HomeGesturesController.kt (quick-action rows, gesture handling), data/Constants.kt (GestureAction append), ui/settings/GesturesSettingsCard.kt (new action labels), strings.xml (append) | 'Focus for 25 min' in the home sheet and as a gesture starts timed focus. 'Grayscale on/off' appears only when the WP5 grant is present and toggles grayscale. Without the grant, the row is absent, never broken. The new GestureAction values survive export/import, and older exports still import. AGENTS.md checks exit 0. |
 | M4-WP51 | **Done** (PR #31). **Approved with conditions, 2026-11-13:** Weather and auto-keyboard have already moved; Digital Wellbeing and the keyboard warning remain. Implement after WP52 in two PRs: first regroup, rename, search index and settings paths; second row grammar and tap behaviour. Keep all preference keys, defaults and export formats unchanged.  Settings reads as Parem's 6.0 story and every row behaves the same way. Section order: Calm (renamed from 'Digital Wellbeing': screen time, app limits, focus, grayscale, quiet notifications) → Home screen (with Weather moved in) → Search (new: auto keyboard, sort by usage, contacts, history, hidden apps, auto-launch) → Gestures → Appearance → Backup and about (default home, export/import, crash reports, links). Labels are sentence case and plain ('Clock and date', 'Status bar', 'Quiet notifications'), with Caption summaries under the non-obvious ones. Values use one grammar (On/Off, the current choice, a count, Set up, Needs access), including 'Lock screen · needs access' when the service is off. Binary rows toggle; rows with 3 or more choices open a BottomSheetMenu with the current value checked, which removes the inline strips. Quiet-list sub-rows move into its sheet. The 'keep keyboard on' guilt dialog is deleted. Settings paths in strings are built from section titles. UX-5's row semantics move with the rows and are kept; rebuilt rows (former strips) get the full role and state treatment here. (UX-12) | Depends on: WP52 landing (and preserve UX-5 semantics). Sequence: last on fragment_settings.xml (+land) and SettingsSearchIndex; *SettingsCard.kt after UX-6/UX-8, before UX-14; MainActivity after UX-11. Files: layout/fragment_settings.xml + layout-land/fragment_settings.xml (moves, headings, summaries, inline-strip removal), ui/settings/*SettingsCard.kt (value text, sheet pickers, semantics on rebuilt rows), ui/settings/SettingsSearchIndex.kt (labels, synonyms), MainActivity.kt (remove the KEYBOARD dialog only), res/values/strings.xml (append renamed and summary strings) | Approval conditions: when Parem is not the default, show Set as default home as the first Settings row above Calm; when it is default, keep that row only in Backup and about. Search retains digital wellbeing, wellbeing and every renamed old row label, with tests. Preserve any essential keyboard-dialog information in the row caption and report what the removed dialog said. Translate every new or renamed string in all existing locales in the same PR, or list English fallbacks for WP9 before release. Each PR lists a device walk for both orientations, TalkBack, denied and restored access, and the quiet sheet. Settings shows the six sections in order, each with no more than 7 rows. No inline expanding picker remains. Every multi-choice row opens a sheet with the current value checked. No value reads 'Configure' or 'Bottom: Off'. No string or layout says 'Digital Wellbeing'. Turning off auto keyboard is one tap with no dialog. With the lock service off, the double-tap row says it needs access. Every row container is still screenReaderFocusable with a state description (grep/inspection), and the UX-5 TalkBack walk item in the device pass is re-listed for the new structure. SettingsSearchIndexTest passes, with every row findable by its new title. Portrait and landscape layouts have matching rows. AGENTS.md checks exit 0. |
 | M4-WP49 | **Done** (PR #25). **Approved 2026-11-13.** Complete first-run guidance in one PR after WP55 merges: two independently acknowledged home tips, static drawer tip, and visible search cursor. Leave slots empty; no seeding. `HomeSlotRows` already shows one empty add hint and hides other empty slots, respecting layout lock and capacity; reuse it. Reuse the existing drawer-open counter: show the tip for opens 1–5, then search examples until 20, never both simultaneously. Acknowledgement prefs are registered and export-excluded; import must never restore tips. Match the existing 'Long press to select app' wording. | Home and drawer layouts/controllers, `Prefs.kt` and strings | On a fresh install each home tip disappears independently after its action; restarts and imports do not bring acknowledged tips back. Drawer tip and examples follow the specified counter windows; cursor is visible; existing slots remain untouched. List exact device checks in the PR and pass required CI checks. |
-| M4-WP10 | **Deferred; proposed drop:** listing text and screenshots already exist. The screenshot automation acceptance is unverified; do not build it for this sprint without a fresh need. Store assets from 6.0: scripted screenshots (fastlane screengrab on an emulator) of home, omnibox, Calm-phone features, screen time; refreshed en-US/de/et listing text | `fastlane/`, a screengrab test | One command regenerates all screenshots |
-| M4-WP65 | **Deferred:** Play pairing is disabled; no implementation in this sprint. **Design first.** Tier: 6.1, not for 6.0. Bring in-app adb pairing back to the `play` build if it can be defended. Re-evaluate L1 in `docs/play/compliance.md` against the precedent of Key Mapper and the policy text current at the time. Fix the TLS trust manager in `WirelessAdb.kt` first: it accepts any non-empty certificate chain, which Play can treat as a vulnerability on its own | Depends on: the Play-channel override in `docs/design/DECISIONS.md`. Files: `app/src/full/java/.../helper/adb/WirelessAdb.kt`, `helper/ChannelFeatures` (both flavours), `app/build.gradle`, `scripts/check-play-build.sh` | Trust manager fixed with a JVM test; written re-evaluation; Patric signs off before any Play upload carries pairing. AGENTS.md checks exit 0 |
 | M6-WP15 | **Done** (PR #10). Recover stale launcher entries in the requested profile | App launch recovery | See handoff fragment |
 | M6-WP16 | **Done** (PR #14). Refresh drawer after successful uninstall | Drawer uninstall flow | See handoff fragment |
 | M6-WP17 | **Done** (PR #15). Keep downward app-picker drags in the list | App picker scrolling | See handoff fragment |
@@ -279,74 +325,74 @@ subject to the audit notes and the product-owner brief.
 | M6-WP32 | **Done** (PR #37). Synthetic quiet notification lifecycle fixture on disposable emulators | Instrumentation test, dedicated CI workflow and handoff | Shell fixture tests seeded snooze and release without touching physical devices; positive filtering remains unverified |
 | M6-WP35 | **Done** (PR #40). Correct audit follow-up documentation and redundant alias test | Operational docs, roadmap, listing draft, SettingsSearchTest, handoff | Workflow/check commands and notification wording match source; actual settings alias test remains |
 
-| M6-WP37 | **Done** (PR #42). Planned. Correct sheet radio accessibility state and avoid picker bind announcements | `BottomSheetMenu.kt`, `AppPickerAdapter.kt`, sheet accessibility instrumentation, handoff | Radio choices expose checked state without On/Off; binding does not announce unchanged picker data |
+| M6-WP37 | **Done** (PR #42). Correct sheet radio accessibility state and avoid picker bind announcements | `BottomSheetMenu.kt`, `AppPickerAdapter.kt`, sheet accessibility instrumentation, handoff | Radio choices expose checked state without On/Off; binding does not announce unchanged picker data |
 
 | M6-WP28 | **Done** (PR #30). Correct quiet-notification access disclosure and return guidance in all existing locales | quiet disclosure strings, CHANGELOG and handoff | Current key/timestamp and snooze/release behavior stated without guarantees; translations flagged for native review |
 
-| M6-WP36 | **Done** (PR #41). **Todo**. Acknowledge first-run tips from accessible navigation routes | HomeFragment, HomeGesturesController, SettingsFragment, SmokeTest, CHANGELOG and handoff | A successful launch drawer open dismisses its tip; any Settings route dismisses the other; app pickers do not dismiss drawer guidance |
-| M6-WP40 | **Done** (PR #45). Cleanup | Remove the approved unused launcher resources, views and observer | Relevant home/settings code, resources, motion documentation and handoff | Dead paths removed; quiet search routing and option callback contract preserved |
+| M6-WP36 | **Done** (PR #41). Acknowledge first-run tips from accessible navigation routes | HomeFragment, HomeGesturesController, SettingsFragment, SmokeTest, CHANGELOG and handoff | A successful launch drawer open dismisses its tip; any Settings route dismisses the other; app pickers do not dismiss drawer guidance |
+| M6-WP40 | **Done** (PR #45). Remove the approved unused launcher resources, views and observer | Relevant home/settings code, resources, motion documentation and handoff | Dead paths removed; quiet search routing and option callback contract preserved |
 | M6-WP39 | **Done** (PR #44). Default-home settings rows start hidden until their role is known | Settings layout, default-home UI tests and handoff | Both rows inflate hidden; the fresh-role search test waits for the correct row |
 | M6-WP34 | **Done** (PR #39). Keep app picker actions visible | `ui/PickerSheetLayout.kt`, picker layout test, changelog and handoff | Quiet, Focus and folder picker actions remain below the scrolling list in short windows |
 | M6-WP38 | **Done** (PR #43). Show selected app counts in folder and Focus parent sheets | `ui/CreateFolderDialog.kt`, `ui/FocusModeDialog.kt`, strings, tests and handoff | Counts show current selection, including retained unavailable apps, and update after picker edits |
-| M6-WP41 | **Done** (PR #46). **Todo**. Avoid repeated first-run tip layout work | `ui/HomeFragment.kt`, first-run instrumentation test, changelog and handoff | Unchanged tips and default-home prompt skip updates; changes and view recreation retain prompt clearance |
-| M6-WP45 | **Done** (PR #49). **Todo**. Preserve picker accessibility after filtering | `ui/BottomSheetMenu.kt`, sheet accessibility test, changelog and handoff | Filtered and rebound rows retain checkbox semantics and current checked state |
+| M6-WP41 | **Done** (PR #46). Avoid repeated first-run tip layout work | `ui/HomeFragment.kt`, first-run instrumentation test, changelog and handoff | Unchanged tips and default-home prompt skip updates; changes and view recreation retain prompt clearance |
+| M6-WP45 | **Done** (PR #49). Preserve picker accessibility after filtering | `ui/BottomSheetMenu.kt`, sheet accessibility test, changelog and handoff | Filtered and rebound rows retain checkbox semantics and current checked state |
 
-| M6-WP46 | **Done** (PR #48). **Todo**. Run JVM and build checks on pull requests | `.github/workflows/unit.yml`, handoff | Both flavor JVM suites, Node harness tests and the Play debug APK check run on each PR |
-| M6-WP43 | **Done** (PR #50). **Todo**. Reject unsafe settings backups before parsing or changing preferences | Settings import validation, settings card, import tests and handoff | Import bounds size and nesting, validates numeric ranges and leaves data untouched on failure |
+| M6-WP46 | **Done** (PR #48). Run JVM and build checks on pull requests | `.github/workflows/unit.yml`, handoff | Both flavor JVM suites, Node harness tests and the Play debug APK check run on each PR |
+| M6-WP43 | **Done** (PR #50). Reject unsafe settings backups before parsing or changing preferences | Settings import validation, settings card, import tests and handoff | Import bounds size and nesting, validates numeric ranges and leaves data untouched on failure |
 
-| M6-WP58 | **Done** (PR #64). **Todo**. Limit widget orphan sweeps and document deferred string translations | Widget reconciliation, related strings and handoff | First and forced scans clean orphan IDs while ordinary resume retains availability checks; saved and pending IDs stay protected; fallback locales are recorded |
-| M6-WP44 | **Done** (PR #51). **Todo**. Gate default date, clock and Digital Wellbeing app launches | `MainViewModel.kt`, `BadHabitDialogs.kt`, `ui/home/HomeClockController.kt`, `helper/LaunchGate.kt`, launch tests, architecture and handoff | Focus blocks unallowed handlers; limits and pause apply; the camera gesture and other documented exceptions remain available |
+| M6-WP58 | **Done** (PR #64). Limit widget orphan sweeps and document deferred string translations | Widget reconciliation, related strings and handoff | First and forced scans clean orphan IDs while ordinary resume retains availability checks; saved and pending IDs stay protected; fallback locales are recorded |
+| M6-WP44 | **Done** (PR #51). Gate default date, clock and Digital Wellbeing app launches | `MainViewModel.kt`, `BadHabitDialogs.kt`, `ui/home/HomeClockController.kt`, `helper/LaunchGate.kt`, launch tests, architecture and handoff | Focus blocks unallowed handlers; limits and pause apply; the camera gesture and other documented exceptions remain available |
 
-| M6-WP52 | **Done** (PR #57). **Todo**. Refresh screen time after a clock rollback | Screen-time freshness checks, tests, changelog and handoff | Future timestamps refresh both the home tile and shared usage cache while normal one-minute throttles remain |
+| M6-WP52 | **Done** (PR #57). Refresh screen time after a clock rollback | Screen-time freshness checks, tests, changelog and handoff | Future timestamps refresh both the home tile and shared usage cache while normal one-minute throttles remain |
 
-| M6-WP51 | **Done** (PR #56). **Todo**. Dismiss grayscale and quiet sheets with their owning screen | Grayscale and quiet sheet lifecycle, callers, tests, changelog and handoff | Settings, onboarding and gesture sheets do not outlive their fragment view |
-| M6-WP47 | **Done** (PR #52). **Todo**. Bound folder and home-slot names | `ui/AppMenu.kt`, `ui/CreateFolderDialog.kt`, `ui/home/HomeSlotsController.kt`, shared name limit, regression test | New names have a shared limit; existing names stay stored and are ellipsized on home |
+| M6-WP51 | **Done** (PR #56). Dismiss grayscale and quiet sheets with their owning screen | Grayscale and quiet sheet lifecycle, callers, tests, changelog and handoff | Settings, onboarding and gesture sheets do not outlive their fragment view |
+| M6-WP47 | **Done** (PR #52). Bound folder and home-slot names | `ui/AppMenu.kt`, `ui/CreateFolderDialog.kt`, `ui/home/HomeSlotsController.kt`, shared name limit, regression test | New names have a shared limit; existing names stay stored and are ellipsized on home |
 
-| M6-WP48 | **Done** (PR #53). **Todo**. Correct small gesture, website, onboarding and picker inconsistencies | Gesture choices, website input, onboarding and picker search | Current swipe app is visible, non-web input rejected, home setup is debounced and picker search is inset |
-| M6-WP55 | **Done** (PR #60). **Todo**. Explain unavailable grayscale recovery and app-limit checks | Grayscale and usage gates, usage query status, tests, strings and handoff | Pending restoration preserves trigger choices; unavailable usage is never treated as known zero |
+| M6-WP48 | **Done** (PR #53). Correct small gesture, website, onboarding and picker inconsistencies | Gesture choices, website input, onboarding and picker search | Current swipe app is visible, non-web input rejected, home setup is debounced and picker search is inset |
+| M6-WP55 | **Done** (PR #60). Explain unavailable grayscale recovery and app-limit checks | Grayscale and usage gates, usage query status, tests, strings and handoff | Pending restoration preserves trigger choices; unavailable usage is never treated as known zero |
 
-| M6-WP53 | **Done** (PR #59). **Todo**. Preserve unavailable widgets without empty bind dialogs | Widget host reconciliation, placeholder, swap safety, tests, changelog and handoff | Unknown provider state preserves saved ID and exposes explicit removal; swaps retain their original target |
-| M6-WP54 | **Done** (PR #58). **Todo**. Reject invisible-only home labels | Home label logic, slot/folder/website dialogs, tests and handoff | Preserve visible Unicode sequences and old stored labels; prevent new invisible-only home rows |
-| M6-WP50 | **Done** (PR #55). **Todo**. Protect action and eligible settings prefixes from single-app auto-launch | Drawer guard, quick-action and settings search helpers, tests, changelog and handoff | Action prefixes hold; settings prefixes yield to the matching app label or word prefix |
+| M6-WP53 | **Done** (PR #59). Preserve unavailable widgets without empty bind dialogs | Widget host reconciliation, placeholder, swap safety, tests, changelog and handoff | Unknown provider state preserves saved ID and exposes explicit removal; swaps retain their original target |
+| M6-WP54 | **Done** (PR #58). Reject invisible-only home labels | Home label logic, slot/folder/website dialogs, tests and handoff | Preserve visible Unicode sequences and old stored labels; prevent new invisible-only home rows |
+| M6-WP50 | **Done** (PR #55). Protect action and eligible settings prefixes from single-app auto-launch | Drawer guard, quick-action and settings search helpers, tests, changelog and handoff | Action prefixes hold; settings prefixes yield to the matching app label or word prefix |
 
-| M6-WP42 | **Done** (PR #47). **Todo**. Settle instrumentation tasks before orchestrator clears package data | Android test listener, runner arguments and handoff | Listener waits for target and test-package task teardown; precursor counts compared across CI emulator legs |
-| M6-WP49 | **Done** (PR #54). **Todo**. Set new-install text size to Large | Prefs, MainActivity, appearance settings, string resources, restore/import and emulator tests | New installs use Large on first display; existing or restored explicit choices survive; legacy nonempty stores without a scale use Medium |
+| M6-WP42 | **Done** (PR #47). Settle instrumentation tasks before orchestrator clears package data | Android test listener, runner arguments and handoff | Listener waits for target and test-package task teardown; precursor counts compared across CI emulator legs |
+| M6-WP49 | **Done** (PR #54). Set new-install text size to Large | Prefs, MainActivity, appearance settings, string resources, restore/import and emulator tests | New installs use Large on first display; existing or restored explicit choices survive; legacy nonempty stores without a scale use Medium |
 
-| M6-WP56 | **Done** (PR #61). **Todo**. Respect cancelled widget configuration | Widget result handling, companion fixture, tests and handoff | Cancel releases only the unsaved allocation and preserves existing widgets |
+| M6-WP56 | **Done** (PR #61). Respect cancelled widget configuration | Widget result handling, companion fixture, tests and handoff | Cancel releases only the unsaved allocation and preserves existing widgets |
 
 | M6-WP59 | **Done** (PR #62). Verify HOME state and isolate timed-out instrumented phases | Android tests, HOME helper and instrumented runner | HOME uses one real injection with observed launcher state; a timed-out Play phase fails without starting Full or performance |
 
 | M6-WP60 | **Done** (PR #65). Validate a real released settings export | Capture workflow, UI driver and JVM import fixture | Pin published APK and unchanged export; exercise bounded read and registered-type validation |
 
-| M6-WP63 | **Done** (PR #67). **Todo**. Suppress system error dialogs on disposable CI emulators while detecting Parem incidents | Emulator scripts, incident wrapper, harness and handoff | Target app crash or ANR events and workload failures remain failures; unrelated process incidents do not match |
-| M6-WP57 | **Done** (PR #63). **Todo**. Improve app picker selection flows | Picker UI, callers, strings, tests, capture workflow and handoff | Searchable selected-first multi-choice with staged edits; single-tap app-limit selection |
+| M6-WP63 | **Done** (PR #67). Suppress system error dialogs on disposable CI emulators while detecting Parem incidents | Emulator scripts, incident wrapper, harness and handoff | Target app crash or ANR events and workload failures remain failures; unrelated process incidents do not match |
+| M6-WP57 | **Done** (PR #63). Improve app picker selection flows | Picker UI, callers, strings, tests, capture workflow and handoff | Searchable selected-first multi-choice with staged edits; single-tap app-limit selection |
 
-| M6-WP64 | **Done** (PR #68). **Todo**. Scroll to settings actions in minified release smoke | Release smoke driver and diagnostics, handoff | Both minified flavors exercise export/import by resource id and preserve failure evidence |
+| M6-WP64 | **Done** (PR #68). Scroll to settings actions in minified release smoke | Release smoke driver and diagnostics, handoff | Both minified flavors exercise export/import by resource id and preserve failure evidence |
 | M6-WP61 | **Done** (PR #66). Clarify drawer assignment and hidden-app pickers | Drawer UI, adapter, route tests, capture workflow and translations | Current choice is profile-safe, management is single-tap, search and keyboard work, ordinary drawer remains unchanged |
 
-| M6-WP66 | **Done** (PR #69). **Todo**. Give larger instrumented suites enough CI time | Smoke phase limits, workflow timeout, harness assertions and handoff | Play and Full each have 30 minutes, perf remains 22; perf job has appropriate setup margin |
+| M6-WP66 | **Done** (PR #69). Give larger instrumented suites enough CI time | Smoke phase limits, workflow timeout, harness assertions and handoff | Play and Full each have 30 minutes, perf remains 22; perf job has appropriate setup margin |
 
-| M6-WP67 | **Done** (PR #70). **Todo**. Run reviewed state tests on one emulator | Smoke matrix, discovery inventory and handoff | Both flavors and all device-specific cases remain on four profiles; reviewed state cases run on fastest phone |
+| M6-WP67 | **Done** (PR #70). Run reviewed state tests on one emulator | Smoke matrix, discovery inventory and handoff | Both flavors and all device-specific cases remain on four profiles; reviewed state cases run on fastest phone |
 
-| M6-WP62 | **Done** (PR #71). **Todo**. Make the widget picker searchable and show sizes | Widget picker, chrome, captures, profiling fixture, strings and handoff | Searchable app groups, every widget has a size, usable at short heights; text-only fallback |
+| M6-WP62 | **Done** (PR #71). Make the widget picker searchable and show sizes | Widget picker, chrome, captures, profiling fixture, strings and handoff | Searchable app groups, every widget has a size, usable at short heights; text-only fallback |
 
-| M6-WP69 | **Done** (PR #73). **Todo**. Shorten approved English copy and guard rapid picker taps | Base English strings, multi-choice picker, tests and release notes | Approved copy retains keys and placeholders; a rapid second tap cannot change the next row |
+| M6-WP69 | **Done** (PR #73). Shorten approved English copy and guard rapid picker taps | Base English strings, multi-choice picker, tests and release notes | Approved copy retains keys and placeholders; a rapid second tap cannot change the next row |
 
-| M6-WP70 | **Done** (PR #81). **Todo**. Do less work per keystroke in the app drawer | Drawer search helpers (`SearchMatcher`, `SettingsSearch`, `QuickActionParser`, `ContactMatcher`, `OmniboxResolver`, `HiddenAppHint`, `CurrencyRates`, `AppListSource`), `AppDrawerFragment`, `AppDrawerAdapter`, tests, changelog and handoff | Results, ordering, ties, tips and Private Space lock state identical to before, proven by parity tests; typing an app name on API 35+ makes no Private Space binder call |
+| M6-WP70 | **Done** (PR #81). Do less work per keystroke in the app drawer | Drawer search helpers (`SearchMatcher`, `SettingsSearch`, `QuickActionParser`, `ContactMatcher`, `OmniboxResolver`, `HiddenAppHint`, `CurrencyRates`, `AppListSource`), `AppDrawerFragment`, `AppDrawerAdapter`, tests, changelog and handoff | Results, ordering, ties, tips and Private Space lock state identical to before, proven by parity tests; typing an app name on API 35+ makes no Private Space binder call |
 
-| M6-WP78 | **Done** (PR #82). **Todo**. Build base and head release APKs side by side for device measurements | `.github/workflows/perf-apks.yml`, `scripts/perf-apk.init.gradle`, roadmap and handoff | One dispatch builds two refs as minified Play release with one throwaway key, as `.perf` and `.perfb`, and uploads both APKs with their mappings; the CI-A gate changes follow separately |
+| M6-WP78 | **Done** (PR #82). Build base and head release APKs side by side for device measurements | `.github/workflows/perf-apks.yml`, `scripts/perf-apk.init.gradle`, roadmap and handoff | One dispatch builds two refs as minified Play release with one throwaway key, as `.perf` and `.perfb`, and uploads both APKs with their mappings; the CI-A gate changes follow separately |
 
-| M6-WP71 | **Done** (PR #80). **Todo**. Lower wallpaper decode memory, release dismissed sheets and stop redundant grey-on-focus rescheduling | `helper/WallpaperUtils.kt`, the two fallback wallpaper URLs in `data/Constants.kt`, `ui/BottomSheetMenu.kt`, three `dismissOnDestroy` calls in `ui/settings/AppearanceSettingsCard.kt`, `helper/GrayscaleController.kt`, tests, changelog and handoff | Wallpaper decodes are sampled without undershooting the crop, fallbacks are served at the daily entries' size, and both screens keep their own copy; dismissed sheets are released while owner destroy still dismisses; an unchanged focus end is not re-enqueued and cancel or start clears the memo |
+| M6-WP71 | **Done** (PR #80). Lower wallpaper decode memory, release dismissed sheets and stop redundant grey-on-focus rescheduling | `helper/WallpaperUtils.kt`, the two fallback wallpaper URLs in `data/Constants.kt`, `ui/BottomSheetMenu.kt`, three `dismissOnDestroy` calls in `ui/settings/AppearanceSettingsCard.kt`, `helper/GrayscaleController.kt`, tests, changelog and handoff | Wallpaper decodes are sampled without undershooting the crop, fallbacks are served at the daily entries' size, and both screens keep their own copy; dismissed sheets are released while owner destroy still dismisses; an unchanged focus end is not re-enqueued and cancel or start clears the memo |
 
-| M6-WP72 | **Done** (PR #83). **Todo**. Keep widget views across Home rebuilds | `ui/HomeWidgetController.kt`, widget host in `MainActivity.kt`, `WidgetViewCache`, widget tests, architecture trap #2, changelog and handoff | Returning from the drawer or Settings reuses each widget view without a views IPC or inflation; delete, provider change, package stamp, configuration, error view and forced refresh make a fresh view; the dropped Home tree is not kept alive; each widget size is reported once |
+| M6-WP72 | **Done** (PR #83). Keep widget views across Home rebuilds | `ui/HomeWidgetController.kt`, widget host in `MainActivity.kt`, `WidgetViewCache`, widget tests, architecture trap #2, changelog and handoff | Returning from the drawer or Settings reuses each widget view without a views IPC or inflation; delete, provider change, package stamp, configuration, error view and forced refresh make a fresh view; the dropped Home tree is not kept alive; each widget size is reported once |
 
-| M6-WP74 | **Done** (PR #84). **Todo**. Keep the screen-time guardian for the day and time each scan | `helper/UsageStatsHelper.kt`, `helper/ScreenTimeFreshness.kt`, `helper/usageStats/*`, tests and handoff | Lookback grouped by package with results identical to the old scan; the guardian is reused only on the same day, zone and package stamp with no clock step after a good read; one `ParemUsageScan` line per scan; screen-time numbers unchanged |
+| M6-WP74 | **Done** (PR #84). Keep the screen-time guardian for the day and time each scan | `helper/UsageStatsHelper.kt`, `helper/ScreenTimeFreshness.kt`, `helper/usageStats/*`, tests and handoff | Lookback grouped by package with results identical to the old scan; the guardian is reused only on the same day, zone and package stamp with no clock step after a good read; one `ParemUsageScan` line per scan; screen-time numbers unchanged |
 
-| M6-WP21 | **Done** (PR #87). **Todo**. Update the privacy policy for Parem 6.1.0 | `web/privacy.html`, roadmap and handoff | Every changed statement checked against `v6.1.0` with file:line evidence in the PR; privacy-relevant changes on master since `v6.1.0` listed; Patric approves the wording before merge, because merging publishes the page |
+| M6-WP21 | **Done** (PR #87). Update the privacy policy for Parem 6.1.0 | `web/privacy.html`, roadmap and handoff | Every changed statement checked against `v6.1.0` with file:line evidence in the PR; privacy-relevant changes on master since `v6.1.0` listed; Patric approves the wording before merge, because merging publishes the page |
 
-| M6-WP33 | **Done** (PR #89). **Todo**. Exercise positive Quiet filtering with a synthetic launchable app on disposable CI emulators | Synthetic fixture app (`scripts/quiet-fixture/`, `scripts/build-quiet-fixture.sh`), `QuietPositiveFixtureTest`, `scripts/run-quiet-fixture.sh`, `quiet-fixture.yml`, handoff | An eligible notification from a separate launchable app is snoozed and tracked, a call-category one stays active, allowing the app and turning Quiet off release it; passes in Play and Full on a disposable emulator; ordinary suites skip it |
+| M6-WP33 | **Done** (PR #89). Exercise positive Quiet filtering with a synthetic launchable app on disposable CI emulators | Synthetic fixture app (`scripts/quiet-fixture/`, `scripts/build-quiet-fixture.sh`), `QuietPositiveFixtureTest`, `scripts/run-quiet-fixture.sh`, `quiet-fixture.yml`, handoff | An eligible notification from a separate launchable app is snoozed and tracked, a call-category one stays active, allowing the app and turning Quiet off release it; passes in Play and Full on a disposable emulator; ordinary suites skip it |
 
-| M6-WP79 | **Done** (PR #86). **Todo**. Run device-independent instrumented tests on one master leg | `@SingleDevice` annotations in `app/src/androidTest/`, `scripts/test-inventory/`, the usage-access reset in `SmokeTest.landscapeFirstRunAndScreenTime`, roadmap and handoff | A test is tagged only if screen size, orientation, fold and API level cannot change its outcome; on every leg and flavour the discovered single-device set equals the reviewed list and partitions the suite; pixel_6 still runs every test in both flavours |
+| M6-WP79 | **Done** (PR #86). Run device-independent instrumented tests on one master leg | `@SingleDevice` annotations in `app/src/androidTest/`, `scripts/test-inventory/`, the usage-access reset in `SmokeTest.landscapeFirstRunAndScreenTime`, roadmap and handoff | A test is tagged only if screen size, orientation, fold and API level cannot change its outcome; on every leg and flavour the discovered single-device set equals the reviewed list and partitions the suite; pixel_6 still runs every test in both flavours |
 
 | M6-WP80 | **Done** (PR #100). Verify the drawer opens its keyboard from Home after the v6.2.1 fix | Drawer picker capture test, driver and workflow, roadmap and handoff | Swiping from Home opens search and the keyboard without a tap at 100% and 200% text. Phone and tablet captures preserve the picker checks with and without a hardware keyboard. |
 
@@ -359,6 +405,8 @@ subject to the audit notes and the product-owner brief.
 | M6-WP84 | **Done** (PR #105). Run the per-app grayscale watch off the main thread | Grayscale controller, watch regression test, changelog and handoff | The watch's usage query and screen broadcasts run on a background thread. A tick still running when Home stops the watch changes nothing, and the screen-off, wake and stop checks of M6-WP81 still pass. |
 
 | M6-WP85 | **Done** (PR #109). Replace the Bold font switch with a Font choice, including the user's own font file (GitHub issue #106) | Appearance settings row and card, `FontChoice`, `CustomFont`, theme overlays, `Prefs`, settings import, `MainActivity`, `BottomSheetMenu`, `WeatherSettingsDialog`, screen-time graph text, tests, strings (en, et), architecture conventions, release checklist, changelog and handoff | Settings › Font offers Light, Regular, Condensed, Serif, Monospace and a font file the user picks, and applies at once to all of Parem's text, including sheets and the screen-time graph; widgets keep their own fonts. A file Android cannot load as a font is refused with a message and changes nothing. An install with Bold on shows Regular, an export that only has the Bold switch imports as before, and an imported Custom with no font file shows Light. |
+
+| M6-WP86 | **Done** (PR #111). Bring the roadmap and handoff up to v6.3.0, close M6 and open M7 from verified open work | `docs/ROADMAP.md`, `HANDOFF.md` Phase, `docs/handoff/M6-WP86.md` | Header and Phase match the tags and `app/build.gradle`; `claim-wp.sh next` offers only real open packages; M4 and M6 collapse in the generated handoff; harness tests pass |
 
 ## Recurring (no id)
 

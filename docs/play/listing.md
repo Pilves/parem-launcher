@@ -360,7 +360,7 @@ Two notes on the icon. `app/src/main/ic_launcher-playstore.png` is a stale ring 
 
 ## 6. Shot list
 
-Roadmap M4-WP10 owns the scripted capture, which this document does not implement.
+The scripted capture is deferred in the roadmap's M7 list (was M4-WP10); this document does not implement it.
 
 **Capture setup (all phone shots)**
 
