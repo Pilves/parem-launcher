@@ -159,6 +159,8 @@ Parem is directed by Patrick and written by AI coding agents, building on [Olaun
 | Release builds | Minified APKs of both flavours are installed and smoke tested on an emulator on every push to `master`, or when run manually |
 | Real hardware | The release build has been checked on a Nothing phone and a Samsung tablet |
 
+A change that touches only documentation skips the build and device runs.
+
 Runtime dependencies are Kotlin, AndroidX and Material Components. There are no Google Play Services, Firebase or analytics SDKs.
 
 ## Get Parem

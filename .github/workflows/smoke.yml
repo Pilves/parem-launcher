@@ -10,8 +10,12 @@ name: Smoke tests
 on:
   pull_request:
     branches: [master]
+    # A change to documentation alone cannot change the app. handoff.yml still
+    # checks the generated files on every pull request.
+    paths-ignore: ['docs/**', '*.md']
   push:
     branches: [master]
+    paths-ignore: ['docs/**', '*.md']
   workflow_dispatch:
     inputs:
       film_capture:
