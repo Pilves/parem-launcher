@@ -1,9 +1,8 @@
 # Parem Launcher roadmap
 
 Owner: Patric. Updated: 2026-12-09. v6.3.0 (versionCode 112, the Font choice)
-is the latest release, tagged and public on GitHub on 2026-12-09. v6.2.2
-(versionCode 111) went to Play closed testing on 2026-12-08; the Play state of
-6.3.0 is not recorded here. Open work is M7, right after the hot files; M0–M6 below it are
+is the latest release: tagged, public on GitHub and sent to Play closed testing
+on 2026-12-09. Open work is M7, right after the hot files; M0–M6 below it are
 history.
 Current state: `HANDOFF.md`. Rules: `AGENTS.md`. Code map and traps:
 `ARCHITECTURE.md`. Who is on what: `scripts/claim-wp.sh list`.
@@ -98,7 +97,7 @@ at `0625d6c6`.
 - v7 direction: the October 2026 planning notes (`docs/design/v7/` under the archive tag) are not promoted to this queue. The items from them that were still open are in the lists above.
 
 **Owner tasks**
-- Upload `v6.3.0` (versionCode 112, tagged 2026-12-09) to the closed test if that is not done yet, and close GitHub issue #106, which it answers.
+- Close GitHub issue #106 (custom font), which v6.3.0 answers.
 - Apply for Play production access once the closed-test requirement (12 testers opted in for 14 days) is met.
 - Tab S8 before/after measurements for the merged performance PRs (#80, #81, #83, #84), using the APK pair from `.github/workflows/perf-apks.yml` (M6-WP78).
 - Device checks still open in `docs/RELEASE_CHECKLIST.md`, including the WebUSB grant page on a real phone over USB.
