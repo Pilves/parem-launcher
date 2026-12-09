@@ -3,6 +3,9 @@ name: Upgrade from v5.5.1
 on:
   pull_request:
     branches: [master]
+    # A change to documentation alone cannot change the app. handoff.yml still
+    # checks the generated files on every pull request.
+    paths-ignore: ['docs/**', '*.md']
   workflow_dispatch:
 
 permissions:
