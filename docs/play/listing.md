@@ -86,8 +86,14 @@ F-Droid reads.
 | File | Actual | Status |
 |---|---|---|
 | `icon.png` | 512×512 RGBA PNG, the green `>_` launcher icon | Keep |
-| `featureGraphic.jpg` | 512×250 JPEG, reads "Olauncher - Minimal AF" over other phones | **Replace**: Play requires 1024×500 |
-| `phoneScreenshots/01.jpg` to `07.jpg` | 368×736 JPEG, the upstream screenshots imported unchanged in 2025 (`39d6dab`); none shows Parem's UI | **Replace** all seven |
+| `featureGraphic.png` | 1024×500 PNG, "No ads. No accounts. No catch." beside the icon | Keep |
+| `phoneScreenshots/01.png` to `06.png` | 1080×1920 PNG, captured from the 6.0 release candidate on 2026-11-06 with fixture apps | Keep until the UI they show changes |
+
+These are the files the Play listing uses (read from Play Console on
+2026-12-09). The six shots are numbers 1 to 6 of the list below. Their captions
+as published: "You go first.", "It answers. Then it stops.", "Everything starts
+off. You decide.", "Five seconds to change your mind.", "Notifications wait
+their turn.", "Pick the time. Pick the apps." Shots 7 and 8 were never made.
 
 Play requirements: icon 512×512 32-bit PNG with alpha, max 1024 KB. Feature
 graphic 1024×500 JPEG or 24-bit PNG, no alpha, key elements away from the edges;
@@ -98,7 +104,7 @@ shorter, 2 to 8 per device type; recommendation formats need at least 4 at
 Taglines under 20% of the image, no device imagery, clean status bar, alt text
 up to 140 characters per graphic.
 
-Upstream branding stays out of all assets, including the "Minimal AF" line.
+Upstream branding stays out of all assets.
 
 ## 4. Shot list
 

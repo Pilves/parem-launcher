@@ -1,10 +1,10 @@
 # Draft for fdroiddata: metadata/com.parem.launcher.yml (see README.md here).
-# Fill the two TODOs at submission time. Summary, description, screenshots
+# Summary, description, screenshots
 # and changelogs come from fastlane/metadata/android/ in the repo.
 Categories:
   - Launcher
 License: GPL-3.0-only
-AuthorName: Pilves # TODO: the name Patric wants shown
+AuthorName: CHAIDLA
 SourceCode: https://github.com/Pilves/parem-launcher
 IssueTracker: https://github.com/Pilves/parem-launcher/issues
 Changelog: https://github.com/Pilves/parem-launcher/blob/HEAD/CHANGELOG.md
@@ -36,9 +36,10 @@ Builds:
     scandelete:
       - web/grant/vendor
 
-# TODO: SHA-256 of the release signing certificate, lowercase, no colons:
+# SHA-256 of the release signing certificate, read from the published
+# ParemLauncher-v6.3.0.apk on 2026-12-09:
 #   apksigner verify --print-certs ParemLauncher-v6.3.0.apk
-AllowedAPKSigningKeys: 0000000000000000000000000000000000000000000000000000000000000000
+AllowedAPKSigningKeys: e3f739b2acf8094cbd61fe6016c532d6b102af36f8fb3b083c89dd78cf0fbc0f
 
 AutoUpdateMode: Version
 UpdateCheckMode: Tags ^v[0-9]+\.[0-9]+\.[0-9]+$
