@@ -7,7 +7,6 @@
     <string name="on">Be</string>
     <string name="change_default_launcher">Alapértelmezett indító módosítása</string>
     <string name="privacy">Adatvédelem</string>
-    <string name="swipe_up_for_apps">1. Simítson felfelé az összes alkalmazás megjelenítéséhez\n2. Nyomja meg hosszan bármelyik ponton a beállításokhoz</string>
     <string name="apps_on_home_screen">Alkalmazások a kezdőképernyőn</string>
     <string name="daily_wallpaper_update">Naponta új háttérkép</string>
     <string name="left">Bal</string>

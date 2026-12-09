@@ -5,6 +5,7 @@ import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
 import android.content.ActivityNotFoundException
+import android.hardware.camera2.CameraManager
 import android.view.MotionEvent
 import android.view.View
 import android.view.accessibility.AccessibilityManager
@@ -69,7 +70,7 @@ class HomeGesturesController(
     private var screenTouchListener: OnSwipeTouchListener? = null
     private val viewTouchListeners = mutableListOf<OnSwipeTouchListener>()
     private var flashlightOn: Boolean = false
-    private var torchCallback: android.hardware.camera2.CameraManager.TorchCallback? = null
+    private var torchCallback: CameraManager.TorchCallback? = null
     private val accessibilityActionIds = mutableListOf<Pair<View, Int>>()
     private var touchExplorationListener: AccessibilityManager.TouchExplorationStateChangeListener? = null
 
@@ -77,21 +78,21 @@ class HomeGesturesController(
     // another app (or quick settings) switches the torch
     fun registerTorchCallback() {
         try {
-            val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as android.hardware.camera2.CameraManager
-            torchCallback = object : android.hardware.camera2.CameraManager.TorchCallback() {
+            val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
+            torchCallback = object : CameraManager.TorchCallback() {
                 override fun onTorchModeChanged(cameraId: String, enabled: Boolean) {
                     flashlightOn = enabled
                 }
             }.also { cameraManager.registerTorchCallback(it, null) }
         } catch (e: Exception) {
-            CrashReporter.reportNonFatal("HomeFragment: Failed to register torch callback", e)
+            CrashReporter.reportNonFatal("HomeGesturesController: Failed to register torch callback", e)
         }
     }
 
     fun unregisterTorchCallback() {
         torchCallback?.let {
             try {
-                val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as android.hardware.camera2.CameraManager
+                val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
                 cameraManager.unregisterTorchCallback(it)
             } catch (e: Exception) {
                 CrashReporter.reportNonFatal("HomeGesturesController.unregisterTorch", e)
@@ -112,8 +113,6 @@ class HomeGesturesController(
     }
 
     fun initSwipeTouchListener() {
-        viewTouchListeners.forEach { it.cleanup() }
-        viewTouchListeners.clear()
         screenTouchListener = getSwipeGestureListener(context)
         binding.mainLayout.setOnTouchListener(screenTouchListener)
         fragment.slotsController?.homeAppViews?.forEach { it.setOnTouchListener(getOnSwipeTouchListener(context, it)) }
@@ -188,11 +187,11 @@ class HomeGesturesController(
     }
 
     fun initGestureLetterOverlay() {
-        binding.gestureLetterOverlay?.onLetterDetected = { letter ->
+        binding.gestureLetterOverlay.onLetterDetected = { letter ->
             val mapping = GestureLetterManager.getMapping(context, letter)
             if (mapping != null) {
                 // Recognition tick: confirms the letter registered before the app appears
-                binding.gestureLetterOverlay?.let { Haptics.confirm(it) }
+                Haptics.confirm(binding.gestureLetterOverlay)
                 fragment.slotsController?.launchApp("", mapping.first, mapping.second, mapping.third)
                 true
             } else {
@@ -205,8 +204,8 @@ class HomeGesturesController(
 
     fun updateGestureLetterOverlay() {
         val enabled = GestureLetterManager.isEnabled(context)
-        binding.gestureLetterOverlay?.isGestureLettersEnabled = enabled
-        binding.gestureLetterOverlay?.visibility = if (enabled) View.VISIBLE else View.GONE
+        binding.gestureLetterOverlay.isGestureLettersEnabled = enabled
+        binding.gestureLetterOverlay.visibility = if (enabled) View.VISIBLE else View.GONE
     }
 
     /**
@@ -216,7 +215,7 @@ class HomeGesturesController(
      * so swipe/click detection doesn't run on the same stroke.
      */
     private fun forwardToLetterOverlay(sourceView: View?, motionEvent: MotionEvent): Boolean {
-        val overlay = binding.gestureLetterOverlay ?: return false
+        val overlay = binding.gestureLetterOverlay
         if (!overlay.isGestureLettersEnabled) return false
         val wasCapturing = overlay.isCapturing
         if (sourceView == null || sourceView === binding.mainLayout) {
@@ -270,7 +269,7 @@ class HomeGesturesController(
                     showHomeLongPressMenu()
                     fragment.acknowledgeHomeLongPress()
                 } catch (e: Exception) {
-                    CrashReporter.reportNonFatal("HomeFragment: Failed to show home long press menu", e)
+                    CrashReporter.reportNonFatal("HomeGesturesController: Failed to show home long press menu", e)
                 }
             }
 
@@ -410,12 +409,12 @@ class HomeGesturesController(
 
     private fun toggleFlashlight() {
         try {
-            val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as android.hardware.camera2.CameraManager
+            val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
             val cameraId = cameraManager.cameraIdList.firstOrNull() ?: return
             flashlightOn = !flashlightOn
             cameraManager.setTorchMode(cameraId, flashlightOn)
         } catch (e: Exception) {
-            CrashReporter.reportNonFatal("HomeFragment: Failed to toggle flashlight", e)
+            CrashReporter.reportNonFatal("HomeGesturesController: Failed to toggle flashlight", e)
         }
     }
 

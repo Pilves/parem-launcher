@@ -37,11 +37,10 @@ import org.json.JSONObject
 import java.io.IOException
 
 /**
- * Card 1 ("Parem Launcher"): app info, default-launcher prompt, about/github/
+ * The "Backup and about" card: app info, default-launcher prompt, about/github/
  * privacy links, and settings export/import.
  *
- * Extracted from SettingsFragment; mirrors HomeWidgetController's shape
- * (fragment/binding/prefs in the constructor). [importSettingsLauncher] must
+ * [importSettingsLauncher] must
  * still be registered by the fragment in onCreate (ActivityResultLauncher
  * registration requires that), so it's handed in rather than owned here; the
  * fragment's launcher callback calls back into [importSettings].
@@ -68,8 +67,8 @@ class AppInfoSettingsCard(
         binding.appInfo.setOnClickListener(this)
         binding.setLauncher.setOnClickListener(this)
         binding.setLauncherTop.setOnClickListener(this)
-        binding.exportSettings?.setOnClickListener(this)
-        binding.importSettings?.setOnClickListener(this)
+        binding.exportSettings.setOnClickListener(this)
+        binding.importSettings.setOnClickListener(this)
         binding.aboutParem.setOnClickListener(this)
         binding.github.setOnClickListener(this)
         binding.privacy.setOnClickListener(this)

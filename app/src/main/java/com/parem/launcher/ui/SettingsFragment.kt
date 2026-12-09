@@ -162,8 +162,8 @@ class SettingsFragment : BaseFragment() {
      * Puts the row an omnibox search named a third of the way down and fades
      * it in once so the eye lands on it. The row is the anchor's ancestor
      * directly inside its card, so a quiet sub-row hidden while the feature is
-     * off lands on the quiet group. A row this layout lacks (layout-land has
-     * fewer rows) leaves the screen at the top.
+     * off lands on the quiet group. A row this layout lacks leaves the screen
+     * at the top.
      */
     private fun scrollToSetting(anchorId: Int) {
         val b = _binding ?: return
@@ -192,7 +192,7 @@ class SettingsFragment : BaseFragment() {
         // Also reached from sheet dismiss listeners, which can run after onDestroyView
         if (_binding == null) return
         val ctx = requireContext()
-        binding.focusModeToggle?.text = getString(
+        binding.focusModeToggle.text = getString(
             when (WellbeingRowState.focus(
                 active = FocusModeManager.isActive(ctx),
                 scheduleEnabled = FocusModeManager.isScheduleEnabled(ctx),
@@ -203,35 +203,33 @@ class SettingsFragment : BaseFragment() {
                 else -> R.string.off
             }
         )
-        binding.focusModeRow?.bindValueRow(binding.focusModeToggle?.text)
+        binding.focusModeRow.bindValueRow(binding.focusModeToggle.text)
 
-        binding.gestureLettersToggle?.text = if (GestureLetterManager.isEnabled(requireContext())) getString(R.string.on) else getString(R.string.off)
-        binding.weatherToggle?.text = if (WeatherManager.isEnabled(requireContext())) {
+        binding.gestureLettersToggle.text = if (GestureLetterManager.isEnabled(requireContext())) getString(R.string.on) else getString(R.string.off)
+        binding.weatherToggle.text = if (WeatherManager.isEnabled(requireContext())) {
             val city = WeatherManager.getCityName(requireContext())
             city.ifEmpty { getString(R.string.on) }
         } else getString(R.string.off)
         // Not a switch: tapping while on opens the letter config, not off
-        binding.gestureLettersRow?.bindValueRow(binding.gestureLettersToggle?.text)
-        binding.weatherRow?.bindValueRow(binding.weatherToggle?.text)
+        binding.gestureLettersRow.bindValueRow(binding.gestureLettersToggle.text)
+        binding.weatherRow.bindValueRow(binding.weatherToggle.text)
     }
 
     override fun onResume() {
         super.onResume()
-        if (::viewModel.isInitialized) {
-            viewModel.isParemDefault()
-            // The shared LiveData can contain the previous home role. Resolve the
-            // current role before showing either row or scrolling a search result.
-            defaultHomeRefresh?.cancel()
-            val appContext = requireContext().applicationContext
-            defaultHomeRefresh = viewLifecycleOwner.lifecycleScope.launch {
-                val isDefault = withContext(Dispatchers.IO) { isParemDefault(appContext) }
-                val b = _binding ?: return@launch
-                b.setLauncherTop.visibility = if (isDefault) View.GONE else View.VISIBLE
-                b.setLauncher.visibility = if (isDefault) View.VISIBLE else View.GONE
-                if (defaultHomeSearchPending) {
-                    defaultHomeSearchPending = false
-                    b.scrollView.post { if (_binding === b) scrollToSetting(R.id.setLauncher) }
-                }
+        viewModel.isParemDefault()
+        // The shared LiveData can contain the previous home role. Resolve the
+        // current role before showing either row or scrolling a search result.
+        defaultHomeRefresh?.cancel()
+        val appContext = requireContext().applicationContext
+        defaultHomeRefresh = viewLifecycleOwner.lifecycleScope.launch {
+            val isDefault = withContext(Dispatchers.IO) { isParemDefault(appContext) }
+            val b = _binding ?: return@launch
+            b.setLauncherTop.visibility = if (isDefault) View.GONE else View.VISIBLE
+            b.setLauncher.visibility = if (isDefault) View.VISIBLE else View.GONE
+            if (defaultHomeSearchPending) {
+                defaultHomeSearchPending = false
+                b.scrollView.post { if (_binding === b) scrollToSetting(R.id.setLauncher) }
             }
         }
     }

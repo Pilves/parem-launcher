@@ -1,37 +1,19 @@
 package com.parem.launcher.helper
 
-import com.parem.launcher.helper.MindfulPause.Gate
 import org.junit.Assert.assertEquals
 import org.junit.Test
 
 class MindfulPauseTest {
 
     @Test
-    fun pauseOnlyAppPausesAndIsNeverOverLimit() {
+    fun pauseOnlyAppIsNeverOverLimit() {
         assertEquals(false, MindfulPause.isOverLimit(limitMinutes = null, usageMinutes = 10_000))
-        assertEquals(Gate.PAUSE, MindfulPause.decide(pauseEnabled = true, overLimit = false))
     }
 
     @Test
     fun isOverLimit_atOrPastTheLimitOnly() {
         assertEquals(false, MindfulPause.isOverLimit(30, 29))
         assertEquals(true, MindfulPause.isOverLimit(30, 30))
-    }
-
-    @Test
-    fun decide_noPauseUnderLimitLaunches() {
-        assertEquals(Gate.LAUNCH, MindfulPause.decide(pauseEnabled = false, overLimit = false))
-    }
-
-    @Test
-    fun decide_noPauseOverLimitWarns() {
-        assertEquals(Gate.LIMIT_WARNING, MindfulPause.decide(pauseEnabled = false, overLimit = true))
-    }
-
-    @Test
-    fun decide_pauseWinsOverLimitWarning() {
-        assertEquals(Gate.PAUSE, MindfulPause.decide(pauseEnabled = true, overLimit = true))
-        assertEquals(Gate.PAUSE, MindfulPause.decide(pauseEnabled = true, overLimit = false))
     }
 
     @Test

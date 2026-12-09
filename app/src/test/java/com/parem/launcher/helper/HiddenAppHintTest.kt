@@ -42,13 +42,11 @@ class HiddenAppHintTest {
 
     @Test
     fun lockedPrivateSpaceUsesNeutralTipForBlockedHiddenMatch() {
-        assertEquals(HiddenAppHint.EmptyTip.NO_APPS,
-            HiddenAppHint.emptyTip("Tinder", privateSpaceLocked = true, hiddenLabels = hidden))
+        assertFalse(HiddenAppHint.show("Tinder", privateSpaceLocked = true, hiddenLabels = hidden))
         assertFalse(HiddenAppHint.canSearchWeb("Tinder", hidden))
-        assertEquals(HiddenAppHint.EmptyTip.HIDDEN_APPS,
-            HiddenAppHint.emptyTip("Tinder", privateSpaceLocked = false, hiddenLabels = hidden))
-        assertEquals(HiddenAppHint.EmptyTip.SEARCH,
-            HiddenAppHint.emptyTip("weather", privateSpaceLocked = true, hiddenLabels = hidden))
+        assertTrue(HiddenAppHint.show("Tinder", privateSpaceLocked = false, hiddenLabels = hidden))
+        assertFalse(HiddenAppHint.show("weather", privateSpaceLocked = true, hiddenLabels = hidden))
+        assertTrue(HiddenAppHint.canSearchWeb("weather", hidden))
     }
 
     @Test
@@ -87,35 +85,30 @@ class HiddenAppHintTest {
         val labels = load.labelsFor(keys, 3)!!
         assertEquals(listOf("Café Noir", "Spotify"), labels.map { it.text })
         assertSame(labels, load.labelsFor(keys, 3))
-        assertTrue(HiddenAppHint.show("cafe", 0, privateSpaceLocked = false, hiddenLabels = labels))
-        assertTrue(HiddenAppHint.show("cn", 0, privateSpaceLocked = false, hiddenLabels = labels))
+        assertTrue(HiddenAppHint.show("cafe", privateSpaceLocked = false, hiddenLabels = labels))
+        assertTrue(HiddenAppHint.show("cn", privateSpaceLocked = false, hiddenLabels = labels))
         assertFalse(HiddenAppHint.canSearchWeb("spot", labels))
     }
 
     @Test
     fun hiddenMatchWithNoVisibleRows_shows() {
-        assertTrue(HiddenAppHint.show("spot", 0, privateSpaceLocked = false, hiddenLabels = hidden))
-        assertTrue(HiddenAppHint.show("Tinder", 0, privateSpaceLocked = false, hiddenLabels = hidden))
-    }
-
-    @Test
-    fun visibleRows_hide() {
-        assertFalse(HiddenAppHint.show("spot", 1, privateSpaceLocked = false, hiddenLabels = hidden))
+        assertTrue(HiddenAppHint.show("spot", privateSpaceLocked = false, hiddenLabels = hidden))
+        assertTrue(HiddenAppHint.show("Tinder", privateSpaceLocked = false, hiddenLabels = hidden))
     }
 
     @Test
     fun privateSpaceLocked_hides() {
-        assertFalse(HiddenAppHint.show("spot", 0, privateSpaceLocked = true, hiddenLabels = hidden))
+        assertFalse(HiddenAppHint.show("spot", privateSpaceLocked = true, hiddenLabels = hidden))
     }
 
     @Test
     fun noHiddenMatch_hides() {
-        assertFalse(HiddenAppHint.show("zzz", 0, privateSpaceLocked = false, hiddenLabels = hidden))
-        assertFalse(HiddenAppHint.show("spot", 0, privateSpaceLocked = false, hiddenLabels = emptyList()))
+        assertFalse(HiddenAppHint.show("zzz", privateSpaceLocked = false, hiddenLabels = hidden))
+        assertFalse(HiddenAppHint.show("spot", privateSpaceLocked = false, hiddenLabels = emptyList()))
     }
 
     @Test
     fun blankQuery_hides() {
-        assertFalse(HiddenAppHint.show("  ", 0, privateSpaceLocked = false, hiddenLabels = hidden))
+        assertFalse(HiddenAppHint.show("  ", privateSpaceLocked = false, hiddenLabels = hidden))
     }
 }

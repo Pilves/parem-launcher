@@ -54,15 +54,16 @@ object SearchMatcher {
 
         // each query token prefix-matches a label word, in order
         val tokens = query.key.words
-        if (tokens.size >= 2) {
-            var wordIndex = 0
-            for (token in tokens) {
-                while (wordIndex < key.words.size && !key.words[wordIndex].startsWith(token)) wordIndex++
-                if (wordIndex >= key.words.size) return false
-                wordIndex++
-            }
-            return true
+        return tokens.size >= 2 && wordsInOrder(tokens, key.words)
+    }
+
+    internal fun wordsInOrder(tokens: List<String>, words: List<String>): Boolean {
+        var i = 0
+        for (token in tokens) {
+            while (i < words.size && !words[i].startsWith(token)) i++
+            if (i == words.size) return false
+            i++
         }
-        return false
+        return true
     }
 }

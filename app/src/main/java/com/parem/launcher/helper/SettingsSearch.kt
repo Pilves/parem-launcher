@@ -31,7 +31,7 @@ object SettingsSearch {
             val score = row.keys.mapNotNull { key ->
                 when {
                     key.normalized.startsWith(flat) -> 0
-                    wordsInOrder(tokens, key.words) -> 1
+                    SearchMatcher.wordsInOrder(tokens, key.words) -> 1
                     else -> null
                 }
             }.minOrNull() ?: continue
@@ -52,7 +52,7 @@ object SettingsSearch {
         val tokens = SearchMatcher.key(query).words
         val flat = tokens.joinToString("")
         return flat.isNotEmpty() && keys.any { key ->
-            key.normalized.startsWith(flat) || wordsInOrder(tokens, key.words)
+            key.normalized.startsWith(flat) || SearchMatcher.wordsInOrder(tokens, key.words)
         }
     }
 
@@ -62,15 +62,5 @@ object SettingsSearch {
         val normalized = SearchMatcher.key(query).normalized
         val label = SearchMatcher.key(appLabel)
         return !(label.normalized.startsWith(normalized) || label.words.any { it.startsWith(normalized) })
-    }
-
-    private fun wordsInOrder(tokens: List<String>, words: List<String>): Boolean {
-        var i = 0
-        for (token in tokens) {
-            while (i < words.size && !words[i].startsWith(token)) i++
-            if (i == words.size) return false
-            i++
-        }
-        return true
     }
 }

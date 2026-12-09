@@ -2,14 +2,11 @@ package com.parem.launcher
 
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
-import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import com.parem.launcher.data.Constants
 import com.parem.launcher.data.Prefs
-import com.parem.launcher.ui.HomeFragment
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
@@ -32,14 +29,11 @@ class FirstHomeCaptureTest {
         device.executeShellCommand("screencap -p $dir/first-run-home.png")
         assertTrue(device.executeShellCommand("ls $dir/first-run-home.png").contains("first-run-home.png"))
         instrumentation.runOnMainSync {
-            val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+            val activity = resumedMain()
             prefs.setHomeAppName(1, "Settings")
             prefs.setHomeAppPackage(1, "com.android.settings")
             prefs.setHomeAppUser(1, android.os.Process.myUserHandle().toString())
-            val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment)!!
-            (host.childFragmentManager.primaryNavigationFragment as HomeFragment)
-                .slotsController!!.populateHomeScreen(false)
+            activity.currentHomeFragment().slotsController!!.populateHomeScreen(false)
         }
         assertTrue("filled slot not shown", device.wait(Until.hasObject(By.text("Settings")), 10_000))
         device.waitForIdle()

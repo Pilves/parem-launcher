@@ -11,17 +11,8 @@
     <dimen name="text_label">16sp</dimen>
     <dimen name="text_caption">14sp</dimen>
 
-    <!-- 4dp grid, tokens named by role (DESIGN.md "Space and qualifiers") -->
-    <dimen name="space_xs">4dp</dimen>
-    <dimen name="space_s">8dp</dimen>
-    <dimen name="space_m">12dp</dimen>
-    <dimen name="space_l">16dp</dimen>
-    <dimen name="space_xl">24dp</dimen>
-    <dimen name="space_xxl">32dp</dimen>
-    <dimen name="home_keyline">20dp</dimen>
     <dimen name="home_app_padding_vertical">12dp</dimen>
     <dimen name="app_padding_vertical">12dp</dimen>
-    <dimen name="row_padding_vertical">14dp</dimen>
     <dimen name="sheet_padding_horizontal">24dp</dimen>
     <dimen name="section_gap">24dp</dimen>
     <!-- minHeight/minWidth of anything tappable -->

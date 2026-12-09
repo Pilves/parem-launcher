@@ -27,8 +27,7 @@ import kotlinx.coroutines.launch
 
 /**
  * Bottom sheet for enabling weather and picking a city (debounced Open-Meteo
- * geocoding search). Extracted from SettingsFragment.showWeatherSettingsDialog;
- * behavior unchanged.
+ * geocoding search).
  *
  * @param context The activity context.
  * @param lifecycleOwner The fragment's viewLifecycleOwner, used to scope the

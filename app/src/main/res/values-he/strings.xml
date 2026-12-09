@@ -6,7 +6,6 @@
     <string name="on">מופעל</string>
     <string name="change_default_launcher">שינוי משגר ברירת המחדל</string>
     <string name="privacy">פרטיות</string>
-    <string name="swipe_up_for_apps">1. החלקה כלפי מעלה תפתח את הרשימה של כל היישומים\n2. לפתיחת הגדרות מסך הבית יש ללחוץ לחיצה ארוכה מכל מקום על גבי המסך.</string>
     <string name="apps_on_home_screen">יישומים במסך הבית</string>
     <string name="daily_wallpaper_update">רקע חדש בכל יום</string>
     <string name="left">ימין</string>

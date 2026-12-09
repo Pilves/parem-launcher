@@ -16,7 +16,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
-import com.parem.launcher.data.Constants
 import com.parem.launcher.data.Prefs
 import com.parem.launcher.helper.dpToPx
 import com.parem.launcher.ui.AppPickerAdapter
@@ -34,10 +33,7 @@ class MinorPolishTest {
     private val context = instrumentation.targetContext
     private val device = UiDevice.getInstance(instrumentation)
 
-    private fun skipOnboarding(): Prefs = Prefs(context).apply {
-        firstOpen = false
-        onboardingVersionSeen = Constants.ONBOARDING_VERSION
-    }
+    private fun skipOnboarding(): Prefs = Prefs(context).skipFirstRun()
 
     @Test
     fun pickerSearchAlignsWithSheetRowsWithAndWithoutParentInsets() {

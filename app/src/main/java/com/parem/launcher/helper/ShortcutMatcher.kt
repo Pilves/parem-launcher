@@ -28,7 +28,7 @@ object ShortcutMatcher {
 
     private const val MIN_QUERY = 3
 
-    fun appKey(packageName: String, userKey: String) = "$packageName|$userKey"
+    fun appKey(packageName: String, userKey: String) = AppListRebuilder.hiddenKey(packageName, userKey)
 
     /**
      * Joins [raw] with the drawer's displayed (renamed) labels, keyed by

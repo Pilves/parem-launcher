@@ -34,7 +34,5 @@ class MyAccessibilityService : AccessibilityService() {
         }
     }
 
-    override fun onInterrupt() {
-
-    }
+    override fun onInterrupt() {}
 }

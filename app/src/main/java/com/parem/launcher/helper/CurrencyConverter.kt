@@ -66,18 +66,15 @@ object CurrencyConverter {
     }
 
     fun convert(input: String, rates: Rates): Result? {
-        if (!looksLikeCurrency(input)) return null
         val match = CURRENCY_REGEX.matchEntire(input.trim()) ?: return null
-        val amount = parseAmount(match.groupValues[1]) ?: return null
         val from = match.groupValues[2].uppercase()
         val to = match.groupValues[3].uppercase()
+        if (from !in KNOWN_CODES || to !in KNOWN_CODES) return null
+        val amount = TypedNumber.parse(match.groupValues[1]) ?: return null
         val fromRate = rateOf(from, rates) ?: return null
         val toRate = rateOf(to, rates) ?: return null
         return Result(amount / fromRate * toRate, to, rates.date)
     }
-
-    /** "1,5" is one and a half, "1,000" a thousand: see [TypedNumber]. */
-    fun parseAmount(text: String): Double? = TypedNumber.parse(text)
 
     private fun rateOf(code: String, rates: Rates): Double? =
         if (code == "EUR") 1.0 else rates.perEur[code]

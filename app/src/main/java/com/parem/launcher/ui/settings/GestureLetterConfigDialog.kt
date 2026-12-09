@@ -18,9 +18,7 @@ import com.parem.launcher.ui.dismissOnDestroy
 /**
  * Bottom sheet listing every supported gesture letter with its current app
  * mapping (or "Not set"), a per-row clear button, and a "disable" option.
- * Extracted from SettingsFragment.showGestureLetterConfigDialog; behavior
- * unchanged, including the dismiss-and-rebuild-self trick used after a
- * mapping is cleared.
+ * Clearing a mapping dismisses the sheet and rebuilds it.
  *
  * @param lifecycleOwner The fragment's viewLifecycleOwner; the sheet, including
  * the rebuilt copy, is dismissed when it is destroyed.

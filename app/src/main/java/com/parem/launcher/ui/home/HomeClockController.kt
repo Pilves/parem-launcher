@@ -98,8 +98,7 @@ class HomeClockController(
         if (weatherTemp.isNotEmpty()) dateText = "$weatherTemp  $dateText"
 
         if (!prefs.showStatusBar) {
-            val ctx = context
-            val batteryIntent = ctx.registerReceiver(null, android.content.IntentFilter(Intent.ACTION_BATTERY_CHANGED))
+            val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
             val battery = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
             if (battery > 0)
                 dateText = context.getString(R.string.day_battery, dateText, battery)
@@ -150,7 +149,7 @@ class HomeClockController(
         }
     }
 
-    fun openClockApp(sourceView: android.view.View) {
+    fun openClockApp(sourceView: View) {
         if (prefs.clockAppPackage.isBlank())
             openSystemIntent(Intent(AlarmClock.ACTION_SHOW_ALARMS))
         else
@@ -163,7 +162,7 @@ class HomeClockController(
             )
     }
 
-    fun openCalendarApp(sourceView: android.view.View) {
+    fun openCalendarApp(sourceView: View) {
         if (prefs.calendarAppPackage.isBlank()) {
             val calendar = Intent(Intent.ACTION_VIEW, CalendarContract.CONTENT_URI.buildUpon().appendPath("time").build())
             openSystemIntent(calendar) {
@@ -184,7 +183,7 @@ class HomeClockController(
         try {
             ScreenTimeGraphDialog(context, fragment.viewLifecycleOwner).show()
         } catch (e: Exception) {
-            CrashReporter.reportNonFatal("HomeFragment: Failed to show screen time graph", e)
+            CrashReporter.reportNonFatal("HomeClockController: Failed to show screen time graph", e)
             // Fallback to Digital Wellbeing
             val intent = Intent()
             try {
@@ -194,7 +193,7 @@ class HomeClockController(
                 )
                 openSystemIntent(intent)
             } catch (e2: Exception) {
-                CrashReporter.reportNonFatal("HomeFragment: Failed to open Digital Wellbeing", e2)
+                CrashReporter.reportNonFatal("HomeClockController: Failed to open Digital Wellbeing", e2)
             }
         }
     }

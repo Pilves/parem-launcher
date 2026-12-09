@@ -2,7 +2,6 @@ package com.parem.launcher
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.os.Build
 import androidx.navigation.fragment.NavHostFragment
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -10,20 +9,18 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
-import com.parem.launcher.data.Constants
 import com.parem.launcher.data.Prefs
 import com.parem.launcher.data.paremPrefs
 import com.parem.launcher.helper.GrayscaleController
 import com.parem.launcher.ui.GrayscaleSheet
 import org.junit.Assert.*
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
 @RunWith(AndroidJUnit4::class)
 class GrayscaleRecoveryTest {
     @Test fun regrantThroughRecoveryDoesNotTurnManualBackOn() {
-        assumeTrue("disposable emulator only", Build.HARDWARE == "ranchu" || Build.PRODUCT.contains("sdk_gphone"))
+        assumeEmulator()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val device = UiDevice.getInstance(instrumentation)
@@ -32,7 +29,7 @@ class GrayscaleRecoveryTest {
         val modeKey = "accessibility_display_daltonizer"
         val originalEnabled = device.executeShellCommand("settings get secure $enabledKey").trim()
         val originalMode = device.executeShellCommand("settings get secure $modeKey").trim()
-        Prefs(context).apply { firstOpen = false; onboardingVersionSeen = Constants.ONBOARDING_VERSION }
+        Prefs(context).skipFirstRun()
         try {
             ActivityScenario.launch(MainActivity::class.java).use { scenario ->
                 device.executeShellCommand("pm grant ${context.packageName} android.permission.WRITE_SECURE_SETTINGS")

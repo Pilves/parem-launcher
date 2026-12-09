@@ -3,7 +3,6 @@
     <!-- Motion durations in ms (DESIGN.md "Motion") -->
     <integer name="motion_short">150</integer>
     <integer name="motion_medium">200</integer>
-    <integer name="motion_max">300</integer>
     <integer name="motion_exit">160</integer>
     <integer name="motion_press">90</integer>
     <integer name="motion_stagger">30</integer>

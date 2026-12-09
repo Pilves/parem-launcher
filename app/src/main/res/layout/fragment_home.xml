@@ -37,7 +37,6 @@
         tools:visibility="visible">
 
         <LinearLayout
-            android:id="@+id/clockRow"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:gravity="center_vertical"
@@ -105,8 +104,7 @@
             android:layout_marginBottom="8dp"
             android:fillViewport="true"
             android:scrollbars="none"
-            android:visibility="gone"
-            tools:visibility="gone">
+            android:visibility="gone">
 
             <LinearLayout
                 android:id="@+id/widgetContainerAbove"
@@ -244,8 +242,7 @@
             android:layout_marginTop="8dp"
             android:fillViewport="true"
             android:scrollbars="none"
-            android:visibility="gone"
-            tools:visibility="gone">
+            android:visibility="gone">
 
             <LinearLayout
                 android:id="@+id/widgetContainerBelow"

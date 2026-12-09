@@ -60,7 +60,6 @@ object ContactMatcher {
 
     private fun rank(key: SearchMatcher.LabelKey, nq: String): Int {
         return when {
-            nq.isEmpty() -> 3
             key.normalized.startsWith(nq) -> 0        // whole name starts with the query
             key.words.any { it.startsWith(nq) } -> 1  // some name word starts with the query
             else -> 2                                 // looser: initials / substring / tokens

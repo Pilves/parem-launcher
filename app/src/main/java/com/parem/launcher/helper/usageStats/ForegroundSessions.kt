@@ -99,16 +99,11 @@ internal class ForegroundSessions(
              * "An event type denoting that the Android runtime underwent a shutdown process..."
              */
             UsageEvents.Event.DEVICE_SHUTDOWN -> {
-                val keysToNull = mutableListOf<AppClass>()
-                moveToForegroundMap.forEach { (key, value) ->
-                    if (value != null) {
-                        stats.add(ComponentForegroundStat(value, timestamp, key.packageName))
-                        moveToForegroundMap.keys
-                            .filter { it.packageName == key.packageName }
-                            .forEach { samePackageKey -> keysToNull.add(samePackageKey) }
-                    }
+                for ((key, value) in moveToForegroundMap) {
+                    if (value != null) stats.add(ComponentForegroundStat(value, timestamp, key.packageName))
                 }
-                keysToNull.forEach { moveToForegroundMap[it] = null }
+                // Nulling every key equals nulling each open package's keys: all others are already null
+                moveToForegroundMap.replaceAll { _, _ -> null }
                 // Every package that had an open component now has all of them closed
                 openByPackage.clear()
             }

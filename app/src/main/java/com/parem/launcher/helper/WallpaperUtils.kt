@@ -22,9 +22,7 @@ import java.io.IOException
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.URL
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
+import java.time.LocalDate
 
 /**
  * Wallpaper and bitmap operations: plain-color wallpapers, bitmap scaling,
@@ -38,7 +36,7 @@ fun setPlainWallpaper(context: Context, color: Int) {
         manager.setBitmap(bitmap, null, false, WallpaperManager.FLAG_SYSTEM)
         manager.setBitmap(bitmap, null, false, WallpaperManager.FLAG_LOCK)
     } catch (e: Exception) {
-        Log.e("Utils", "Failed to set plain wallpaper", e)
+        Log.e("WallpaperUtils", "Failed to set plain wallpaper", e)
     } finally {
         bitmap.recycle()
     }
@@ -93,7 +91,7 @@ internal fun InputStream.readAtMost(limit: Int): ByteArray? {
 }
 
 /** Sampled down as far as [wallpaperDecodeSampleSize] allows for a [width]x[height] screen. */
-suspend fun getBitmapFromURL(src: String?, width: Int, height: Int): Bitmap? {
+private suspend fun getBitmapFromURL(src: String?, width: Int, height: Int): Bitmap? {
     return withContext(Dispatchers.IO) {
         var bitmap: Bitmap? = null
         var connection: HttpURLConnection? = null
@@ -102,16 +100,15 @@ suspend fun getBitmapFromURL(src: String?, width: Int, height: Int): Bitmap? {
             connection = url.openConnection() as HttpURLConnection
             connection.connectTimeout = 10_000
             connection.readTimeout = 15_000
-            connection.doInput = true
             connection.connect()
             if (connection.responseCode != HttpURLConnection.HTTP_OK) {
-                Log.w("Utils", "Wallpaper download returned HTTP ${connection.responseCode}")
+                Log.w("WallpaperUtils", "Wallpaper download returned HTTP ${connection.responseCode}")
                 return@withContext null
             }
             // In memory: the size pass and the decode both read the image from the start
             val bytes = connection.inputStream.use { it.readAtMost(MAX_WALLPAPER_BYTES) }
             if (bytes == null) {
-                Log.w("Utils", "Wallpaper download is larger than $MAX_WALLPAPER_BYTES bytes")
+                Log.w("WallpaperUtils", "Wallpaper download is larger than $MAX_WALLPAPER_BYTES bytes")
                 return@withContext null
             }
             val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
@@ -120,10 +117,10 @@ suspend fun getBitmapFromURL(src: String?, width: Int, height: Int): Bitmap? {
             options.inJustDecodeBounds = false
             bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
         } catch (e: Exception) {
-            Log.e("Utils", "Failed to decode bitmap from URL", e)
+            Log.e("WallpaperUtils", "Failed to decode bitmap from URL", e)
         } catch (e: OutOfMemoryError) {
             // Fails this update, which the worker retries, instead of the whole launcher
-            Log.e("Utils", "Out of memory decoding wallpaper", e)
+            Log.e("WallpaperUtils", "Out of memory decoding wallpaper", e)
         } finally {
             connection?.disconnect()
         }
@@ -131,7 +128,7 @@ suspend fun getBitmapFromURL(src: String?, width: Int, height: Int): Bitmap? {
     }
 }
 
-suspend fun getWallpaperBitmap(originalImage: Bitmap, width: Int, height: Int): Bitmap {
+private suspend fun getWallpaperBitmap(originalImage: Bitmap, width: Int, height: Int): Bitmap {
     return withContext(Dispatchers.IO) {
 
         val background = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
@@ -193,7 +190,7 @@ suspend fun setWallpaper(appContext: Context, url: String): Boolean {
     }
 }
 
-fun getScreenDimensions(context: Context): Pair<Int, Int> {
+private fun getScreenDimensions(context: Context): Pair<Int, Int> {
     val windowManager = context.getSystemService(Context.WINDOW_SERVICE) as WindowManager
     return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
         val windowMetrics = windowManager.currentWindowMetrics
@@ -209,22 +206,16 @@ fun getScreenDimensions(context: Context): Pair<Int, Int> {
 
 suspend fun getTodaysWallpaper(wallType: String, firstOpenTime: Long): String {
     return withContext(Dispatchers.IO) {
-        var wallpaperUrl: String
         var connection: HttpURLConnection? = null
         try {
-            val key = if (firstOpenTime.isDaySince() < 10)
-                String.format("0_%s", firstOpenTime.isDaySince().toString())
-            else {
-                val month = SimpleDateFormat("M", Locale.ENGLISH).format(Date()) ?: "0"
-                val day = SimpleDateFormat("d", Locale.ENGLISH).format(Date()) ?: "0"
-                String.format("%s_%s", month, day)
-            }
+            val daysSince = firstOpenTime.isDaySince()
+            val today = LocalDate.now()
+            val key = if (daysSince < 10) "0_$daysSince" else "${today.monthValue}_${today.dayOfMonth}"
 
             val url = URL(Constants.URL_WALLPAPERS)
             connection = url.openConnection() as HttpURLConnection
             connection.connectTimeout = 10_000
             connection.readTimeout = 15_000
-            connection.doInput = true
             connection.connect()
             if (connection.responseCode != HttpURLConnection.HTTP_OK)
                 throw IOException("Wallpaper list returned HTTP ${connection.responseCode}")
@@ -237,20 +228,17 @@ suspend fun getTodaysWallpaper(wallType: String, firstOpenTime: Long): String {
             val wallpapers = json.getString(key)
             val wallpapersJson = JSONObject(wallpapers)
             // The list has blank dark entries (1_30 is one); an empty URL would fail silently and keep yesterday's
-            wallpaperUrl = wallpapersJson.getString(wallType).ifBlank { getBackupWallpaper(wallType) }
-            wallpaperUrl
-
+            wallpapersJson.getString(wallType).ifBlank { getBackupWallpaper(wallType) }
         } catch (e: Exception) {
             CrashReporter.reportNonFatal("WallpaperUtils", e)
-            wallpaperUrl = getBackupWallpaper(wallType)
-            wallpaperUrl
+            getBackupWallpaper(wallType)
         } finally {
             connection?.disconnect()
         }
     }
 }
 
-fun getBackupWallpaper(wallType: String): String {
+private fun getBackupWallpaper(wallType: String): String {
     return if (wallType == Constants.WALL_TYPE_LIGHT)
         Constants.URL_DEFAULT_LIGHT_WALLPAPER
     else Constants.URL_DEFAULT_DARK_WALLPAPER

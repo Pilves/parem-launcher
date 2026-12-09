@@ -70,7 +70,7 @@ class HomeWidgetController(
     private fun isActive(): Boolean = fragment.isAdded && !released
 
     fun needsRestore(): Boolean =
-        getActiveContainer()?.childCount == 0 && prefs.getWidgetIdList().isNotEmpty()
+        getActiveContainer().childCount == 0 && prefs.getWidgetIdList().isNotEmpty()
 
     /** Cancel pending long-press timers (e.g. when returning from background). */
     fun cancelPendingLongPresses() {
@@ -84,7 +84,7 @@ class HomeWidgetController(
         released = true
         widgetGestureDetectors.clear()
         reconcileJob?.cancel()
-        listOfNotNull(binding.widgetContainerAbove, binding.widgetContainerBelow).forEach(::clearWrappers)
+        listOf(binding.widgetContainerAbove, binding.widgetContainerBelow).forEach(::clearWrappers)
     }
 
     // The host keeps every view it made. One left in a dropped wrapper would keep this
@@ -105,8 +105,6 @@ class HomeWidgetController(
     private val above get() = prefs.widgetPlacement == Constants.WidgetPlacement.ABOVE
 
     private fun getActiveContainer() = if (above) binding.widgetContainerAbove else binding.widgetContainerBelow
-
-    private fun getActiveScrollView() = if (above) binding.widgetScrollViewAbove else binding.widgetScrollViewBelow
 
     private var isRestoringWidgets = false
     private var reconcileJob: Job? = null
@@ -257,7 +255,7 @@ class HomeWidgetController(
             }
             val signature = ids.map { id -> id to infos[id]?.second }
             if (!force && renderedWidgets == signature && renderedAbove == above) return
-            val container = getActiveContainer() ?: return
+            val container = getActiveContainer()
             // A forced provider refresh must not detach an unchanged placeholder
             // while a user is touching it. Valid widget views still refresh.
             val sameSlots = renderedAbove == above && container.childCount == ids.size && ids.indices.all {
@@ -323,8 +321,8 @@ class HomeWidgetController(
             .forEach { mainActivity.appWidgetHost.deleteAppWidgetId(it) }
     }
 
-    private fun addUnavailableWidget(widgetId: Int, index: Int = -1) {
-        val container = getActiveContainer() ?: return
+    private fun addUnavailableWidget(widgetId: Int, index: Int) {
+        val container = getActiveContainer()
         val height = (prefs.getWidgetHeight(widgetId) * context.resources.displayMetrics.density).toInt()
         val wrapper = FrameLayout(context).apply {
             tag = widgetId
@@ -343,13 +341,8 @@ class HomeWidgetController(
         container.addView(wrapper, index)
     }
 
-    private fun addWidgetToContainer(hostView: android.appwidget.AppWidgetHostView, widgetId: Int, index: Int = -1) {
-        val container = getActiveContainer() ?: return
-        val scrollView = getActiveScrollView() ?: return
-
-        scrollView.layoutParams = (scrollView.layoutParams as android.widget.LinearLayout.LayoutParams).apply {
-            height = android.widget.LinearLayout.LayoutParams.WRAP_CONTENT
-        }
+    private fun addWidgetToContainer(hostView: AppWidgetHostView, widgetId: Int, index: Int) {
+        val container = getActiveContainer()
 
         val heightDp = prefs.getWidgetHeight(widgetId)
         val heightPx = (heightDp * context.resources.displayMetrics.density).toInt()
@@ -376,7 +369,7 @@ class HomeWidgetController(
         var longPressDetected = false
         val gestureDetector = android.view.GestureDetector(context,
             object : android.view.GestureDetector.SimpleOnGestureListener() {
-                override fun onLongPress(e: android.view.MotionEvent) {
+                override fun onLongPress(e: MotionEvent) {
                     longPressDetected = true
                     showWidgetOptionsDialog(widgetId)
                 }
@@ -496,13 +489,13 @@ class HomeWidgetController(
         val hasWidgets = ids.isNotEmpty()
 
         if (prefs.widgetPlacement == Constants.WidgetPlacement.ABOVE) {
-            binding.widgetScrollViewAbove?.visibility = if (hasWidgets) View.VISIBLE else View.GONE
-            binding.widgetScrollViewBelow?.visibility = View.GONE
-            binding.widgetContainerBelow?.removeAllViews()
+            binding.widgetScrollViewAbove.visibility = if (hasWidgets) View.VISIBLE else View.GONE
+            binding.widgetScrollViewBelow.visibility = View.GONE
+            binding.widgetContainerBelow.removeAllViews()
         } else {
-            binding.widgetScrollViewBelow?.visibility = if (hasWidgets) View.VISIBLE else View.GONE
-            binding.widgetScrollViewAbove?.visibility = View.GONE
-            binding.widgetContainerAbove?.removeAllViews()
+            binding.widgetScrollViewBelow.visibility = if (hasWidgets) View.VISIBLE else View.GONE
+            binding.widgetScrollViewAbove.visibility = View.GONE
+            binding.widgetContainerAbove.removeAllViews()
         }
 
         resizeWidgetWrappers()
@@ -510,7 +503,7 @@ class HomeWidgetController(
     }
 
     private fun resizeWidgetWrappers() {
-        val container = getActiveContainer() ?: return
+        val container = getActiveContainer()
         val count = container.childCount
         if (count == 0) return
 
@@ -525,7 +518,7 @@ class HomeWidgetController(
             // Notify the widget of its new size so it can re-render
             wrapper.post {
                 if (!isActive()) return@post
-                val hostView = (wrapper as? FrameLayout)?.getChildAt(0) as? android.appwidget.AppWidgetHostView
+                val hostView = (wrapper as? FrameLayout)?.getChildAt(0) as? AppWidgetHostView
                     ?: return@post
                 val widthDp = (wrapper.width / density).toInt()
                 if (widthDp > 0 && heightDp > 0) {
@@ -583,7 +576,7 @@ class HomeWidgetController(
 
         renderedWidgets = null
         // Remove from container
-        val container = getActiveContainer() ?: return
+        val container = getActiveContainer()
         container.findViewWithTag<View>(widgetId)?.let(container::removeView)
         updateWidgetContainerVisibility()
     }
@@ -699,7 +692,6 @@ class HomeWidgetController(
                 addFooterView(View(context).apply { minimumHeight = 24.dpToPx() }, null, false)
             }
             val textColor = context.getColorFromAttr(R.attr.primaryColor)
-            val headerColor = textColor
             var currentItems = buildItems("")
             // RemoteViews inflation is not free; keep each applied preview for the dialog's lifetime
             val previewViews = HashMap<AppWidgetProviderInfo, View?>()
@@ -719,7 +711,7 @@ class HomeWidgetController(
                         textView.text = item.first
                         textView.textSize = 14f
                         textView.setTypeface(textView.typeface, android.graphics.Typeface.BOLD)
-                        textView.setTextColor(headerColor)
+                        textView.setTextColor(textColor)
                         textView.alpha = 0.6f
                         textView.setPadding(16.dpToPx(), 12.dpToPx(), 16.dpToPx(), 4.dpToPx())
                         return textView
@@ -804,8 +796,8 @@ class HomeWidgetController(
             val mode = com.parem.launcher.helper.PickerKeyboardPolicy.decide(
                 accessibility.isTouchExplorationEnabled, prefs.autoShowKeyboard,
                 context.resources.configuration.let { config ->
-                    config.keyboard != android.content.res.Configuration.KEYBOARD_NOKEYS &&
-                        config.hardKeyboardHidden != android.content.res.Configuration.HARDKEYBOARDHIDDEN_YES
+                    config.keyboard != Configuration.KEYBOARD_NOKEYS &&
+                        config.hardKeyboardHidden != Configuration.HARDKEYBOARDHIDDEN_YES
                 },
             )
             if (mode == com.parem.launcher.helper.PickerKeyboardPolicy.Mode.LEAVE_FOCUS) {

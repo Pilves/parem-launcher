@@ -29,15 +29,6 @@ class QuietPositiveFixtureTest {
     private val component = componentName.flattenToString()
     private fun listener() = QuietNotificationListener.instance
 
-    private fun waitUntil(message: String, condition: () -> Boolean) {
-        val deadline = SystemClock.elapsedRealtime() + 15_000
-        while (SystemClock.elapsedRealtime() < deadline) {
-            if (condition()) return
-            SystemClock.sleep(100)
-        }
-        assertTrue(message, condition())
-    }
-
     private fun post(mode: String) {
         val output = device.executeShellCommand("am start -W -n $fixture/.FixtureActivity --es mode $mode")
         assertFalse("fixture activity failed: $output", output.contains("Error") || output.contains("Exception"))

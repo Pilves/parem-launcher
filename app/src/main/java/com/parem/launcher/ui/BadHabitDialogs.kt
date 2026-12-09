@@ -217,11 +217,6 @@ object BadHabitDialogs {
         return context.appLabelOrNull(packageName) ?: packageName
     }
 
-    /**
-     * The speed bump behind every "are you sure" in Parem: a countdown, then a
-     * dimmed way through, with the calm choice first. A pause, never a block.
-     * [onCancel] runs on "Go back", back and swipe-down.
-     */
     /** Dismiss a launch-owned sheet when the originating screen's scope ends. */
     private fun BottomSheetDialog.dismissWithScope(scope: CoroutineScope) {
         var detached = false
@@ -241,6 +236,11 @@ object BadHabitDialogs {
         })
     }
 
+    /**
+     * The speed bump behind every "are you sure" in Parem: a countdown, then a
+     * dimmed way through, with the calm choice first. A pause, never a block.
+     * [onCancel] runs on "Go back", back and swipe-down.
+     */
     fun showPause(
         context: Context,
         question: String,

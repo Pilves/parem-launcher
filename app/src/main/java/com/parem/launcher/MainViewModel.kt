@@ -8,6 +8,7 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.content.BroadcastReceiver
 import android.content.pm.PackageManager
+import android.graphics.Rect
 import android.net.Uri
 import android.content.pm.LauncherApps
 import android.os.Build
@@ -28,6 +29,8 @@ import com.parem.launcher.data.AppModel
 import com.parem.launcher.data.Constants
 import com.parem.launcher.data.Prefs
 import com.parem.launcher.helper.AppOpenCounter
+import com.parem.launcher.helper.DoubleTapActionManager
+import com.parem.launcher.helper.FolderManager
 import com.parem.launcher.helper.FocusModeManager
 import com.parem.launcher.helper.GestureLetterManager
 import com.parem.launcher.helper.GrayscaleController
@@ -51,7 +54,7 @@ import java.util.concurrent.TimeUnit
 
 
 class MainViewModel(application: Application) : AndroidViewModel(application) {
-    private val appContext by lazy { application.applicationContext }
+    private val appContext = application.applicationContext
     private val prefs = Prefs(appContext)
     private val launcherApps by lazy {
         appContext.getSystemService(Context.LAUNCHER_APPS_SERVICE) as LauncherApps
@@ -118,7 +121,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         super.onCleared()
     }
 
-    fun selectedApp(appModel: AppModel, flag: Int, gestureLetter: Char? = null, sourceBounds: android.graphics.Rect? = null) {
+    fun selectedApp(appModel: AppModel, flag: Int, gestureLetter: Char? = null, sourceBounds: Rect? = null) {
         when (flag) {
             Constants.FLAG_LAUNCH_APP, Constants.FLAG_HIDDEN_APPS -> {
                 // Before the package check: a website's package is the browser the
@@ -128,9 +131,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
                     launchUrl(appModel.url, appModel.appPackage)
                     return
                 }
-                if (com.parem.launcher.helper.LaunchGate.decide(
-                    FocusModeManager.isAppAllowed(appContext, appModel.appPackage), false, false, false,
-                ) == com.parem.launcher.helper.LaunchGate.Decision.BLOCK) {
+                if (!FocusModeManager.isAppAllowed(appContext, appModel.appPackage)) {
                     showFocusBlocked()
                     return
                 }
@@ -143,7 +144,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
 
             in Constants.FLAG_SET_HOME_APP_1..Constants.FLAG_SET_HOME_APP_8 -> {
                 // Replace only after a successful selection; cancellation keeps the folder.
-                com.parem.launcher.helper.FolderManager(getApplication()).removeFolder(flag)
+                FolderManager(getApplication()).removeFolder(flag)
                 prefs.setHomeAppName(flag, appModel.appLabel)
                 prefs.setHomeAppPackage(flag, appModel.appPackage)
                 prefs.setHomeAppUser(flag, appModel.user.toString())
@@ -188,13 +189,13 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
             }
 
             Constants.FLAG_SET_DOUBLE_TAP_APP -> {
-                com.parem.launcher.helper.DoubleTapActionManager.setApp(
+                DoubleTapActionManager.setApp(
                     appContext,
                     appModel.appPackage,
                     appModel.activityClassName ?: "",
                     appModel.user.toString()
                 )
-                com.parem.launcher.helper.DoubleTapActionManager.setAction(appContext, Constants.GestureAction.OPEN_APP)
+                DoubleTapActionManager.setAction(appContext, Constants.GestureAction.OPEN_APP)
             }
 
             Constants.FLAG_SET_GESTURE_LETTER_APP -> {
@@ -260,7 +261,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         }
     }
 
-    private fun launchApp(packageName: String, activityClassName: String?, userHandle: UserHandle, isPrivate: Boolean = false, sourceBounds: android.graphics.Rect? = null) {
+    private fun launchApp(packageName: String, activityClassName: String?, userHandle: UserHandle, isPrivate: Boolean, sourceBounds: Rect?) {
         // Fast path: the activity is known for every home slot and drawer row —
         // launch synchronously instead of paying two dispatcher hops per tap
         if (!activityClassName.isNullOrBlank()) {
@@ -291,7 +292,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
      * Any failure toasts, including SecurityException when Parem stopped being
      * the default home after the drawer listed the shortcut.
      */
-    private fun launchShortcut(appModel: AppModel, shortcutId: String, sourceBounds: android.graphics.Rect?) {
+    private fun launchShortcut(appModel: AppModel, shortcutId: String, sourceBounds: Rect?) {
         try {
             launcherApps.startShortcut(appModel.appPackage, shortcutId, sourceBounds, null, appModel.user)
             if (!appModel.isPrivate) AppOpenCounter.increment(appContext, appModel.appPackage)
@@ -309,7 +310,7 @@ class MainViewModel(application: Application) : AndroidViewModel(application) {
         userHandle: UserHandle,
         packageName: String,
         isPrivate: Boolean,
-        sourceBounds: android.graphics.Rect?,
+        sourceBounds: Rect?,
         reportFailure: Boolean = true
     ): Boolean {
         val started = try {

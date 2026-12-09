@@ -30,6 +30,9 @@ fun BottomSheetDialog.dismissLockSheetOnStop(owner: LifecycleOwner): BottomSheet
     return this
 }
 
+fun Context.withRestrictedNote(body: String): String =
+    ChannelFeatures.restrictedSettingsNote(this)?.let { body + "\n\n" + it } ?: body
+
 /**
  * Play's prominent disclosure for the lock accessibility service. Every route
  * that would open accessibility settings shows this first; accepting is the
@@ -41,9 +44,6 @@ fun BottomSheetDialog.dismissLockSheetOnStop(owner: LifecycleOwner): BottomSheet
  * [onUseAdmin], when given, adds the device-admin fallback; picking it
  * runs neither of the other two.
  */
-fun Context.withRestrictedNote(body: String): String =
-    ChannelFeatures.restrictedSettingsNote(this)?.let { body + "\n\n" + it } ?: body
-
 fun showLockConsent(context: Context, onAccept: () -> Unit, onDecline: () -> Unit, onUseAdmin: (() -> Unit)? = null): BottomSheetDialog {
     var decided = false
     val body = context.withRestrictedNote(context.getString(R.string.lock_consent_body))

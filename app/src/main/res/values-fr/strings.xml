@@ -8,7 +8,6 @@
     <string name="change_default_launcher">Changer le lanceur par défaut</string>
     <string name="privacy">Confidentialité</string>
 
-    <string name="swipe_up_for_apps">1. Balayez vers le haut pour toutes les applications.\n2. Appuyez longuement n\'importe où pour les paramètres.</string>
     <string name="apps_on_home_screen">Applications sur l\'écran d\'accueil</string>
     <string name="daily_wallpaper_update">Nouveau fond d\'écran quotidien</string>
     <string name="left">Gauche</string>

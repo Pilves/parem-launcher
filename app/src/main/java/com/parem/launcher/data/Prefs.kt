@@ -265,11 +265,11 @@ class Prefs(context: Context) {
         get() = prefs.getLong(SCREEN_TIME_LAST_UPDATED, 0L)
         set(value) = prefs.edit { putLong(SCREEN_TIME_LAST_UPDATED, value) }
 
-    // The 4-hour self-recreate was removed; its two pref keys
-    // (KEY_LAUNCHER_RECREATE_TIMESTAMP, PERIODIC_SELF_RECREATE_ENABLED) stay
-    // registered in LONG_PREF_KEYS / exportExcludeKeys so exports from older
-    // versions still import with the right types and existing installs don't
-    // leak the dead keys into new exports.
+    // The 4-hour self-recreate was removed. KEY_LAUNCHER_RECREATE_TIMESTAMP stays
+    // in LONG_PREF_KEYS so exports from older versions still import with the
+    // right type; PERIODIC_SELF_RECREATE_ENABLED stays in exportExcludeKeys so
+    // existing installs don't export it. The timestamp is not excluded, so an
+    // install that still holds it exports it.
 
     var widgetId: Int
         get() = prefs.getInt(WIDGET_ID, -1)
@@ -327,11 +327,8 @@ class Prefs(context: Context) {
     fun getEffectiveSwipeRightAction(): Int =
         if (swipeRightAction == -1) Constants.GestureAction.OPEN_APP else swipeRightAction
 
-    fun getWidgetIdList(): MutableList<Int> {
-        val raw = widgetIds
-        if (raw.isBlank()) return mutableListOf()
-        return raw.split(",").mapNotNull { it.trim().toIntOrNull() }.toMutableList()
-    }
+    fun getWidgetIdList(): MutableList<Int> =
+        widgetIds.split(",").mapNotNull { it.trim().toIntOrNull() }.toMutableList()
 
     fun setWidgetIdList(ids: List<Int>) {
         widgetIds = ids.joinToString(",")
@@ -344,33 +341,15 @@ class Prefs(context: Context) {
             prefs.edit { putString(WIDGET_HEIGHTS, value) }
         }
 
-    fun getWidgetHeight(widgetId: Int): Int {
-        val map = parseWidgetHeights()
-        return map[widgetId] ?: 200 // default 200dp
-    }
+    fun getWidgetHeight(widgetId: Int): Int = parseWidgetHeights()[widgetId] ?: 200 // default 200dp
 
-    fun setWidgetHeight(widgetId: Int, heightDp: Int) {
-        val map = parseWidgetHeights().toMutableMap()
-        map[widgetId] = heightDp
-        storeWidgetHeights(map)
-    }
-
-    /** Drops heights of widgets that no longer exist, including ones removed by older versions. */
-    fun pruneWidgetHeights(keep: Set<Int>) {
-        val map = parseWidgetHeights()
-        val kept = map.filterKeys { it in keep }
-        if (kept.size != map.size) storeWidgetHeights(kept)
-    }
+    fun setWidgetHeight(widgetId: Int, heightDp: Int) = storeWidgetHeights(parseWidgetHeights() + (widgetId to heightDp))
 
     private fun storeWidgetHeights(map: Map<Int, Int>) {
         widgetHeights = map.entries.joinToString(",") { "${it.key}:${it.value}" }
     }
 
-    fun removeWidgetHeight(widgetId: Int) {
-        val map = parseWidgetHeights().toMutableMap()
-        map.remove(widgetId)
-        storeWidgetHeights(map)
-    }
+    fun removeWidgetHeight(widgetId: Int) = storeWidgetHeights(parseWidgetHeights() - widgetId)
 
     private fun parseWidgetHeights(): Map<Int, Int> {
         widgetHeightsCache?.let { return it }
@@ -387,15 +366,11 @@ class Prefs(context: Context) {
             prefs.edit { putString(WIDGET_PROVIDERS, value) }
         }
 
-    fun setWidgetProvider(widgetId: Int, provider: String) {
-        val map = parseWidgetProviders().toMutableMap()
-        map[widgetId] = provider
-        widgetProviders = map.entries.joinToString(",") { "${it.key}:${it.value}" }
-    }
+    fun setWidgetProvider(widgetId: Int, provider: String) = storeWidgetProviders(parseWidgetProviders() + (widgetId to provider))
 
-    fun removeWidgetProvider(widgetId: Int) {
-        val map = parseWidgetProviders().toMutableMap()
-        map.remove(widgetId)
+    fun removeWidgetProvider(widgetId: Int) = storeWidgetProviders(parseWidgetProviders() - widgetId)
+
+    private fun storeWidgetProviders(map: Map<Int, String>) {
         widgetProviders = map.entries.joinToString(",") { "${it.key}:${it.value}" }
     }
 
@@ -410,7 +385,7 @@ class Prefs(context: Context) {
         return parsed
     }
 
-    fun migrateWidgetIfNeeded(appWidgetManager: android.appwidget.AppWidgetManager? = null) =
+    fun migrateWidgetIfNeeded(appWidgetManager: android.appwidget.AppWidgetManager?) =
         migrateWidgetWithProviderLookup { id -> appWidgetManager?.getAppWidgetInfo(id)?.provider?.flattenToString() }
 
     internal fun migrateWidgetWithProviderLookup(provider: (Int) -> String?) {
@@ -492,58 +467,32 @@ class Prefs(context: Context) {
         get() = prefs.getString(CALENDAR_APP_CLASS_NAME, null)
         set(value) = prefs.edit { putString(CALENDAR_APP_CLASS_NAME, value) }
 
-    // Indexed accessors for home app slots (1-8) — same SharedPreferences keys as individual properties
-    private fun nameKeyForSlot(slot: Int) = "APP_NAME_$slot"
-    private fun packageKeyForSlot(slot: Int) = "APP_PACKAGE_$slot"
-    private fun activityKeyForSlot(slot: Int) = "APP_ACTIVITY_CLASS_NAME_$slot"
-    private fun userKeyForSlot(slot: Int) = "APP_USER_$slot"
-    private fun urlKeyForSlot(slot: Int) = "APP_URL_$slot"
-
-    fun getHomeAppName(slot: Int): String {
+    // Home app slots 1-8: keys "APP_<field>_<slot>", e.g. APP_NAME_1
+    private fun slotKey(field: String, slot: Int): String {
         require(slot in 1..8)
-        return prefs.getString(nameKeyForSlot(slot), "") ?: ""
+        return "APP_${field}_$slot"
     }
-    fun setHomeAppName(slot: Int, value: String) {
-        require(slot in 1..8)
-        prefs.edit { putString(nameKeyForSlot(slot), value) }
+    private fun getSlot(field: String, slot: Int): String = prefs.getString(slotKey(field, slot), "") ?: ""
+    private fun setSlot(field: String, slot: Int, value: String?) {
+        val key = slotKey(field, slot)
+        prefs.edit { putString(key, value) }
     }
 
-    fun getHomeAppPackage(slot: Int): String {
-        require(slot in 1..8)
-        return prefs.getString(packageKeyForSlot(slot), "") ?: ""
-    }
-    fun setHomeAppPackage(slot: Int, value: String) {
-        require(slot in 1..8)
-        prefs.edit { putString(packageKeyForSlot(slot), value) }
-    }
+    fun getHomeAppName(slot: Int): String = getSlot("NAME", slot)
+    fun setHomeAppName(slot: Int, value: String) = setSlot("NAME", slot, value)
 
-    fun getHomeAppActivityClassName(slot: Int): String {
-        require(slot in 1..8)
-        return prefs.getString(activityKeyForSlot(slot), "") ?: ""
-    }
-    fun setHomeAppActivityClassName(slot: Int, value: String?) {
-        require(slot in 1..8)
-        prefs.edit { putString(activityKeyForSlot(slot), value) }
-    }
+    fun getHomeAppPackage(slot: Int): String = getSlot("PACKAGE", slot)
+    fun setHomeAppPackage(slot: Int, value: String) = setSlot("PACKAGE", slot, value)
 
-    fun getHomeAppUser(slot: Int): String {
-        require(slot in 1..8)
-        return prefs.getString(userKeyForSlot(slot), "") ?: ""
-    }
-    fun setHomeAppUser(slot: Int, value: String) {
-        require(slot in 1..8)
-        prefs.edit { putString(userKeyForSlot(slot), value) }
-    }
+    fun getHomeAppActivityClassName(slot: Int): String = getSlot("ACTIVITY_CLASS_NAME", slot)
+    fun setHomeAppActivityClassName(slot: Int, value: String?) = setSlot("ACTIVITY_CLASS_NAME", slot, value)
+
+    fun getHomeAppUser(slot: Int): String = getSlot("USER", slot)
+    fun setHomeAppUser(slot: Int, value: String) = setSlot("USER", slot, value)
 
     /** Website shortcut URL for a home slot; "" when the slot holds an app. */
-    fun getHomeAppUrl(slot: Int): String {
-        require(slot in 1..8)
-        return prefs.getString(urlKeyForSlot(slot), "") ?: ""
-    }
-    fun setHomeAppUrl(slot: Int, value: String) {
-        require(slot in 1..8)
-        prefs.edit { putString(urlKeyForSlot(slot), value) }
-    }
+    fun getHomeAppUrl(slot: Int): String = getSlot("URL", slot)
+    fun setHomeAppUrl(slot: Int, value: String) = setSlot("URL", slot, value)
 
     fun getAppRenameLabel(appPackage: String): String = prefs.getString("RENAME_$appPackage", "").toString()
 

@@ -28,7 +28,6 @@
     <string name="change_default_launcher">Zmień domyślny program uruchamiający</string>
     <string name="privacy">Prywatność</string>
 
-    <string name="swipe_up_for_apps">1. Przesuń palcem w górę, aby wyświetlić wszystkie aplikacje\n2. Naciśnij i przytrzymaj dowolne miejsce, aby przejść do ustawień</string>
     <string name="apps_on_home_screen">Aplikacje na ekranie głównym</string>
     <string name="daily_wallpaper_update">Codziennie nowa tapeta</string>
     <string name="left">Lewo</string>

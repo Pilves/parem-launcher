@@ -65,5 +65,9 @@ per package; the rest of each of those fragments is still in
   "Legacy text size device transfer", "Large text small phone capture" and the performance APK pair run by hand only; the first two are in `docs/RELEASE_CHECKLIST.md` for the release candidate.
   Not verified: the removed workflows' checks are gone, not moved: nothing now tests real picker routes at 2x font with a keyboard, and the v6.0.2 export fixture cannot be regenerated without Git history. Administrators can still merge past a red check.
   Easy to get wrong: renaming the `unit` job or the `smoke gate` job without updating the branch protection blocks every pull request.
+- **M7-WP15:** About 500 lines are gone from the app and its tests with no change in behaviour: six reviewers each audited one area and only what they could prove dead or duplicated was cut.
+  Contract: `Prefs` home-slot keys are still `APP_<field>_<slot>` and the widget height and provider strings are written in the same order as before; the instrumented helpers `resumedMain()`, `currentHomeFragment()`, `Prefs.skipFirstRun()`, `assumeEmulator()` and `waitUntil()` live in `TestHome.kt`, and a test whose setup differs from them keeps its own.
+  Removed for good: the unused layout tokens (`home_keyline`, `row_padding_vertical`, `space_*`), four theme attributes nothing read, and the `swipe_up_for_apps` string no screen showed.
+  Not verified: nothing was checked on a physical device; the proof is the unit suite, the pull request's emulator leg and the v5.5.1 upgrade test. The reviewers' larger findings (repeated settings rows and home slots in XML, the `Prefs` property boilerplate, the two swipe listeners) are not done and need a decision each.
 
 <!-- handoff:end -->

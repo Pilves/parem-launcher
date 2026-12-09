@@ -27,7 +27,6 @@
     <string name="on">نعم</string>
     <string name="change_default_launcher">تغيير المشغل الافتراضي</string>
     <string name="privacy">خصوصية</string>
-    <string name="swipe_up_for_apps">1. مرر لأعلى لجميع التطبيقات\n2. اضغط مطوّلًا في أي مكان للإعدادات</string>
     <string name="apps_on_home_screen">التطبيقات على الشاشة الرئيسية</string>
     <string name="daily_wallpaper_update">تحديث الخلفية يوميّا</string>
     <string name="left">يسار</string>

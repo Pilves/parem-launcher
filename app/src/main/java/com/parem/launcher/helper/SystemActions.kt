@@ -46,7 +46,7 @@ fun expandNotificationDrawer(context: Context) {
         val method = statusBarManager.getMethod("expandNotificationsPanel")
         method.invoke(statusBarService)
     } catch (e: Exception) {
-        Log.e("Utils", "Failed to expand notification drawer", e)
+        Log.e("SystemActions", "Failed to expand notification drawer", e)
     }
 }
 
@@ -54,7 +54,7 @@ private fun Context.startOrLog(intent: Intent, what: String) {
     try {
         startActivity(intent)
     } catch (e: Exception) {
-        Log.e("Utils", "Failed to open $what", e)
+        Log.e("SystemActions", "Failed to open $what", e)
     }
 }
 
@@ -101,7 +101,7 @@ fun fireQuickAction(context: Context, action: QuickAction): Boolean {
         context.startActivity(intent)
         true
     } catch (e: Exception) {
-        Log.e("Utils", "No app for quick action", e)
+        Log.e("SystemActions", "No app for quick action", e)
         false
     }
 }
