@@ -133,7 +133,7 @@ object SettingsImport {
             "SWIPE_DOWN_ACTION" -> valid is Int && valid in 1..2
             "SWIPE_LEFT_ACTION", "SWIPE_RIGHT_ACTION" -> valid is Int && valid in -1..9
             "DOUBLE_TAP_ACTION" -> valid is Int && valid in 0..9
-            "FONT_CHOICE" -> valid is Int && valid in 0..4
+            "FONT_CHOICE" -> valid is Int && valid in 0..5
             // Pre-6.0 text scales ranged from 0.6; older exports may contain 2.0.
             "TEXT_SIZE_SCALE" -> valid is Float && valid in 0.6f..2.0f
             "FIRST_OPEN_TIME", "SCREEN_TIME_LAST_UPDATED", "LAUNCHER_RECREATE_TIMESTAMP" -> valid is Long && valid >= 0L

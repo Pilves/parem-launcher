@@ -64,9 +64,11 @@ class SettingsFragment : BaseFragment() {
     private lateinit var importSettingsLauncher: ActivityResultLauncher<Intent>
     private lateinit var requestContactsPermissionLauncher: ActivityResultLauncher<String>
     private lateinit var requestNotificationPermissionLauncher: ActivityResultLauncher<String>
+    private lateinit var fontFileLauncher: ActivityResultLauncher<Array<String>>
     // Cards hold the binding, so they live only as long as the view; results arrive
     // once the fragment is started again, when a new view has new cards
     private var appInfoCard: AppInfoSettingsCard? = null
+    private var appearanceCard: AppearanceSettingsCard? = null
     private var homeScreenCard: HomeScreenSettingsCard? = null
     private var wellbeingCard: WellbeingSettingsCard? = null
 
@@ -92,6 +94,11 @@ class SettingsFragment : BaseFragment() {
         ) { granted ->
             wellbeingCard?.onNotificationPermissionResult(granted)
         }
+        fontFileLauncher = registerForActivityResult(
+            ActivityResultContracts.OpenDocument()
+        ) { uri ->
+            uri?.let { appearanceCard?.installFont(it) }
+        }
     }
 
     override fun onCreateView(inflater: LayoutInflater, container: ViewGroup?, savedInstanceState: Bundle?): View {
@@ -111,7 +118,10 @@ class SettingsFragment : BaseFragment() {
 
         appInfoCard = AppInfoSettingsCard(this, binding, prefs, viewModel, importSettingsLauncher).also { it.bind() }
         homeScreenCard = HomeScreenSettingsCard(this, binding, prefs, viewModel, requestContactsPermissionLauncher).also { it.bind() }
-        AppearanceSettingsCard(this, binding, prefs, viewModel, onWellbeingChanged = ::populateWellbeingSection).bind()
+        appearanceCard = AppearanceSettingsCard(
+            this, binding, prefs, viewModel, onWellbeingChanged = ::populateWellbeingSection,
+            fontFileLauncher = fontFileLauncher,
+        ).also { it.bind() }
         GesturesSettingsCard(this, binding, prefs, viewModel, onWellbeingChanged = ::populateWellbeingSection).bind()
         wellbeingCard = WellbeingSettingsCard(
             this, binding, prefs, viewModel, onWellbeingChanged = ::populateWellbeingSection,
@@ -232,6 +242,7 @@ class SettingsFragment : BaseFragment() {
         defaultHomeRefresh?.cancel()
         defaultHomeRefresh = null
         appInfoCard = null
+        appearanceCard = null
         homeScreenCard = null
         wellbeingCard = null
         _binding = null

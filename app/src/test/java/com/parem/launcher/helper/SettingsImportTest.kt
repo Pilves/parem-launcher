@@ -26,13 +26,13 @@ class SettingsImportTest {
             "APP_LABEL_ALIGNMENT" to 17, "DATE_TIME_VISIBILITY" to 2,
             "APP_THEME" to -1, "SWIPE_DOWN_ACTION" to 1, "SWIPE_LEFT_ACTION" to -1,
             "SWIPE_RIGHT_ACTION" to 9, "DOUBLE_TAP_ACTION" to 9,
-            "THEME_SCHEDULE_MODE" to 2, "FONT_CHOICE" to 4, "TEXT_SIZE_SCALE" to 0.6,
+            "THEME_SCHEDULE_MODE" to 2, "FONT_CHOICE" to 5, "TEXT_SIZE_SCALE" to 0.6,
             "FIRST_OPEN_TIME" to 0, "SCREEN_TIME_LAST_UPDATED" to 0, "LAUNCHER_RECREATE_TIMESTAMP" to 0)
         assertEquals(0.6f, validate(valid)["TEXT_SIZE_SCALE"])
         for ((key, value) in listOf("HOME_APPS_NUM" to -1, "HOME_APPS_NUM" to 9,
             "HOME_ALIGNMENT" to -999, "DATE_TIME_VISIBILITY" to 99, "APP_THEME" to 42,
             "SWIPE_DOWN_ACTION" to 777, "SWIPE_LEFT_ACTION" to -2, "SWIPE_RIGHT_ACTION" to 10,
-            "DOUBLE_TAP_ACTION" to 1234, "THEME_SCHEDULE_MODE" to 3, "FONT_CHOICE" to -1, "FONT_CHOICE" to 5,
+            "DOUBLE_TAP_ACTION" to 1234, "THEME_SCHEDULE_MODE" to 3, "FONT_CHOICE" to -1, "FONT_CHOICE" to 6,
             "TEXT_SIZE_SCALE" to 0.59, "TEXT_SIZE_SCALE" to 2.01, "FIRST_OPEN_TIME" to -1,
             "SCREEN_TIME_LAST_UPDATED" to -1, "LAUNCHER_RECREATE_TIMESTAMP" to -1)) {
             assertThrows("$key=$value", IllegalArgumentException::class.java) { validate(mapOf(key to value)) }

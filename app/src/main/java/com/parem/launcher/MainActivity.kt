@@ -26,6 +26,7 @@ import androidx.lifecycle.lifecycleScope
 import androidx.navigation.NavController
 import androidx.navigation.findNavController
 import com.parem.launcher.helper.CrashReporter
+import com.parem.launcher.helper.CustomFont
 import com.parem.launcher.data.Constants
 import com.parem.launcher.data.Prefs
 import com.parem.launcher.databinding.ActivityMainBinding
@@ -176,6 +177,7 @@ class MainActivity : AppCompatActivity() {
         // Register the result launchers before restored fragments can use them.
         binding = ActivityMainBinding.inflate(layoutInflater)
         setContentView(binding.root)
+        CustomFont.follow(window.decorView)
         CrashReporter.pending(this)?.let { showCrashReport(this, it) }
 
         navController = this.findNavController(R.id.nav_host_fragment)

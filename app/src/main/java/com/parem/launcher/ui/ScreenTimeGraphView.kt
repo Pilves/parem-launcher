@@ -17,6 +17,7 @@ import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.customview.widget.ExploreByTouchHelper
 import kotlin.math.abs
 import com.parem.launcher.R
+import com.parem.launcher.helper.CustomFont
 import com.parem.launcher.helper.ScreenTimeGraphText
 import com.parem.launcher.helper.dpToPx
 import com.parem.launcher.helper.getColorFromAttr
@@ -58,10 +59,11 @@ class ScreenTimeGraphView @JvmOverloads constructor(
     private val secondaryColor = context.getColorFromAttr(R.attr.textSecondaryColor)
     private val outlineColor = context.getColorFromAttr(R.attr.outlineColor)
 
-    // The Font setting's family, which the theme carries; without one this is the system default
-    private val typeface: Typeface = context.obtainStyledAttributes(intArrayOf(android.R.attr.fontFamily)).let { a ->
-        Typeface.create(a.getString(0), Typeface.NORMAL).also { a.recycle() }
-    }
+    // The Font setting's family: the user's own file, else the theme's; without either this is the system default
+    private val typeface: Typeface = CustomFont.active(context)
+        ?: context.obtainStyledAttributes(intArrayOf(android.R.attr.fontFamily)).let { a ->
+            Typeface.create(a.getString(0), Typeface.NORMAL).also { a.recycle() }
+        }
     private val boldTypeface: Typeface = Typeface.create(typeface, Typeface.BOLD)
 
     // Colour and typeface are swapped per bar in onDraw (today vs. past days)

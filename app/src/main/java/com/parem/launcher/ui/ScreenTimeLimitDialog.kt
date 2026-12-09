@@ -120,7 +120,7 @@ class ScreenTimeLimitDialog(
             val limitView = TextView(context).apply {
                 textSize = 14f
                 setTextColor(textColor)
-                setTypeface(null, android.graphics.Typeface.BOLD)
+                setTypeface(typeface, android.graphics.Typeface.BOLD)
                 setPadding(8.dpToPx(), 4.dpToPx(), 8.dpToPx(), 4.dpToPx())
                 gravity = Gravity.CENTER
                 minWidth = 72.dpToPx()

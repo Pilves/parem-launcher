@@ -100,6 +100,9 @@
     <string name="font_condensed">Condensed</string>
     <string name="font_serif">Serif</string>
     <string name="font_monospace">Monospace</string>
+    <string name="font_custom">Custom</string>
+    <string name="font_choose_file">Choose a font file…</string>
+    <string name="font_file_unusable">Parem can\'t use that file. Pick a TTF or OTF font.</string>
     <string name="enabled">Enabled</string>
     <string name="disabled">Disabled</string>
     <string name="please_turn_on_double_tap_to_unlock">Turn on double tap to lock</string>

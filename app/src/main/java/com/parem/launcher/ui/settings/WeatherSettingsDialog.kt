@@ -16,6 +16,7 @@ import androidx.lifecycle.lifecycleScope
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import com.parem.launcher.R
 import com.parem.launcher.helper.CityResult
+import com.parem.launcher.helper.CustomFont
 import com.parem.launcher.helper.WeatherManager
 import com.parem.launcher.helper.dpToPx
 import com.parem.launcher.helper.getColorFromAttr
@@ -138,6 +139,7 @@ class WeatherSettingsDialog(
         }
 
         setContentView(view)
+        window?.let { CustomFont.follow(it.decorView) }
         window?.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE)
     }
 }
