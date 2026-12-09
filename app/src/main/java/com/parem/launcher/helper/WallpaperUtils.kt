@@ -90,70 +90,72 @@ internal fun InputStream.readAtMost(limit: Int): ByteArray? {
     }
 }
 
-/**
- * Sampled down as far as [wallpaperDecodeSampleSize] allows for a [width]x[height] screen.
- * Blocking: setWallpaper calls it on Dispatchers.IO.
- */
-private fun getBitmapFromURL(src: String?, width: Int, height: Int): Bitmap? {
-    var bitmap: Bitmap? = null
-    var connection: HttpURLConnection? = null
-    try {
-        val url = URL(src)
-        connection = url.openConnection() as HttpURLConnection
-        connection.connectTimeout = 10_000
-        connection.readTimeout = 15_000
-        connection.connect()
-        if (connection.responseCode != HttpURLConnection.HTTP_OK) {
-            Log.w("WallpaperUtils", "Wallpaper download returned HTTP ${connection.responseCode}")
-            return null
+/** Sampled down as far as [wallpaperDecodeSampleSize] allows for a [width]x[height] screen. */
+private suspend fun getBitmapFromURL(src: String?, width: Int, height: Int): Bitmap? {
+    return withContext(Dispatchers.IO) {
+        var bitmap: Bitmap? = null
+        var connection: HttpURLConnection? = null
+        try {
+            val url = URL(src)
+            connection = url.openConnection() as HttpURLConnection
+            connection.connectTimeout = 10_000
+            connection.readTimeout = 15_000
+            connection.connect()
+            if (connection.responseCode != HttpURLConnection.HTTP_OK) {
+                Log.w("WallpaperUtils", "Wallpaper download returned HTTP ${connection.responseCode}")
+                return@withContext null
+            }
+            // In memory: the size pass and the decode both read the image from the start
+            val bytes = connection.inputStream.use { it.readAtMost(MAX_WALLPAPER_BYTES) }
+            if (bytes == null) {
+                Log.w("WallpaperUtils", "Wallpaper download is larger than $MAX_WALLPAPER_BYTES bytes")
+                return@withContext null
+            }
+            val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+            options.inSampleSize = wallpaperDecodeSampleSize(options.outWidth, options.outHeight, width, height)
+            options.inJustDecodeBounds = false
+            bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
+        } catch (e: Exception) {
+            Log.e("WallpaperUtils", "Failed to decode bitmap from URL", e)
+        } catch (e: OutOfMemoryError) {
+            // Fails this update, which the worker retries, instead of the whole launcher
+            Log.e("WallpaperUtils", "Out of memory decoding wallpaper", e)
+        } finally {
+            connection?.disconnect()
         }
-        // In memory: the size pass and the decode both read the image from the start
-        val bytes = connection.inputStream.use { it.readAtMost(MAX_WALLPAPER_BYTES) }
-        if (bytes == null) {
-            Log.w("WallpaperUtils", "Wallpaper download is larger than $MAX_WALLPAPER_BYTES bytes")
-            return null
-        }
-        val options = BitmapFactory.Options().apply { inJustDecodeBounds = true }
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-        options.inSampleSize = wallpaperDecodeSampleSize(options.outWidth, options.outHeight, width, height)
-        options.inJustDecodeBounds = false
-        bitmap = BitmapFactory.decodeByteArray(bytes, 0, bytes.size, options)
-    } catch (e: Exception) {
-        Log.e("WallpaperUtils", "Failed to decode bitmap from URL", e)
-    } catch (e: OutOfMemoryError) {
-        // Fails this update, which the worker retries, instead of the whole launcher
-        Log.e("WallpaperUtils", "Out of memory decoding wallpaper", e)
-    } finally {
-        connection?.disconnect()
+        bitmap
     }
-    return bitmap
 }
 
-private fun getWallpaperBitmap(originalImage: Bitmap, width: Int, height: Int): Bitmap {
-    val background = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+private suspend fun getWallpaperBitmap(originalImage: Bitmap, width: Int, height: Int): Bitmap {
+    return withContext(Dispatchers.IO) {
 
-    val originalWidth: Float = originalImage.width.toFloat()
-    val originalHeight: Float = originalImage.height.toFloat()
+        val background = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
 
-    val canvas = Canvas(background)
-    val heightScale: Float = height / originalHeight
-    val widthScale: Float = width / originalWidth
-    val scale = maxOf(heightScale, widthScale)
+        val originalWidth: Float = originalImage.width.toFloat()
+        val originalHeight: Float = originalImage.height.toFloat()
 
-    val (xTranslation, yTranslation) = if (heightScale > widthScale)
-        Pair((width - originalWidth * heightScale) / 2.0f, 0f)
-    else
-        Pair(0f, (height - originalHeight * widthScale) / 2.0f)
+        val canvas = Canvas(background)
+        val heightScale: Float = height / originalHeight
+        val widthScale: Float = width / originalWidth
+        val scale = maxOf(heightScale, widthScale)
 
-    val transformation = Matrix()
-    transformation.postTranslate(xTranslation, yTranslation)
-    transformation.preScale(scale, scale)
+        val (xTranslation, yTranslation) = if (heightScale > widthScale)
+            Pair((width - originalWidth * heightScale) / 2.0f, 0f)
+        else
+            Pair(0f, (height - originalHeight * widthScale) / 2.0f)
 
-    val paint = Paint()
-    paint.isFilterBitmap = true
-    canvas.drawBitmap(originalImage, transformation, paint)
+        val transformation = Matrix()
+        transformation.postTranslate(xTranslation, yTranslation)
+        transformation.preScale(scale, scale)
 
-    return background
+        val paint = Paint()
+        paint.isFilterBitmap = true
+        canvas.drawBitmap(originalImage, transformation, paint)
+
+        background
+    }
 }
 
 suspend fun setWallpaper(appContext: Context, url: String): Boolean {

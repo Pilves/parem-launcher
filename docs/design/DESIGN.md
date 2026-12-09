@@ -21,7 +21,7 @@ The `TextAppearance.Parem.*` styles are in `res/values/styles.xml`. Sizes come f
 
 ## Space and qualifiers
 
-- Spacing, keyline, touch-target, sheet-width and corner tokens are in `res/values/dimens.xml`. Two corner radii exist: `corner_surface` and `corner_control`.
+- Padding, touch-target, sheet-width and corner tokens are in `res/values/dimens.xml`. Two corner radii exist: `corner_surface` and `corner_control`.
 - Home layouts and `BottomSheetMenu` hard-code their dp values. There is no keyline or spacing-scale token: the unused `home_keyline`, `row_padding_vertical` and `space_*` dimens were removed on 2026-12-09, so nothing shifts the Home keyline on a tablet.
 - Android ranks smallest width (`sw`) above available width (`w`). A dimen in both `values-sw600dp/` and `values-w840dp/` would always resolve from `values-sw600dp/` on a tablet, and a large phone in landscape would pick up the `w840dp` value. Landscape-tablet overrides therefore live in `values-sw600dp-w840dp/`, and there is no `values-w840dp/`.
 - `content_side_padding` caps the reading width of settings, the drawer and onboarding. It is set per width in `values-land`, `values-w600dp` and the `values-sw600dp-w*` folders.
