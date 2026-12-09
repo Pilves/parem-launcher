@@ -6,7 +6,6 @@ import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
-import android.os.Build
 import android.os.Handler
 import android.os.PowerManager
 import android.os.Process
@@ -59,7 +58,7 @@ class GrayscaleAppWatchTest {
     }
 
     @Test fun screenOffParksWatchAndWakeResumesUntilStopped() {
-        assumeTrue("disposable emulator only", Build.HARDWARE == "ranchu" || Build.PRODUCT.contains("sdk_gphone"))
+        assumeEmulator()
         val power = context.getSystemService(PowerManager::class.java)
         val prefs = context.paremPrefs()
         assumeTrue("requires a fresh grayscale configuration", !GrayscaleController.hasExistingGrayscaleState(context))

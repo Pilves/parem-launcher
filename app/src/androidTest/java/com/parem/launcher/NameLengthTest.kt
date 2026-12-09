@@ -11,7 +11,6 @@ import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
-import com.parem.launcher.data.Constants
 import com.parem.launcher.data.FolderApp
 import com.parem.launcher.data.FolderGroup
 import com.parem.launcher.data.Prefs
@@ -46,10 +45,7 @@ class NameLengthTest {
     fun folderAndSlotNamesAreBoundedWithoutDiscardingLegacyLabels() {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
-        val prefs = Prefs(context).apply {
-            firstOpen = false
-            onboardingVersionSeen = Constants.ONBOARDING_VERSION
-        }
+        val prefs = Prefs(context).skipFirstRun()
         val oldName = "W".repeat(300)
         val folder = FolderGroup(oldName, listOf(FolderApp("Example", "example.package", userString = "0")))
         FolderManager(context).createFolder(1, oldName, folder.apps)

@@ -51,20 +51,19 @@ object FocusSchedule {
         val sorted = intervals(windows, dayOfWeek).sortedBy { it.first }
         var runStart = Int.MIN_VALUE
         var runEnd = Int.MIN_VALUE // exclusive
-        var found: Int? = null
         for (r in sorted) {
             val end = r.last + 1
             if (r.first <= runEnd) {
                 runEnd = maxOf(runEnd, end)
             } else {
-                if (minuteOfDay in runStart until runEnd) { found = runEnd; break }
+                // The run holding now has ended; break leaves it in runStart/runEnd
+                if (minuteOfDay in runStart until runEnd) break
                 runStart = r.first
                 runEnd = end
             }
         }
-        if (found == null && minuteOfDay in runStart until runEnd) found = runEnd
-        if (found == null) return null
-        return if (found >= minuteOfDay + HORIZON_DAYS * DAY) NO_END else found
+        if (minuteOfDay !in runStart until runEnd) return null
+        return if (runEnd >= minuteOfDay + HORIZON_DAYS * DAY) NO_END else runEnd
     }
 
     /** Latest end among the single windows that contain now, same units as [activeUntil]. */

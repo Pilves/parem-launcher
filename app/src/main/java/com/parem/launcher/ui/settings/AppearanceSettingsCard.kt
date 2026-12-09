@@ -35,10 +35,8 @@ import kotlinx.coroutines.withContext
 import java.util.Locale
 
 /**
- * Card 3 ("Appearance"): theme mode (incl. scheduled/sunrise-sunset), text
+ * The "Appearance" card: theme mode (incl. scheduled/sunrise-sunset), text
  * size, font, daily wallpaper, notification bar, and weather (city picker).
- *
- * Extracted from SettingsFragment; mirrors HomeWidgetController's shape.
  */
 class AppearanceSettingsCard(
     private val fragment: SettingsFragment,
@@ -69,7 +67,7 @@ class AppearanceSettingsCard(
         binding.dailyWallpaperRow.setOnClickListener(this)
         binding.dimWallpaperRow.setOnClickListener(this)
         binding.statusBarRow.setOnClickListener(this)
-        binding.weatherRow?.setOnClickListener(this)
+        binding.weatherRow.setOnClickListener(this)
 
 
         binding.dailyWallpaperRow.setOnLongClickListener(this)

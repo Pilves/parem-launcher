@@ -33,7 +33,6 @@ import com.parem.launcher.helper.isSystemApp
 import com.parem.launcher.helper.openAppInfo
 import com.parem.launcher.helper.showToast
 import com.parem.launcher.helper.uninstallIntent
-import com.parem.launcher.ui.isAlive
 import java.lang.ref.WeakReference
 
 /** Shared app actions; home appends its existing slot-editing routes. */

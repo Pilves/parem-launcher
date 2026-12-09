@@ -243,16 +243,14 @@ class OnboardingFragment : BaseFragment() {
             .show().dismissOnDestroy(viewLifecycleOwner)
     }
 
-    private fun addRow(label: Int, caption: Int?, state: (Context) -> String, onClick: () -> Unit) {
+    private fun addRow(label: Int, caption: Int, state: (Context) -> String, onClick: () -> Unit) {
         val view = layoutInflater.inflate(R.layout.item_onboarding_row, binding.calmRows, false)
         view.findViewById<TextView>(R.id.rowLabel).setText(label)
-        caption?.let {
-            view.findViewById<TextView>(R.id.rowCaption).apply {
-                setText(it)
-                visibility = View.VISIBLE
-            }
+        view.findViewById<TextView>(R.id.rowCaption).apply {
+            setText(caption)
+            visibility = View.VISIBLE
         }
-        view.contentDescription = listOfNotNull(getString(label), caption?.let { getString(it) }).joinToString(". ")
+        view.contentDescription = "${getString(label)}. ${getString(caption)}"
         view.setOnClickListener { onClick() }
         binding.calmRows.addView(view, binding.calmRows.indexOfChild(binding.calmFooter))
         rows += Row(view, view.findViewById(R.id.rowValue), state)

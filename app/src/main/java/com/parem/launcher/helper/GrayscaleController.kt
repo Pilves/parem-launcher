@@ -33,8 +33,8 @@ import kotlin.math.abs
 
 /**
  * System grayscale through the Secure-settings daltonizer. Needs
- * WRITE_SECURE_SETTINGS, which only adb can grant (GrayscaleGrant does it on
- * the phone itself; the WebUSB page and the adb command are the fallbacks).
+ * WRITE_SECURE_SETTINGS, which only adb can grant (GrayscalePairing does it on
+ * the phone itself in full builds; the WebUSB page and the adb command are the fallbacks).
  *
  * [reconcile] is the only writer and is idempotent: it runs at launcher start,
  * on every home resume, after each trigger change and from the focus-end

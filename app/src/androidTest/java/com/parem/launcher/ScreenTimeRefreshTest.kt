@@ -5,7 +5,6 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import com.parem.launcher.data.Constants
 import com.parem.launcher.data.Prefs
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -19,10 +18,7 @@ class ScreenTimeRefreshTest {
     @Test
     fun futurePersistedTimestampRefreshesAndThenThrottles() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val prefs = Prefs(context).apply {
-            firstOpen = false
-            onboardingVersionSeen = Constants.ONBOARDING_VERSION
-        }
+        val prefs = Prefs(context).skipFirstRun()
         val before = System.currentTimeMillis()
         val future = before + 86_400_000L
         prefs.screenTimeLastUpdated = future
@@ -44,10 +40,7 @@ class ScreenTimeRefreshTest {
     @Test
     fun freshPersistedTimestampStillPostsOnceInANewProcess() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        val prefs = Prefs(context).apply {
-            firstOpen = false
-            onboardingVersionSeen = Constants.ONBOARDING_VERSION
-        }
+        val prefs = Prefs(context).skipFirstRun()
         // What a process killed inside the minute leaves behind: throttled, nothing posted
         prefs.screenTimeLastUpdated = System.currentTimeMillis()
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->

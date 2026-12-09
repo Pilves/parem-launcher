@@ -11,8 +11,8 @@ package com.parem.launcher.helper
  */
 object WeatherStaleness {
 
-    const val STALE_THRESHOLD_MS = 3 * 60 * 60 * 1000L
-    const val EXPIRED_THRESHOLD_MS = 24 * 60 * 60 * 1000L
+    private const val STALE_THRESHOLD_MS = 3 * 60 * 60 * 1000L
+    private const val EXPIRED_THRESHOLD_MS = 24 * 60 * 60 * 1000L
 
     enum class Level { FRESH, STALE, EXPIRED }
 

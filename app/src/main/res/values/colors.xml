@@ -31,8 +31,6 @@
     <color name="parem_on_accent_dark">#003C30</color>
     <color name="parem_accent_container_light">#CBEADF</color>
     <color name="parem_accent_container_dark">#1F4F43</color>
-    <color name="parem_on_accent_container_light">#06312A</color>
-    <color name="parem_on_accent_container_dark">#CBEADF</color>
     <color name="parem_destructive_light">#9E2F1F</color>
     <color name="parem_destructive_dark">#FFB09F</color>
     <color name="parem_scrim_light">#E6F7F5F0</color>

@@ -1,6 +1,5 @@
 package com.parem.launcher.helper
 
-import java.io.ByteArrayOutputStream
 import java.io.InputStream
 import java.nio.ByteBuffer
 import java.nio.charset.CodingErrorAction
@@ -54,18 +53,11 @@ object SettingsImport {
     }
 
     fun readBounded(input: InputStream): String {
-        val bytes = ByteArrayOutputStream()
-        val buffer = ByteArray(8192)
-        while (true) {
-            val count = input.read(buffer)
-            if (count < 0) break
-            require(bytes.size() + count <= MAX_IMPORT_BYTES) { "Settings file too large" }
-            bytes.write(buffer, 0, count)
-        }
+        val bytes = input.readAtMost(MAX_IMPORT_BYTES) ?: throw IllegalArgumentException("Settings file too large")
         val text = Charsets.UTF_8.newDecoder()
             .onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT)
-            .decode(ByteBuffer.wrap(bytes.toByteArray())).toString()
+            .decode(ByteBuffer.wrap(bytes)).toString()
         requireSafeJsonDepth(text)
         return text
     }

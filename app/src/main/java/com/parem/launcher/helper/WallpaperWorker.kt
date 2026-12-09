@@ -17,38 +17,23 @@ class WallpaperWorker(appContext: Context, workerParams: WorkerParameters) : Cor
         }
 
         val prefs = Prefs(applicationContext)
-        val success =
-            if (isParemDefault(applicationContext).not())
-                true
-            else if (prefs.dailyWallpaper) {
-                val wallType = checkWallpaperType(prefs)
-                val wallpaperUrl = getTodaysWallpaper(wallType, prefs.firstOpenTime)
-                if (prefs.dailyWallpaperUrl == wallpaperUrl)
-                    true
-                else {
-                    setWallpaper(applicationContext, wallpaperUrl).also { applied ->
-                        if (applied) prefs.dailyWallpaperUrl = wallpaperUrl
-                    }
-                }
-            } else
-                true
-
-        return if (success) {
-            Result.success()
-        } else {
-            Log.w("WallpaperWorker", "Wallpaper update failed, retrying")
-            Result.retry()
+        if (!isParemDefault(applicationContext) || !prefs.dailyWallpaper) return Result.success()
+        val wallpaperUrl = getTodaysWallpaper(checkWallpaperType(prefs), prefs.firstOpenTime)
+        if (prefs.dailyWallpaperUrl == wallpaperUrl) return Result.success()
+        if (setWallpaper(applicationContext, wallpaperUrl)) {
+            prefs.dailyWallpaperUrl = wallpaperUrl
+            return Result.success()
         }
+        Log.w("WallpaperWorker", "Wallpaper update failed, retrying")
+        return Result.retry()
     }
 
     private fun checkWallpaperType(prefs: Prefs): String {
-        return when (prefs.appTheme) {
-            AppCompatDelegate.MODE_NIGHT_YES -> Constants.WALL_TYPE_DARK
-            AppCompatDelegate.MODE_NIGHT_NO -> Constants.WALL_TYPE_LIGHT
-            else -> if (applicationContext.isDarkThemeOn())
-                Constants.WALL_TYPE_DARK
-            else
-                Constants.WALL_TYPE_LIGHT
+        val dark = when (prefs.appTheme) {
+            AppCompatDelegate.MODE_NIGHT_YES -> true
+            AppCompatDelegate.MODE_NIGHT_NO -> false
+            else -> applicationContext.isDarkThemeOn()
         }
+        return if (dark) Constants.WALL_TYPE_DARK else Constants.WALL_TYPE_LIGHT
     }
 }

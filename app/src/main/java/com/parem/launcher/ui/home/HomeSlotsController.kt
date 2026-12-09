@@ -93,7 +93,7 @@ class HomeSlotsController(
      * the landscape layout gives widgets their own column, so they never cost rows.
      */
     val widgetsShareColumn: Boolean
-        get() = activeWidgetScroll()?.parent === binding.homeAppsLayout
+        get() = activeWidgetScroll().parent === binding.homeAppsLayout
 
     private fun activeWidgetScroll() =
         if (prefs.widgetPlacement == Constants.WidgetPlacement.ABOVE) binding.widgetScrollViewAbove
@@ -133,7 +133,6 @@ class HomeSlotsController(
     }
 
     fun populateHomeScreen(appCountUpdated: Boolean) {
-        if (appCountUpdated) hideHomeApps()
         fragment.clockController?.populateDateTime()
 
         fragment.clockController?.populateScreenTime()
@@ -145,7 +144,6 @@ class HomeSlotsController(
         for (i in 0 until homeAppsNum) {
             val slot = i + 1
             val view = homeAppViews[i]
-            view.visibility = View.VISIBLE
 
             if (folderManager.isFolderSlot(slot)) {
                 val folder = folderManager.getFolderGroup(slot)
@@ -200,7 +198,7 @@ class HomeSlotsController(
                 }
 
                 // Landscape widget and app columns may have different window origins.
-                (binding.widgetScrollViewAbove?.parent as? ViewGroup)
+                (binding.widgetScrollViewAbove.parent as? ViewGroup)
                     ?.takeIf { it !== layout }
                     ?.let { column ->
                         val columnPadding = paddingFor(column)
@@ -220,7 +218,7 @@ class HomeSlotsController(
                     // layout puts them in their own column beside the apps, where
                     // their height must not shrink the app rows.
                     val widgetHeight = activeWidgetScroll()
-                        ?.takeIf { it.isVisible && it.parent === layout }
+                        .takeIf { it.isVisible && it.parent === layout }
                         ?.let { scroll ->
                             val margins = scroll.layoutParams as? ViewGroup.MarginLayoutParams
                             scroll.height + (margins?.topMargin ?: 0) + (margins?.bottomMargin ?: 0)
@@ -287,17 +285,13 @@ class HomeSlotsController(
         return false
     }
 
-    private fun hideHomeApps() {
-        homeAppViews.forEach { it.visibility = View.GONE }
-    }
-
-    fun homeAppClicked(location: Int, sourceView: View? = null) {
+    fun homeAppClicked(location: Int, sourceView: View?) {
         if (folderManager.isFolderSlot(location)) {
             toggleFolderExpansion(location)
             return
         }
         if (prefs.getHomeAppName(location).isEmpty()) {
-            if (prefs.homeLayoutLocked) showLockedLayout() else showLongPressToast()
+            if (prefs.homeLayoutLocked) showLockedLayout() else context.showToast(emptySlotHint())
         }
         else launchApp(
             prefs.getHomeAppName(location),
@@ -534,6 +528,4 @@ class HomeSlotsController(
     private fun emptySlotHint(): String = context.getString(
         if (prefs.homeLayoutLocked) R.string.home_layout_locked else R.string.long_press_to_select_app
     )
-
-    private fun showLongPressToast() = context.showToast(emptySlotHint())
 }

@@ -32,7 +32,6 @@ class MotionTest {
                 row.addView(content)
                 Motion.press(row)
                 Motion.stagger(listOf(row))
-                Motion.copied(row)
                 assertNotNull(content.stateListAnimator)
                 row.isPressed = true
                 content.stateListAnimator?.jumpToCurrentState()

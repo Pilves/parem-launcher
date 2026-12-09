@@ -12,12 +12,9 @@ import android.widget.TextView
 import androidx.navigation.fragment.NavHostFragment
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
-import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
-import com.parem.launcher.data.Constants
 import com.parem.launcher.data.Prefs
 import com.parem.launcher.ui.HomeFragment
 import org.junit.Assert.*
@@ -39,8 +36,7 @@ class WidgetProviderFixtureTest {
     private val plain = ComponentName(fixture, "$fixture.PlainWidget")
 
     private fun onHome(block: (MainActivity) -> Unit) = instrumentation.runOnMainSync {
-        val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
-            .filterIsInstance<MainActivity>().single()
+        val activity = resumedMain()
         block(activity)
     }
 
@@ -91,9 +87,7 @@ class WidgetProviderFixtureTest {
         assumeTrue(Build.HARDWARE == "ranchu" || Build.PRODUCT.contains("sdk_gphone"))
         check(device.executeShellCommand("getprop ro.kernel.qemu").trim() == "1")
         check(device.executeShellCommand("pm path $fixture").contains("package:"))
-        val prefs = Prefs(context)
-        prefs.firstOpen = false
-        prefs.onboardingVersionSeen = Constants.ONBOARDING_VERSION
+        val prefs = Prefs(context).skipFirstRun()
         device.executeShellCommand("cmd package set-home-activity ${context.packageName}/${MainActivity::class.java.name}")
         device.executeShellCommand("appwidget grantbind --package ${context.packageName} --user 0")
         var first = -1
@@ -170,9 +164,7 @@ class WidgetProviderFixtureTest {
         assumeTrue(Build.HARDWARE == "ranchu" || Build.PRODUCT.contains("sdk_gphone"))
         check(device.executeShellCommand("getprop ro.kernel.qemu").trim() == "1")
         check(device.executeShellCommand("pm path $fixture").contains("package:"))
-        val prefs = Prefs(context)
-        prefs.firstOpen = false
-        prefs.onboardingVersionSeen = Constants.ONBOARDING_VERSION
+        val prefs = Prefs(context).skipFirstRun()
         device.executeShellCommand("cmd package set-home-activity ${context.packageName}/${MainActivity::class.java.name}")
         device.executeShellCommand("appwidget grantbind --package ${context.packageName} --user 0")
         var first = -1

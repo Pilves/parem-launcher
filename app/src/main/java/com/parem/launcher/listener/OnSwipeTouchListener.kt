@@ -19,13 +19,13 @@ import com.parem.launcher.helper.SwipeDispatch
 
 /*
 Swipe, double tap and long press touch listener for a view
-Source: https://www.tutorialspoint.com/how-to-handle-swipe-gestures-in-kotlin
 */
 
-internal open class OnSwipeTouchListener(c: Context?, private val target: View? = null) : OnTouchListener {
-    private var gestureDetector: GestureDetector?
-    private val config = SwipeConfig.from(c)
-    private val swipe = SwipeDispatch(config.touchSlop, config.minFlingVelocity, config.density)
+internal open class OnSwipeTouchListener(c: Context, private val target: View? = null) : OnTouchListener {
+    private var gestureDetector: GestureDetector? = GestureDetector(c, GestureListener())
+    private val swipe = ViewConfiguration.get(c).let {
+        SwipeDispatch(it.scaledTouchSlop.toFloat(), it.scaledMinimumFlingVelocity.toFloat(), c.resources.displayMetrics.density)
+    }
     private val handler by lazy { Handler(Looper.getMainLooper()) }
     private var touchSeenAt = 0L
     private var longPressPending = false
@@ -158,24 +158,4 @@ internal open class OnSwipeTouchListener(c: Context?, private val target: View? 
     open fun onLongClick() {}
     open fun onDoubleClick() {}
     open fun onClick() {}
-
-    init {
-        gestureDetector = GestureDetector(c, GestureListener())
-    }
-}
-
-/** The device's ViewConfiguration numbers the swipe listener feeds to [SwipeThresholds]. */
-internal class SwipeConfig(val touchSlop: Float, val minFlingVelocity: Float, val density: Float) {
-
-    companion object {
-        fun from(context: Context?): SwipeConfig {
-            // No context only happens in tests; fall back to Android's stock dp values at 1x
-            val vc = context?.let { ViewConfiguration.get(it) }
-            return SwipeConfig(
-                touchSlop = vc?.scaledTouchSlop?.toFloat() ?: 8f,
-                minFlingVelocity = vc?.scaledMinimumFlingVelocity?.toFloat() ?: 50f,
-                density = context?.resources?.displayMetrics?.density ?: 1f,
-            )
-        }
-    }
 }

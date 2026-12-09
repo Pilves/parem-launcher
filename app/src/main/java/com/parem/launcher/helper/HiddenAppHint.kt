@@ -6,31 +6,23 @@ package com.parem.launcher.helper
  */
 object HiddenAppHint {
 
-    enum class EmptyTip { HIDDEN_APPS, SEARCH, NO_APPS }
-
     /** A hidden app's label, keyed once per load instead of on every keystroke. */
     class Label(val text: String) {
         internal val key: SearchMatcher.LabelKey = SearchMatcher.key(text)
     }
 
-    fun emptyTip(query: String, privateSpaceLocked: Boolean, hiddenLabels: List<Label>?): EmptyTip = when {
-        show(query, 0, privateSpaceLocked, hiddenLabels.orEmpty()) -> EmptyTip.HIDDEN_APPS
-        canSearchWeb(query, hiddenLabels) -> EmptyTip.SEARCH
-        else -> EmptyTip.NO_APPS
-    }
-
     /** Fail closed until hidden labels are loaded; never rely on an asynchronous tip for privacy. */
     fun canSearchWeb(query: String, hiddenLabels: List<Label>?): Boolean =
-        hiddenLabels != null && !show(query, 0, privateSpaceLocked = false, hiddenLabels = hiddenLabels)
+        hiddenLabels != null && !show(query, privateSpaceLocked = false, hiddenLabels = hiddenLabels)
 
     /**
-     * True when [query] found no visible row but would match a hidden app's
-     * label. The hint never says which app, and while Private Space is locked
+     * For a [query] that found no visible row: true when it would match a
+     * hidden app's label. The hint never says which app, and while Private Space is locked
      * it is skipped entirely so an empty result stays indistinguishable from a
      * locked one.
      */
-    fun show(query: String, visibleRows: Int, privateSpaceLocked: Boolean, hiddenLabels: List<Label>): Boolean {
-        if (query.isBlank() || visibleRows > 0 || privateSpaceLocked) return false
+    fun show(query: String, privateSpaceLocked: Boolean, hiddenLabels: List<Label>): Boolean {
+        if (query.isBlank() || privateSpaceLocked) return false
         val prepared = SearchMatcher.Query(query)
         return hiddenLabels.any { SearchMatcher.matches(it.text, it.key, prepared) }
     }

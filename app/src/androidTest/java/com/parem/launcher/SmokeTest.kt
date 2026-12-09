@@ -22,8 +22,6 @@ import androidx.lifecycle.ViewModelProvider
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
-import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
-import androidx.test.runner.lifecycle.Stage
 import androidx.recyclerview.widget.RecyclerView
 import com.parem.launcher.ui.AppDrawerAdapter
 import com.parem.launcher.ui.BottomSheetMenu
@@ -85,10 +83,7 @@ class SmokeTest {
     @Before
     fun setUp() {
         // clearPackageData wiped prefs: skip the role chooser and onboarding
-        Prefs(context).apply {
-            firstOpen = false
-            onboardingVersionSeen = Constants.ONBOARDING_VERSION
-        }
+        Prefs(context).skipFirstRun()
         val out = device.executeShellCommand(
             "cmd package set-home-activity $pkg/${MainActivity::class.java.name}"
         )
@@ -106,8 +101,7 @@ class SmokeTest {
         val prefs = Prefs(context)
         val originalSwipe = prefs.homeGuidanceSwipe
         val originalLongPress = prefs.homeGuidanceLongPress
-        fun activity() = ActivityLifecycleMonitorRegistry.getInstance()
-            .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+        fun activity() = resumedMain()
         fun setRole(value: Boolean) {
             ViewModelProvider(activity())[MainViewModel::class.java].isParemDefault.value = value
         }
@@ -193,8 +187,7 @@ class SmokeTest {
         assertTrue("fifth-open tip missing", device.wait(Until.hasObject(tip()), TIMEOUT))
         assertEquals(5, prefs.searchHintOpens)
         instrumentation.runOnMainSync {
-            ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
-                .filterIsInstance<MainActivity>().single().recreate()
+            resumedMain().recreate()
         }
         assertTrue("drawer missing after recreation", device.wait(Until.hasObject(By.res(searchId)), TIMEOUT))
         assertEquals("recreation counted as another open", 5, prefs.searchHintOpens)
@@ -212,10 +205,8 @@ class SmokeTest {
         prefs.autoShowKeyboard = false
         prefs.homeGuidanceSwipe = true
         instrumentation.runOnMainSync {
-            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
-                .filterIsInstance<MainActivity>().single()
-            val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment)!!
-            val fragment = host.childFragmentManager.primaryNavigationFragment as com.parem.launcher.ui.HomeFragment
+            val activity = resumedMain()
+            val fragment = activity.currentHomeFragment()
             fragment.showAppList(Constants.FLAG_LAUNCH_APP)
         }
         assertTrue(device.wait(Until.hasObject(By.res(searchId)), TIMEOUT))
@@ -233,10 +224,8 @@ class SmokeTest {
         prefs.autoShowKeyboard = false
         prefs.homeGuidanceSwipe = true
         instrumentation.runOnMainSync {
-            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
-                .filterIsInstance<MainActivity>().single()
-            val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment)!!
-            val fragment = host.childFragmentManager.primaryNavigationFragment as com.parem.launcher.ui.HomeFragment
+            val activity = resumedMain()
+            val fragment = activity.currentHomeFragment()
             fragment.showAppList(Constants.FLAG_SET_CLOCK_APP)
         }
         assertTrue(device.wait(Until.hasObject(By.res(searchId)), TIMEOUT))
@@ -249,8 +238,7 @@ class SmokeTest {
         prefs.autoShowKeyboard = false
         val settings = By.res(context.resources.getResourceName(R.id.scrollView))
         fun navigate(action: Int) = instrumentation.runOnMainSync {
-            val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
-                .filterIsInstance<MainActivity>().single()
+            val activity = resumedMain()
             activity.findNavController(R.id.nav_host_fragment).navigate(action)
         }
         prefs.homeGuidanceLongPress = true
@@ -272,10 +260,8 @@ class SmokeTest {
         device.executeShellCommand("mkdir -p $DIAG_DIR")
         fun home(block: (MainActivity, com.parem.launcher.ui.home.HomeSlotsController) -> Unit) {
             instrumentation.runOnMainSync {
-                val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
-                val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment)!!
-                val fragment = host.childFragmentManager.primaryNavigationFragment as com.parem.launcher.ui.HomeFragment
+                val activity = resumedMain()
+                val fragment = activity.currentHomeFragment()
                 block(activity, fragment.slotsController!!)
             }
         }
@@ -327,10 +313,8 @@ class SmokeTest {
         prefs.setHomeAppPackage(1, "com.android.settings")
         prefs.setHomeAppUser(1, android.os.Process.myUserHandle().toString())
         instrumentation.runOnMainSync {
-            val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
-            val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment)!!
-            val fragment = host.childFragmentManager.primaryNavigationFragment as com.parem.launcher.ui.HomeFragment
+            val activity = resumedMain()
+            val fragment = activity.currentHomeFragment()
             fragment.slotsController!!.apply { populateHomeScreen(false); showHomeSlotMenu(1) }
         }
         val remove = device.wait(Until.findObject(By.text(context.getString(R.string.app_menu_remove_home))), TIMEOUT)
@@ -354,8 +338,7 @@ class SmokeTest {
         device.executeShellCommand("screencap -p $DIAG_DIR/drawer-search.png")
         assertTrue(device.executeShellCommand("ls $DIAG_DIR/drawer-search.png").contains("drawer-search.png"))
         instrumentation.runOnMainSync {
-            val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+            val activity = resumedMain()
             val search = activity.findViewById<SearchView>(R.id.search)
             val params = search.layoutParams as android.view.ViewGroup.MarginLayoutParams
             if (context.resources.configuration.orientation == Configuration.ORIENTATION_PORTRAIT) {
@@ -370,8 +353,7 @@ class SmokeTest {
         }
         assertTrue("home did not return", device.wait(Until.hasObject(By.res(homeId)), TIMEOUT))
         instrumentation.runOnMainSync {
-            val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+            val activity = resumedMain()
             activity.findNavController(R.id.nav_host_fragment).navigate(R.id.appListFragment,
                 bundleOf(Constants.Key.FLAG to Constants.FLAG_SET_HOME_APP_1,
                     Constants.Key.RENAME to true, Constants.Key.QUERY to "New name"))
@@ -382,8 +364,7 @@ class SmokeTest {
         var separated = false
         while (!separated && SystemClock.elapsedRealtime() < deadline) {
             instrumentation.runOnMainSync {
-                val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+                val activity = resumedMain()
                 val search = activity.findViewById<View>(R.id.search)
                 val rename = activity.findViewById<View>(R.id.appRename)
                 separated = search.width > 0 && rename.width > 0 &&
@@ -412,8 +393,7 @@ class SmokeTest {
             assertEquals("WallpaperWorker did not complete", WorkInfo.State.SUCCEEDED, state)
 
             instrumentation.runOnMainSync {
-                val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+                val activity = resumedMain()
                 ViewModelProvider(activity)[MainViewModel::class.java].setWallpaperWorker()
             }
             val scheduleDeadline = SystemClock.elapsedRealtime() + 10_000
@@ -436,8 +416,7 @@ class SmokeTest {
         val beta = AppModel("Beta Fixture", null, "fixture.beta", null, false, android.os.Process.myUserHandle())
         lateinit var model: MainViewModel
         instrumentation.runOnMainSync {
-            val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+            val activity = resumedMain()
             model = ViewModelProvider(activity)[MainViewModel::class.java]
             model.hiddenApps.value = listOf(alpha, beta)
             activity.findNavController(R.id.nav_host_fragment).navigate(
@@ -459,8 +438,7 @@ class SmokeTest {
         val fixture = AppModel("Alpha Fixture", null, "com.android.settings", null, false, android.os.Process.myUserHandle())
         lateinit var model: MainViewModel
         instrumentation.runOnMainSync {
-            val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+            val activity = resumedMain()
             model = ViewModelProvider(activity)[MainViewModel::class.java]
             activity.findNavController(R.id.nav_host_fragment).navigate(
                 R.id.appListFragment, bundleOf(Constants.Key.FLAG to Constants.FLAG_SET_HOME_APP_1))
@@ -468,8 +446,7 @@ class SmokeTest {
         }
         assertTrue("picker fixture missing", device.wait(Until.hasObject(By.text("Alpha Fixture")), TIMEOUT))
         instrumentation.runOnMainSync {
-            val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+            val activity = resumedMain()
             activity.findViewById<SearchView>(R.id.search).setQuery("Alpha Fixture", true)
         }
         val deadline = SystemClock.elapsedRealtime() + TIMEOUT
@@ -514,8 +491,7 @@ class SmokeTest {
         openDrawer()
         fun showFixture(label: String) {
             instrumentation.runOnMainSync {
-                val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+                val activity = resumedMain()
                 ViewModelProvider(activity)[MainViewModel::class.java].appList.value = listOf(
                     AppModel(label, null, "com.android.settings", null, false, handle))
             }
@@ -545,8 +521,7 @@ class SmokeTest {
             assertTrue(device.wait(Until.hasObject(By.res(homeId)), TIMEOUT))
             openDrawer()
             instrumentation.runOnMainSync {
-                val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+                val activity = resumedMain()
                 ViewModelProvider(activity)[MainViewModel::class.java].appList.value = listOf(
                     AppModel(label, null, "com.android.settings", null, false, handle))
             }
@@ -594,8 +569,7 @@ class SmokeTest {
         val loadDeadline = SystemClock.elapsedRealtime() + TIMEOUT
         while (!settingsLoaded && SystemClock.elapsedRealtime() < loadDeadline) {
             instrumentation.runOnMainSync {
-                val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+                val activity = resumedMain()
                 settingsLoaded = ViewModelProvider(activity)[MainViewModel::class.java].appList.value
                     ?.any { it.appPackage == "com.android.settings" && it.appLabel == "Settings" } == true
             }
@@ -603,8 +577,7 @@ class SmokeTest {
         }
         if (!settingsLoaded) fail("Settings missing from loaded app list\n${screenDiagnostics()}")
         instrumentation.runOnMainSync {
-            val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+            val activity = resumedMain()
             activity.findViewById<SearchView>(R.id.search).setQuery("Settings", true)
         }
         val deadline = SystemClock.elapsedRealtime() + TIMEOUT
@@ -631,8 +604,7 @@ class SmokeTest {
     @Test
     fun recentAppTapPassesItsLabelAsLaunchSource() {
         instrumentation.runOnMainSync {
-            val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+            val activity = resumedMain()
             val app = AppModel("Recent Fixture", null, "fixture.recent", null, false, android.os.Process.myUserHandle())
             var clickedApp: AppModel? = null
             var clickedView: View? = null
@@ -653,8 +625,7 @@ class SmokeTest {
         val done = CountDownLatch(1)
         var bounds: Rect? = null
         instrumentation.runOnMainSync {
-            val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+            val activity = resumedMain()
             BottomSheetMenu(activity).optionWithSource("Fixture source") {
                 bounds = it
                 done.countDown()
@@ -673,8 +644,7 @@ class SmokeTest {
         openDrawer()
         val bounds = Rect()
         instrumentation.runOnMainSync {
-            val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+            val activity = resumedMain()
             val list = activity.findViewById<RecyclerView>(R.id.recyclerView)
             list.scrollToPosition(0)
             assertTrue("drawer list has no visible bounds", list.getGlobalVisibleRect(bounds))
@@ -750,8 +720,7 @@ class SmokeTest {
         try {
             device.waitForIdle(TIMEOUT)
             instrumentation.runOnMainSync {
-                val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+                val activity = resumedMain()
                 sheet = FocusModeDialog(activity, (1..12).map {
                     "example.$it" to "Example $it"
                 }).show().dismissOnDestroy(activity)
@@ -809,8 +778,7 @@ class SmokeTest {
         fun count(n: Int) = context.getString(R.string.picker_selected_count, context.getString(R.string.select_apps), n)
         try {
             instrumentation.runOnMainSync {
-                val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+                val activity = resumedMain()
                 sheet = CreateFolderDialog(activity, listOf(visible), initial) { _, _ -> }.show().dismissOnDestroy(activity)
             }
             assertTrue("initial count must include retained hidden app", device.wait(Until.hasObject(By.text(count(2))), TIMEOUT))
@@ -838,8 +806,7 @@ class SmokeTest {
         try {
             FocusModeManager.setWhitelist(context, setOf("example.visible", "example.hidden"))
             instrumentation.runOnMainSync {
-                val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+                val activity = resumedMain()
                 sheet = FocusModeDialog(activity, listOf("example.visible" to "Visible app")).show().dismissOnDestroy(activity)
             }
             assertTrue("initial count must include unavailable app", device.wait(Until.hasObject(By.text(count(2))), TIMEOUT))
@@ -880,8 +847,7 @@ class SmokeTest {
             // the keyboard mid-test, resizing the list under the swipes
             instrumentation.setInTouchMode(true)
             instrumentation.runOnMainSync {
-                val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+                val activity = resumedMain()
                 val apps = (1..40).map {
                     AppModel("Example $it", null, "example.$it", "Main", user = android.os.Process.myUserHandle())
                 }
@@ -947,8 +913,7 @@ class SmokeTest {
         fun assertClearance() {
             device.waitForIdle()
             instrumentation.runOnMainSync {
-                val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+                val activity = resumedMain()
                 val clock = activity.findViewById<View>(R.id.dateTimeLayout)
                 val apps = activity.findViewById<View>(R.id.homeAppsLayout)
                 val widgetColumn = activity.findViewById<View>(R.id.widgetScrollViewAbove).parent as View
@@ -983,15 +948,13 @@ class SmokeTest {
             device.waitForIdle()
             device.executeShellCommand("appops set $pkg GET_USAGE_STATS allow")
             instrumentation.runOnMainSync {
-                val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+                val activity = resumedMain()
                 activity.recreate()
             }
             assertTrue("home missing", device.wait(Until.hasObject(By.res(homeId)), TIMEOUT))
             device.waitForIdle()
             instrumentation.runOnMainSync {
-                val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+                val activity = resumedMain()
                 Prefs(context).apply { homeGuidanceSwipe = true; homeGuidanceLongPress = true }
                 ViewModelProvider(activity)[MainViewModel::class.java].isParemDefault.value = false
             }
@@ -1002,8 +965,7 @@ class SmokeTest {
             device.executeShellCommand("mkdir -p $DIAG_DIR")
             device.executeShellCommand("screencap -p $DIAG_DIR/${BuildConfig.FLAVOR}-landscape-banner.png")
             instrumentation.runOnMainSync {
-                val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+                val activity = resumedMain()
                 ViewModelProvider(activity)[MainViewModel::class.java].isParemDefault.value = true
             }
             assertTrue("first-run tips missing after default selection", device.wait(Until.hasObject(tips), TIMEOUT))
@@ -1025,8 +987,7 @@ class SmokeTest {
             device.waitForIdle()
             device.executeShellCommand("appwidget grantbind --package $pkg --user 0")
             instrumentation.runOnMainSync {
-                val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+                val activity = resumedMain()
                 val provider = ComponentName(instrumentation.context.packageName, LandscapeFixtureWidget::class.java.name)
                 val id = activity.appWidgetHost.allocateAppWidgetId()
                 assertTrue("fixture widget bind refused", activity.appWidgetManager.bindAppWidgetIdIfAllowed(id, provider))
@@ -1044,8 +1005,7 @@ class SmokeTest {
             assertTrue("fixture widget missing", device.wait(Until.hasObject(By.text("WP28 fixture widget")), TIMEOUT))
             device.waitForIdle()
             instrumentation.runOnMainSync {
-                val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+                val activity = resumedMain()
                 val scroll = listOfNotNull(
                     activity.findViewById<ScrollView>(R.id.widgetScrollViewAbove),
                     activity.findViewById<ScrollView>(R.id.widgetScrollViewBelow),
@@ -1078,8 +1038,7 @@ class SmokeTest {
             device.waitForIdle()
             device.executeShellCommand("screencap -p $DIAG_DIR/${BuildConfig.FLAVOR}-widget-landscape-after.png")
             instrumentation.runOnMainSync {
-                val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+                val activity = resumedMain()
                 Prefs(context).apply { homeGuidanceSwipe = true; homeGuidanceLongPress = true }
                 ViewModelProvider(activity)[MainViewModel::class.java].isParemDefault.value = true
             }
@@ -1092,8 +1051,7 @@ class SmokeTest {
             assertFalse("first-run tips overlap the widget: tips=${tips.visibleBounds}, widget=${widget.visibleBounds}",
                 Rect.intersects(tips.visibleBounds, widget.visibleBounds))
             instrumentation.runOnMainSync {
-                val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+                val activity = resumedMain()
                 val scroll = listOfNotNull(
                     activity.findViewById<ScrollView>(R.id.widgetScrollViewAbove),
                     activity.findViewById<ScrollView>(R.id.widgetScrollViewBelow),
@@ -1102,8 +1060,7 @@ class SmokeTest {
                 assertTrue("tall widget cannot scroll within its reserved viewport", scroll.scrollY > 0)
             }
             instrumentation.runOnMainSync {
-                val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+                val activity = resumedMain()
                 ViewModelProvider(activity)[MainViewModel::class.java].isParemDefault.value = false
             }
             val banner = device.wait(Until.findObject(By.res(context.resources.getResourceName(R.id.setDefaultLauncher))), TIMEOUT)
@@ -1204,8 +1161,7 @@ class SmokeTest {
     @Test
     fun defaultHomeSearchResolvesFreshRoleBeforeScrolling() {
         instrumentation.runOnMainSync {
-            val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+            val activity = resumedMain()
             // setUp made Parem the default; simulate a stale observation from before that change.
             ViewModelProvider(activity)[MainViewModel::class.java].isParemDefault.value = false
             activity.findNavController(R.id.nav_host_fragment).navigate(
@@ -1219,8 +1175,7 @@ class SmokeTest {
         assertTrue("non-default prompt remained visible", device.wait(Until.gone(prompt), TIMEOUT))
         assertTrue("default-home target disappeared", device.hasObject(target))
         instrumentation.runOnMainSync {
-            val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+            val activity = resumedMain()
             ViewModelProvider(activity)[MainViewModel::class.java].isParemDefault.value = false
         }
         device.waitForIdle(TIMEOUT)
@@ -1233,8 +1188,7 @@ class SmokeTest {
         val prefs = Prefs(context)
         prefs.swipeDownAction = Constants.SwipeDownAction.SEARCH
         instrumentation.runOnMainSync {
-            val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+            val activity = resumedMain()
             activity.findNavController(R.id.nav_host_fragment).navigate(
                 R.id.action_mainFragment_to_settingsFragment,
                 bundleOf(Constants.Key.SETTING to R.id.swipeDownAction)
@@ -1249,8 +1203,7 @@ class SmokeTest {
         assertTrue("swipe-down row vanished after picking", device.wait(Until.hasObject(row), TIMEOUT))
         assertEquals(Constants.SwipeDownAction.NOTIFICATIONS, prefs.swipeDownAction)
         instrumentation.runOnMainSync {
-            val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+            val activity = resumedMain()
             val value = ViewCompat.getStateDescription(activity.findViewById(R.id.flSwipeDown))
             assertEquals(context.getString(R.string.notifications), value?.toString())
         }
@@ -1268,14 +1221,12 @@ class SmokeTest {
         prefs.swipeLeftAction = Constants.GestureAction.LOCK_SCREEN
         prefs.swipeRightAction = Constants.GestureAction.LOCK_SCREEN
         instrumentation.runOnMainSync {
-            val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+            val activity = resumedMain()
             activity.findNavController(R.id.nav_host_fragment).navigate(R.id.action_mainFragment_to_settingsFragment)
         }
         device.waitForIdle(TIMEOUT)
         instrumentation.runOnMainSync {
-            val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+            val activity = resumedMain()
             val expected = context.getString(R.string.lock_needs_access)
             assertEquals(expected, activity.findViewById<android.widget.TextView>(R.id.swipeLeftApp).text.toString())
             assertEquals(expected, activity.findViewById<android.widget.TextView>(R.id.swipeRightApp).text.toString())
@@ -1288,20 +1239,17 @@ class SmokeTest {
         val prefs = Prefs(context)
         prefs.autoShowKeyboard = true
         instrumentation.runOnMainSync {
-            val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+            val activity = resumedMain()
             activity.findNavController(R.id.nav_host_fragment).navigate(R.id.action_mainFragment_to_settingsFragment)
         }
         device.waitForIdle(TIMEOUT)
         instrumentation.runOnMainSync {
-            val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+            val activity = resumedMain()
             activity.findViewById<View>(R.id.autoShowKeyboardRow).performClick()
         }
         assertFalse("one tap should turn keyboard off", prefs.autoShowKeyboard)
         instrumentation.runOnMainSync {
-            val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+            val activity = resumedMain()
             activity.findViewById<View>(R.id.dateTimeRow).performClick()
         }
         val current = when (prefs.dateTimeVisibility) {

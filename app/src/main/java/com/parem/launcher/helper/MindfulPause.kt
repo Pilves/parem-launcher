@@ -9,19 +9,6 @@ object MindfulPause {
 
     const val DEFAULT_DELAY_SECONDS = 5
 
-    /** What a gated launch shows before the app opens. */
-    enum class Gate { LAUNCH, LIMIT_WARNING, PAUSE }
-
-    /**
-     * The pause replaces the limit warning rather than stacking a second sheet
-     * on it; the over-limit line moves into the pause sheet instead.
-     */
-    fun decide(pauseEnabled: Boolean, overLimit: Boolean): Gate = when {
-        pauseEnabled -> Gate.PAUSE
-        overLimit -> Gate.LIMIT_WARNING
-        else -> Gate.LAUNCH
-    }
-
     /** The over-limit test, and the reason a pause-only app has no limit to compare against. */
     fun isOverLimit(limitMinutes: Int?, usageMinutes: Long): Boolean =
         limitMinutes != null && usageMinutes >= limitMinutes

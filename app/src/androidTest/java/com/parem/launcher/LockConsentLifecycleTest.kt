@@ -2,7 +2,6 @@ package com.parem.launcher
 
 import android.Manifest
 import android.content.pm.PackageManager
-import android.os.Build
 import android.view.View
 import android.view.ViewGroup
 import androidx.fragment.app.Fragment
@@ -14,13 +13,10 @@ import androidx.lifecycle.LifecycleRegistry
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
-import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.Direction
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
-import com.parem.launcher.data.Constants
 import com.parem.launcher.data.Prefs
 import com.parem.launcher.ui.dismissLockSheetOnStop
 import com.parem.launcher.ui.GrayscaleSheet
@@ -28,7 +24,6 @@ import com.parem.launcher.ui.QuietListSheet
 import com.parem.launcher.ui.showLockConsent
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.CountDownLatch
@@ -40,15 +35,12 @@ class LockConsentLifecycleTest {
     @Test
     fun grayscaleAndQuietSheetsCloseWhenHomeDestroysSettingsView() {
         // This test temporarily grants secure-settings access and changes the HOME role.
-        assumeTrue("disposable emulator only", Build.HARDWARE == "ranchu" || Build.PRODUCT.contains("sdk_gphone"))
+        assumeEmulator()
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val device = UiDevice.getInstance(instrumentation)
         val grantedBefore = context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED
-        Prefs(context).apply {
-            firstOpen = false
-            onboardingVersionSeen = Constants.ONBOARDING_VERSION
-        }
+        Prefs(context).skipFirstRun()
         if (!grantedBefore) device.executeShellCommand("pm grant ${context.packageName} android.permission.WRITE_SECURE_SETTINGS")
         check(context.checkSelfPermission(Manifest.permission.WRITE_SECURE_SETTINGS) == PackageManager.PERMISSION_GRANTED)
         device.executeShellCommand("cmd package set-home-activity ${context.packageName}/${MainActivity::class.java.name}")
@@ -63,8 +55,7 @@ class LockConsentLifecycleTest {
             lateinit var settingsFragment: Fragment
             fun openSettingsThen(open: (Fragment) -> Unit) {
                 instrumentation.runOnMainSync {
-                    val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                        .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+                    val activity = resumedMain()
                     val nav = activity.findNavController(R.id.nav_host_fragment)
                     nav.navigate(R.id.action_mainFragment_to_settingsFragment)
                     val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
@@ -113,10 +104,7 @@ class LockConsentLifecycleTest {
     @Test
     fun stoppingOwnerDismissesConsentAndDeclinesOnce() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        Prefs(context).apply {
-            firstOpen = false
-            onboardingVersionSeen = Constants.ONBOARDING_VERSION
-        }
+        Prefs(context).skipFirstRun()
         val declines = AtomicInteger()
         val dismissed = CountDownLatch(1)
         ActivityScenario.launch(MainActivity::class.java).use { scenario ->
@@ -144,10 +132,7 @@ class LockConsentLifecycleTest {
     @Test
     fun acceptingOrChoosingAdminBeforeStopDoesNotDecline() {
         val context = InstrumentationRegistry.getInstrumentation().targetContext
-        Prefs(context).apply {
-            firstOpen = false
-            onboardingVersionSeen = Constants.ONBOARDING_VERSION
-        }
+        Prefs(context).skipFirstRun()
         val accepts = AtomicInteger()
         val admins = AtomicInteger()
         val declines = AtomicInteger()

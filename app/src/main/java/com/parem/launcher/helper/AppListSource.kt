@@ -205,10 +205,10 @@ private fun queryShortcutRaws(context: Context, launcherApps: LauncherApps): Pai
                 complete = false
             }
         }
-        Log.d("Utils", "Queried ${raws.size} app shortcuts (complete=$complete)")
+        Log.d("AppListSource", "Queried ${raws.size} app shortcuts (complete=$complete)")
         Pair(raws, complete)
     } catch (e: Exception) {
-        Log.e("Utils", "Failed to query app shortcuts", e)
+        Log.e("AppListSource", "Failed to query app shortcuts", e)
         Pair(raws, false)
     }
 }
@@ -274,7 +274,7 @@ fun findPrivateProfile(context: Context): PrivateProfileLookup {
         }
         PrivateProfileLookup(profile, complete)
     } catch (e: Exception) {
-        Log.e("Utils", "Failed to look up the private profile", e)
+        Log.e("AppListSource", "Failed to look up the private profile", e)
         PrivateProfileLookup(null, false)
     }
 }
@@ -296,7 +296,7 @@ private fun isPrivateProfile(launcherApps: LauncherApps, profile: UserHandle): B
     return try {
         launcherApps.getLauncherUserInfo(profile)?.userType == UserManager.USER_TYPE_PROFILE_PRIVATE
     } catch (e: Exception) {
-        Log.e("Utils", "Failed to read the profile type of $profile", e)
+        Log.e("AppListSource", "Failed to read the profile type of $profile", e)
         null
     }
 }
@@ -309,7 +309,7 @@ fun privateSpaceEntryHidden(context: Context, profile: UserHandle): Boolean {
         val info = launcherApps.getLauncherUserInfo(profile) ?: return true
         info.userConfig.getBoolean(LauncherUserInfo.PRIVATE_SPACE_ENTRYPOINT_HIDDEN, false)
     } catch (e: Exception) {
-        Log.e("Utils", "Failed to read private space entry visibility", e)
+        Log.e("AppListSource", "Failed to read private space entry visibility", e)
         true
     }
 }

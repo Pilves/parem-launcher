@@ -33,10 +33,8 @@ import com.parem.launcher.ui.dismissOnDestroy
 import kotlinx.coroutines.launch
 
 /**
- * Card 5 ("Digital Wellbeing"): screen-time permission status, per-app time
+ * The "Calm" card: screen-time permission status, per-app time
  * limits, focus mode, grayscale, and the notification filter ("Hide from shade, keep for later").
- *
- * Extracted from SettingsFragment; mirrors HomeWidgetController's shape.
  */
 class WellbeingSettingsCard(
     private val fragment: SettingsFragment,
@@ -68,10 +66,10 @@ class WellbeingSettingsCard(
 
     private fun initClickListeners() {
         binding.screenTimeLayout.setOnClickListener(this)
-        binding.focusModeRow?.setOnClickListener(this)
-        binding.grayscaleRow?.setOnClickListener(this)
-        binding.screenTimeLimitsRow?.setOnClickListener(this)
-        binding.quietNotifRow?.setOnClickListener(this)
+        binding.focusModeRow.setOnClickListener(this)
+        binding.grayscaleRow.setOnClickListener(this)
+        binding.screenTimeLimitsRow.setOnClickListener(this)
+        binding.quietNotifRow.setOnClickListener(this)
     }
 
     override fun onClick(view: View) {
@@ -135,7 +133,7 @@ class WellbeingSettingsCard(
             onFocus = GrayscaleController.isOnFocus(context),
             onLimit = GrayscaleController.isOnLimit(context),
         )
-        binding.grayscaleToggle?.text = context.getString(
+        binding.grayscaleToggle.text = context.getString(
             when (row) {
                 Row.SET_UP -> R.string.grayscale_set_up
                 Row.ON -> R.string.on
@@ -143,25 +141,24 @@ class WellbeingSettingsCard(
                 else -> R.string.off
             }
         )
-        binding.grayscaleToggle?.setTextColor(context.getColorFromAttr(
+        binding.grayscaleToggle.setTextColor(context.getColorFromAttr(
             if (row == Row.SET_UP) R.attr.accentColor else R.attr.textColor))
-        binding.grayscaleRow?.bindValueRow(binding.grayscaleToggle?.text)
+        binding.grayscaleRow.bindValueRow(binding.grayscaleToggle.text)
     }
 
     private fun populateQuietNotif() {
-        binding.quietNotifLayout ?: return
         val state = QuietNotificationsManager.state(context)
-        binding.quietNotifToggle?.text = context.getString(
+        binding.quietNotifToggle.text = context.getString(
             when (state) {
                 State.OFF -> R.string.off
                 State.NEEDS_ACCESS -> R.string.quiet_needs_access
                 State.ON -> R.string.on
             }
         )
-        binding.quietNotifToggle?.setTextColor(context.getColorFromAttr(
+        binding.quietNotifToggle.setTextColor(context.getColorFromAttr(
             if (state == State.NEEDS_ACCESS) R.attr.accentColor else R.attr.textColor))
-        binding.quietNotifRow?.bindValueRow(binding.quietNotifToggle?.text)
-        binding.quietNotifHint?.apply {
+        binding.quietNotifRow.bindValueRow(binding.quietNotifToggle.text)
+        binding.quietNotifHint.apply {
             when (state) {
                 State.OFF -> visibility = View.GONE
                 State.NEEDS_ACCESS -> {
@@ -183,13 +180,13 @@ class WellbeingSettingsCard(
         binding.screenTimeOnOff.text = context.onOff(granted)
         binding.screenTimeLayout.bindValueRow(binding.screenTimeOnOff.text)
         val needsAccess = WellbeingRowState.appLimits(granted) == Row.NEEDS_ACCESS
-        binding.screenTimeLimitsToggle?.apply {
+        binding.screenTimeLimitsToggle.apply {
             text = if (needsAccess) context.getString(R.string.quiet_needs_access)
                 else context.getString(R.string.configured_app_count, AppLimitManager.configuredApps(context).size)
             alpha = 1f
             setTextColor(context.getColorFromAttr(if (needsAccess) R.attr.accentColor else R.attr.textColor))
         }
-        binding.screenTimeLimitsRow?.bindValueRow(binding.screenTimeLimitsToggle?.text)
+        binding.screenTimeLimitsRow.bindValueRow(binding.screenTimeLimitsToggle.text)
     }
 
     private fun showFocusModeFromSettings() {

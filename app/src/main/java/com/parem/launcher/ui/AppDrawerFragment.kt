@@ -28,6 +28,7 @@ import com.parem.launcher.data.Prefs
 import com.parem.launcher.databinding.FragmentAppDrawerBinding
 import com.parem.launcher.data.AppModel
 import com.parem.launcher.helper.AppLimitManager
+import com.parem.launcher.helper.AppListRebuilder
 import com.parem.launcher.helper.AppOpenCounter
 import com.parem.launcher.helper.ContactMatcher
 import com.parem.launcher.helper.ContactSearchManager
@@ -71,6 +72,7 @@ import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.lifecycleScope
 import androidx.core.os.bundleOf
 import androidx.core.view.ViewCompat
+import androidx.core.view.updateLayoutParams
 import androidx.core.view.WindowInsetsCompat
 
 
@@ -285,7 +287,7 @@ class AppDrawerFragment : BaseFragment() {
                 }
                 chrome.addView(content)
                 binding.root.addView(chrome, 0, android.widget.LinearLayout.LayoutParams(
-                    android.view.ViewGroup.LayoutParams.MATCH_PARENT, android.view.ViewGroup.LayoutParams.WRAP_CONTENT
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT
                 ))
             } finally {
                 binding.root.layoutTransition = transition
@@ -294,13 +296,9 @@ class AppDrawerFragment : BaseFragment() {
                 if (flag == Constants.FLAG_HIDDEN_APPS) R.string.hidden_apps else R.string.select_app
             )
             binding.drawerPickerTitle.visibility = View.VISIBLE
-            (binding.drawerSearchRow.layoutParams as android.view.ViewGroup.MarginLayoutParams).let {
-                it.topMargin = (8 * resources.displayMetrics.density).toInt()
-                binding.drawerSearchRow.layoutParams = it
-            }
-            (binding.recyclerView.layoutParams as android.view.ViewGroup.MarginLayoutParams).let {
-                it.topMargin = (8 * resources.displayMetrics.density).toInt()
-                binding.recyclerView.layoutParams = it
+            val gap = (8 * resources.displayMetrics.density).toInt()
+            listOf(binding.drawerSearchRow, binding.recyclerView).forEach {
+                it.updateLayoutParams<ViewGroup.MarginLayoutParams> { topMargin = gap }
             }
             binding.search.queryHint = getString(R.string.search_apps)
             binding.search.findViewById<android.widget.ImageView>(androidx.appcompat.R.id.search_close_btn)?.apply {
@@ -350,7 +348,7 @@ class AppDrawerFragment : BaseFragment() {
     private fun isCjkKeyboard(): Boolean {
         cachedIsCjkKeyboard?.let { return it }
         val result = try {
-            val imm = requireContext().getSystemService(android.content.Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+            val imm = requireContext().getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
             val subtype = imm.currentInputMethodSubtype
             val language = when {
                 subtype == null -> ""
@@ -384,7 +382,7 @@ class AppDrawerFragment : BaseFragment() {
                     // A failed, incomplete or stale lookup stays closed; Enter retries it.
                     pendingSubmit = q
                     if (!hiddenLabelsLoading || hiddenLabels.isStale(prefs.hiddenApps, PackageChangeTracker.stamp())) loadHiddenLabels()
-                    if (pendingSubmit != null) ctx.showToast(getString(R.string.checking_hidden_apps))
+                    if (pendingSubmit != null) ctx.showToast(R.string.checking_hidden_apps)
                     return true
                 }
                 // Calls stay out of history (a number or contact name is not a
@@ -482,7 +480,7 @@ class AppDrawerFragment : BaseFragment() {
         val query = b.search.query.toString()
         // Only an empty launch drawer can show the hint, so only it reads the lock
         hiddenHintShown = flag == Constants.FLAG_LAUNCH_APP && adapter.itemCount == 0 &&
-            HiddenAppHint.emptyTip(query, isPrivateSpaceLocked(), currentHiddenLabels()) == HiddenAppHint.EmptyTip.HIDDEN_APPS
+            HiddenAppHint.show(query, isPrivateSpaceLocked(), currentHiddenLabels().orEmpty())
         // Picker drawers only pick an app, so a tip there must not promise a search
         val searches = flag == Constants.FLAG_LAUNCH_APP
         val bang = searches && query.startsWith("!") && query.length > 1
@@ -529,7 +527,7 @@ class AppDrawerFragment : BaseFragment() {
         if (labels == null) {
             if (!hiddenLabelsLoading || hiddenLabels.isStale(prefs.hiddenApps, PackageChangeTracker.stamp()))
                 loadHiddenLabels()
-            requireContext().showToast(getString(R.string.checking_hidden_apps))
+            requireContext().showToast(R.string.checking_hidden_apps)
         }
         return HiddenAppHint.canSearchWeb(query, labels)
     }
@@ -556,7 +554,7 @@ class AppDrawerFragment : BaseFragment() {
             if (binding.search.query.isNotBlank()) refreshEmptyResultTip()
             if (pendingSubmit != null && apps == null) {
                 pendingSubmit = null
-                requireContext().showToast(getString(R.string.hidden_apps_check_failed))
+                requireContext().showToast(R.string.hidden_apps_check_failed)
             } else resumePendingSubmit()
         }
     }
@@ -608,7 +606,7 @@ class AppDrawerFragment : BaseFragment() {
         }
     }
 
-    private fun onAppClick(app: AppModel, sourceView: View? = null) {
+    private fun onAppClick(app: AppModel, sourceView: View?) {
         val sourceBounds = sourceView?.let { view -> android.graphics.Rect().takeIf { view.getGlobalVisibleRect(it) } }
         if (!isAdded) return
         if (app.isPrivateHeader()) {
@@ -635,18 +633,13 @@ class AppDrawerFragment : BaseFragment() {
 
     private fun launchSelectedApp(app: AppModel, sourceBounds: android.graphics.Rect?) {
         if (!isAdded || _binding == null) return
-        if ((flag == Constants.FLAG_LAUNCH_APP || flag == Constants.FLAG_HIDDEN_APPS)
-            && checkBadHabitAndLaunch(app, sourceBounds)
-        ) {
-            // Bad habit check is handling launch asynchronously
-        } else {
-            recordLaunch(app)
-            viewModel.selectedApp(app, flag, gestureLetter, sourceBounds)
-            if (flag == Constants.FLAG_LAUNCH_APP || flag == Constants.FLAG_HIDDEN_APPS)
-                findNavController().popBackStack(R.id.mainFragment, false)
-            else
-                findNavController().popBackStack()
-        }
+        val launches = flag == Constants.FLAG_LAUNCH_APP || flag == Constants.FLAG_HIDDEN_APPS
+        // The launch gate, when it applies, finishes the launch asynchronously
+        if (launches && checkBadHabitAndLaunch(app, sourceBounds)) return
+        recordLaunch(app)
+        viewModel.selectedApp(app, flag, gestureLetter, sourceBounds)
+        if (launches) findNavController().popBackStack(R.id.mainFragment, false)
+        else findNavController().popBackStack()
     }
 
     // Only the launch drawer feeds history: pickers aren't launches, and the
@@ -663,7 +656,7 @@ class AppDrawerFragment : BaseFragment() {
         )
     }
 
-    private fun historyKey(app: AppModel) = app.appPackage + "|" + app.user.toString()
+    private fun historyKey(app: AppModel) = AppListRebuilder.hiddenKey(app.appPackage, app.user.toString())
 
     /**
      * Recent launches and queries while the search is empty. Launches resolve
@@ -965,7 +958,7 @@ class AppDrawerFragment : BaseFragment() {
         binding.appRename.setOnClickListener {
             val name = binding.search.query.toString().trim()
             if (name.isEmpty()) {
-                requireContext().showToast(getString(R.string.type_a_new_app_name_first))
+                requireContext().showToast(R.string.type_a_new_app_name_first)
                 binding.search.showKeyboard()
                 return@setOnClickListener
             }
@@ -1008,7 +1001,7 @@ class AppDrawerFragment : BaseFragment() {
     private fun copyResult(result: String) {
         requireContext().copyToClipboard(result)
         _binding?.appDrawerTip?.let(Motion::copied)
-        requireContext().showToast(getString(R.string.copied))
+        requireContext().showToast(R.string.copied)
     }
 
     // The action pops the drawer, so Back from Settings returns home
@@ -1028,24 +1021,24 @@ class AppDrawerFragment : BaseFragment() {
     private fun runQuickAction(action: QuickAction) {
         val ctx = context ?: return
         if (!fireQuickAction(ctx, action)) {
-            ctx.showToast(getString(R.string.quick_action_no_app))
+            ctx.showToast(R.string.quick_action_no_app)
             return
         }
-        if (action !is QuickAction.Event) ctx.showToast(getString(R.string.quick_action_sent))
+        if (action !is QuickAction.Event) ctx.showToast(R.string.quick_action_sent)
         findNavController().popBackStack(R.id.mainFragment, false)
     }
 
-    private fun dial(ctx: android.content.Context, number: String) {
+    private fun dial(ctx: Context, number: String) {
         try {
             startActivity(
-                android.content.Intent(
-                    android.content.Intent.ACTION_DIAL,
-                    android.net.Uri.parse("tel:" + number.replace(" ", ""))
+                Intent(
+                    Intent.ACTION_DIAL,
+                    Uri.parse("tel:" + number.replace(" ", ""))
                 )
             )
         } catch (e: Exception) {
             CrashReporter.reportNonFatal("AppDrawerFragment", e)
-            ctx.showToast(getString(R.string.unable_to_open_app))
+            ctx.showToast(R.string.unable_to_open_app)
         }
     }
 
@@ -1067,7 +1060,7 @@ class AppDrawerFragment : BaseFragment() {
     }
 
     private fun isQuietMode(profile: android.os.UserHandle): Boolean = try {
-        (requireContext().getSystemService(android.content.Context.USER_SERVICE) as android.os.UserManager)
+        (requireContext().getSystemService(Context.USER_SERVICE) as android.os.UserManager)
             .isQuietModeEnabled(profile)
     } catch (e: Exception) {
         CrashReporter.reportNonFatal("AppDrawerFragment", e)

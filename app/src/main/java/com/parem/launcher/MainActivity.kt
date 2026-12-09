@@ -64,7 +64,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var navController: NavController
     private lateinit var viewModel: MainViewModel
     private lateinit var binding: ActivityMainBinding
-    private var timerJob: Job? = null
+    private var themeCheckJob: Job? = null
     // Where the per-app grayscale watch starts reading app switches
     private var lastPauseMs = 0L
 
@@ -379,8 +379,8 @@ class MainActivity : AppCompatActivity() {
     // was removed: this force-recreate on wrong resolved theme colors is a
     // separate mechanism.
     private fun checkTheme() {
-        timerJob?.cancel()
-        timerJob = lifecycleScope.launch {
+        themeCheckJob?.cancel()
+        themeCheckJob = lifecycleScope.launch {
             delay(200)
             if ((prefs.appTheme == AppCompatDelegate.MODE_NIGHT_YES && getColorFromAttr(R.attr.primaryColor) != getColor(R.color.white))
                 || (prefs.appTheme == AppCompatDelegate.MODE_NIGHT_NO && getColorFromAttr(R.attr.primaryColor) != getColor(R.color.black))

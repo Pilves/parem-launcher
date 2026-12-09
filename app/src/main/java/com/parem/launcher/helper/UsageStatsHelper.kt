@@ -28,9 +28,7 @@ object UsageStatsHelper {
      * For launch gates. Null means usage is unavailable, not zero. Must be called
      * off the main thread.
      */
-    internal fun readToday(context: Context): UsageReadCache.Reading = read(context)
-
-    private fun read(context: Context): UsageReadCache.Reading = cache.read(
+    internal fun readToday(context: Context): UsageReadCache.Reading = cache.read(
         System.currentTimeMillis(), LocalDate.now().toEpochDay(),
         // A read that finds no access sends the next scan in cold
         hasAccess = { context.appUsagePermissionGranted().also { if (!it) lastReadAvailable = false } },
@@ -68,17 +66,5 @@ object UsageStatsHelper {
 
     /** Legacy display callers retain their empty fallback; launch gates use readToday. */
     fun getPerAppUsageToday(context: Context): Map<String, Long> =
-        (read(context) as? UsageReadCache.Reading.Available)?.usage ?: emptyMap()
-
-    /** Stale after 60 seconds, after a clock rollback, and at midnight: yesterday's total must never gate today's first launch. */
-    fun isCacheStale(nowMs: Long, cachedAtMs: Long, today: Long, cachedDay: Long): Boolean =
-        ScreenTimeFreshness.usageCacheStale(nowMs, cachedAtMs, today, cachedDay)
-
-    /**
-     * Returns today's total foreground usage for the given app in milliseconds.
-     * Must be called off the main thread.
-     */
-    fun getUsageForApp(context: Context, packageName: String): Long {
-        return getPerAppUsageToday(context)[packageName] ?: 0L
-    }
+        (readToday(context) as? UsageReadCache.Reading.Available)?.usage ?: emptyMap()
 }

@@ -26,7 +26,7 @@ import com.parem.launcher.helper.isEinkDisplay
 /** Selection is keyed independently of recycled views and search results. */
 class AppPickerAdapter(
     val textColor: Int,
-    var maxSelected: Int,
+    val maxSelected: Int,
     entries: List<Entry>,
     initiallySelected: Collection<String> = emptyList(),
     private val singleChoice: Boolean = false,

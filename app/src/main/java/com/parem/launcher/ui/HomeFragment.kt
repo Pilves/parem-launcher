@@ -10,8 +10,7 @@ import androidx.core.view.ViewCompat
 import androidx.core.view.accessibility.AccessibilityNodeInfoCompat
 import androidx.core.view.isVisible
 import androidx.core.view.doOnLayout
-import androidx.lifecycle.ViewModelProvider
-import androidx.lifecycle.lifecycleScope
+import androidx.fragment.app.activityViewModels
 import androidx.navigation.fragment.findNavController
 import com.parem.launcher.helper.CrashReporter
 import com.parem.launcher.MainViewModel
@@ -28,12 +27,11 @@ import com.parem.launcher.helper.showToast
 import com.parem.launcher.ui.home.HomeClockController
 import com.parem.launcher.ui.home.HomeGesturesController
 import com.parem.launcher.ui.home.HomeSlotsController
-import kotlinx.coroutines.launch
 
 class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListener {
 
     private lateinit var prefs: Prefs
-    private lateinit var viewModel: MainViewModel
+    private val viewModel: MainViewModel by activityViewModels()
 
     private var _binding: FragmentHomeBinding? = null
     private var lastDefaultPromptVisible: Boolean? = null
@@ -58,11 +56,8 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
     override fun onViewCreated(view: View, savedInstanceState: Bundle?) {
         super.onViewCreated(view, savedInstanceState)
         prefs = Prefs(requireContext())
-        viewModel = activity?.run {
-            ViewModelProvider(this)[MainViewModel::class.java]
-        } ?: throw Exception("Invalid Activity")
         binding.mainLayout.padForSystemBars()
-        landscapeWidgetBottomPadding = (binding.widgetScrollViewAbove?.parent as? ViewGroup)?.paddingBottom ?: 0
+        landscapeWidgetBottomPadding = (binding.widgetScrollViewAbove.parent as? ViewGroup)?.paddingBottom ?: 0
         homeAppsBottomPadding = binding.homeAppsLayout.paddingBottom
 
         slotsController = HomeSlotsController(this, binding, prefs, viewModel)
@@ -79,7 +74,7 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         gesturesController?.registerTorchCallback()
 
         initObservers()
-        slotsController?.setHomeAlignment(prefs.homeAlignment)
+        slotsController?.setHomeAlignment()
         gesturesController?.initSwipeTouchListener()
         initClickListeners()
         gesturesController?.initAllAppsRow()
@@ -180,7 +175,7 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         lastDefaultPromptVisible = defaultVisible
         tips.text = text
         tips.isVisible = visible
-        val column = current.widgetScrollViewAbove?.parent as? ViewGroup ?: return
+        val column = current.widgetScrollViewAbove.parent as? ViewGroup ?: return
         val prompt = when {
             current.setDefaultLauncher.isVisible -> current.setDefaultLauncher
             tips.isVisible -> tips

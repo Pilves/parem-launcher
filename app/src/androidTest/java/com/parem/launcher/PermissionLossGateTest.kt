@@ -1,20 +1,16 @@
 package com.parem.launcher
 
-import android.os.Build
 import android.os.SystemClock
 import androidx.fragment.app.Fragment
 import androidx.lifecycle.lifecycleScope
 import androidx.navigation.findNavController
 import androidx.navigation.fragment.NavHostFragment
-import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
-import androidx.test.runner.lifecycle.Stage
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
-import com.parem.launcher.data.Constants
 import com.parem.launcher.data.Prefs
 import com.parem.launcher.helper.AppLimitManager
 import com.parem.launcher.helper.FocusModeManager
@@ -27,7 +23,6 @@ import kotlinx.coroutines.NonCancellable
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import org.junit.Assert.*
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 
@@ -39,8 +34,8 @@ class PermissionLossGateTest {
     private val pkg = "com.parem.fixture.limited"
 
     @SingleDevice @Test fun revokedUsageWarnsAndStillRequiresConfiguredPause() {
-        assumeTrue("disposable emulator only", Build.HARDWARE == "ranchu" || Build.PRODUCT.contains("sdk_gphone"))
-        Prefs(context).apply { firstOpen = false; onboardingVersionSeen = Constants.ONBOARDING_VERSION }
+        assumeEmulator()
+        Prefs(context).skipFirstRun()
         val launches = AtomicInteger()
         val cancelled = AtomicInteger()
         AppLimitManager.setLimit(context, pkg, 15)
@@ -74,8 +69,8 @@ class PermissionLossGateTest {
     @SingleDevice @Test fun focusActivatedDuringPauseBlocksProceed() = focusBlocksUnknownUsageContinuation(true)
 
     private fun focusBlocksUnknownUsageContinuation(pause: Boolean) {
-        assumeTrue("disposable emulator only", Build.HARDWARE == "ranchu" || Build.PRODUCT.contains("sdk_gphone"))
-        Prefs(context).apply { firstOpen = false; onboardingVersionSeen = Constants.ONBOARDING_VERSION }
+        assumeEmulator()
+        Prefs(context).skipFirstRun()
         val launches = AtomicInteger()
         FocusModeManager.disable(context)
         FocusModeManager.setWhitelist(context, emptySet())
@@ -113,8 +108,8 @@ class PermissionLossGateTest {
     }
 
     @SingleDevice @Test fun pauseOnlyDoesNotAskForUsageAccess() {
-        assumeTrue("disposable emulator only", Build.HARDWARE == "ranchu" || Build.PRODUCT.contains("sdk_gphone"))
-        Prefs(context).apply { firstOpen = false; onboardingVersionSeen = Constants.ONBOARDING_VERSION }
+        assumeEmulator()
+        Prefs(context).skipFirstRun()
         AppLimitManager.setPauseOnly(context, pkg)
         try {
             device.executeShellCommand("appops set ${context.packageName} GET_USAGE_STATS ignore")
@@ -133,8 +128,8 @@ class PermissionLossGateTest {
     }
 
     @SingleDevice @Test fun otherProfileCopyPausesWithoutLimitCheck() {
-        assumeTrue("disposable emulator only", Build.HARDWARE == "ranchu" || Build.PRODUCT.contains("sdk_gphone"))
-        Prefs(context).apply { firstOpen = false; onboardingVersionSeen = Constants.ONBOARDING_VERSION }
+        assumeEmulator()
+        Prefs(context).skipFirstRun()
         AppLimitManager.setLimit(context, pkg, 15)
         AppLimitManager.setPause(context, pkg, true)
         try {
@@ -155,8 +150,8 @@ class PermissionLossGateTest {
     }
 
     @SingleDevice @Test fun backCancelsUnavailableWarningOnce() {
-        assumeTrue("disposable emulator only", Build.HARDWARE == "ranchu" || Build.PRODUCT.contains("sdk_gphone"))
-        Prefs(context).apply { firstOpen = false; onboardingVersionSeen = Constants.ONBOARDING_VERSION }
+        assumeEmulator()
+        Prefs(context).skipFirstRun()
         val cancelled = AtomicInteger()
         AppLimitManager.setLimit(context, pkg, 15)
         try {
@@ -182,8 +177,8 @@ class PermissionLossGateTest {
     @Test fun homeDismissesPauseAfterUnavailableWarning() = checkHomeDismissesWarningOrPause(true)
 
     private fun checkHomeDismissesWarningOrPause(advanceToPause: Boolean) {
-        assumeTrue("disposable emulator only", Build.HARDWARE == "ranchu" || Build.PRODUCT.contains("sdk_gphone"))
-        Prefs(context).apply { firstOpen = false; onboardingVersionSeen = Constants.ONBOARDING_VERSION }
+        assumeEmulator()
+        Prefs(context).skipFirstRun()
         val cancelled = AtomicInteger()
         val siblingStarted = CountDownLatch(1)
         val releaseSibling = CountDownLatch(1)
@@ -197,8 +192,7 @@ class PermissionLossGateTest {
             check(device.wait(Until.hasObject(By.res(context.resources.getResourceName(R.id.homeAppsLayout))), 10_000))
             lateinit var source: Fragment
             instrumentation.runOnMainSync {
-                val activity = ActivityLifecycleMonitorRegistry.getInstance().getActivitiesInStage(Stage.RESUMED)
-                    .filterIsInstance<MainActivity>().single()
+                val activity = resumedMain()
                 activity.findNavController(R.id.nav_host_fragment).navigate(R.id.action_mainFragment_to_settingsFragment)
                 val nav = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment) as NavHostFragment
                 nav.childFragmentManager.executePendingTransactions()

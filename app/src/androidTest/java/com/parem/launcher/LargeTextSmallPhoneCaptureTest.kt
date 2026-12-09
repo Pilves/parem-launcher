@@ -12,7 +12,6 @@ import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
 import com.parem.launcher.data.Prefs
 import com.parem.launcher.helper.TextScale
-import com.parem.launcher.ui.HomeFragment
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
 import org.junit.Assert.assertTrue
@@ -84,9 +83,7 @@ class LargeTextSmallPhoneCaptureTest {
                     prefs.setHomeAppName(slot, "Example $slot")
                     prefs.setHomeAppUrl(slot, "https://example.com/$slot")
                 }
-                val host = activity.supportFragmentManager.findFragmentById(R.id.nav_host_fragment)!!
-                (host.childFragmentManager.primaryNavigationFragment as HomeFragment)
-                    .slotsController!!.populateHomeScreen(false)
+                activity.currentHomeFragment().slotsController!!.populateHomeScreen(false)
             }
             device.waitForIdle()
             SystemClock.sleep(500)

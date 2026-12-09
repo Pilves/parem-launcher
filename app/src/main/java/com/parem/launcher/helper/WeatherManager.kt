@@ -125,7 +125,6 @@ object WeatherManager {
             connection = url.openConnection() as HttpURLConnection
             connection.connectTimeout = 10_000
             connection.readTimeout = 10_000
-            connection.doInput = true
             connection.connect()
 
             if (connection.responseCode != HttpURLConnection.HTTP_OK) {
@@ -184,7 +183,6 @@ object WeatherManager {
             connection = url.openConnection() as HttpURLConnection
             connection.connectTimeout = 10_000
             connection.readTimeout = 15_000
-            connection.doInput = true
             connection.connect()
 
             if (connection.responseCode != HttpURLConnection.HTTP_OK) {

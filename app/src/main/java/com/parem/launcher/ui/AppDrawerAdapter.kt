@@ -2,7 +2,6 @@ package com.parem.launcher.ui
 
 import android.os.Handler
 import android.os.Looper
-import android.os.UserHandle
 import android.view.LayoutInflater
 import android.view.View
 import android.view.ViewGroup
@@ -29,14 +28,14 @@ import com.parem.launcher.helper.SearchMatcher
 import com.parem.launcher.helper.ShortcutMatcher
 
 class AppDrawerAdapter(
-    private var flag: Int,
+    private val flag: Int,
     private val appLabelGravity: Int,
     private val appClickListener: (AppModel, View?) -> Unit,
     private val appLongPressListener: (AppModel) -> Unit,
 ) : ListAdapter<AppModel, AppDrawerAdapter.ViewHolder>(DIFF_CALLBACK), Filterable {
 
     companion object {
-        val DIFF_CALLBACK = object : DiffUtil.ItemCallback<AppModel>() {
+        private val DIFF_CALLBACK = object : DiffUtil.ItemCallback<AppModel>() {
             override fun areItemsTheSame(oldItem: AppModel, newItem: AppModel): Boolean =
                 oldItem.appPackage == newItem.appPackage && oldItem.user == newItem.user &&
                     oldItem.shortcutId == newItem.shortcutId
@@ -92,7 +91,6 @@ class AppDrawerAdapter(
     var iconPackPackage: String = ""
 
     @Volatile var appsList: MutableList<AppModel> = mutableListOf()
-    @Volatile var appFilteredList: MutableList<AppModel> = mutableListOf()
     @Volatile private var labelKeys: Map<String, SearchMatcher.LabelKey> = emptyMap()
 
     /** App shortcuts; only the launch drawer sets them. */
@@ -123,19 +121,7 @@ class AppDrawerAdapter(
 
     override fun onBindViewHolder(holder: ViewHolder, position: Int) {
         try {
-            if (itemCount == 0 || position == RecyclerView.NO_POSITION) return
-            val appModel = getItem(position)
-            holder.bind(
-                appLabelGravity,
-                myUserHandle,
-                appModel,
-                appClickListener,
-                appLongPressListener,
-                usageStats,
-                openCounts,
-                showIcons,
-                iconPackPackage
-            )
+            holder.bind(getItem(position))
         } catch (e: Exception) {
             CrashReporter.reportNonFatal("AppDrawerAdapter: Error binding view holder", e)
         }
@@ -192,9 +178,8 @@ class AppDrawerAdapter(
             override fun publishResults(constraint: CharSequence?, results: FilterResults?) {
                 (results?.values as? FilteredApps)?.let { result ->
                     if (!filterState.isCurrent(result.generation)) return
-                    appFilteredList = decorate(result.apps, constraint?.toString().orEmpty())
-                    val currentFiltered = appFilteredList.toList()
                     val query = constraint?.toString().orEmpty()
+                    val currentFiltered = decorate(result.apps, query)
                     if (query != autoLaunchedQuery) {
                         autoLaunchedQuery = null
                         autoLaunchVersion++
@@ -212,7 +197,8 @@ class AppDrawerAdapter(
 
     private fun autoLaunch(filteredSnapshot: List<AppModel>, query: String, generation: Long) {
         try {
-            val app = firstApp(filteredSnapshot, includeShortcuts = false) ?: return
+            // Header and padding rows have no package and are never launched
+            val app = filteredSnapshot.firstOrNull { it.appPackage.isNotEmpty() && it.shortcutId == null } ?: return
             // App rows only: a shortcut row never starts or stops auto-launch
             if (filteredSnapshot.none { it.isPrivateHeader() }
                 && filteredSnapshot.count { it.shortcutId == null } == 1
@@ -220,7 +206,6 @@ class AppDrawerAdapter(
                 && !query.startsWith(" ")
                 && !query.startsWith("!")
                 && flag == Constants.FLAG_LAUNCH_APP
-                && filteredSnapshot.isNotEmpty()
                 && !OmniboxResolver.blocksAutoLaunch(query)
                 && autoLaunchGuard(query, app.appLabel)
             ) {
@@ -264,8 +249,7 @@ class AppDrawerAdapter(
         if (sortByUsage && (usageStats.isNotEmpty() || openCounts.isNotEmpty())) {
             filter.filter("")
         } else {
-            this.appFilteredList = decorate(list, query = "")
-            submitList(appFilteredList.toList()) {
+            submitList(decorate(list, query = "")) {
                 if (filterState.commit("", generation)) onFilterCommitted("")
             }
         }
@@ -294,41 +278,26 @@ class AppDrawerAdapter(
      * then the bottom-padding row. The entry can also match a search; padding
      * remains exclusive to the unfiltered drawer.
      */
-    private fun decorate(apps: List<AppModel>, query: String): MutableList<AppModel> {
+    private fun decorate(apps: List<AppModel>, query: String): List<AppModel> {
         val header = if (flag == Constants.FLAG_LAUNCH_APP) privateSpaceHeader(query) else null
         val padding = if (query.isBlank()) AppModel("", null, "", "", false, myUserHandle) else null
-        return DrawerRows.decorate(apps, { it.isPrivate }, header, padding, headerFirst = query.isNotBlank()) { it.shortcutId != null }.toMutableList()
+        return DrawerRows.decorate(apps, { it.isPrivate }, header, padding, headerFirst = query.isNotBlank()) { it.shortcutId != null }
     }
-
-    // Header and padding rows have no package and are never launched
-    private fun firstApp(rows: List<AppModel>, includeShortcuts: Boolean = true): AppModel? =
-        rows.firstOrNull { it.appPackage.isNotEmpty() && (includeShortcuts || it.shortcutId == null) }
 
     fun launchFirstInList() {
         // Enter is explicit: unlike auto-launch it may activate the Private Space entry.
         currentList.firstOrNull { it.appPackage.isNotEmpty() || it.isPrivateHeader() }?.let { appClickListener(it, null) }
     }
 
-    class ViewHolder(private val binding: AdapterAppDrawerBinding) : RecyclerView.ViewHolder(binding.root) {
+    inner class ViewHolder(private val binding: AdapterAppDrawerBinding) : RecyclerView.ViewHolder(binding.root) {
 
-        fun bind(
-            appLabelGravity: Int,
-            myUserHandle: UserHandle,
-            appModel: AppModel,
-            clickListener: (AppModel, View?) -> Unit,
-            longPressListener: (AppModel) -> Unit,
-            usageStats: Map<String, Long>,
-            openCounts: Map<String, Int>,
-            showIcons: Boolean,
-            iconPackPackage: String,
-        ) =
+        fun bind(appModel: AppModel) =
             with(binding) {
                 if (appModel.isPrivateHeader()) {
-                    appTitle.visibility = View.VISIBLE
                     appTitle.text = root.context.getString(R.string.private_space)
                     appTitle.gravity = appLabelGravity
                     appTitle.setCompoundDrawablesRelative(null, null, null, null)
-                    appTitle.setOnClickListener { clickListener(appModel, appTitle) }
+                    appTitle.setOnClickListener { appClickListener(appModel, appTitle) }
                     appTitle.setOnLongClickListener(null)
                     otherProfileIndicator.isVisible = false
                     appUsageTime.text = appModel.appLabel
@@ -344,13 +313,12 @@ class AppDrawerAdapter(
                     otherProfileIndicator.isVisible = false
                     return
                 }
-                appTitle.visibility = View.VISIBLE
                 appTitle.text = appModel.appLabel + if (appModel.isNew == true) " ✦" else ""
                 appTitle.gravity = appLabelGravity
                 otherProfileIndicator.isVisible = appModel.user != myUserHandle
 
                 // Show app icon if enabled
-                if (showIcons && appModel.appPackage.isNotEmpty()) {
+                if (showIcons) {
                     val iconSize = 20.dpToPx()
                     val icon = if (iconPackPackage.isNotEmpty()) {
                         IconPackManager.getIconForApp(root.context, iconPackPackage, appModel.appPackage, appModel.activityClassName)
@@ -368,7 +336,7 @@ class AppDrawerAdapter(
                     appTitle.text = appModel.shortcutLabel
                     appUsageTime.text = appModel.appLabel
                     appUsageTime.visibility = View.VISIBLE
-                    appTitle.setOnClickListener { clickListener(appModel, appTitle) }
+                    appTitle.setOnClickListener { appClickListener(appModel, appTitle) }
                     appTitle.setOnLongClickListener(null)
                     return
                 }
@@ -376,7 +344,7 @@ class AppDrawerAdapter(
                 // Usage is the personal copy's; another profile's row would show a number that is not its own
                 val timeMs = if (appModel.user == myUserHandle) usageStats[appModel.appPackage] ?: 0L else 0L
                 val opens = openCounts[appModel.appPackage] ?: 0
-                if ((timeMs > 0 || opens > 0) && appModel.appPackage.isNotEmpty()) {
+                if (timeMs > 0 || opens > 0) {
                     val timeText = if (timeMs > 0) root.context.formattedTimeSpent(timeMs) else ""
                     appUsageTime.text = when {
                         timeMs > 0 && opens > 0 -> root.context.getString(R.string.usage_time_and_opens, timeText, opens)
@@ -388,9 +356,9 @@ class AppDrawerAdapter(
                     appUsageTime.visibility = View.GONE
                 }
 
-                appTitle.setOnClickListener { clickListener(appModel, appTitle) }
+                appTitle.setOnClickListener { appClickListener(appModel, appTitle) }
                 appTitle.setOnLongClickListener {
-                    longPressListener(appModel)
+                    appLongPressListener(appModel)
                     true
                 }
             }

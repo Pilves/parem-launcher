@@ -57,8 +57,6 @@
             android:focusable="true"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:format12Hour="EEE, dd MMM"
-            android:format24Hour="EEE, dd MMM"
             android:paddingHorizontal="3dp"
             tools:text="Thu, 30 Dec" />
     </LinearLayout>
@@ -224,7 +222,7 @@
              the placement pref maps to the same side column in landscape and
              HomeWidgetController's active-container logic works unchanged.
              Top-aligned; the initial paddingTop is a first-frame placeholder —
-             HomeFragment re-derives it from the clock's real bounds so widgets
+             HomeSlotsController re-derives it from the clock's real bounds so widgets
              start straight below the clock, not centered with the apps. -->
         <LinearLayout
             android:layout_width="0dp"
@@ -242,8 +240,7 @@
                 android:layout_height="wrap_content"
                 android:fillViewport="true"
                 android:scrollbars="none"
-                android:visibility="gone"
-                tools:visibility="gone">
+                android:visibility="gone">
 
                 <LinearLayout
                     android:id="@+id/widgetContainerAbove"
@@ -258,8 +255,7 @@
                 android:layout_height="wrap_content"
                 android:fillViewport="true"
                 android:scrollbars="none"
-                android:visibility="gone"
-                tools:visibility="gone">
+                android:visibility="gone">
 
                 <LinearLayout
                     android:id="@+id/widgetContainerBelow"
@@ -287,8 +283,7 @@
         android:layout_gravity="bottom|center_horizontal"
         android:layout_marginHorizontal="8dp"
         android:layout_marginBottom="24dp"
-        android:gravity="center"
-        android:text="@string/swipe_up_for_apps" />
+        android:gravity="center" />
 
     <!-- Set default launcher -->
     <TextView

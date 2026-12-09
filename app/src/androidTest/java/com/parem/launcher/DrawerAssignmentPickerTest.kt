@@ -321,7 +321,7 @@ class DrawerAssignmentPickerTest {
     }
 
     @Test fun hiddenOpenStillChecksItsAppLimit() {
-        assumeTrue("disposable emulator only", android.os.Build.HARDWARE == "ranchu" || android.os.Build.PRODUCT.contains("sdk_gphone"))
+        assumeEmulator()
         FocusModeManager.disable(context)
         AppLimitManager.setLimit(context, launchFixture.appPackage, 15)
         try {

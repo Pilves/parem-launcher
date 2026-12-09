@@ -52,7 +52,6 @@ object ThemeScheduleManager {
         val workRequest = PeriodicWorkRequestBuilder<ThemeScheduleWorker>(
             3, TimeUnit.HOURS  // reduced from 60 min - theme offset by up to 3h is acceptable
         ).setConstraints(constraints)
-         .addTag(WORKER_TAG)
          .build()
 
         WorkManager.getInstance(context).enqueueUniquePeriodicWork(

@@ -52,15 +52,15 @@ fun BottomSheetDialog.disableAnimationsOnEink() {
     if (context.skipAnimations()) window?.setWindowAnimations(0)
 }
 
+/** True while the fragment's view exists: the guard every sheet callback runs before touching it. */
+val Fragment.isAlive: Boolean get() = isAdded && view != null
+
 /**
  * Dismisses the dialog when [owner] is destroyed. Dialogs live in the
  * activity's window, so a sheet opened from a fragment would otherwise stay
  * up after Home pops the fragment, and its callbacks would then reach a
  * fragment that is no longer attached.
  */
-/** True while the fragment's view exists: the guard every sheet callback runs before touching it. */
-val Fragment.isAlive: Boolean get() = isAdded && view != null
-
 fun <T : Dialog> T.dismissOnDestroy(owner: LifecycleOwner): T {
     val observer = LifecycleEventObserver { _, event ->
         if (event == Lifecycle.Event.ON_DESTROY) dismiss()

@@ -19,7 +19,6 @@ import com.parem.launcher.helper.GrayscaleController
 import com.parem.launcher.helper.appLabelOrNull
 import com.parem.launcher.helper.isAccessServiceEnabled
 import com.parem.launcher.helper.notifications.QuietNotificationsManager
-import com.parem.launcher.helper.showToast
 import com.parem.launcher.listener.DeviceAdmin
 import com.parem.launcher.ui.BottomSheetMenu
 import com.parem.launcher.ui.SettingsFragment
@@ -30,11 +29,9 @@ import com.parem.launcher.ui.requestLockAdmin
 import com.parem.launcher.ui.showLockConsent
 
 /**
- * Card 4 ("Gestures"): swipe left/right/down actions, double-tap action
+ * The "Gestures" card: swipe left/right/down actions, double-tap action
  * (including the accessibility/device-admin lock permission flow), auto-show
  * keyboard, and gesture letters.
- *
- * Extracted from SettingsFragment; mirrors HomeWidgetController's shape.
  */
 class GesturesSettingsCard(
     private val fragment: SettingsFragment,
@@ -71,11 +68,11 @@ class GesturesSettingsCard(
 
     private fun initClickListeners() {
         binding.autoShowKeyboardRow.setOnClickListener(this)
-        binding.doubleTapRow?.setOnClickListener(this)
+        binding.doubleTapRow.setOnClickListener(this)
         binding.swipeLeftRow.setOnClickListener(this)
         binding.swipeRightRow.setOnClickListener(this)
         binding.flSwipeDown.setOnClickListener(this)
-        binding.gestureLettersRow?.setOnClickListener(this)
+        binding.gestureLettersRow.setOnClickListener(this)
         binding.lockMethod.setOnClickListener(this)
     }
 
@@ -120,15 +117,6 @@ class GesturesSettingsCard(
         if (prefs.autoShowKeyboard) binding.autoShowKeyboard.text = context.getString(R.string.on)
         else binding.autoShowKeyboard.text = context.getString(R.string.off)
         binding.autoShowKeyboardRow.bindSwitchRow(prefs.autoShowKeyboard)
-    }
-
-    private fun removeActiveAdmin(toastMessage: String? = null) {
-        try {
-            deviceManager.removeActiveAdmin(componentName) // for backward compatibility
-            context.showToast(toastMessage)
-        } catch (e: Exception) {
-            Log.e("SettingsFragment", "Failed to remove device admin", e)
-        }
     }
 
     private fun populateSwipeDownAction() {
@@ -261,8 +249,8 @@ class GesturesSettingsCard(
 
     private fun populateDoubleTapAction() {
         val needsAccess = lockNeedsAccess(DoubleTapActionManager.getAction(context))
-        binding.doubleTapAction?.text = if (needsAccess) context.getString(R.string.lock_needs_access) else getDoubleTapLabel()
-        binding.doubleTapRow?.bindValueRow(binding.doubleTapAction?.text)
+        binding.doubleTapAction.text = if (needsAccess) context.getString(R.string.lock_needs_access) else getDoubleTapLabel()
+        binding.doubleTapRow.bindValueRow(binding.doubleTapAction.text)
     }
 
     private fun showDoubleTapActionPicker() {
@@ -348,7 +336,11 @@ class GesturesSettingsCard(
 
     private fun toggleLockAdmin() {
         if (deviceManager.isAdminActive(componentName)) {
-            removeActiveAdmin()
+            try {
+                deviceManager.removeActiveAdmin(componentName)
+            } catch (e: Exception) {
+                Log.e("SettingsFragment", "Failed to remove device admin", e)
+            }
             populateLockMethod(adminActive = false)
         } else {
             // Cancel changes nothing: the gesture was stored before this row showed

@@ -9,7 +9,6 @@ import androidx.test.core.app.ActivityScenario
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
-import com.parem.launcher.data.Constants
 import com.parem.launcher.data.Prefs
 import java.util.concurrent.atomic.AtomicReference
 import android.view.ViewGroup
@@ -70,7 +69,7 @@ class WidgetPickerOverflowTest {
         val instrumentation = InstrumentationRegistry.getInstrumentation()
         val context = instrumentation.targetContext
         val device = UiDevice.getInstance(instrumentation)
-        Prefs(context).apply { firstOpen = false; onboardingVersionSeen = Constants.ONBOARDING_VERSION }
+        Prefs(context).skipFirstRun()
         val selected = AtomicReference<String>()
         instrumentation.setInTouchMode(false)
         try {

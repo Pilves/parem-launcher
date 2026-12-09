@@ -75,7 +75,7 @@ fun Activity.showLauncherSelector(launcher: ActivityResultLauncher<Intent>) {
         resetDefaultLauncher()
 }
 
-fun Context.resetDefaultLauncher() {
+private fun Context.resetDefaultLauncher() {
     try {
         val componentName = ComponentName(this, FakeHomeActivity::class.java)
         packageManager.setComponentEnabledSetting(
@@ -166,7 +166,7 @@ private fun isOnyxDevice(): Boolean {
 /** One gate for every animation site: e-ink, or the user turned any system animation scale to 0. */
 fun Context.skipAnimations(): Boolean = isEinkDisplay() || isSystemAnimationsDisabled()
 
-fun Context.isSystemAnimationsDisabled(): Boolean {
+private fun Context.isSystemAnimationsDisabled(): Boolean {
     return try {
         Settings.Global.getFloat(contentResolver, Settings.Global.WINDOW_ANIMATION_SCALE, 1f) == 0f
                 || Settings.Global.getFloat(contentResolver, Settings.Global.TRANSITION_ANIMATION_SCALE, 1f) == 0f

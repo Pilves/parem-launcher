@@ -23,10 +23,8 @@ import com.parem.launcher.ui.SettingsFragment
 import com.parem.launcher.ui.dismissOnDestroy
 
 /**
- * Card 2 ("Home Screen"): number of home apps, date/time visibility, home
+ * The "Home screen" card: number of home apps, date/time visibility, home
  * layout alignment, home layout lock, show-icons, sort-by-usage, widget placement.
- *
- * Extracted from SettingsFragment; mirrors HomeWidgetController's shape.
  */
 class HomeScreenSettingsCard(
     private val fragment: SettingsFragment,
@@ -57,13 +55,13 @@ class HomeScreenSettingsCard(
 
     private fun initClickListeners() {
         binding.homeAppsNumRow.setOnClickListener(this)
-        binding.sortByUsageLayout?.setOnClickListener(this)
-        binding.widgetPlacementRow?.setOnClickListener(this)
-        binding.showIconsRow?.setOnClickListener(this)
+        binding.sortByUsageLayout.setOnClickListener(this)
+        binding.widgetPlacementRow.setOnClickListener(this)
+        binding.showIconsRow.setOnClickListener(this)
         binding.homeLayoutLockRow.setOnClickListener(this)
-        binding.contactSearchLayout?.setOnClickListener(this)
-        binding.searchHistoryRow?.setOnClickListener(this)
-        binding.searchHistoryClear?.setOnClickListener(this)
+        binding.contactSearchLayout.setOnClickListener(this)
+        binding.searchHistoryRow.setOnClickListener(this)
+        binding.searchHistoryClear.setOnClickListener(this)
         binding.autoLaunchRow.setOnClickListener(this)
         binding.alignmentRow.setOnClickListener(this)
         binding.dateTimeRow.setOnClickListener(this)
@@ -233,8 +231,8 @@ class HomeScreenSettingsCard(
     }
 
     private fun populateShowIcons() {
-        binding.showIconsToggle?.text = if (prefs.showIcons) context.getString(R.string.on) else context.getString(R.string.off)
-        binding.showIconsRow?.bindSwitchRow(prefs.showIcons)
+        binding.showIconsToggle.text = if (prefs.showIcons) context.getString(R.string.on) else context.getString(R.string.off)
+        binding.showIconsRow.bindSwitchRow(prefs.showIcons)
     }
 
     // Long-press reads the pref live; the refresh only updates empty slots' TalkBack hint
@@ -252,11 +250,11 @@ class HomeScreenSettingsCard(
 
     private fun populateSortByUsage() {
         if (context.appUsagePermissionGranted()) {
-            binding.sortByUsageLayout?.visibility = View.VISIBLE
-            binding.sortByUsage?.text = if (prefs.appDrawerSortByUsage) context.getString(R.string.on) else context.getString(R.string.off)
-            binding.sortByUsageLayout?.bindSwitchRow(prefs.appDrawerSortByUsage)
+            binding.sortByUsageLayout.visibility = View.VISIBLE
+            binding.sortByUsage.text = if (prefs.appDrawerSortByUsage) context.getString(R.string.on) else context.getString(R.string.off)
+            binding.sortByUsageLayout.bindSwitchRow(prefs.appDrawerSortByUsage)
         } else {
-            binding.sortByUsageLayout?.visibility = View.GONE
+            binding.sortByUsageLayout.visibility = View.GONE
         }
     }
 
@@ -310,17 +308,17 @@ class HomeScreenSettingsCard(
         if (ContactSearchManager.isEnabled(context) && !ContactSearchManager.hasPermission(context)) {
             ContactSearchManager.setEnabled(context, false)
         }
-        binding.contactSearchToggle?.text =
+        binding.contactSearchToggle.text =
             if (ContactSearchManager.isEnabled(context)) context.getString(R.string.on)
             else context.getString(R.string.off)
-        binding.contactSearchLayout?.bindSwitchRow(ContactSearchManager.isEnabled(context))
+        binding.contactSearchLayout.bindSwitchRow(ContactSearchManager.isEnabled(context))
     }
 
     private fun populateSearchHistory() {
         val on = prefs.omniboxHistoryEnabled
-        binding.searchHistoryToggle?.text = context.onOff(on)
-        binding.searchHistoryClear?.visibility = if (on) View.VISIBLE else View.GONE
-        binding.searchHistoryRow?.bindSwitchRow(on)
+        binding.searchHistoryToggle.text = context.onOff(on)
+        binding.searchHistoryClear.visibility = if (on) View.VISIBLE else View.GONE
+        binding.searchHistoryRow.bindSwitchRow(on)
     }
 
     private fun populateAutoLaunch() {
@@ -355,10 +353,10 @@ class HomeScreenSettingsCard(
     }
 
     private fun populateWidgetPlacement() {
-        binding.widgetPlacement?.text = if (prefs.widgetPlacement == Constants.WidgetPlacement.ABOVE)
+        binding.widgetPlacement.text = if (prefs.widgetPlacement == Constants.WidgetPlacement.ABOVE)
             context.getString(R.string.above_apps)
         else
             context.getString(R.string.below_apps)
-        binding.widgetPlacementRow?.bindValueRow(binding.widgetPlacement?.text)
+        binding.widgetPlacementRow.bindValueRow(binding.widgetPlacement.text)
     }
 }

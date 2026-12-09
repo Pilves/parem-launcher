@@ -112,17 +112,6 @@ internal object Motion {
                 .setInterpolator(DecelerateInterpolator()).start()
         }
     }
-
-    fun copied(view: View) {
-        if (view.context.skipAnimations()) return
-        view.animate().cancel()
-        view.animate().alpha(.8f)
-            .setDuration(view.resources.getInteger(R.integer.motion_press).toLong())
-            .withEndAction {
-                view.animate().alpha(1f)
-                    .setDuration(view.resources.getInteger(R.integer.motion_press).toLong()).start()
-            }.start()
-    }
 }
 
 /** Draw-only press scale for leaf text controls; view bounds and touch matrix never change. */

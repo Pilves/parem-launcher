@@ -2,7 +2,6 @@ package com.parem.launcher
 
 import android.content.ComponentName
 import android.os.Build
-import android.os.SystemClock
 import android.service.notification.NotificationListenerService
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
@@ -25,15 +24,6 @@ class QuietNotificationFixtureTest {
     private val componentName = ComponentName(context, QuietNotificationListener::class.java)
     private val component = componentName.flattenToString()
     private val tag = "parem-quiet-ci-fixture"
-
-    private fun waitUntil(message: String, condition: () -> Boolean) {
-        val until = SystemClock.elapsedRealtime() + 15_000
-        while (SystemClock.elapsedRealtime() < until) {
-            if (condition()) return
-            SystemClock.sleep(100)
-        }
-        assertTrue(message, condition())
-    }
 
     private fun listener() = QuietNotificationListener.instance
     private fun active(key: String) = listener()?.activeNotifications?.any { it.key == key } == true

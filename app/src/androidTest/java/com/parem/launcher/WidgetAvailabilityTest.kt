@@ -2,7 +2,6 @@ package com.parem.launcher
 
 import android.appwidget.AppWidgetHostView
 import android.content.ComponentName
-import android.os.Build
 import android.os.Bundle
 import android.os.Process
 import android.os.SystemClock
@@ -12,8 +11,6 @@ import androidx.navigation.fragment.NavHostFragment
 import androidx.test.core.app.ActivityScenario
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
-import androidx.test.runner.lifecycle.ActivityLifecycleMonitorRegistry
-import androidx.test.runner.lifecycle.Stage
 import androidx.test.uiautomator.By
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.Until
@@ -26,7 +23,6 @@ import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Assert.assertSame
-import org.junit.Assume.assumeTrue
 import org.junit.Test
 import org.junit.runner.RunWith
 import java.util.concurrent.atomic.AtomicInteger
@@ -44,8 +40,8 @@ class WidgetAvailabilityTest {
     }
 
     private fun prepare() {
-        assumeTrue("disposable emulator only", Build.HARDWARE == "ranchu" || Build.PRODUCT.contains("sdk_gphone"))
-        Prefs(context).apply { firstOpen = false; onboardingVersionSeen = Constants.ONBOARDING_VERSION }
+        assumeEmulator()
+        Prefs(context).skipFirstRun()
         device.executeShellCommand("cmd package set-home-activity ${context.packageName}/${MainActivity::class.java.name}")
         device.executeShellCommand("appwidget grantbind --package ${context.packageName} --user 0")
     }
@@ -126,8 +122,7 @@ class WidgetAvailabilityTest {
             pressHomeAndAwaitParem()
             fun onHome(block: (MainActivity) -> Unit) {
                 instrumentation.runOnMainSync {
-                    val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                        .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+                    val activity = resumedMain()
                     block(activity)
                 }
             }
@@ -179,8 +174,7 @@ class WidgetAvailabilityTest {
         try {
             pressHomeAndAwaitParem()
             instrumentation.runOnMainSync {
-                val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+                val activity = resumedMain()
                 val id = activity.appWidgetHost.allocateAppWidgetId()
                 prefs.widgetIds = ""
                 prefs.widgetId = id
@@ -218,8 +212,7 @@ class WidgetAvailabilityTest {
             pressHomeAndAwaitParem()
             fun onHome(block: (MainActivity) -> Unit) {
                 instrumentation.runOnMainSync {
-                    val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                        .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+                    val activity = resumedMain()
                     block(activity)
                 }
             }
@@ -323,8 +316,7 @@ class WidgetAvailabilityTest {
         try {
             pressHomeAndAwaitParem()
             fun onHome(block: (MainActivity) -> Unit) = instrumentation.runOnMainSync {
-                val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+                val activity = resumedMain()
                 block(activity)
             }
             fun wrapper(activity: MainActivity, id: Int): View? =
@@ -388,8 +380,7 @@ class WidgetAvailabilityTest {
         try {
             pressHomeAndAwaitParem()
             fun onMain(block: (MainActivity) -> Unit) = instrumentation.runOnMainSync {
-                val activity = ActivityLifecycleMonitorRegistry.getInstance()
-                    .getActivitiesInStage(Stage.RESUMED).filterIsInstance<MainActivity>().single()
+                val activity = resumedMain()
                 block(activity)
             }
             fun awaitHostView(id: Int, accept: (AppWidgetHostView) -> Boolean = { true }): AppWidgetHostView {

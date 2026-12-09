@@ -39,7 +39,7 @@ object AdbWire {
     const val MAX_DATA = 256 * 1024
     private const val HEADER_SIZE = 24
 
-    class Message(val command: Int, val arg0: Int, val arg1: Int, val payload: ByteArray)
+    class Message(val command: Int, val arg0: Int, val payload: ByteArray)
 
     fun message(command: Int, arg0: Int, arg1: Int, payload: ByteArray = ByteArray(0)): ByteArray {
         val buf = ByteBuffer.allocate(HEADER_SIZE + payload.size).order(ByteOrder.LITTLE_ENDIAN)
@@ -56,14 +56,14 @@ object AdbWire {
         val buf = ByteBuffer.wrap(header).order(ByteOrder.LITTLE_ENDIAN)
         val command = buf.int
         val arg0 = buf.int
-        val arg1 = buf.int
+        buf.int // arg1: unused
         val length = buf.int
         buf.int // checksum: ignored from VERSION 0x01000001 on
         if (buf.int != command.inv()) throw IOException("bad adb message magic")
         if (length < 0 || length > MAX_DATA) throw IOException("bad adb payload length $length")
         val payload = ByteArray(length)
         input.readFully(payload)
-        return Message(command, arg0, arg1, payload)
+        return Message(command, arg0, payload)
     }
 
     // ---- Pairing (pairing_connection.cpp, pairing_auth.cpp) ----

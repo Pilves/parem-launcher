@@ -64,8 +64,8 @@ class QuietNotificationListener : NotificationListenerService() {
     override fun onListenerConnected() {
         super.onListenerConnected()
         instance = this
-        snoozedKeys()?.let {
-            QuietNotificationsManager.prune(this, it)
+        snoozed()?.let { s ->
+            QuietNotificationsManager.prune(this, s.mapTo(HashSet()) { it.key })
         }
         // An app allowed while we were unbound could not be released then
         release(QuietNotificationsManager.getAllowed(this))
@@ -114,10 +114,6 @@ class QuietNotificationListener : NotificationListenerService() {
         } catch (e: Exception) {
             Log.e(TAG, "Failed to hide notification", e)
         }
-    }
-
-    override fun onNotificationPosted(sbn: StatusBarNotification) {
-        onNotificationPosted(sbn, null)
     }
 
     private fun shouldSilence(sbn: StatusBarNotification): Boolean {
@@ -175,8 +171,6 @@ class QuietNotificationListener : NotificationListenerService() {
         Log.e(TAG, "getSnoozedNotifications failed", e)
         null
     }
-
-    private fun snoozedKeys(): Set<String>? = snoozed()?.mapTo(HashSet()) { it.key }
 
     /**
      * Our hidden notifications, newest first, without the ones the user opened
