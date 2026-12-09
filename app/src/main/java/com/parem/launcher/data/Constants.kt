@@ -1,6 +1,8 @@
 package com.parem.launcher.data
 
 object Constants {
+    // Add the length filter after setText(existing name): names saved before the
+    // limit can be longer, and filtering first would cut them on the next save.
     const val MAX_HOME_NAME_LENGTH = 40
 
     object Key {

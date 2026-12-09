@@ -100,8 +100,8 @@ at `0625d6c6`.
 - Close GitHub issue #106 (custom font), which v6.3.0 answers.
 - Apply for Play production access once the closed-test requirement (12 testers opted in for 14 days) is met.
 - Tab S8 before/after measurements for the merged performance PRs (#80, #81, #83, #84), using the APK pair from `.github/workflows/perf-apks.yml` (M6-WP78).
-- Device checks still open in `docs/RELEASE_CHECKLIST.md`, including the WebUSB grant page on a real phone over USB.
-- Review the Estonian text when M7-WP2 lands.
+- Device checks still open in `docs/RELEASE_CHECKLIST.md`, including the WebUSB grant page on a real phone over USB and its "Never checked on a device" list.
+- Review the Estonian text when M7-WP2 lands. The 18 machine-drafted translations of the Quiet access disclosure (M6-WP28) have had no native review either.
 - IzzyOnDroid listing request and F-Droid submission, carried over from M4 (draft in `docs/fdroid/`).
 
 ---

@@ -324,6 +324,49 @@ TalkBack on unless a line says otherwise.
 - [ ] The app-count picker's numbers don't collide with its label, including at 200% font.
 - [ ] Editing a folder keeps its name, apps and websites; a hidden app in it survives Save.
 
+## Never checked on a device
+
+Collected on 2026-12-09 from the "not verified" lines of closed work packages.
+Nothing in the repo records that any of these was ever run. Tick one off by
+running it and deleting the line; a failure becomes a roadmap row.
+
+**Settings and lifecycle**
+- [ ] Rotate with Settings open in each state: no crash, and Parem stays the default home.
+- [ ] With the theme on "System default", flip the system dark mode: Parem recreates in the new colours, with daily wallpaper on and off.
+- [ ] Press Home and reopen quickly while the lock consent sheet is open: the sheet closes with its screen.
+- [ ] Predictive back peeks from the drawer and from Settings on Android 14+; insets are right on API 29 and with 3-button navigation.
+
+**Widgets**
+- [ ] Kill Parem while the system's widget bind or configure dialog is open: the widget ends added or cleanly removed.
+- [ ] Configure a work-profile widget, and cancel a widget's configuration: existing widgets are untouched.
+- [ ] Uninstall a widget's provider, including with the profile off or in safe mode: the placeholder offers Swap and Remove.
+- [ ] Widget sizes are reported on API 29 and 30 (the older size call).
+
+**Quiet notifications**
+- [ ] Snoozed notifications survive a reboot; note whether the 8 h re-snooze or a release alerts audibly.
+- [ ] Upgrading from a build with the old snoozed-key store keeps the quiet list.
+- [ ] A quiet-list item for an app with mindful pause still opens after the pause.
+- [ ] Play Protect accepts a sideloaded Full build with notification access on.
+
+**Grayscale and lock**
+- [ ] The grayscale grant survives a reboot and a system update; on Xiaomi, check the extra "USB debugging (Security settings)" switch.
+- [ ] After the grant is revoked, the grayscale quick action explains it and does nothing else.
+- [ ] With Advanced Protection on, the accessibility lock is revoked and the device-admin lock still works.
+- [ ] Onboarding's lock step on a sideloaded Android 13+ install where restricted settings grey out accessibility (onboarding offers no device-admin route).
+
+**Launching and search**
+- [ ] During Focus, tapping the clock, the date or the screen-time line is gated like any other launch.
+- [ ] Private Space on API 36 with "hide when locked": nothing shows in the drawer or in search while locked.
+- [ ] "alarm 7:30" and "timer 10m" on a phone with an OEM clock app: the alarm or timer is set without opening the app's own screen.
+- [ ] A pinned site with an installed web app opens the web app, not the browser.
+- [ ] Uninstall from the drawer menu: the list reloads without the app.
+
+**Screens and devices**
+- [ ] A real foldable (folded, unfolded, table-top), split screen and a desktop window.
+- [ ] Any e-ink device: no animations, readable pressed states.
+- [ ] The lock-screen wallpaper after a fallback image is set.
+- [ ] The default-home prompt after it was denied once, on an OEM ROM.
+
 ## Sign-off
 
 - [ ] Every box above ticked on: device / Android version ___

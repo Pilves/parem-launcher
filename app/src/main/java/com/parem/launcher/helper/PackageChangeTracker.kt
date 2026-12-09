@@ -17,7 +17,9 @@ import java.util.concurrent.atomic.AtomicLong
  * on the next read.
  *
  * Registered from the activity-scoped MainViewModel (init/onCleared) with the
- * app context, so it lives exactly as long as anything consuming the caches.
+ * app context, so the stamp only moves while that ViewModel exists. A cache read
+ * where the activity may be gone (a listener, worker or service) also needs a
+ * time limit, as QuietNotificationListener's has.
  */
 object PackageChangeTracker {
 
