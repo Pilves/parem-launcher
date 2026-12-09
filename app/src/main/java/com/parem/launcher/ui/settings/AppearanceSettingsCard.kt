@@ -224,23 +224,25 @@ class AppearanceSettingsCard(
     fun installFont(uri: Uri) {
         val appContext = context.applicationContext
         fragment.viewLifecycleOwner.lifecycleScope.launch {
-            val installed = withContext(Dispatchers.IO) { CustomFont.install(appContext, uri) }
+            // The copy cannot be interrupted, so the choice is stored with it: leaving
+            // Settings mid-copy must not swap the file and leave the setting behind
+            val installed = withContext(Dispatchers.IO) {
+                CustomFont.install(appContext, uri).also { if (it) prefs.fontChoice = FontChoice.CUSTOM }
+            }
             if (!fragment.isAdded || !fragment.isBindingAlive()) return@launch
-            if (installed) {
-                prefs.fontChoice = FontChoice.CUSTOM
-                // Also when Custom was already chosen: the file behind it changed
-                fragment.activity?.recreate()
-            } else context.showToast(R.string.font_file_unusable)
+            // Also when Custom was already chosen: the file behind it changed
+            if (installed) fragment.activity?.recreate()
+            else context.showToast(R.string.font_file_unusable)
         }
     }
 
     /**
-     * Custom can be stored without its file (an import or device transfer carries the
+     * Custom can be stored without a usable file (an import or device transfer carries the
      * number, not the file); the activity then draws Light, so settings must say Light.
      */
     private fun fontInEffect(): Int {
         val choice = prefs.fontChoice
-        return if (choice == FontChoice.CUSTOM && !CustomFont.file(context).exists()) FontChoice.LIGHT else choice
+        return if (choice == FontChoice.CUSTOM && CustomFont.active(context) == null) FontChoice.LIGHT else choice
     }
 
     private fun populateFont() {
