@@ -10,7 +10,10 @@ object FontChoice {
     const val SERIF = 3
     const val MONOSPACE = 4
 
-    /** In the order the picker lists them. */
+    /** The user's own font file, see [CustomFont]. It has no overlay: it is applied to the views. */
+    const val CUSTOM = 5
+
+    /** The built-in fonts, in the order the picker lists them. */
     val labels = listOf(
         LIGHT to R.string.font_light, REGULAR to R.string.font_regular, CONDENSED to R.string.font_condensed,
         SERIF to R.string.font_serif, MONOSPACE to R.string.font_monospace,
