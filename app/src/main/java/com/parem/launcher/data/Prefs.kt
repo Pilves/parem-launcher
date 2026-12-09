@@ -107,13 +107,16 @@ class Prefs(context: Context) {
 
     /**
      * Establish the initial scale before the first Activity configuration is created.
-     * An empty store means a fresh install (Large); anything else is an upgrade
-     * (Default). So nothing may write these prefs before MainActivity.attachBaseContext
-     * on first launch: not the Application, a receiver, a worker or the backup agent.
+     * A store with no settings means a fresh install (Large); anything else is an
+     * upgrade (Default). Device-only keys do not count: the backup agent writes one
+     * after a cloud restore, which carries none of these prefs. So nothing may write
+     * any other key before MainActivity.attachBaseContext on first launch: not the
+     * Application, a receiver or a worker.
      */
     fun initializeTextSize() {
         if (prefs.contains(TEXT_SIZE_SCALE)) return
-        val scale = if (prefs.all.isEmpty()) TextScale.LARGE else TextScale.DEFAULT
+        val fresh = prefs.all.keys.all { it in deviceOnlyKeys }
+        val scale = if (fresh) TextScale.LARGE else TextScale.DEFAULT
         prefs.edit { putFloat(TEXT_SIZE_SCALE, scale) }
     }
 

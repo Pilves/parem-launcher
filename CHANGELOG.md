@@ -2,6 +2,9 @@
 
 ## [Unreleased]
 
+- Keep the Large text size on a new install that Android restored from a cloud backup. It started at Default.
+- The setup guide names the Font setting where it still said bold font.
+
 ## v6.3.0 — 2026-12-09
 
 - Choose Parem's font in Settings: Light, Regular, Condensed, Serif, Monospace, or your own font file (TTF or OTF). The Font row replaces the Bold font switch; if you had Bold on, you now have Regular, which is the same text.

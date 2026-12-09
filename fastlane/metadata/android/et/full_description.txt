@@ -6,7 +6,7 @@ Reklaami pole. Kontot pole. Konksu pole. Analüütikat ja oste ka pole. Kõik on
 
 Seadistamisel määrad Parem avakuva rakenduseks. Sinu rakendused jäävad alles ja võid igal ajal tagasi vahetada. Alates Android 10-st.
 
-Kasutajaliides on praegu inglise keeles, aga otsing mõistab ka eestikeelseid käske: äratus kell 7, kohtumine reedel kell 15 hambaarst.
+Kasutajaliides on valdavalt eesti keeles ja otsing mõistab eestikeelseid käske: äratus kell 7, kohtumine reedel kell 15 hambaarst.
 
 <b>Avakuva sõnadest</b>
 • Kuni 8 rakendust lihttekstina kella ja kuupäeva all. Ikoonid ja ikoonipakid on valikulised.

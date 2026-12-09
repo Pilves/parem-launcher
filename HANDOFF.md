@@ -43,10 +43,18 @@ per package; the rest of each of those fragments is still in
   Read an archived file with `git show archive/docs-2026-12-09:<path>`; no live file links into the removed paths.
   Not verified: nothing on a device; the open items lifted into M7 were taken from the archived audits and only spot-checked against the code.
   Easy to get wrong: a fragment whose roadmap row is gone makes the generator treat its milestone as open and print it in full, so remove rows and fragments together.
+- **M7-WP10 (PR #0):** A new install that Android restored from a cloud backup starts at Large text, like any fresh install: `Prefs.initializeTextSize` ignores device-only keys when it decides whether the store is fresh.
+  Contract: a store whose keys are all in `Prefs.deviceOnlyKeys` is a fresh install; any other key means an upgrade and Default. Code that runs before `MainActivity.attachBaseContext` on first launch may write device-only keys and nothing else.
+  Not verified: the restore itself was never reproduced on a device. The bug was read from the code (`ParemBackupAgent.onRestoreFinished` writes `scheduledJobsStale`) and the fix is covered by `PrefsRoundTripTest.textSizeIsLargeWhenOnlyDeviceStateWasWritten`.
+  Easy to get wrong: a key written early that is not device-only state brings the bug back; add such a key to `deviceOnlyKeys` or write it later.
 - **M7-WP11 (PR #114):** The documents that stay were checked against the code and corrected: 34 Markdown files became 32, and `docs/design/DESIGN.md` went from 524 lines to 83.
   Contract: rules and check commands live once, in `AGENTS.md`; `CLAUDE.md`, `CONTRIBUTING.md`, the PR template and the roadmap point there. `ARCHITECTURE.md` holds the code map, conventions, traps, "Tracing the code" and Play signing. `DESIGN.md` describes the shipped app by heading, without section numbers, and code comments cite those headings.
   `ONBOARDING.md`, `docs/play/compliance.md` and `docs/play/signing.md` are removed and are under the tag `archive/docs-2026-12-09`. Why in-app pairing left the Play build, which older text cited from `compliance.md`, is now written into `docs/design/DECISIONS.md`.
   Not verified: nothing on a device. The Play upload key and the release certificate fingerprint in `ARCHITECTURE.md` come from the removed signing note and are an owner task to confirm. Line numbers in `docs/play/data-flows.md` were corrected only in the rows that changed.
   Easy to get wrong: a new rule goes into `AGENTS.md`, not into the files that point to it; `DESIGN.md` names exceptions where the code breaks a rule, so remove the exception when the code is fixed.
+- **M7-WP12 (PR #0):** The setup guide names the Font setting in English and Estonian (the only two files with that string), and the Estonian store description says the interface is mostly Estonian.
+  Same PR, no work package: `fastlane` now holds the feature graphic and six screenshots that the Play listing uses, in place of upstream's; the F-Droid recipe names the author (CHAIDLA) and the release certificate; `ARCHITECTURE.md` records that the upload key matched Play Console and the release certificate matched the published v6.3.0 APK on 2026-12-09.
+  Not verified: no native speaker reviewed the Estonian wording. The Play Console listing was not changed, so its Estonian description still has the old sentence until it is pasted there.
+  Easy to get wrong: Play and F-Droid read the same `fastlane` files, but Play only through a manual paste; a listing change is not live until that is done.
 
 <!-- handoff:end -->

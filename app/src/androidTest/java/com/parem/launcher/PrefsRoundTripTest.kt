@@ -86,6 +86,18 @@ class PrefsRoundTripTest {
         }
     }
 
+    // A cloud restore carries none of the main prefs, but the backup agent marks
+    // the scheduled jobs stale before the first launch.
+    @SingleDevice
+    @Test
+    fun textSizeIsLargeWhenOnlyDeviceStateWasWritten() {
+        val prefs = Prefs(context)
+        check(sp.edit().clear().commit())
+        prefs.scheduledJobsStale = true
+        prefs.initializeTextSize()
+        assertEquals(TextScale.LARGE, prefs.textSizeScale, 0.001f)
+    }
+
     @SingleDevice
     @Test
     fun textSizeSurvivesImportAndExportIncludingOldFiles() {

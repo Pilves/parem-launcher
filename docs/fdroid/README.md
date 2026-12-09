@@ -66,11 +66,12 @@ with `diffoscope` on the kept build directories.
 1. Select the published release tag to submit. Verify the chosen tag and APK
    before filling the draft recipe.
 2. Run the "Reproducible build" workflow with that tag. It must pass.
-3. Fill the TODOs in `com.parem.launcher.yml` (here): the author name, and the
-   signing certificate's SHA-256
-   (`apksigner verify --print-certs ParemLauncher-<tag>.apk`). If the tag is not
-   the one the recipe names, also change `versionName`, `versionCode`,
-   `commit`, `CurrentVersion` and `CurrentVersionCode` to match it.
+3. Check `com.parem.launcher.yml` (here). The author name and the release
+   certificate in `AllowedAPKSigningKeys` are filled in; confirm the
+   certificate with `apksigner verify --print-certs ParemLauncher-<tag>.apk`.
+   If the tag is not the one the recipe names, change `versionName`,
+   `versionCode`, `commit`, `CurrentVersion` and `CurrentVersionCode` to match
+   it.
 4. Fork https://gitlab.com/fdroid/fdroiddata, add the file as
    `metadata/com.parem.launcher.yml`, check it with
    `fdroid readmeta && fdroid lint com.parem.launcher && fdroid build -v -l com.parem.launcher`

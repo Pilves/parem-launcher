@@ -165,10 +165,10 @@ Compiling is not verification for a UI change. Install the debug APK and use the
 
 ### Play App Signing
 
-- Google holds the Play app-signing key. `release.yml` signs the Play bundle with a separate upload key: RSA 4096, alias `parem-upload`, valid to 2076, certificate SHA-256 `D3:FC:30:BC:93:17:90:5D:CD:74:C3:98:55:DA:71:A7:F3:EF:33:85:75:FF:96:7E:0E:3A:E2:0F:B0:02:F4:94`. Check the bundle's certificate against it before an upload. The upload key can be reset in Play Console. The manual `play-check` bundle from `debug-build.yml` is signed with a debug key and is never an upload candidate.
-- The release keystore (certificate SHA-256 `e3f739b2acf8094cbd61fe6016c532d6b102af36f8fb3b083c89dd78cf0fbc0f`, RSA 2048, valid to 2053) signs the GitHub and F-Droid APK and is never given to Play. It cannot be replaced: installs from those channels accept updates only from it. GitHub secrets are write-only, so keep an offline backup of both keystores and their passwords.
+- Google holds the Play app-signing key. `release.yml` signs the Play bundle with a separate upload key: RSA 4096, alias `parem-upload`, valid to 2076, certificate SHA-256 `D3:FC:30:BC:93:17:90:5D:CD:74:C3:98:55:DA:71:A7:F3:EF:33:85:75:FF:96:7E:0E:3A:E2:0F:B0:02:F4:94` (it matched the upload key shown in Play Console on 2026-12-09). Check the bundle's certificate against it before an upload. The upload key can be reset in Play Console. The manual `play-check` bundle from `debug-build.yml` is signed with a debug key and is never an upload candidate.
+- The release keystore (certificate SHA-256 `e3f739b2acf8094cbd61fe6016c532d6b102af36f8fb3b083c89dd78cf0fbc0f`, RSA 2048, valid to 2053; it matched the published v6.3.0 APK on 2026-12-09) signs the GitHub and F-Droid APK and is never given to Play. It cannot be replaced: installs from those channels accept updates only from it. GitHub secrets are write-only, so keep an offline backup of both keystores and their passwords.
 - Play and GitHub builds carry different certificates. Moving between them means uninstalling, which erases app data, so users export their settings first.
-- The F-Droid recipe (`docs/fdroid/com.parem.launcher.yml`) holds a placeholder in `AllowedAPKSigningKeys`. It needs the release certificate's SHA-256 before submission.
+- The F-Droid recipe (`docs/fdroid/com.parem.launcher.yml`) names the release certificate in `AllowedAPKSigningKeys`.
 - Android developer verification ties `com.parem.launcher` to signing keys. Register both certificates: the release key's and Play's, from the Play App Signing page.
 
 ## Known issues / debt
