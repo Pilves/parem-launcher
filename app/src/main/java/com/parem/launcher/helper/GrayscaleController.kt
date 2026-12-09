@@ -272,7 +272,10 @@ object GrayscaleController {
     internal val watchLooper: Looper get() = handler.looper
 
     // Guards [watch] and everything a tick does on its behalf: once Home has stopped the
-    // watch, a tick still running on the watch thread must not turn grey back on
+    // watch, a tick still running on the watch thread must not turn grey back on.
+    // Lock order: watchLock, then reconcileLock (a tick calls setAppForeground,
+    // which reconciles, while holding watchLock). Nothing reached from
+    // reconcileLocked may take watchLock, or Home and the watch thread deadlock.
     private val watchLock = Any()
     @Volatile private var watch: AppWatch? = null
 

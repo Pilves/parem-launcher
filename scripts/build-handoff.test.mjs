@@ -61,6 +61,19 @@ test('generates stable handoff docs without Git metadata and refreshes completed
     assert.ok(synchronized[1].includes('**M3-WP1 — Heading** — **Done** (PR #22) More context'));
     generate();
     assert.deepEqual(output(), synchronized);
+
+    // Closing a milestone removes its rows and fragments. With none left the
+    // generated section is empty and the date stamp stays as it was.
+    for (const wp of ['M1-WP1', 'M1-WP2', 'M2-WP1', 'M2-WP2', 'M2-WP3', 'M3-WP1']) rmSync(join(root, `docs/handoff/${wp}.md`));
+    writeFileSync(join(root, 'docs/ROADMAP.md'), '| id | Outcome |\n|---|---|\n| M4-WP1 | Open task |\n');
+    generate();
+    const closed = output();
+    assert.ok(closed[0].includes('2026-09-28 — latest handoff date'));
+    assert.ok(!closed[0].includes('First task exists.'));
+    assert.ok(closed[0].includes('Keep this note.'));
+    assert.equal(closed[1], '| id | Outcome |\n|---|---|\n| M4-WP1 | Open task |\n');
+    generate();
+    assert.deepEqual(output(), closed);
   } finally {
     rmSync(root, { recursive: true, force: true });
   }

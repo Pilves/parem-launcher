@@ -431,7 +431,7 @@ Every claim in the text, against this worktree. "Tests" are JVM tests in `app/sr
 | Guards only apply through Parem | `onboarding_guide_calm_body` says exactly this | Stated |
 | Accessibility used only to lock | `accessibility_service_config.xml`: own package, click events, no window content. Consent sheet exists | Verified |
 | Device-admin lock needs PIN | `lock_consent`, M4-WP18 | Verified in code |
-| Tablets, foldables, 200% font, TalkBack, keyboard | Smoke CI on tablet and foldable; device pass partial (`v6.0.0-beta.2-validation.md`) | Partly on device |
+| Tablets, foldables, 200% font, TalkBack, keyboard | Smoke CI on tablet and foldable; device pass partial (the v6.0.0-beta.2 validation record, under the tag `archive/docs-2026-12-09`) | Partly on device |
 | Private Space Android 15+ | M4-WP6 | Code; device state transitions marked pending in beta.2 validation |
 
 **Wanted to claim, did not:**

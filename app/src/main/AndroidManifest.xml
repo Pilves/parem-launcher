@@ -28,7 +28,8 @@
     <uses-feature android:name="android.hardware.camera.flash" android:required="false" />
 
     <!--Package visibility (Android 11+) in place of QUERY_ALL_PACKAGES: only the
-        packages these intents match are visible to PackageManager and LauncherApps-->
+        packages these intents match are visible to PackageManager and LauncherApps.
+        A lookup this block does not cover returns nothing instead of failing-->
     <queries>
         <!--App list, labels, icons, usage-stat names, launch fallbacks-->
         <intent>

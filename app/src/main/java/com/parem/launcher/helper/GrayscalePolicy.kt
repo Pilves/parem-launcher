@@ -4,7 +4,7 @@ package com.parem.launcher.helper
  * Pure rules for system grayscale (the Secure-settings daltonizer). Parem only
  * ever undoes what it did itself: it saves the user's colour-correction state
  * before writing, restores it exactly, and backs off for good when the user
- * changes colour correction behind its back. See docs/design/M4-WP5.md.
+ * changes colour correction behind its back.
  */
 object GrayscalePolicy {
 

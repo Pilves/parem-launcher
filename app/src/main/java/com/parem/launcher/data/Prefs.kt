@@ -105,7 +105,12 @@ class Prefs(context: Context) {
     private var widgetProvidersCache: Map<Int, String>? = null
     private var usageStatsCache: Map<String, Long>? = null
 
-    /** Establish the initial scale before the first Activity configuration is created. */
+    /**
+     * Establish the initial scale before the first Activity configuration is created.
+     * An empty store means a fresh install (Large); anything else is an upgrade
+     * (Default). So nothing may write these prefs before MainActivity.attachBaseContext
+     * on first launch: not the Application, a receiver, a worker or the backup agent.
+     */
     fun initializeTextSize() {
         if (prefs.contains(TEXT_SIZE_SCALE)) return
         val scale = if (prefs.all.isEmpty()) TextScale.LARGE else TextScale.DEFAULT

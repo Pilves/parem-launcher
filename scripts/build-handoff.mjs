@@ -122,10 +122,11 @@ const bullets = fragments
   .join('\n');
 handoff = `${handoff.slice(0, begin)}${BEGIN}\n\n${bullets}\n\n${handoff.slice(end)}`;
 
+// With every milestone closed and its fragments removed there is no date to
+// stamp, so the line keeps what the last fragment wrote.
 const latestDate = fragments.map((fragment) => fragment.date).sort().at(-1);
-const stamp = `**Last updated:** ${latestDate} — latest handoff date`;
 if (!/^\*\*Last updated:\*\* .*$/m.test(handoff)) throw new Error('HANDOFF.md: missing the "Last updated" line');
-handoff = handoff.replace(/^\*\*Last updated:\*\* .*$/m, stamp);
+if (latestDate) handoff = handoff.replace(/^\*\*Last updated:\*\* .*$/m, `**Last updated:** ${latestDate} — latest handoff date`);
 
 const changed = [
   write(handoffPath, handoff) && 'HANDOFF.md',

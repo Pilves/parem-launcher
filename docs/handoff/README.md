@@ -88,7 +88,18 @@ for — a milestone with no roadmap entries, a fragment whose id the roadmap doe
 not list — is treated as open and emitted in full, because one milestone kept
 verbose costs a few lines and one collapsed too early hides live state.
 
+### Closing a milestone
+
+When every package of a milestone is Done and nothing in it is live state any
+more, remove it from the tree in one PR: tag the commit before the removal
+(`archive/docs-<date>`), delete the milestone's rows from `docs/ROADMAP.md` and
+its fragments from this directory, and run the generator. Remove rows and
+fragments together: a fragment without a row counts as open. Old text is read
+with `git show <tag>:docs/handoff/<WP-id>.md`. M0–M6 were closed this way on
+2026-12-09 under `archive/docs-2026-12-09`.
+
 Work before this roadmap (PAREM-101…122, through the v5.7.0 candidate) has no
-fragments; `HANDOFF.md` summarises it above the markers and
-`docs/archive/TODO-pre-roadmap.md` keeps the ticket specs. The PR bodies remain
+fragments; `HANDOFF.md` summarises it above the markers and the tag
+`archive/docs-2026-12-09` keeps the ticket specs
+(`docs/archive/TODO-pre-roadmap.md`). The PR bodies remain
 the long form; this directory is the distilled state.

@@ -21,6 +21,8 @@ android {
         versionName "v6.3.0"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
+        // Clears app data between tests, but not app-op modes: a test that sets one
+        // (usage access, for example) must reset it itself, or later tests inherit it.
         testInstrumentationRunnerArguments clearPackageData: 'true'
         testInstrumentationRunnerArguments listener: 'com.parem.launcher.TaskSettleListener', newRunListenerMode: 'true'
 

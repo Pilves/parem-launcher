@@ -1,4 +1,10 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- The description string promises that the service cannot read the screen, and
+     the same text is the Play accessibility declaration. Adding
+     canRetrieveWindowContent, more event types or other flags would still lock
+     the phone and pass every test, but makes that promise and declaration false.
+     packageNames must list every application id that ships (release and .debug),
+     or the lock gesture stops working for that build without an error. -->
 <accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
     android:accessibilityEventTypes="typeViewClicked"
     android:accessibilityFeedbackType="feedbackVisual"

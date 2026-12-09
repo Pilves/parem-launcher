@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- force-lock only, for the lock gesture's fallback. Never add a policy and
+     never block uninstall: Play's device and network abuse policy, and the
+     activation text (admin_permission_message) says it is used only to lock. -->
 <device-admin>
     <uses-policies>
         <force-lock />

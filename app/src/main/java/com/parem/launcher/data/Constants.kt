@@ -1,6 +1,8 @@
 package com.parem.launcher.data
 
 object Constants {
+    // Add the length filter after setText(existing name): names saved before the
+    // limit can be longer, and filtering first would cut them on the next save.
     const val MAX_HOME_NAME_LENGTH = 40
 
     object Key {
@@ -42,6 +44,10 @@ object Constants {
         const val NOTIFICATIONS = 2
     }
 
+    // Stored and exported as plain ints: append only, never renumber. A new
+    // value must also widen the ranges in SettingsImport.validate, or an export
+    // that uses it is rejected whole. executeGestureAction must handle every
+    // value an import can put on any gesture, QUIET_LIST on double tap included.
     object GestureAction {
         const val OPEN_APP = 0
         const val OPEN_NOTIFICATIONS = 1
