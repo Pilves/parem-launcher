@@ -14,12 +14,6 @@ on:
       head:
         description: Head ref, installs as com.parem.launcher.perfb
         required: true
-  # A change to this pipeline proves itself on its own pull request (base vs head)
-  pull_request:
-    branches: [master]
-    paths:
-      - .github/workflows/perf-apks.yml
-      - scripts/perf-apk.init.gradle
 
 permissions:
   contents: read
@@ -40,11 +34,11 @@ jobs:
           path: tools
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.base || github.event.pull_request.base.sha }}
+          ref: ${{ inputs.base }}
           path: base
       - uses: actions/checkout@v4
         with:
-          ref: ${{ inputs.head || github.event.pull_request.head.sha }}
+          ref: ${{ inputs.head }}
           path: head
       - uses: actions/setup-java@v4
         with:

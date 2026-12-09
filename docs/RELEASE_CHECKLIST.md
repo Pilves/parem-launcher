@@ -14,6 +14,11 @@ resolves as HOME, swipe up opens the drawer, typing an app name in the drawer
 launches it, and export/import keeps one pref of each type (long, float,
 int, string, boolean, string set) intact and leaves excluded keys local.
 
+Two more workflows run only by hand; run both on the candidate commit:
+"Legacy text size device transfer" (a real device-transfer backup and restore
+through the backup agent) and "Large text small phone capture" (onboarding and
+Home at 320x640 with Large text).
+
 ## Setup
 
 - [ ] Release-candidate APK installed over the previous release (not a fresh

@@ -1,11 +1,7 @@
 name: Large text small phone capture
 # After merge, not per pull request: a pull request runs one smoke leg (smoke.yml).
+# Run by hand on the release candidate commit (docs/RELEASE_CHECKLIST.md).
 on:
-  push:
-    branches: [master]
-    # A change to documentation alone cannot change the app. handoff.yml checks
-    # the generated files.
-    paths-ignore: ['docs/**', '*.md']
   workflow_dispatch:
 permissions:
   contents: read

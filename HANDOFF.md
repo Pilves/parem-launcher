@@ -60,5 +60,10 @@ per package; the rest of each of those fragments is still in
   Contract: English is the only complete language, and other locales never block a change (`AGENTS.md`, Code rules; `docs/design/DECISIONS.md`). A fragment without `pr:` yields a plain `**Done**` marker.
   Not verified: nothing on a device; the comment rewrites were checked against the code and the archived rows, not against behaviour.
   Easy to get wrong: a stale translation is worse than none, so when an English string changes meaning, delete that key from the other locales.
+- **M7-WP14:** CI is 17 workflows, down from 22, and `master` is protected: a pull request needs `unit` and `smoke gate` green before it merges.
+  Contract: `unit.yml` and `smoke.yml` start on every pull request and decide in their `changes` job whether code changed; a documentation-only change skips the heavy jobs, and a skipped job counts as passed. `smoke gate` is the one required name for the emulator run, because the legs have matrix names. A new required check must report on every pull request the same way; a `paths` filter on a required workflow leaves the pull request waiting forever.
+  "Legacy text size device transfer", "Large text small phone capture" and the performance APK pair run by hand only; the first two are in `docs/RELEASE_CHECKLIST.md` for the release candidate.
+  Not verified: the removed workflows' checks are gone, not moved: nothing now tests real picker routes at 2x font with a keyboard, and the v6.0.2 export fixture cannot be regenerated without Git history. Administrators can still merge past a red check.
+  Easy to get wrong: renaming the `unit` job or the `smoke gate` job without updating the branch protection blocks every pull request.
 
 <!-- handoff:end -->
