@@ -48,6 +48,8 @@ class GestureLetterConfigDialog(
             val row = LinearLayout(context).apply {
                 orientation = LinearLayout.HORIZONTAL
                 gravity = Gravity.CENTER_VERTICAL
+                // Baseline alignment would size the row by the 48dp remove button's baseline
+                isBaselineAligned = false
                 setPadding(24.dpToPx(), 14.dpToPx(), 24.dpToPx(), 14.dpToPx())
             }
 
