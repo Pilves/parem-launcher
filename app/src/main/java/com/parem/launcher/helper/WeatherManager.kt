@@ -134,9 +134,7 @@ object WeatherManager {
         try {
             val encoded = URLEncoder.encode(query.trim(), "UTF-8")
             val url = URL("https://geocoding-api.open-meteo.com/v1/search?name=$encoded&count=10&language=en&format=json")
-            connection = url.openConnection() as HttpURLConnection
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 10_000
+            connection = url.openHttp(10_000)
             connection.connect()
 
             if (connection.responseCode != HttpURLConnection.HTTP_OK) {
@@ -192,9 +190,7 @@ object WeatherManager {
             val latParam = WeatherPrivacy.latitudeForRequest(latD)
             val lngParam = WeatherPrivacy.roundForRequest(lngD)
             val url = URL("https://api.open-meteo.com/v1/forecast?latitude=$latParam&longitude=$lngParam&current_weather=true")
-            connection = url.openConnection() as HttpURLConnection
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 15_000
+            connection = url.openHttp(15_000)
             connection.connect()
 
             if (connection.responseCode != HttpURLConnection.HTTP_OK) {

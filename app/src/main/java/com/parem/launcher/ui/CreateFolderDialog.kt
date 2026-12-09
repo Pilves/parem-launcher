@@ -66,8 +66,8 @@ class CreateFolderDialog(
         }
         container.addView(nameInput)
 
-        // Selection is keyed per row and lives in the adapter's data, so it
-        // survives filtering and row recycling; click order is preserved.
+        // Selection is keyed per row, so it survives the picker's filtering and
+        // row recycling; the linked set keeps click order.
         fun rowKey(pkg: String, activity: String, user: String) = "$pkg|$activity|$user"
         fun rowId(app: AppModel) = rowKey(app.appPackage, app.activityClassName.orEmpty(), app.user.toString())
         fun savedRowId(app: FolderApp) = rowKey(app.packageName, app.activityClassName, app.userString)
@@ -75,33 +75,27 @@ class CreateFolderDialog(
         // By ID, not via the list: a hidden app is not offered but must survive an edit
         val initialApps = initial?.apps.orEmpty().filter { it.url.isEmpty() }.associateBy(::savedRowId)
         val websites = mutableListOf<FolderApp>()
+        val textColor = context.getColorFromAttr(R.attr.textColor)
+        val entries = apps.map { AppPickerAdapter.Entry(rowId(it), it.appLabel) }
+        val selected = LinkedHashSet(initialApps.keys)
         lateinit var selectAppsRow: TextView
-        lateinit var pickerAdapter: AppPickerAdapter
-        pickerAdapter = AppPickerAdapter(
-            textColor = context.getColorFromAttr(R.attr.textColor),
-            maxSelected = MAX_ITEMS,
-            entries = apps.map { AppPickerAdapter.Entry(rowId(it), it.appLabel) },
-            initiallySelected = initialApps.keys,
-            onSelectionChanged = {
-                selectAppsRow.text = context.getString(R.string.picker_selected_count,
-                    context.getString(R.string.select_apps), pickerAdapter.selectedIds.size)
-            },
-        )
+        fun showSelectedCount() {
+            selectAppsRow.text = context.getString(R.string.picker_selected_count,
+                context.getString(R.string.select_apps), selected.size)
+        }
 
         selectAppsRow = TextView(context).apply {
             TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Parem_SheetBody)
-            text = context.getString(R.string.picker_selected_count,
-                context.getString(R.string.select_apps), pickerAdapter.selectedIds.size)
-            setTextColor(context.getColorFromAttr(R.attr.textColor))
+            setTextColor(textColor)
             minimumHeight = resources.getDimensionPixelSize(R.dimen.touch_target_min)
             setPadding(0, 12.dpToPx(), 0, 12.dpToPx())
             setBackgroundResource(if (context.isEinkDisplay()) R.drawable.bg_eink_control else context.selectableBackgroundRes())
             setOnClickListener {
                 val staged = AppPickerAdapter(
-                    textColor = context.getColorFromAttr(R.attr.textColor),
+                    textColor = textColor,
                     maxSelected = (MAX_ITEMS - websites.size).coerceAtLeast(0),
-                    entries = apps.map { AppPickerAdapter.Entry(rowId(it), it.appLabel) },
-                    initiallySelected = pickerAdapter.selectedIds,
+                    entries = entries,
+                    initiallySelected = selected,
                     onLimitReached = { it.showToast(it.getString(R.string.folder_full)) },
                 )
                 val pickerContent = LinearLayout(context).apply {
@@ -112,20 +106,20 @@ class CreateFolderDialog(
                     .title(context.getString(R.string.select_apps))
                     .customView(pickerContent)
                     .pickerActions {
-                        pickerAdapter.replaceSelection(staged.selectedIds)
-                        selectAppsRow.text = context.getString(R.string.picker_selected_count,
-                            context.getString(R.string.select_apps), pickerAdapter.selectedIds.size)
+                        selected.clear()
+                        selected.addAll(staged.selectedIds)
+                        showSelectedCount()
                     }
                     .show(resizeForKeyboard = true, scrollContent = false, fitPicker = true)
                 picker.dismissWithParent(dialog)
             }
         }
+        showSelectedCount()
         container.addView(selectAppsRow)
 
         // Websites sit beside the picked apps under the same 4-item cap;
         // unchecking one drops it
         val websiteRows = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        val textColor = context.getColorFromAttr(R.attr.textColor)
         fun addWebsite(site: FolderApp) {
             websites.add(site)
             websiteRows.addView(SheetCheckRow(context).apply {
@@ -143,7 +137,7 @@ class CreateFolderDialog(
             setTextColor(textColor)
             setPadding(0, 12.dpToPx(), 0, 4.dpToPx())
             setOnClickListener {
-                if (pickerAdapter.selectedIds.size + websites.size >= MAX_ITEMS) {
+                if (selected.size + websites.size >= MAX_ITEMS) {
                     context.showToast(context.getString(R.string.folder_full))
                     return@setOnClickListener
                 }
@@ -157,7 +151,7 @@ class CreateFolderDialog(
 
         menu.customView(container).option(context.getString(R.string.save), dismissOnClick = false) {
             val folderName = nameInput.text.toString().trim()
-            val selectedApps = pickerAdapter.selectedIds.mapNotNull { id ->
+            val selectedApps = selected.mapNotNull { id ->
                 initialApps[id] ?: appsById[id]?.let {
                     FolderApp(it.appLabel, it.appPackage, it.activityClassName ?: "", it.user.toString())
                 }

@@ -40,16 +40,16 @@ ui/
   AppPickerAdapter.kt      Searchable app checklist inside the Focus, folder,
                            time-limit and quiet-list sheets.
   SettingsFragment.kt      Binding lifecycle, constructs/wires the settings/ cards,
-                           and cross-section bits (populateWellbeingSection and
-                           the ActivityResult launchers: import, contacts,
+                           and the ActivityResult launchers (import, contacts,
                            notifications, font file).
   settings/                One class per settings card, mirroring HomeWidgetController's
                            shape (fragment/binding/prefs[/viewModel] in the constructor,
                            a bind() that populates + wires clicks + observers):
                            AppInfoSettingsCard, HomeScreenSettingsCard,
                            AppearanceSettingsCard, GesturesSettingsCard,
-                           WellbeingSettingsCard. Plus two extracted dialogs:
-                           WeatherSettingsDialog, GestureLetterConfigDialog.
+                           WellbeingSettingsCard. Each card populates the rows it
+                           handles clicks for. Plus two sheets: showWeatherSettings
+                           (WeatherSettingsDialog.kt) and GestureLetterConfigDialog.
                            SettingsSearchIndex lists every row the omnibox can
                            open; SettingsRowAccessibility gives rows their
                            switch/value accessibility state.

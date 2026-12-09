@@ -134,12 +134,9 @@ object GrayscalePairing {
                         // pm refused (some OEMs need an extra developer toggle)
                         post(app, app.getString(R.string.grayscale_pair_err_refused), withReply = true, turnOnNow = turnOnNow)
                     }
-                } catch (e: WirelessAdb.AdbException) {
-                    Log.w(TAG, "pairing failed", e)
-                    post(app, failureText(app, e.failure), withReply = true, turnOnNow = turnOnNow)
                 } catch (e: Exception) {
                     Log.w(TAG, "pairing failed", e)
-                    post(app, failureText(app, null), withReply = true, turnOnNow = turnOnNow)
+                    post(app, failureText(app, (e as? WirelessAdb.AdbException)?.failure), withReply = true, turnOnNow = turnOnNow)
                 } finally {
                     pending.finish()
                 }

@@ -90,16 +90,23 @@ internal fun InputStream.readAtMost(limit: Int): ByteArray? {
     }
 }
 
+/**
+ * An unconnected HTTP connection with the timeouts every fetch here uses. The caller
+ * connects it inside its own try, so a failed connect is still disconnected.
+ */
+internal fun URL.openHttp(readTimeoutMs: Int): HttpURLConnection =
+    (openConnection() as HttpURLConnection).apply {
+        connectTimeout = 10_000
+        readTimeout = readTimeoutMs
+    }
+
 /** Sampled down as far as [wallpaperDecodeSampleSize] allows for a [width]x[height] screen. */
 private suspend fun getBitmapFromURL(src: String?, width: Int, height: Int): Bitmap? {
     return withContext(Dispatchers.IO) {
         var bitmap: Bitmap? = null
         var connection: HttpURLConnection? = null
         try {
-            val url = URL(src)
-            connection = url.openConnection() as HttpURLConnection
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 15_000
+            connection = URL(src).openHttp(15_000)
             connection.connect()
             if (connection.responseCode != HttpURLConnection.HTTP_OK) {
                 Log.w("WallpaperUtils", "Wallpaper download returned HTTP ${connection.responseCode}")
@@ -212,10 +219,7 @@ suspend fun getTodaysWallpaper(wallType: String, firstOpenTime: Long): String {
             val today = LocalDate.now()
             val key = if (daysSince < 10) "0_$daysSince" else "${today.monthValue}_${today.dayOfMonth}"
 
-            val url = URL(Constants.URL_WALLPAPERS)
-            connection = url.openConnection() as HttpURLConnection
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 15_000
+            connection = URL(Constants.URL_WALLPAPERS).openHttp(15_000)
             connection.connect()
             if (connection.responseCode != HttpURLConnection.HTTP_OK)
                 throw IOException("Wallpaper list returned HTTP ${connection.responseCode}")

@@ -187,18 +187,8 @@ class ScreenTimeGraphView @JvmOverloads constructor(
         out.set(left.toInt(), 0, (left + slotWidth).toInt(), height)
     }
 
-    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
-        val width = MeasureSpec.getSize(widthMeasureSpec)
-        val heightMode = MeasureSpec.getMode(heightMeasureSpec)
-        val heightSize = MeasureSpec.getSize(heightMeasureSpec)
-
-        val desiredHeight = when (heightMode) {
-            MeasureSpec.EXACTLY -> heightSize
-            MeasureSpec.AT_MOST -> intrinsicHeightPx.coerceAtMost(heightSize)
-            else -> intrinsicHeightPx
-        }
-        setMeasuredDimension(width, desiredHeight)
-    }
+    override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) =
+        setMeasuredDimension(MeasureSpec.getSize(widthMeasureSpec), resolveSize(intrinsicHeightPx, heightMeasureSpec))
 
     override fun onDraw(canvas: Canvas) {
         super.onDraw(canvas)

@@ -183,19 +183,15 @@ class HomeClockController(
             )
     }
 
-    fun openScreenTimeDigitalWellbeing() {
+    /** Parem's own screen-time graph, with Digital Wellbeing as the fallback. */
+    fun openScreenTime() {
         try {
             ScreenTimeGraphDialog(context, fragment.viewLifecycleOwner).show()
         } catch (e: Exception) {
             CrashReporter.reportNonFatal("HomeClockController: Failed to show screen time graph", e)
-            // Fallback to Digital Wellbeing
-            val intent = Intent()
+            // Also guards a view that is already gone: openSystemIntent needs viewLifecycleOwner
             try {
-                intent.setClassName(
-                    Constants.DIGITAL_WELLBEING_PACKAGE_NAME,
-                    Constants.DIGITAL_WELLBEING_ACTIVITY
-                )
-                openSystemIntent(intent)
+                openSystemIntent(Intent().setClassName(Constants.DIGITAL_WELLBEING_PACKAGE_NAME, Constants.DIGITAL_WELLBEING_ACTIVITY))
             } catch (e2: Exception) {
                 CrashReporter.reportNonFatal("HomeClockController: Failed to open Digital Wellbeing", e2)
             }

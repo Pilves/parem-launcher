@@ -65,20 +65,10 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
         clockController = HomeClockController(this, binding, prefs, viewModel)
 
         widgetController = HomeWidgetController(this, binding, prefs)
-        // Widgets are restored asynchronously; re-fit the app rows once their
-        // heights are real, otherwise apps overflow behind the widgets
-        widgetController?.onWidgetsChanged = {
-            if (isAdded && _binding != null) slotsController?.populateHomeScreen(false)
-        }
-
-        gesturesController?.registerTorchCallback()
 
         initObservers()
         slotsController?.setHomeAlignment()
-        gesturesController?.initSwipeTouchListener()
         initClickListeners()
-        gesturesController?.initAllAppsRow()
-        gesturesController?.initGestureLetterOverlay()
         widgetController?.requestReconcile()
 
         // OnboardingFragment marks it seen when finished or skipped, not here
@@ -115,12 +105,12 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
             R.id.clock -> clockController?.openClockApp(view)
             R.id.date -> clockController?.openCalendarApp(view)
             R.id.setDefaultLauncher -> viewModel.resetLauncherLiveData.call()
-            R.id.tvScreenTime -> clockController?.openScreenTimeDigitalWellbeing()
+            R.id.tvScreenTime -> clockController?.openScreenTime()
 
             else -> {
-                try { // Launch app
-                    val appLocation = view.tag.toString().toInt()
-                    slotsController?.homeAppClicked(appLocation, view)
+                val slot = slotsController?.homeAppViews.orEmpty().indexOf(view) + 1
+                if (slot > 0) try { // Launch app
+                    slotsController?.homeAppClicked(slot, view)
                 } catch (e: Exception) {
                     CrashReporter.reportNonFatal("HomeFragment: Failed to launch app", e)
                 }
@@ -292,10 +282,9 @@ class HomeFragment : BaseFragment(), View.OnClickListener, View.OnLongClickListe
     }
 
     override fun onDestroyView() {
-        gesturesController?.unregisterTorchCallback()
         widgetController?.cleanup()
         widgetController = null
-        gesturesController?.cleanupListeners()
+        gesturesController?.cleanup()
         gesturesController = null
         slotsController?.cleanup()
         slotsController = null

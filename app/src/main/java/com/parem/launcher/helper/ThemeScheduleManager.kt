@@ -70,24 +70,16 @@ object ThemeScheduleManager {
         val now = LocalTime.now()
 
         return when (mode) {
-            Constants.ThemeScheduleMode.SCHEDULED -> {
-                val (lightTime, darkTime) = scheduledTimes(context)
-                isInDarkPeriod(now, lightTime, darkTime)
-            }
+            Constants.ThemeScheduleMode.SCHEDULED -> isInDarkPeriod(context, now)
 
             Constants.ThemeScheduleMode.SUNRISE_SUNSET -> {
                 val (latStr, lngStr) = WeatherManager.getLocation(context)
-                if (latStr.isBlank() || lngStr.isBlank()) {
-                    val (lightTime, darkTime) = scheduledTimes(context)
-                    isInDarkPeriod(now, lightTime, darkTime)
+                // No place, or one that does not parse (blank included): the scheduled times
+                val lat = latStr.toDoubleOrNull()
+                val lng = lngStr.toDoubleOrNull()
+                if (lat == null || lng == null) {
+                    isInDarkPeriod(context, now)
                 } else {
-                    val lat = latStr.toDoubleOrNull()
-                    val lng = lngStr.toDoubleOrNull()
-                    if (lat == null || lng == null) {
-                        // Fall back to scheduled times if lat/lng parsing fails
-                        val (lightTime, darkTime) = scheduledTimes(context)
-                        return isInDarkPeriod(now, lightTime, darkTime)
-                    }
                     val (sunrise, sunset) = SunriseSunsetCalculator.calculate(lat, lng, LocalDate.now())
                     now.isBefore(sunrise) || now.isAfter(sunset)
                 }
@@ -108,10 +100,11 @@ object ThemeScheduleManager {
     }
 
     /**
-     * Determines if the current time falls in the "dark" period.
+     * Determines if the current time falls in the scheduled "dark" period.
      * Dark period is from darkTime to lightTime (wrapping around midnight if needed).
      */
-    private fun isInDarkPeriod(now: LocalTime, lightTime: LocalTime, darkTime: LocalTime): Boolean {
+    private fun isInDarkPeriod(context: Context, now: LocalTime): Boolean {
+        val (lightTime, darkTime) = scheduledTimes(context)
         return if (darkTime.isAfter(lightTime)) {
             // Normal case: light 07:00, dark 19:00
             // Dark period: 19:00 -> midnight -> 07:00

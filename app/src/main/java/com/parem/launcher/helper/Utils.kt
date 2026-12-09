@@ -34,32 +34,19 @@ fun Context.showToast(stringResource: Int, duration: Int = Toast.LENGTH_SHORT) {
     Toast.makeText(this, getString(stringResource), duration).show()
 }
 
-fun isParemDefault(context: Context): Boolean {
-    val launcherPackageName = getDefaultLauncherPackage(context)
-    return BuildConfig.APPLICATION_ID == launcherPackageName
-}
+fun isParemDefault(context: Context): Boolean = BuildConfig.APPLICATION_ID == getDefaultLauncherPackage(context)
 
 fun getDefaultLauncherPackage(context: Context): String {
-    val intent = Intent()
-    intent.action = Intent.ACTION_MAIN
-    intent.addCategory(Intent.CATEGORY_HOME)
-    val packageManager = context.packageManager
-    val result = packageManager.resolveActivity(intent, 0)
-    return if (result?.activityInfo != null) {
-        result.activityInfo.packageName
-    } else "android"
+    val home = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+    val activityInfo = context.packageManager.resolveActivity(home, 0)?.activityInfo ?: return "android"
+    return activityInfo.packageName
 }
 
-fun Context.isDarkThemeOn(): Boolean {
-    return resources.configuration.uiMode and
-            Configuration.UI_MODE_NIGHT_MASK == UI_MODE_NIGHT_YES
-}
+fun Context.isDarkThemeOn(): Boolean =
+    resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK == UI_MODE_NIGHT_YES
 
-fun Context.copyToClipboard(text: String) {
-    val clipboardManager = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
-    val clipData = ClipData.newPlainText(getString(R.string.app_name), text)
-    clipboardManager.setPrimaryClip(clipData)
-}
+fun Context.copyToClipboard(text: String) =
+    (getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager).setPrimaryClip(ClipData.newPlainText(getString(R.string.app_name), text))
 
 fun Context.openUrl(url: String) {
     if (url.isEmpty()) return

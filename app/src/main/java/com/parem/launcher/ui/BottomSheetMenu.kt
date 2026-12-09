@@ -282,7 +282,6 @@ class BottomSheetMenu(private val context: Context) {
         if (summary != null) labels.addView(TextView(context).apply {
             TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Parem_SheetCaption)
             this.text = summary
-            setTextColor(context.getColorFromAttr(R.attr.textSecondaryColor))
             setPadding(0, 4.dpToPx(), 0, 0)
         })
         row.addView(labels, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
@@ -312,7 +311,6 @@ class BottomSheetMenu(private val context: Context) {
         return customView(TextView(context).apply {
             TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Parem_SheetCaption)
             this.text = text
-            setTextColor(context.getColorFromAttr(R.attr.textSecondaryColor))
             setPadding(horizontalPadding, 0, horizontalPadding, 8.dpToPx())
             ViewCompat.setAccessibilityHeading(this, true)
         })

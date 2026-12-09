@@ -17,6 +17,7 @@
 - In the first ten days, the daily wallpaper no longer repeats a picture after the clocks go forward.
 - Exported settings leave out an unused leftover setting from older versions.
 - Weather and city search treat an unexpectedly large reply from the weather service as a failed fetch.
+- The weather sheet looks like the other sheets: rounded top, drag handle, the same text styles.
 
 ## v6.3.0 — 2026-12-09
 

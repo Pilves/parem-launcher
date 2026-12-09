@@ -21,7 +21,6 @@ import com.parem.launcher.helper.ThemeScheduleManager
 import com.parem.launcher.helper.WeatherManager
 import com.parem.launcher.helper.isDarkThemeOn
 import com.parem.launcher.helper.isParemDefault
-import com.parem.launcher.helper.onOff
 import com.parem.launcher.helper.openUrl
 import com.parem.launcher.helper.setPlainWallpaper
 import com.parem.launcher.helper.setStatusBarVisible
@@ -43,7 +42,6 @@ class AppearanceSettingsCard(
     private val binding: FragmentSettingsBinding,
     private val prefs: Prefs,
     private val viewModel: MainViewModel,
-    private val onWellbeingChanged: () -> Unit,
     private val fontFileLauncher: ActivityResultLauncher<Array<String>>,
 ) : View.OnClickListener, View.OnLongClickListener {
 
@@ -55,6 +53,7 @@ class AppearanceSettingsCard(
         populateTextSize()
         populateFont()
         populateStatusBar()
+        populateWeather()
 
         initClickListeners()
     }
@@ -92,12 +91,12 @@ class AppearanceSettingsCard(
                     WeatherManager.setEnabled(context, false)
                     WeatherManager.clearUnusedData(context)
                 } else {
-                    WeatherSettingsDialog(context, fragment.viewLifecycleOwner, onCityChosen = {
+                    showWeatherSettings(context, fragment.viewLifecycleOwner, onCityChosen = {
                         viewModel.resetWeatherThrottle()
-                        onWellbeingChanged()
-                    }).apply { show() }.dismissOnDestroy(fragment.viewLifecycleOwner)
+                        if (fragment.isBindingAlive()) populateWeather()
+                    }).dismissOnDestroy(fragment.viewLifecycleOwner)
                 }
-                onWellbeingChanged()
+                populateWeather()
             }
         }
     }
@@ -110,14 +109,20 @@ class AppearanceSettingsCard(
         return true
     }
 
+    private fun populateWeather() {
+        val text = if (WeatherManager.isEnabled(context)) {
+            WeatherManager.getCityName(context).ifEmpty { context.getString(R.string.on) }
+        } else context.getString(R.string.off)
+        binding.weatherRow.bindValueRow(binding.weatherToggle, text)
+    }
+
     private fun toggleStatusBar() {
         prefs.showStatusBar = !prefs.showStatusBar
         populateStatusBar()
     }
 
     private fun populateStatusBar() {
-        binding.statusBar.text = context.onOff(prefs.showStatusBar)
-        binding.statusBarRow.bindSwitchRow(prefs.showStatusBar)
+        binding.statusBarRow.bindSwitchRow(binding.statusBar, prefs.showStatusBar)
         // On a rotation restore this runs while MainActivity is still inflating its
         // layout, before setContentView installs the decor, and window.insetsController
         // throws. Once the view is attached the decor exists.
@@ -150,17 +155,14 @@ class AppearanceSettingsCard(
 
     private fun showWallpaperToasts() {
         if (isParemDefault(context))
-            context.showToast(context.getString(R.string.your_wallpaper_will_update_shortly))
+            context.showToast(R.string.your_wallpaper_will_update_shortly)
         else
-            context.showToast(context.getString(R.string.parem_is_not_default_launcher), Toast.LENGTH_LONG)
+            context.showToast(R.string.parem_is_not_default_launcher, Toast.LENGTH_LONG)
     }
 
     private fun populateWallpaperText() {
-        if (prefs.dailyWallpaper) binding.dailyWallpaper.text = context.getString(R.string.on)
-        else binding.dailyWallpaper.text = context.getString(R.string.off)
-        binding.dailyWallpaperRow.bindSwitchRow(prefs.dailyWallpaper)
-        binding.dimWallpaper.text = context.onOff(prefs.dimWallpaper)
-        binding.dimWallpaperRow.bindSwitchRow(prefs.dimWallpaper)
+        binding.dailyWallpaperRow.bindSwitchRow(binding.dailyWallpaper, prefs.dailyWallpaper)
+        binding.dimWallpaperRow.bindSwitchRow(binding.dimWallpaper, prefs.dimWallpaper)
     }
 
     private fun showTextSizePicker() {
@@ -182,32 +184,25 @@ class AppearanceSettingsCard(
 
     private fun populateTextSize() {
         // Pre-6.0 installs stored 0.6..1.3; show the step the activity actually applies
-        binding.textSizeValue.text = context.getString(
+        binding.textSizeRow.bindValueRow(binding.textSizeValue, context.getString(
             when (TextScale.nearestStep(prefs.textSizeScale)) {
                 TextScale.SMALLER -> R.string.text_size_smaller
                 TextScale.LARGE -> R.string.text_size_large
                 TextScale.LARGER -> R.string.text_size_larger
                 else -> R.string.text_size_medium
             }
-        )
-        binding.textSizeRow.bindValueRow(binding.textSizeValue.text)
+        ))
     }
 
     private fun showFontPicker() {
         val current = fontInEffect()
         val menu = BottomSheetMenu(context).title(context.getString(R.string.font))
-        FontChoice.labels.forEach { (choice, label) ->
+        val custom = if (CustomFont.file(context).exists()) listOf(FontChoice.CUSTOM to R.string.font_custom) else emptyList()
+        (FontChoice.labels + custom).forEach { (choice, label) ->
             menu.option(context.getString(label), checked = current == choice, singleChoice = true) {
                 if (prefs.fontChoice == choice) return@option
                 prefs.fontChoice = choice
                 // The font lives in a theme overlay applied in MainActivity.onCreate
-                fragment.activity?.recreate()
-            }
-        }
-        if (CustomFont.file(context).exists()) {
-            menu.option(context.getString(R.string.font_custom), checked = current == FontChoice.CUSTOM, singleChoice = true) {
-                if (prefs.fontChoice == FontChoice.CUSTOM) return@option
-                prefs.fontChoice = FontChoice.CUSTOM
                 fragment.activity?.recreate()
             }
         }
@@ -245,11 +240,10 @@ class AppearanceSettingsCard(
 
     private fun populateFont() {
         val current = fontInEffect()
-        binding.fontValue.text = context.getString(
+        binding.fontRow.bindValueRow(binding.fontValue, context.getString(
             if (current == FontChoice.CUSTOM) R.string.font_custom
             else FontChoice.labels.firstOrNull { it.first == current }?.second ?: R.string.font_light
-        )
-        binding.fontRow.bindValueRow(binding.fontValue.text)
+        ))
     }
 
     // No early return when the mode already matches: leaving a schedule for the mode it
@@ -270,27 +264,23 @@ class AppearanceSettingsCard(
     }
 
     private fun setPlainWallpaper(appTheme: Int) {
-        when (appTheme) {
-            AppCompatDelegate.MODE_NIGHT_YES -> setPlainWallpaper(context, android.R.color.black)
-            AppCompatDelegate.MODE_NIGHT_NO -> setPlainWallpaper(context, android.R.color.white)
-            else -> {
-                if (context.isDarkThemeOn())
-                    setPlainWallpaper(context, android.R.color.black)
-                else setPlainWallpaper(context, android.R.color.white)
-            }
+        val dark = when (appTheme) {
+            AppCompatDelegate.MODE_NIGHT_YES -> true
+            AppCompatDelegate.MODE_NIGHT_NO -> false
+            else -> context.isDarkThemeOn()
         }
+        setPlainWallpaper(context, if (dark) android.R.color.black else android.R.color.white)
     }
 
     private fun populateAppThemeText(appTheme: Int = prefs.appTheme) {
         val scheduleMode = ThemeScheduleManager.getMode(context)
-        binding.appThemeText.text = when {
+        binding.appThemeRow.bindValueRow(binding.appThemeText, when {
             scheduleMode == Constants.ThemeScheduleMode.SCHEDULED -> context.getString(R.string.scheduled)
             scheduleMode == Constants.ThemeScheduleMode.SUNRISE_SUNSET -> context.getString(R.string.sunrise_sunset)
             appTheme == AppCompatDelegate.MODE_NIGHT_YES -> context.getString(R.string.dark)
             appTheme == AppCompatDelegate.MODE_NIGHT_NO -> context.getString(R.string.light)
             else -> context.getString(R.string.system_default)
-        }
-        binding.appThemeRow.bindValueRow(binding.appThemeText.text)
+        })
     }
 
     private fun showThemePicker() {

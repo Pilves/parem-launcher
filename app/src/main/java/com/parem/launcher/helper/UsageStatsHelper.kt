@@ -54,7 +54,7 @@ object UsageStatsHelper {
         lastReadAvailable = false
         try {
             val wrapper = reused?.wrapper ?: EventLogWrapper(context, requireEvents = true)
-            val usage = wrapper.aggregateForegroundStats(wrapper.getForegroundStatsByTimestamps(dayStart, dayEnd))
+            val usage = wrapper.usageByPackage(dayStart, dayEnd)
             kept = KeptGuardian(wrapper, stamp)
             lastReadAvailable = true
             return usage

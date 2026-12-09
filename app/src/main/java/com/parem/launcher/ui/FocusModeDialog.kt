@@ -26,33 +26,32 @@ import java.util.Calendar
  * When focus mode is active, shows current status with remaining time and a disable button.
  * When inactive, shows duration options, app whitelist checkboxes, and an enable button.
  *
- * @param context The activity context.
+ * @param ctx The activity context.
  * @param allApps List of (packageName, appLabel) pairs for whitelist selection. All installed
  * apps (all profiles) are offered; only [FocusModeManager]'s selection cap limits how many can
  * be checked at once.
  */
 class FocusModeDialog(
-    private val context: Context,
-    private val allApps: List<Pair<String, String>> = emptyList()
+    private val ctx: Context,
+    private val allApps: List<Pair<String, String>>,
 ) {
 
     private lateinit var dialog: BottomSheetDialog
+    private val primaryColor = ctx.getColorFromAttr(R.attr.textColor)
 
     fun show(): BottomSheetDialog {
-        val menu = BottomSheetMenu(context).title(context.getString(R.string.focus_mode))
-        val container = LinearLayout(context).apply {
+        val menu = BottomSheetMenu(ctx).title(ctx.getString(R.string.focus_mode))
+        val container = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             setPadding(16.dpToPx(), 0, 16.dpToPx(), 0)
         }
-        val ctx = context
-        val primaryColor = ctx.getColorFromAttr(R.attr.textColor)
 
         menu.customView(container)
         val active = FocusModeManager.isActive(ctx)
         if (active) {
-            buildActiveView(container, ctx, primaryColor, menu)
+            buildActiveView(container, menu)
         } else {
-            buildInactiveView(container, ctx, primaryColor, menu)
+            buildInactiveView(container, menu)
         }
         dialog = menu.show(
             resizeForKeyboard = !active && allApps.isNotEmpty(),
@@ -68,12 +67,7 @@ class FocusModeDialog(
      * Builds the UI shown when focus mode is currently active:
      * status text, remaining time, and a disable button.
      */
-    private fun buildActiveView(
-        container: LinearLayout,
-        ctx: Context,
-        primaryColor: Int,
-        menu: BottomSheetMenu,
-    ) {
+    private fun buildActiveView(container: LinearLayout, menu: BottomSheetMenu) {
         // Status text
         val statusText = TextView(ctx).apply {
             text = ctx.getString(R.string.focus_mode_on)
@@ -94,7 +88,6 @@ class FocusModeDialog(
                 FocusModeManager.ActiveLabel.Unlimited, null -> ctx.getString(R.string.focus_until_disabled_status)
             }
             TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Parem_SheetCaption)
-            setTextColor(ctx.getColorFromAttr(R.attr.textSecondaryColor))
             setPadding(0, 0, 0, 16.dpToPx())
         }
         container.addView(timeText)
@@ -122,12 +115,7 @@ class FocusModeDialog(
      * Builds the UI shown when focus mode is inactive:
      * duration radio group, app whitelist checkboxes, and an enable button.
      */
-    private fun buildInactiveView(
-        container: LinearLayout,
-        ctx: Context,
-        primaryColor: Int,
-        menu: BottomSheetMenu,
-    ) {
+    private fun buildInactiveView(container: LinearLayout, menu: BottomSheetMenu) {
         container.addView(createSectionLabel(ctx, ctx.getString(R.string.focus_duration)))
 
         data class DurationOption(val label: String, val minutes: Int)
@@ -153,35 +141,24 @@ class FocusModeDialog(
             }
         }
 
-        // Allowed apps section
-        var pickerAdapter: AppPickerAdapter? = null
+        // Allowed apps section, in the order mergeWhitelist keeps
+        val allowed = LinkedHashSet<String>()
+        val knownPackages = allApps.mapTo(mutableSetOf()) { it.first }
         // Set once the schedule section exists; the picker calls it on every check change
         var updateEmptyWarning: () -> Unit = {}
         var updateAllowedCount: () -> Unit = {}
 
         if (allApps.isNotEmpty()) {
             val currentWhitelist = FocusModeManager.getWhitelist(ctx)
-            val knownPackages = allApps.mapTo(mutableSetOf()) { it.first }
             val hiddenCount = currentWhitelist.count { it !in knownPackages }
-            val adapter = AppPickerAdapter(
-                textColor = primaryColor,
-                maxSelected = (5 - hiddenCount).coerceAtLeast(0),
-                entries = allApps.map { (packageName, appLabel) ->
-                    AppPickerAdapter.Entry(packageName, appLabel)
-                },
-                initiallySelected = allApps.mapNotNull { (packageName, _) ->
-                    packageName.takeIf { it in currentWhitelist }
-                },
-                onSelectionChanged = { updateEmptyWarning(); updateAllowedCount() }
-            )
-            pickerAdapter = adapter
+            allApps.mapNotNullTo(allowed) { (packageName, _) -> packageName.takeIf { it in currentWhitelist } }
             val allowedRow = createWindowRow(ctx, primaryColor, ctx.getString(R.string.focus_allowed_apps),
                 onClick = {
                     val staged = AppPickerAdapter(
                         textColor = primaryColor,
                         maxSelected = (5 - hiddenCount).coerceAtLeast(0),
                         entries = allApps.map { (pkg, label) -> AppPickerAdapter.Entry(pkg, label) },
-                        initiallySelected = adapter.selectedIds,
+                        initiallySelected = allowed,
                         onLimitReached = { it.showToast(it.getString(R.string.a11y_picker_cap, 5)) },
                     )
                     val pickerContent = LinearLayout(ctx).apply {
@@ -192,7 +169,8 @@ class FocusModeDialog(
                         .title(ctx.getString(R.string.focus_allowed_apps))
                         .customView(pickerContent)
                         .pickerActions {
-                            adapter.replaceSelection(staged.selectedIds)
+                            allowed.clear()
+                            allowed += staged.selectedIds
                             updateEmptyWarning()
                             updateAllowedCount()
                         }
@@ -201,8 +179,7 @@ class FocusModeDialog(
                 }, onLongClick = null)
             updateAllowedCount = {
                 val count = FocusModeManager.mergeWhitelist(
-                    adapter.selectedIds, FocusModeManager.getWhitelist(ctx),
-                    allApps.mapTo(mutableSetOf()) { it.first },
+                    allowed, FocusModeManager.getWhitelist(ctx), knownPackages,
                 ).size
                 allowedRow.text = ctx.getString(R.string.picker_selected_count,
                     ctx.getString(R.string.focus_allowed_apps), count)
@@ -259,9 +236,8 @@ class FocusModeDialog(
             updateEmptyWarning()
         }
         updateEmptyWarning = {
-            val visible = pickerAdapter?.selectedIds.orEmpty()
             val noApps = FocusModeManager.mergeWhitelist(
-                visible, FocusModeManager.getWhitelist(ctx), allApps.mapTo(mutableSetOf()) { it.first },
+                allowed, FocusModeManager.getWhitelist(ctx), knownPackages,
             ).isEmpty()
             emptyWarning.visibility =
                 if (scheduleOn && noApps) android.view.View.VISIBLE else android.view.View.GONE
@@ -289,9 +265,7 @@ class FocusModeDialog(
             // Entries the picker could not offer (locked Private Space, paused
             // profile) survive a save instead of being blocked from then on
             FocusModeManager.setWhitelist(ctx, FocusModeManager.mergeWhitelist(
-                pickerAdapter?.selectedIds ?: emptySet(),
-                FocusModeManager.getWhitelist(ctx),
-                allApps.mapTo(mutableSetOf()) { it.first },
+                allowed, FocusModeManager.getWhitelist(ctx), knownPackages,
             ))
             FocusModeManager.setSchedule(ctx, windows)
             FocusModeManager.setScheduleEnabled(ctx, scheduleOn)
@@ -337,7 +311,7 @@ class FocusModeDialog(
                 if (!dialog.isShowing) return@option
                 val days = boxes.foldIndexed(0) { i, acc, box -> if (box.checked) acc or (1 shl i) else acc }
                 if (days == 0) {
-                    ctx.showToast(ctx.getString(R.string.focus_schedule_pick_day))
+                    ctx.showToast(R.string.focus_schedule_pick_day)
                     return@option
                 }
                 daysSheet.dismiss()
@@ -396,7 +370,6 @@ class FocusModeDialog(
         return TextView(ctx).apply {
             this.text = text
             TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Parem_SheetCaption)
-            setTextColor(ctx.getColorFromAttr(R.attr.textSecondaryColor))
             setPadding(8.dpToPx(), 0, 0, 8.dpToPx())
         }
     }
@@ -405,7 +378,6 @@ class FocusModeDialog(
         return TextView(ctx).apply {
             this.text = text
             TextViewCompat.setTextAppearance(this, R.style.TextAppearance_Parem_SheetCaption)
-            setTextColor(ctx.getColorFromAttr(R.attr.textSecondaryColor))
             setPadding(0, 8.dpToPx(), 0, 4.dpToPx())
         }
     }

@@ -144,6 +144,19 @@
         <item name="android:shadowRadius">4</item>
     </style>
 
+    <!-- The eight home app slots, in both home layouts -->
+    <style name="HomeAppSlot" parent="TextOnWallpaper">
+        <item name="android:textAppearance">@style/TextAppearance.Parem.Title</item>
+        <item name="android:background">@drawable/bg_focus_highlight</item>
+        <item name="android:focusable">true</item>
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:paddingVertical">@dimen/home_app_padding_vertical</item>
+        <item name="android:visibility">gone</item>
+        <item name="android:maxLines">2</item>
+        <item name="android:ellipsize">end</item>
+    </style>
+
     <!-- Legacy layout styles, kept as thin aliases of the appearances above -->
     <style name="TextDefault" parent="">
         <item name="android:textAppearance">@style/TextAppearance.Parem.Body</item>
@@ -166,6 +179,58 @@
 
     <style name="TextSmallLight" parent="TextSmall">
         <item name="android:textColor">@drawable/text_colors_light</item>
+    </style>
+
+    <!-- fragment_settings.xml: a row applies a style only if it had every attribute the
+         style sets, so a row's own differences stay inline as overrides -->
+    <style name="SettingsCard">
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginHorizontal">12dp</item>
+        <item name="android:layout_marginTop">@dimen/section_gap</item>
+        <item name="android:orientation">vertical</item>
+    </style>
+
+    <style name="SettingsHeading" parent="TextLarge">
+        <item name="android:accessibilityHeading">true</item>
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginStart">8dp</item>
+        <item name="android:layout_marginTop">12dp</item>
+        <item name="android:textColor">?attr/textColor</item>
+    </style>
+
+    <style name="SettingsRow">
+        <item name="android:minHeight">@dimen/touch_target_min</item>
+        <item name="android:background">?attr/selectableItemBackground</item>
+        <item name="android:clickable">true</item>
+        <item name="android:focusable">true</item>
+        <item name="android:screenReaderFocusable">true</item>
+        <item name="android:layout_width">match_parent</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginTop">12dp</item>
+        <item name="android:orientation">horizontal</item>
+    </style>
+
+    <!-- Silent: the row speaks its label and value as one node -->
+    <style name="SettingsRowTitle" parent="TextSmall">
+        <item name="android:importantForAccessibility">no</item>
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:layout_marginStart">8dp</item>
+        <item name="android:paddingVertical">8dp</item>
+        <item name="android:textColor">?attr/textColor</item>
+    </style>
+
+    <style name="SettingsRowValue" parent="TextSmallBold">
+        <item name="android:importantForAccessibility">no</item>
+        <item name="android:layout_width">0dp</item>
+        <item name="android:layout_weight">1</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:gravity">end|center_vertical</item>
+        <item name="android:layout_marginEnd">4dp</item>
+        <item name="android:padding">8dp</item>
     </style>
 
 

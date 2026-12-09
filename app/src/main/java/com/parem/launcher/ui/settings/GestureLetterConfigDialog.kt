@@ -41,7 +41,7 @@ class GestureLetterConfigDialog(
         lateinit var dialog: BottomSheetDialog
 
         val allMappings = GestureLetterManager.getAllMappings(context)
-        for (letter in GestureLetterManager.getSupportedLetters()) {
+        for (letter in GestureLetterManager.supportedLetters) {
             val mapping = allMappings[letter]
             val appLabel = mapping?.let { context.appLabelOrNull(it.first) ?: it.first }
 

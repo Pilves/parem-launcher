@@ -88,22 +88,7 @@ class HomeSlotsController(
     var widgetRoomPx: Int? = null
         private set
 
-    /**
-     * Whether the active widget scroll view shares the app column (portrait);
-     * the landscape layout gives widgets their own column, so they never cost rows.
-     */
-    val widgetsShareColumn: Boolean
-        get() = activeWidgetScroll().parent === binding.homeAppsLayout
-
-    private fun activeWidgetScroll() =
-        if (prefs.widgetPlacement == Constants.WidgetPlacement.ABOVE) binding.widgetScrollViewAbove
-        else binding.widgetScrollViewBelow
-
     init {
-        homeAppViews.forEach {
-            it.maxLines = 2
-            it.ellipsize = android.text.TextUtils.TruncateAt.END
-        }
         // The root is padded by the system-bar insets (padForSystemBars), which
         // can arrive or change after a fitting pass (status-bar toggle, nav mode);
         // re-fit when the column's height changes so no row ends under a bar.
@@ -217,8 +202,8 @@ class HomeSlotsController(
                     // actually share this vertical column (portrait). The landscape
                     // layout puts them in their own column beside the apps, where
                     // their height must not shrink the app rows.
-                    val widgetHeight = activeWidgetScroll()
-                        .takeIf { it.isVisible && it.parent === layout }
+                    val widgetHeight = fragment.widgetController?.activeScrollView()
+                        ?.takeIf { it.isVisible && it.parent === layout }
                         ?.let { scroll ->
                             val margins = scroll.layoutParams as? ViewGroup.MarginLayoutParams
                             scroll.height + (margins?.topMargin ?: 0) + (margins?.bottomMargin ?: 0)

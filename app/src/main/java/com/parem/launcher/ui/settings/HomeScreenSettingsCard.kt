@@ -16,7 +16,6 @@ import com.parem.launcher.databinding.FragmentSettingsBinding
 import com.parem.launcher.helper.ContactSearchManager
 import com.parem.launcher.helper.IconPackManager
 import com.parem.launcher.helper.appUsagePermissionGranted
-import com.parem.launcher.helper.onOff
 import com.parem.launcher.helper.showToast
 import com.parem.launcher.ui.BottomSheetMenu
 import com.parem.launcher.ui.SettingsFragment
@@ -37,8 +36,7 @@ class HomeScreenSettingsCard(
     private val context get() = binding.root.context
 
     fun bind() {
-        binding.homeAppsNum.text = prefs.homeAppsNum.toString()
-        binding.homeAppsNumRow.bindValueRow(binding.homeAppsNum.text)
+        binding.homeAppsNumRow.bindValueRow(binding.homeAppsNum, prefs.homeAppsNum.toString())
         populateSortByUsage()
         populateWidgetPlacement()
         populateShowIcons()
@@ -96,7 +94,7 @@ class HomeScreenSettingsCard(
             }
             R.id.searchHistoryClear -> {
                 prefs.omniboxHistory = ""
-                context.showToast(context.getString(R.string.search_history_cleared))
+                context.showToast(R.string.search_history_cleared)
             }
         }
     }
@@ -106,7 +104,7 @@ class HomeScreenSettingsCard(
             R.id.alignmentRow -> {
                 prefs.appLabelAlignment = prefs.homeAlignment
                 fragment.navigateFromSettings(R.id.action_settingsFragment_to_appListFragment)
-                context.showToast(context.getString(R.string.alignment_changed))
+                context.showToast(R.string.alignment_changed)
             }
         }
         return true
@@ -141,8 +139,7 @@ class HomeScreenSettingsCard(
             context.showToast(context.getString(R.string.apps_dont_fit, viewModel.homeAppsCapacity))
             return
         }
-        binding.homeAppsNum.text = num.toString()
-        binding.homeAppsNumRow.bindValueRow(binding.homeAppsNum.text)
+        binding.homeAppsNumRow.bindValueRow(binding.homeAppsNum, num.toString())
         prefs.homeAppsNum = num
         viewModel.refreshHome.postValue(true)
     }
@@ -154,14 +151,13 @@ class HomeScreenSettingsCard(
     }
 
     private fun populateDateTime() {
-        binding.dateTime.text = context.getString(
+        binding.dateTimeRow.bindValueRow(binding.dateTime, context.getString(
             when (prefs.dateTimeVisibility) {
                 Constants.DateTime.DATE_ONLY -> R.string.date
                 Constants.DateTime.ON -> R.string.on
                 else -> R.string.off
             }
-        )
-        binding.dateTimeRow.bindValueRow(binding.dateTime.text)
+        ))
     }
 
     private fun updateHomeBottomAlignment() {
@@ -231,8 +227,7 @@ class HomeScreenSettingsCard(
     }
 
     private fun populateShowIcons() {
-        binding.showIconsToggle.text = if (prefs.showIcons) context.getString(R.string.on) else context.getString(R.string.off)
-        binding.showIconsRow.bindSwitchRow(prefs.showIcons)
+        binding.showIconsRow.bindSwitchRow(binding.showIconsToggle, prefs.showIcons)
     }
 
     // Long-press reads the pref live; the refresh only updates empty slots' TalkBack hint
@@ -243,16 +238,13 @@ class HomeScreenSettingsCard(
     }
 
     private fun populateHomeLayoutLock() {
-        binding.homeLayoutLockToggle.text =
-            if (prefs.homeLayoutLocked) context.getString(R.string.on) else context.getString(R.string.off)
-        binding.homeLayoutLockRow.bindSwitchRow(prefs.homeLayoutLocked)
+        binding.homeLayoutLockRow.bindSwitchRow(binding.homeLayoutLockToggle, prefs.homeLayoutLocked)
     }
 
     private fun populateSortByUsage() {
         if (context.appUsagePermissionGranted()) {
             binding.sortByUsageLayout.visibility = View.VISIBLE
-            binding.sortByUsage.text = if (prefs.appDrawerSortByUsage) context.getString(R.string.on) else context.getString(R.string.off)
-            binding.sortByUsageLayout.bindSwitchRow(prefs.appDrawerSortByUsage)
+            binding.sortByUsageLayout.bindSwitchRow(binding.sortByUsage, prefs.appDrawerSortByUsage)
         } else {
             binding.sortByUsageLayout.visibility = View.GONE
         }
@@ -308,23 +300,18 @@ class HomeScreenSettingsCard(
         if (ContactSearchManager.isEnabled(context) && !ContactSearchManager.hasPermission(context)) {
             ContactSearchManager.setEnabled(context, false)
         }
-        binding.contactSearchToggle.text =
-            if (ContactSearchManager.isEnabled(context)) context.getString(R.string.on)
-            else context.getString(R.string.off)
-        binding.contactSearchLayout.bindSwitchRow(ContactSearchManager.isEnabled(context))
+        binding.contactSearchLayout.bindSwitchRow(binding.contactSearchToggle, ContactSearchManager.isEnabled(context))
     }
 
     private fun populateSearchHistory() {
         val on = prefs.omniboxHistoryEnabled
-        binding.searchHistoryToggle.text = context.onOff(on)
         binding.searchHistoryClear.visibility = if (on) View.VISIBLE else View.GONE
-        binding.searchHistoryRow.bindSwitchRow(on)
+        binding.searchHistoryRow.bindSwitchRow(binding.searchHistoryToggle, on)
     }
 
     private fun populateAutoLaunch() {
         val on = prefs.autoLaunchSingleMatch
-        binding.autoLaunchToggle.text = context.onOff(on)
-        binding.autoLaunchRow.bindSwitchRow(on)
+        binding.autoLaunchRow.bindSwitchRow(binding.autoLaunchToggle, on)
     }
 
     private fun showAlignmentPicker() {
@@ -353,10 +340,7 @@ class HomeScreenSettingsCard(
     }
 
     private fun populateWidgetPlacement() {
-        binding.widgetPlacement.text = if (prefs.widgetPlacement == Constants.WidgetPlacement.ABOVE)
-            context.getString(R.string.above_apps)
-        else
-            context.getString(R.string.below_apps)
-        binding.widgetPlacementRow.bindValueRow(binding.widgetPlacement.text)
+        binding.widgetPlacementRow.bindValueRow(binding.widgetPlacement, context.getString(
+            if (prefs.widgetPlacement == Constants.WidgetPlacement.ABOVE) R.string.above_apps else R.string.below_apps))
     }
 }

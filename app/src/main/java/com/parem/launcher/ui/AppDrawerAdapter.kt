@@ -90,7 +90,8 @@ class AppDrawerAdapter(
     var showIcons: Boolean = false
     var iconPackPackage: String = ""
 
-    @Volatile var appsList: MutableList<AppModel> = mutableListOf()
+    @Volatile var appsList: List<AppModel> = emptyList()
+        private set
     @Volatile private var labelKeys: Map<String, SearchMatcher.LabelKey> = emptyMap()
 
     /** App shortcuts; only the launch drawer sets them. */
@@ -139,25 +140,24 @@ class AppDrawerAdapter(
                 val statsSnapshot = usageStats
 
                 val searchText = charSearch?.toString()?.trim() ?: ""
-                var appFilteredList = (if (searchText.isBlank()) snapshot
+                val matched = if (searchText.isBlank()) snapshot
                 else {
                     val query = SearchMatcher.Query(searchText)
                     snapshot.filter { app ->
                         val key = keys[app.appLabel] ?: SearchMatcher.key(app.appLabel)
                         SearchMatcher.matches(app.appLabel, key, query)
                     }
-                }).toMutableList()
-
-                if (sortByUsage) {
-                    // Usage stats need the usage-access permission; open counts are
-                    // the launcher's own data and always available as a fallback
-                    val counts = openCounts
-                    if (statsSnapshot.isNotEmpty()) {
-                        appFilteredList = appFilteredList.sortedByDescending { statsSnapshot[it.appPackage] ?: 0L }.toMutableList()
-                    } else if (counts.isNotEmpty()) {
-                        appFilteredList = appFilteredList.sortedByDescending { counts[it.appPackage] ?: 0 }.toMutableList()
-                    }
                 }
+
+                // Usage stats need the usage-access permission; open counts are
+                // the launcher's own data and always available as a fallback
+                val counts = openCounts
+                val appFilteredList = when {
+                    !sortByUsage -> matched
+                    statsSnapshot.isNotEmpty() -> matched.sortedByDescending { statsSnapshot[it.appPackage] ?: 0L }
+                    counts.isNotEmpty() -> matched.sortedByDescending { counts[it.appPackage] ?: 0 }
+                    else -> matched
+                }.toMutableList()
 
                 // After the usage sort: shortcuts keep matcher order, under every app row
                 if (flag == Constants.FLAG_LAUNCH_APP && searchText.isNotBlank()) {
@@ -170,9 +170,7 @@ class AppDrawerAdapter(
                     }
                 }
 
-                val filterResults = FilterResults()
-                filterResults.values = FilteredApps(generation, appFilteredList)
-                return filterResults
+                return FilterResults().apply { values = FilteredApps(generation, appFilteredList) }
             }
 
             override fun publishResults(constraint: CharSequence?, results: FilterResults?) {
@@ -226,7 +224,7 @@ class AppDrawerAdapter(
         }
     }
 
-    fun setAppList(appsList: MutableList<AppModel>, hiddenApps: Set<String>) {
+    fun setAppList(appsList: List<AppModel>, hiddenApps: Set<String>) {
         // Must stay first: every picker observes the same appList as the launch drawer
         val launchDrawer = flag == Constants.FLAG_LAUNCH_APP
         val gated = DrawerRows.gate(appsList, launchDrawer) { it.isPrivate }

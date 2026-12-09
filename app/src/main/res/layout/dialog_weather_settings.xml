@@ -2,34 +2,8 @@
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
-    android:background="?attr/primaryInverseColor"
     android:orientation="vertical"
-    android:padding="16dp">
-
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="@string/weather_settings"
-        android:textSize="18sp"
-        android:textStyle="bold"
-        android:textColor="?attr/primaryColor"
-        android:layout_marginBottom="4dp" />
-
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="@string/weather_disclosure"
-        android:textSize="14sp"
-        android:textColor="?attr/textSecondaryColor"
-        android:layout_marginBottom="4dp" />
-
-    <TextView
-        android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
-        android:text="@string/weather_credit"
-        android:textSize="14sp"
-        android:textColor="?attr/textSecondaryColor"
-        android:layout_marginBottom="8dp" />
+    android:paddingHorizontal="@dimen/sheet_padding_horizontal">
 
     <TextView
         android:id="@+id/currentCityLabel"

@@ -23,7 +23,6 @@ import com.parem.launcher.helper.IconPackManager
 import com.parem.launcher.helper.SettingsImport
 import com.parem.launcher.helper.notifications.QuietNotificationListener
 import com.parem.launcher.helper.notifications.QuietNotificationsManager
-import com.parem.launcher.helper.onOff
 import com.parem.launcher.helper.openAppInfo
 import com.parem.launcher.helper.openUrl
 import com.parem.launcher.helper.showToast
@@ -103,19 +102,16 @@ class AppInfoSettingsCard(
     }
 
     private fun populateCrashReports() {
-        binding.crashReportsToggle.text =
-            context.onOff(prefs.crashReportsEnabled)
-        binding.crashReportsRow.bindSwitchRow(prefs.crashReportsEnabled)
+        binding.crashReportsRow.bindSwitchRow(binding.crashReportsToggle, prefs.crashReportsEnabled)
     }
 
     private fun populateHiddenApps(count: Int) {
-        binding.hiddenAppsCount.text = count.toString()
-        binding.hiddenAppsRow.bindValueRow(count.toString())
+        binding.hiddenAppsRow.bindValueRow(binding.hiddenAppsCount, count.toString())
     }
 
     private fun showHiddenApps() {
         if (prefs.hiddenApps.isEmpty()) {
-            context.showToast(context.getString(R.string.no_hidden_apps))
+            context.showToast(R.string.no_hidden_apps)
             return
         }
         viewModel.getHiddenApps()
@@ -130,12 +126,8 @@ class AppInfoSettingsCard(
         val resolver = ctx.contentResolver
         fragment.viewLifecycleOwner.lifecycleScope.launch {
             try {
-                val jsonString = withContext(Dispatchers.IO) {
-                    val json = prefs.exportToJson()
-                    json.toString(2)
-                }
-
                 withContext(Dispatchers.IO) {
+                    val jsonString = prefs.exportToJson().toString(2)
                     val contentValues = ContentValues().apply {
                         put(MediaStore.Downloads.DISPLAY_NAME, "parem_settings.json")
                         put(MediaStore.Downloads.MIME_TYPE, "application/json")
@@ -146,9 +138,9 @@ class AppInfoSettingsCard(
                         ?: throw IOException("Failed to create export file")
                     resolver.openOutputStream(uri)?.use { it.write(jsonString.toByteArray()) }
                 }
-                ctx.showToast(ctx.getString(R.string.settings_exported))
+                ctx.showToast(R.string.settings_exported)
             } catch (e: Exception) {
-                ctx.showToast(ctx.getString(R.string.settings_export_failed_plain))
+                ctx.showToast(R.string.settings_export_failed_plain)
             }
         }
     }
@@ -191,10 +183,10 @@ class AppInfoSettingsCard(
                 AppLimitManager.clearCache()
                 IconPackManager.clearCache()
                 if (!fragment.isAdded) return@launch
-                ctx.showToast(ctx.getString(R.string.settings_imported))
+                ctx.showToast(R.string.settings_imported)
                 activity.recreate()
             } catch (e: Exception) {
-                if (fragment.isAdded) ctx.showToast(ctx.getString(R.string.settings_import_failed_plain))
+                if (fragment.isAdded) ctx.showToast(R.string.settings_import_failed_plain)
             }
         }
     }

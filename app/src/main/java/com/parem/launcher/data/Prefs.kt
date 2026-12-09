@@ -10,6 +10,8 @@ import com.parem.launcher.helper.FontChoice
 import com.parem.launcher.helper.SettingsImport
 import com.parem.launcher.helper.TextScale
 import org.json.JSONObject
+import kotlin.properties.ReadWriteProperty
+import kotlin.reflect.KProperty
 
 /** The single SharedPreferences file every feature manager reads and writes. */
 fun Context.paremPrefs(): SharedPreferences = getSharedPreferences(Prefs.PREFS_NAME, 0)
@@ -17,7 +19,6 @@ fun Context.paremPrefs(): SharedPreferences = getSharedPreferences(Prefs.PREFS_N
 class Prefs(context: Context) {
     companion object {
         const val PREFS_NAME = "com.parem.launcher"
-        const val KEY_APP_THEME = "APP_THEME"
         const val KEY_LAUNCHER_RECREATE_TIMESTAMP = "LAUNCHER_RECREATE_TIMESTAMP"
 
         // Registered types keep small JSON numbers from changing SharedPreferences types.
@@ -57,7 +58,7 @@ class Prefs(context: Context) {
     private val SWIPE_RIGHT_ENABLED = "SWIPE_RIGHT_ENABLED"
     private val HIDDEN_APPS = "HIDDEN_APPS"
     private val HIDDEN_APPS_UPDATED = "HIDDEN_APPS_UPDATED"
-    private val APP_THEME = KEY_APP_THEME
+    private val APP_THEME = "APP_THEME"
     private val SWIPE_DOWN_ACTION = "SWIPE_DOWN_ACTION"
     private val TEXT_SIZE_SCALE = "TEXT_SIZE_SCALE"
     private val BOLD_FONT = "BOLD_FONT"
@@ -96,6 +97,30 @@ class Prefs(context: Context) {
 
     private val prefs: SharedPreferences = context.getSharedPreferences(PREFS_NAME, 0)
 
+    // A property stored under one key with one get and one put. The key is always
+    // passed in, never taken from the property name: stored key names are fixed
+    // and often differ from the property (showStatusBar is STATUS_BAR).
+    private fun <T> pref(
+        key: String,
+        read: SharedPreferences.(String) -> T,
+        write: SharedPreferences.Editor.(String, T) -> Unit,
+    ) = object : ReadWriteProperty<Any?, T> {
+        override fun getValue(thisRef: Any?, property: KProperty<*>): T = read(prefs, key)
+        override fun setValue(thisRef: Any?, property: KProperty<*>, value: T) = prefs.edit { write(this, key, value) }
+    }
+
+    private fun booleanPref(key: String, default: Boolean) =
+        pref<Boolean>(key, { getBoolean(it, default) }, { k, v -> putBoolean(k, v) })
+
+    private fun intPref(key: String, default: Int) =
+        pref<Int>(key, { getInt(it, default) }, { k, v -> putInt(k, v) })
+
+    private fun stringPref(key: String, default: String = "") =
+        pref<String>(key, { getString(it, default) ?: default }, { k, v -> putString(k, v) })
+
+    private fun nullableStringPref(key: String) =
+        pref<String?>(key, { getString(it, null) }, { k, v -> putString(k, v) })
+
     // Omnibox history lives in its own file: the export only reads the main
     // file, and backup_rules / data_extraction_rules keep this one on the device.
     private val historyPrefs: SharedPreferences =
@@ -129,17 +154,11 @@ class Prefs(context: Context) {
         }
     }
 
-    val homeGuidanceNewInstall get() = prefs.getBoolean(HOME_GUIDANCE_NEW_INSTALL, false)
-    var homeGuidanceSwipe: Boolean
-        get() = prefs.getBoolean(HOME_GUIDANCE_SWIPE, false)
-        set(value) = prefs.edit { putBoolean(HOME_GUIDANCE_SWIPE, value) }
-    var homeGuidanceLongPress: Boolean
-        get() = prefs.getBoolean(HOME_GUIDANCE_LONG_PRESS, false)
-        set(value) = prefs.edit { putBoolean(HOME_GUIDANCE_LONG_PRESS, value) }
+    val homeGuidanceNewInstall: Boolean by booleanPref(HOME_GUIDANCE_NEW_INSTALL, false)
+    var homeGuidanceSwipe: Boolean by booleanPref(HOME_GUIDANCE_SWIPE, false)
+    var homeGuidanceLongPress: Boolean by booleanPref(HOME_GUIDANCE_LONG_PRESS, false)
 
-    var firstOpen: Boolean
-        get() = prefs.getBoolean(FIRST_OPEN, true)
-        set(value) = prefs.edit { putBoolean(FIRST_OPEN, value) }
+    var firstOpen: Boolean by booleanPref(FIRST_OPEN, true)
 
     var firstOpenTime: Long
         get() = prefs.getLong(FIRST_OPEN_TIME, 0L)
@@ -147,21 +166,13 @@ class Prefs(context: Context) {
 
     // Device-specific (export-excluded): an imported "connected" would turn the
     // first-time consent sheet into a "your service was turned off" sheet.
-    var lockServiceConnected: Boolean
-        get() = prefs.getBoolean(LOCK_SERVICE_CONNECTED, false)
-        set(value) = prefs.edit { putBoolean(LOCK_SERVICE_CONNECTED, value) }
+    var lockServiceConnected: Boolean by booleanPref(LOCK_SERVICE_CONNECTED, false)
 
-    var lockServiceOffExplained: Boolean
-        get() = prefs.getBoolean(LOCK_SERVICE_OFF_EXPLAINED, false)
-        set(value) = prefs.edit { putBoolean(LOCK_SERVICE_OFF_EXPLAINED, value) }
+    var lockServiceOffExplained: Boolean by booleanPref(LOCK_SERVICE_OFF_EXPLAINED, false)
 
-    var crashReportsEnabled: Boolean
-        get() = prefs.getBoolean(CRASH_REPORTS_ENABLED, false)
-        set(value) = prefs.edit { putBoolean(CRASH_REPORTS_ENABLED, value) }
+    var crashReportsEnabled: Boolean by booleanPref(CRASH_REPORTS_ENABLED, false)
 
-    var searchHintOpens: Int
-        get() = prefs.getInt(SEARCH_HINT_OPENS, 0)
-        set(value) = prefs.edit { putInt(SEARCH_HINT_OPENS, value) }
+    var searchHintOpens: Int by intPref(SEARCH_HINT_OPENS, 0)
 
     // Turning history off also wipes it: off means nothing is kept.
     var omniboxHistoryEnabled: Boolean
@@ -173,9 +184,7 @@ class Prefs(context: Context) {
 
     // Default on (DECISIONS: "auto-launch stays king"); a plain boolean, so it
     // exports and imports without type registration.
-    var autoLaunchSingleMatch: Boolean
-        get() = prefs.getBoolean(AUTO_LAUNCH_SINGLE_MATCH, true)
-        set(value) = prefs.edit { putBoolean(AUTO_LAUNCH_SINGLE_MATCH, value) }
+    var autoLaunchSingleMatch: Boolean by booleanPref(AUTO_LAUNCH_SINGLE_MATCH, true)
 
     var omniboxHistory: String
         get() = historyPrefs.getString(OMNIBOX_HISTORY, "").orEmpty()
@@ -183,66 +192,38 @@ class Prefs(context: Context) {
 
     // Versioned so updates that add major features re-show onboarding once;
     // also immune to auto-backup restoring the old boolean flag
-    var onboardingVersionSeen: Int
-        get() = prefs.getInt(ONBOARDING_VERSION_SEEN, 0)
-        set(value) = prefs.edit { putInt(ONBOARDING_VERSION_SEEN, value) }
+    var onboardingVersionSeen: Int by intPref(ONBOARDING_VERSION_SEEN, 0)
 
-    var autoShowKeyboard: Boolean
-        get() = prefs.getBoolean(AUTO_SHOW_KEYBOARD, true)
-        set(value) = prefs.edit { putBoolean(AUTO_SHOW_KEYBOARD, value) }
+    var autoShowKeyboard: Boolean by booleanPref(AUTO_SHOW_KEYBOARD, true)
 
-    var dailyWallpaper: Boolean
-        get() = prefs.getBoolean(DAILY_WALLPAPER, false)
-        set(value) = prefs.edit { putBoolean(DAILY_WALLPAPER, value) }
+    var dailyWallpaper: Boolean by booleanPref(DAILY_WALLPAPER, false)
 
     // Unset follows the daily-wallpaper switch, so a photo wallpaper gets the dim by default
     var dimWallpaper: Boolean
         get() = prefs.getBoolean(DIM_WALLPAPER, dailyWallpaper)
         set(value) = prefs.edit { putBoolean(DIM_WALLPAPER, value) }
 
-    var dailyWallpaperUrl: String
-        get() = prefs.getString(DAILY_WALLPAPER_URL, "").toString()
-        set(value) = prefs.edit { putString(DAILY_WALLPAPER_URL, value) }
+    var dailyWallpaperUrl: String by stringPref(DAILY_WALLPAPER_URL)
 
-    var homeAppsNum: Int
-        get() = prefs.getInt(HOME_APPS_NUM, 4)
-        set(value) = prefs.edit { putInt(HOME_APPS_NUM, value) }
+    var homeAppsNum: Int by intPref(HOME_APPS_NUM, 4)
 
-    var homeAlignment: Int
-        get() = prefs.getInt(HOME_ALIGNMENT, Gravity.START)
-        set(value) = prefs.edit { putInt(HOME_ALIGNMENT, value) }
+    var homeAlignment: Int by intPref(HOME_ALIGNMENT, Gravity.START)
 
-    var homeBottomAlignment: Boolean
-        get() = prefs.getBoolean(HOME_BOTTOM_ALIGNMENT, false)
-        set(value) = prefs.edit { putBoolean(HOME_BOTTOM_ALIGNMENT, value) }
+    var homeBottomAlignment: Boolean by booleanPref(HOME_BOTTOM_ALIGNMENT, false)
 
-    var homeLayoutLocked: Boolean
-        get() = prefs.getBoolean(HOME_LAYOUT_LOCKED, false)
-        set(value) = prefs.edit { putBoolean(HOME_LAYOUT_LOCKED, value) }
+    var homeLayoutLocked: Boolean by booleanPref(HOME_LAYOUT_LOCKED, false)
 
-    var appLabelAlignment: Int
-        get() = prefs.getInt(APP_LABEL_ALIGNMENT, Gravity.START)
-        set(value) = prefs.edit { putInt(APP_LABEL_ALIGNMENT, value) }
+    var appLabelAlignment: Int by intPref(APP_LABEL_ALIGNMENT, Gravity.START)
 
-    var showStatusBar: Boolean
-        get() = prefs.getBoolean(STATUS_BAR, false)
-        set(value) = prefs.edit { putBoolean(STATUS_BAR, value) }
+    var showStatusBar: Boolean by booleanPref(STATUS_BAR, false)
 
-    var dateTimeVisibility: Int
-        get() = prefs.getInt(DATE_TIME_VISIBILITY, Constants.DateTime.ON)
-        set(value) = prefs.edit { putInt(DATE_TIME_VISIBILITY, value) }
+    var dateTimeVisibility: Int by intPref(DATE_TIME_VISIBILITY, Constants.DateTime.ON)
 
-    var swipeLeftEnabled: Boolean
-        get() = prefs.getBoolean(SWIPE_LEFT_ENABLED, true)
-        set(value) = prefs.edit { putBoolean(SWIPE_LEFT_ENABLED, value) }
+    var swipeLeftEnabled: Boolean by booleanPref(SWIPE_LEFT_ENABLED, true)
 
-    var swipeRightEnabled: Boolean
-        get() = prefs.getBoolean(SWIPE_RIGHT_ENABLED, true)
-        set(value) = prefs.edit { putBoolean(SWIPE_RIGHT_ENABLED, value) }
+    var swipeRightEnabled: Boolean by booleanPref(SWIPE_RIGHT_ENABLED, true)
 
-    var appTheme: Int
-        get() = prefs.getInt(APP_THEME, AppCompatDelegate.MODE_NIGHT_YES)
-        set(value) = prefs.edit { putInt(APP_THEME, value) }
+    var appTheme: Int by intPref(APP_THEME, AppCompatDelegate.MODE_NIGHT_YES)
 
     /** False until the user (settings, theme schedule or import) has ever set a theme. */
     val hasAppTheme: Boolean
@@ -257,9 +238,7 @@ class Prefs(context: Context) {
         get() = prefs.getInt(FONT_CHOICE, if (prefs.getBoolean(BOLD_FONT, false)) FontChoice.REGULAR else FontChoice.LIGHT)
         set(value) = prefs.edit { putInt(FONT_CHOICE, value) }
 
-    var hideSetDefaultLauncher: Boolean
-        get() = prefs.getBoolean(HIDE_SET_DEFAULT_LAUNCHER, false)
-        set(value) = prefs.edit { putBoolean(HIDE_SET_DEFAULT_LAUNCHER, value) }
+    var hideSetDefaultLauncher: Boolean by booleanPref(HIDE_SET_DEFAULT_LAUNCHER, false)
 
     var screenTimeLastUpdated: Long
         get() = prefs.getLong(SCREEN_TIME_LAST_UPDATED, 0L)
@@ -271,29 +250,17 @@ class Prefs(context: Context) {
     // out of new exports, and the timestamp stays in LONG_PREF_KEYS so an older
     // export that carries it still passes import validation.
 
-    var widgetId: Int
-        get() = prefs.getInt(WIDGET_ID, -1)
-        set(value) = prefs.edit { putInt(WIDGET_ID, value) }
+    var widgetId: Int by intPref(WIDGET_ID, -1)
 
-    var widgetIds: String
-        get() = prefs.getString(WIDGET_IDS, "").toString()
-        set(value) = prefs.edit { putString(WIDGET_IDS, value) }
+    var widgetIds: String by stringPref(WIDGET_IDS)
 
-    var widgetPlacement: Int
-        get() = prefs.getInt(WIDGET_PLACEMENT, Constants.WidgetPlacement.ABOVE)
-        set(value) = prefs.edit { putInt(WIDGET_PLACEMENT, value) }
+    var widgetPlacement: Int by intPref(WIDGET_PLACEMENT, Constants.WidgetPlacement.ABOVE)
 
-    var showIcons: Boolean
-        get() = prefs.getBoolean(SHOW_ICONS, false)
-        set(value) = prefs.edit { putBoolean(SHOW_ICONS, value) }
+    var showIcons: Boolean by booleanPref(SHOW_ICONS, false)
 
-    var iconPackPackage: String
-        get() = prefs.getString(ICON_PACK_PACKAGE, "") ?: ""
-        set(value) = prefs.edit { putString(ICON_PACK_PACKAGE, value) }
+    var iconPackPackage: String by stringPref(ICON_PACK_PACKAGE)
 
-    var appDrawerSortByUsage: Boolean
-        get() = prefs.getBoolean(APP_DRAWER_SORT_BY_USAGE, false)
-        set(value) = prefs.edit { putBoolean(APP_DRAWER_SORT_BY_USAGE, value) }
+    var appDrawerSortByUsage: Boolean by booleanPref(APP_DRAWER_SORT_BY_USAGE, false)
 
     fun getCachedUsageStats(): Map<String, Long> {
         usageStatsCache?.let { return it }
@@ -313,13 +280,9 @@ class Prefs(context: Context) {
     }
 
     // -1 means "not set" → fall back to OPEN_APP (backward compatible with existing swipe app prefs)
-    var swipeLeftAction: Int
-        get() = prefs.getInt(SWIPE_LEFT_ACTION, -1)
-        set(value) = prefs.edit { putInt(SWIPE_LEFT_ACTION, value) }
+    var swipeLeftAction: Int by intPref(SWIPE_LEFT_ACTION, -1)
 
-    var swipeRightAction: Int
-        get() = prefs.getInt(SWIPE_RIGHT_ACTION, -1)
-        set(value) = prefs.edit { putInt(SWIPE_RIGHT_ACTION, value) }
+    var swipeRightAction: Int by intPref(SWIPE_RIGHT_ACTION, -1)
 
     fun getEffectiveSwipeLeftAction(): Int =
         if (swipeLeftAction == -1) Constants.GestureAction.OPEN_APP else swipeLeftAction
@@ -403,69 +366,37 @@ class Prefs(context: Context) {
         get() = HashSet(prefs.getStringSet(HIDDEN_APPS, mutableSetOf()) ?: mutableSetOf())
         set(value) = prefs.edit { putStringSet(HIDDEN_APPS, value) }
 
-    var hiddenAppsUpdated: Boolean
-        get() = prefs.getBoolean(HIDDEN_APPS_UPDATED, false)
-        set(value) = prefs.edit { putBoolean(HIDDEN_APPS_UPDATED, value) }
+    var hiddenAppsUpdated: Boolean by booleanPref(HIDDEN_APPS_UPDATED, false)
 
-    var swipeDownAction: Int
-        get() = prefs.getInt(SWIPE_DOWN_ACTION, Constants.SwipeDownAction.NOTIFICATIONS)
-        set(value) = prefs.edit { putInt(SWIPE_DOWN_ACTION, value) }
+    var swipeDownAction: Int by intPref(SWIPE_DOWN_ACTION, Constants.SwipeDownAction.NOTIFICATIONS)
 
-    var appNameSwipeLeft: String
-        get() = prefs.getString(APP_NAME_SWIPE_LEFT, "Camera").toString()
-        set(value) = prefs.edit { putString(APP_NAME_SWIPE_LEFT, value) }
+    var appNameSwipeLeft: String by stringPref(APP_NAME_SWIPE_LEFT, "Camera")
 
-    var appNameSwipeRight: String
-        get() = prefs.getString(APP_NAME_SWIPE_RIGHT, "Phone").toString()
-        set(value) = prefs.edit { putString(APP_NAME_SWIPE_RIGHT, value) }
+    var appNameSwipeRight: String by stringPref(APP_NAME_SWIPE_RIGHT, "Phone")
 
-    var appPackageSwipeLeft: String
-        get() = prefs.getString(APP_PACKAGE_SWIPE_LEFT, "").toString()
-        set(value) = prefs.edit { putString(APP_PACKAGE_SWIPE_LEFT, value) }
+    var appPackageSwipeLeft: String by stringPref(APP_PACKAGE_SWIPE_LEFT)
 
-    var appActivityClassNameSwipeLeft: String?
-        get() = prefs.getString(APP_ACTIVITY_CLASS_NAME_SWIPE_LEFT, null)
-        set(value) = prefs.edit { putString(APP_ACTIVITY_CLASS_NAME_SWIPE_LEFT, value) }
+    var appActivityClassNameSwipeLeft: String? by nullableStringPref(APP_ACTIVITY_CLASS_NAME_SWIPE_LEFT)
 
-    var appPackageSwipeRight: String
-        get() = prefs.getString(APP_PACKAGE_SWIPE_RIGHT, "").toString()
-        set(value) = prefs.edit { putString(APP_PACKAGE_SWIPE_RIGHT, value) }
+    var appPackageSwipeRight: String by stringPref(APP_PACKAGE_SWIPE_RIGHT)
 
-    var appActivityClassNameSwipeRight: String?
-        get() = prefs.getString(APP_ACTIVITY_CLASS_NAME_SWIPE_RIGHT, null)
-        set(value) = prefs.edit { putString(APP_ACTIVITY_CLASS_NAME_SWIPE_RIGHT, value) }
+    var appActivityClassNameSwipeRight: String? by nullableStringPref(APP_ACTIVITY_CLASS_NAME_SWIPE_RIGHT)
 
-    var appUserSwipeLeft: String
-        get() = prefs.getString(APP_USER_SWIPE_LEFT, "").toString()
-        set(value) = prefs.edit { putString(APP_USER_SWIPE_LEFT, value) }
+    var appUserSwipeLeft: String by stringPref(APP_USER_SWIPE_LEFT)
 
-    var appUserSwipeRight: String
-        get() = prefs.getString(APP_USER_SWIPE_RIGHT, "").toString()
-        set(value) = prefs.edit { putString(APP_USER_SWIPE_RIGHT, value) }
+    var appUserSwipeRight: String by stringPref(APP_USER_SWIPE_RIGHT)
 
-    var clockAppPackage: String
-        get() = prefs.getString(CLOCK_APP_PACKAGE, "").toString()
-        set(value) = prefs.edit { putString(CLOCK_APP_PACKAGE, value) }
+    var clockAppPackage: String by stringPref(CLOCK_APP_PACKAGE)
 
-    var clockAppUser: String
-        get() = prefs.getString(CLOCK_APP_USER, "").toString()
-        set(value) = prefs.edit { putString(CLOCK_APP_USER, value) }
+    var clockAppUser: String by stringPref(CLOCK_APP_USER)
 
-    var clockAppClassName: String?
-        get() = prefs.getString(CLOCK_APP_CLASS_NAME, null)
-        set(value) = prefs.edit { putString(CLOCK_APP_CLASS_NAME, value) }
+    var clockAppClassName: String? by nullableStringPref(CLOCK_APP_CLASS_NAME)
 
-    var calendarAppPackage: String
-        get() = prefs.getString(CALENDAR_APP_PACKAGE, "").toString()
-        set(value) = prefs.edit { putString(CALENDAR_APP_PACKAGE, value) }
+    var calendarAppPackage: String by stringPref(CALENDAR_APP_PACKAGE)
 
-    var calendarAppUser: String
-        get() = prefs.getString(CALENDAR_APP_USER, "").toString()
-        set(value) = prefs.edit { putString(CALENDAR_APP_USER, value) }
+    var calendarAppUser: String by stringPref(CALENDAR_APP_USER)
 
-    var calendarAppClassName: String?
-        get() = prefs.getString(CALENDAR_APP_CLASS_NAME, null)
-        set(value) = prefs.edit { putString(CALENDAR_APP_CLASS_NAME, value) }
+    var calendarAppClassName: String? by nullableStringPref(CALENDAR_APP_CLASS_NAME)
 
     // Home app slots 1-8: keys "APP_<field>_<slot>", e.g. APP_NAME_1
     private fun slotKey(field: String, slot: Int): String {
@@ -501,9 +432,7 @@ class Prefs(context: Context) {
     // Import and restore write the theme-schedule and daily-wallpaper settings
     // without their WorkManager jobs; MainActivity reschedules on its next create.
     // A flag rather than a check on every start keeps WorkManager off cold start.
-    var scheduledJobsStale: Boolean
-        get() = prefs.getBoolean(SCHEDULED_JOBS_STALE, false)
-        set(value) = prefs.edit { putBoolean(SCHEDULED_JOBS_STALE, value) }
+    var scheduledJobsStale: Boolean by booleanPref(SCHEDULED_JOBS_STALE, false)
 
     // State that describes this device at this moment (which service is bound,
     // whether grayscale is applied right now, a paused schedule). Android
@@ -542,25 +471,16 @@ class Prefs(context: Context) {
         for ((key, value) in prefs.all) {
             if (key in exportExcludeKeys) continue
             when (value) {
-                is Boolean -> json.put(key, value)
-                is Int -> json.put(key, value)
-                is Long -> json.put(key, value)
+                is Boolean, is Int, is Long, is String -> json.put(key, value)
                 is Float -> json.put(key, value.toDouble())
-                is String -> json.put(key, value)
-                is Set<*> -> {
-                    val arr = org.json.JSONArray()
-                    for (item in value) arr.put(item)
-                    json.put(key, arr)
-                }
+                is Set<*> -> json.put(key, org.json.JSONArray(value))
             }
         }
         return json
     }
 
     fun importFromJson(json: JSONObject, keepFocusSettings: Boolean = false) {
-        if (!json.has("__parem_export_version")) {
-            throw IllegalArgumentException("Not a valid Parem Launcher settings file")
-        }
+        require(json.has("__parem_export_version")) { "Not a valid Parem Launcher settings file" }
 
         require(json.get("__parem_export_version") == 1) { "Unsupported settings version" }
         val values = mutableMapOf<String, Any>()
@@ -582,27 +502,12 @@ class Prefs(context: Context) {
         val retainedTextSize = if (TEXT_SIZE_SCALE !in validated)
             prefs.getFloat(TEXT_SIZE_SCALE, TextScale.DEFAULT) else null
         val keptKeys = if (keepFocusSettings) exportExcludeKeys + focusSessionKeys else exportExcludeKeys
-        val excludedValues = mutableMapOf<String, Any?>()
-        for (key in keptKeys) {
-            if (prefs.contains(key)) {
-                excludedValues[key] = prefs.all[key]
-            }
-        }
+        val keptValues = prefs.all.filterKeys { it in keptKeys }
         prefs.edit {
             clear()
             if (retainedTextSize != null) putFloat(TEXT_SIZE_SCALE, retainedTextSize)
-            for ((key, value) in excludedValues) {
-                when (value) {
-                    is Int -> putInt(key, value)
-                    is Long -> putLong(key, value)
-                    is String -> putString(key, value)
-                    is Boolean -> putBoolean(key, value)
-                    is Float -> putFloat(key, value)
-                    is Set<*> -> @Suppress("UNCHECKED_CAST") putStringSet(key, value as Set<String>)
-                }
-            }
-            for ((key, value) in validated) {
-                if (key in keptKeys) continue
+            // The local values of kept keys, then the file's values for every other key
+            for ((key, value) in keptValues + validated.filterKeys { it !in keptKeys }) {
                 when (value) {
                     is Boolean -> putBoolean(key, value)
                     is String -> putString(key, value)

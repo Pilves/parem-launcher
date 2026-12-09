@@ -55,8 +55,8 @@ import com.parem.launcher.ui.showLockServiceOff
  * and phone locking.
  *
  * Extracted from HomeFragment; mirrors HomeWidgetController's shape. Created
- * in HomeFragment.onViewCreated; the fragment calls [unregisterTorchCallback]
- * and [cleanupListeners] from onDestroyView.
+ * in HomeFragment.onViewCreated, after HomeSlotsController, whose slot views it
+ * wires; the fragment calls [cleanup] from onDestroyView.
  */
 class HomeGesturesController(
     private val fragment: HomeFragment,
@@ -74,9 +74,16 @@ class HomeGesturesController(
     private val accessibilityActionIds = mutableListOf<Pair<View, Int>>()
     private var touchExplorationListener: AccessibilityManager.TouchExplorationStateChangeListener? = null
 
+    init {
+        registerTorchCallback()
+        initSwipeTouchListener()
+        initAllAppsRow()
+        initGestureLetterOverlay()
+    }
+
     // Track the real torch state so toggleFlashlight() can't desync when
     // another app (or quick settings) switches the torch
-    fun registerTorchCallback() {
+    private fun registerTorchCallback() {
         try {
             val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
             torchCallback = object : CameraManager.TorchCallback() {
@@ -89,7 +96,7 @@ class HomeGesturesController(
         }
     }
 
-    fun unregisterTorchCallback() {
+    private fun unregisterTorchCallback() {
         torchCallback?.let {
             try {
                 val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
@@ -101,7 +108,8 @@ class HomeGesturesController(
         torchCallback = null
     }
 
-    fun cleanupListeners() {
+    fun cleanup() {
+        unregisterTorchCallback()
         touchExplorationListener?.let {
             context.getSystemService(AccessibilityManager::class.java)?.removeTouchExplorationStateChangeListener(it)
         }
@@ -112,7 +120,7 @@ class HomeGesturesController(
         viewTouchListeners.clear()
     }
 
-    fun initSwipeTouchListener() {
+    private fun initSwipeTouchListener() {
         screenTouchListener = getSwipeGestureListener(context)
         binding.mainLayout.setOnTouchListener(screenTouchListener)
         fragment.slotsController?.homeAppViews?.forEach { it.setOnTouchListener(getOnSwipeTouchListener(context, it)) }
@@ -139,16 +147,14 @@ class HomeGesturesController(
             prefs.appPackageSwipeRight,
             prefs.appNameSwipeRight,
         )
-        addAccessibilityActions(binding.mainLayout, HomeAccessibilityActions.forView(left, right))
-        fragment.slotsController?.homeAppViews?.forEach { view ->
-            addAccessibilityActions(view, HomeAccessibilityActions.forView(left, right))
-        }
+        val actions = HomeAccessibilityActions.forView(left, right)
+        (listOf<View>(binding.mainLayout) + fragment.slotsController?.homeAppViews.orEmpty()).forEach { addAccessibilityActions(it, actions) }
         binding.homeAllApps.isVisible =
             context.getSystemService(AccessibilityManager::class.java)?.isTouchExplorationEnabled == true
     }
 
     /** Wires the "All apps" row and keeps it in step when TalkBack is toggled while home is showing. */
-    fun initAllAppsRow() {
+    private fun initAllAppsRow() {
         binding.homeAllApps.setOnClickListener { fragment.showAppList(Constants.FLAG_LAUNCH_APP) }
         val listener = AccessibilityManager.TouchExplorationStateChangeListener { enabled ->
             if (!fragment.isAdded || touchExplorationListener == null) return@TouchExplorationStateChangeListener
@@ -186,7 +192,7 @@ class HomeGesturesController(
         }
     }
 
-    fun initGestureLetterOverlay() {
+    private fun initGestureLetterOverlay() {
         binding.gestureLetterOverlay.onLetterDetected = { letter ->
             val mapping = GestureLetterManager.getMapping(context, letter)
             if (mapping != null) {

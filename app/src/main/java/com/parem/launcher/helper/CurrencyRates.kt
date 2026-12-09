@@ -49,9 +49,7 @@ object CurrencyRates {
         p.edit { putLong(CURRENCY_LAST_ATTEMPT_MS, now) }
         var connection: HttpURLConnection? = null
         try {
-            connection = URL(ECB_URL).openConnection() as HttpURLConnection
-            connection.connectTimeout = 10_000
-            connection.readTimeout = 10_000
+            connection = URL(ECB_URL).openHttp(10_000)
             connection.connect()
             if (connection.responseCode != HttpURLConnection.HTTP_OK) return@withContext cached(context)
             val xml = connection.inputStream.bufferedReader().use { it.readText() }

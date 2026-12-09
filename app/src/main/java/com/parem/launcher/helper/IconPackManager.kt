@@ -19,7 +19,7 @@ import org.xmlpull.v1.XmlPullParser
  * drawable names.
  *
  * Icons are intended to be shown as 20 dp compound drawables on TextViews
- * (set via [TextView.setCompoundDrawablesRelativeWithIntrinsicBounds]).
+ * (sized with setBounds, then set via [TextView.setCompoundDrawablesRelative]).
  */
 object IconPackManager {
 
@@ -138,7 +138,7 @@ object IconPackManager {
      *
      * Results are cached in-memory so repeated calls are cheap.
      */
-    fun loadIconPack(context: Context, packageName: String): Map<String, String> {
+    private fun loadIconPack(context: Context, packageName: String): Map<String, String> {
         cache[packageName]?.let { return it }
 
         val result = mutableMapOf<String, String>()
@@ -177,13 +177,7 @@ object IconPackManager {
      */
     private fun buildPackageIndex(iconPackPackage: String, map: Map<String, String>) {
         val pkgMap = mutableMapOf<String, String>()
-        for ((component, icon) in map) {
-            val pkg = component.substringBefore("/")
-                .removePrefix("ComponentInfo{")
-            if (pkg !in pkgMap) {
-                pkgMap[pkg] = icon
-            }
-        }
+        for ((component, icon) in map) pkgMap.getOrPut(component.substringBefore("/").removePrefix("ComponentInfo{")) { icon }
         packageIndex[iconPackPackage] = pkgMap
     }
 

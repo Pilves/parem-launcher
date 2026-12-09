@@ -57,10 +57,8 @@ object SettingsSearchIndex {
 
     /** Rows the settings cards hide outright are not offered (same conditions as the cards). */
     fun rows(context: Context, includeHidden: Boolean = false): List<SettingsSearch.Row> {
-        val hidden = buildSet {
-            if (!context.appUsagePermissionGranted()) add(R.id.sortByUsage)
-        }
-        return ROWS.filter { includeHidden || it.second !in hidden }
+        val hideSort = !includeHidden && !context.appUsagePermissionGranted()
+        return ROWS.filterNot { hideSort && it.second == R.id.sortByUsage }
             .map { (title, anchor) ->
                 val aliasIds = when (title) {
                     R.string.settings_default_home -> listOf(R.string.settings_set_default_home, R.string.set_as_default_launcher, R.string.change_default_launcher)
