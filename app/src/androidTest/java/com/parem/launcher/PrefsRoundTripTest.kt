@@ -325,7 +325,6 @@ class PrefsRoundTripTest {
         // the LONG_PREF_KEYS / FLOAT_PREF_KEYS guards keep their types
         val seeded = mapOf<String, Any>(
             "FIRST_OPEN_TIME" to 1000L,
-            "LAUNCHER_RECREATE_TIMESTAMP" to 1000L,
             "TEXT_SIZE_SCALE" to 2.0f,
             "HOME_APPS_NUM" to 6,
             "RENAME_com.example.app" to "Renamed",
@@ -339,13 +338,15 @@ class PrefsRoundTripTest {
         )
         val editor = sp.edit().clear()
         for ((key, value) in seeded) editor.put(key, value)
-        editor.putLong(EXCLUDED_KEY, 5000L).commit()
+        // A dead key older installs may still hold: it must not be exported
+        editor.putLong(EXCLUDED_KEY, 5000L).putLong("LAUNCHER_RECREATE_TIMESTAMP", 1000L).commit()
 
         val prefs = Prefs(context)
         // Serialize and reparse like the real export file; an in-memory JSONObject
         // still holds Long/Double and would never exercise the type guards
         val exported = prefs.exportToJson().toString(2).byteInputStream()
         val json = JSONObject(SettingsImport.readBounded(exported))
+        assertFalse(json.has("LAUNCHER_RECREATE_TIMESTAMP"))
         json.put(EXCLUDED_KEY, 9999L)
 
         sp.edit().clear().putLong(EXCLUDED_KEY, 7000L).commit()

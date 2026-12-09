@@ -15,6 +15,7 @@ import com.parem.launcher.helper.dpToPx
 import com.parem.launcher.helper.formattedTimeSpent
 import com.parem.launcher.helper.getAppsList
 import com.parem.launcher.helper.getColorFromAttr
+import com.parem.launcher.helper.isEinkDisplay
 import com.google.android.material.bottomsheet.BottomSheetDialog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.launch
@@ -53,7 +54,7 @@ class ScreenTimeLimitDialog(
                 textSize = 14f
                 setTextColor(secondaryTextColor)
                 setPadding(0, 8.dpToPx(), 0, 8.dpToPx())
-                setBackgroundResource(context.selectableBackgroundRes())
+                setBackgroundResource(if (context.isEinkDisplay()) R.drawable.bg_eink_control else context.selectableBackgroundRes())
                 setOnClickListener {
                     dialog.dismiss()
                     BadHabitDialogs.openUsageAccessSettings(context)
@@ -125,7 +126,7 @@ class ScreenTimeLimitDialog(
                 gravity = Gravity.CENTER
                 minWidth = 72.dpToPx()
                 minimumHeight = resources.getDimensionPixelSize(R.dimen.touch_target_min)
-                setBackgroundResource(context.selectableBackgroundRes())
+                setBackgroundResource(if (context.isEinkDisplay()) R.drawable.bg_eink_control else context.selectableBackgroundRes())
             }
             // The only tappable node in the row speaks the whole row: app, usage today, limit
             fun refresh() {
@@ -160,7 +161,7 @@ class ScreenTimeLimitDialog(
             setTextColor(textColor)
             gravity = Gravity.CENTER_VERTICAL
             minimumHeight = resources.getDimensionPixelSize(R.dimen.touch_target_min)
-            setBackgroundResource(context.selectableBackgroundRes())
+            setBackgroundResource(if (context.isEinkDisplay()) R.drawable.bg_eink_control else context.selectableBackgroundRes())
             setOnClickListener {
                 showAddApp(listed) { packageName ->
                     listed += packageName

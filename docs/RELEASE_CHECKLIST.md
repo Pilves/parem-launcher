@@ -298,6 +298,12 @@ and from the per-release rows of 6.0 to 6.3.
 Nothing in the repo records that any of these was ever run. Tick one off by
 running it and deleting the line; a failure becomes a roadmap row.
 
+From the fixes of 2026-12-09:
+
+- [ ] Gesture letters sheet with one letter mapped: the row is as tall as before, the ✕ sits where it did, and a tap on the edge of the ✕ clears the letter and does not open the app picker.
+- [ ] With a widget added, switch widget placement between above and below the apps a few times: the widget still draws and takes touches.
+- [ ] Tap the home clock and the date with a mindful pause or a limit set on the clock or calendar app: the sheet shows that app's own name.
+
 **Settings and lifecycle**
 - [ ] Rotate with Settings open, once on the main list and once with a picker sheet open: no crash, and Parem stays the default home.
 - [ ] With the theme on "System", flip the system dark mode: Parem recreates in the new colours, with daily wallpaper on and off.

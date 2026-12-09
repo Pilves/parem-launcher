@@ -2,6 +2,7 @@ package com.parem.launcher.helper
 
 import org.junit.Assert.*
 import org.junit.Test
+import java.util.Locale
 
 class UnitConverterTest {
 
@@ -190,6 +191,17 @@ class UnitConverterTest {
         val formatted = result!!.format()
         assertTrue("expected scientific notation, got: $formatted", formatted.contains("e-10"))
         assertFalse("nonzero result must not render as 0: $formatted", formatted.startsWith("0 "))
+    }
+
+    @Test
+    fun format_tinyResult_ignoresCommaDecimalLocales() {
+        val original = Locale.getDefault()
+        try {
+            Locale.setDefault(Locale.forLanguageTag("et-EE"))
+            assertEquals("9.313e-10 GB", UnitConverter.convert("1 b to gb")!!.format())
+        } finally {
+            Locale.setDefault(original)
+        }
     }
 
     // --- commutativity / decimal separator ---

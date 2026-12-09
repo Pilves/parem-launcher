@@ -99,7 +99,10 @@ class HomeClockController(
 
         if (!prefs.showStatusBar) {
             val batteryIntent = context.registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-            val battery = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
+            val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, -1) ?: -1
+            // The level counts out of the scale, which is not 100 on every device
+            val battery = if (scale > 0) level * 100 / scale else level
             if (battery > 0)
                 dateText = context.getString(R.string.day_battery, dateText, battery)
         }
@@ -153,8 +156,9 @@ class HomeClockController(
         if (prefs.clockAppPackage.isBlank())
             openSystemIntent(Intent(AlarmClock.ACTION_SHOW_ALARMS))
         else
+            // No name: the launch gate shows the app's own label
             fragment.slotsController?.launchApp(
-                "Clock",
+                "",
                 prefs.clockAppPackage,
                 prefs.clockAppClassName,
                 prefs.clockAppUser,
@@ -171,7 +175,7 @@ class HomeClockController(
         }
         else
             fragment.slotsController?.launchApp(
-                "Calendar",
+                "",
                 prefs.calendarAppPackage,
                 prefs.calendarAppClassName,
                 prefs.calendarAppUser,

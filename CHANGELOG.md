@@ -4,6 +4,19 @@
 
 - Keep the Large text size on a new install that Android restored from a cloud backup. It started at Default.
 - The setup guide names the Font setting where it still said bold font.
+- Search: very small unit conversion results (such as 1 B in GB) use a decimal point in every language. Some languages, Estonian and German among them, showed a comma there.
+- Searching for settings in the app list offers or drops "Sort apps by usage" right after you grant or revoke usage access.
+- In landscape, the home clock follows 24-hour mode: 13:05 showed as 1:05.
+- The mindful pause and the limit warning for the clock and date shortcuts show the app's real name where they said Clock or Calendar.
+- The battery percentage is correct on devices that report charge on a scale other than 100.
+- Free a widget's old view when you move widgets between above and below the apps.
+- Gesture letters: a letter with no app says "Not set" through the app's text resources, and the remove button is easier to tap and named for screen readers.
+- On e-ink screens, rows in the app limits sheet and the mindful pause's Open row show the same tap feedback as other sheets.
+- Closing the Focus sheet also closes the days picker of a schedule window.
+- Stop writing app package names to the system log during screen-time checks.
+- In the first ten days, the daily wallpaper no longer repeats a picture after the clocks go forward.
+- Exported settings leave out an unused leftover setting from older versions.
+- Weather and city search treat an unexpectedly large reply from the weather service as a failed fetch.
 
 ## v6.3.0 — 2026-12-09
 

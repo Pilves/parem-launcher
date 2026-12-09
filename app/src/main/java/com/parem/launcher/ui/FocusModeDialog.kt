@@ -353,6 +353,7 @@ class FocusModeDialog(
             }
             .option(ctx.getString(android.R.string.cancel), dimmed = true) {}
             .show()
+        daysSheet.dismissWithParent(dialog)
     }
 
     /** 0 = Monday … 6 = Sunday, in the platform's short weekday names. */

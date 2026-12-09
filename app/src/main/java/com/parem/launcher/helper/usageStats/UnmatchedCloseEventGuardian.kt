@@ -2,7 +2,6 @@ package com.parem.launcher.helper.usageStats
 
 import android.app.usage.UsageEvents
 import android.app.usage.UsageStatsManager
-import android.util.Log
 import com.parem.launcher.helper.UsageEventFilter
 
 /**
@@ -55,9 +54,6 @@ class UnmatchedCloseEventGuardian(private val usageStatsManager: UsageStatsManag
     fun test(event: UsageEvents.Event, queryStart: Long): Boolean {
         if (UsageEventFilter.isDream(event.className)) return false
         val open = lookbackBefore(queryStart)?.wasOpen(event.packageName, event.timeStamp) ?: return false
-
-        val result = if (open) "True" else "Faulty"
-        Log.d("Guardian", "Scanned for package ${event.packageName} and determined event to be $result")
         return open
     }
 
