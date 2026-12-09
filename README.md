@@ -197,7 +197,7 @@ Send bugs and rough edges to [info@chaidla.ee](mailto:info@chaidla.ee) or open a
 The debug APK lands at `app/build/outputs/apk/full/debug/app-full-debug.apk`.
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): code map, conventions, how to trace a feature through the code, and the release process
-- [CONTRIBUTING.md](CONTRIBUTING.md): build checks and pull-request guidance
+- [CONTRIBUTING.md](CONTRIBUTING.md): what you need to build; the rules and checks are in [AGENTS.md](AGENTS.md)
 - [CHANGELOG.md](CHANGELOG.md): what changed in each release
 
 ## Credits and licence

@@ -5,7 +5,7 @@ These rules describe the app as shipped. The 6.0 proposal this file replaces is 
 ## Text scale
 
 - Parem's text size is a step on top of the system font size. It never replaces it. `MainActivity.attachBaseContext` sets `fontScale` to `TextScale.effective(system, step)`.
-- The steps and the clamp live in `helper/TextScale.kt`. The system value is never reduced, and Parem's step never pushes the product past 2.0.
+- The steps and the clamp live in `helper/TextScale.kt`. Only the Smaller step goes below the system value, and never below 0.85. Parem's step never pushes the product past 2.0.
 - Home slot fitting measures rendered rows, so capacity follows the scale. Apps that no longer fit are announced in a Snackbar (`HomeSlotsController.announceHidden`).
 - Text sizes are in `sp`.
 
@@ -15,7 +15,7 @@ The `TextAppearance.Parem.*` styles are in `res/values/styles.xml`. Sizes come f
 
 - Display: the clock. Subtitle: date and the screen-time total. Title: home and drawer apps, settings section headings, sheet titles. Body: settings rows and messages. Label: a sheet's primary action. Caption: summaries, usage time and hints.
 - Sheets use `SheetBody`, `SheetLabel` and `SheetCaption`. These carry `?attr/mainFontFamily`, so the Font setting reaches sheet rows.
-- Apply a role with `TextViewCompat.setTextAppearance`. Exceptions: some dialogs still set `textSize` in Kotlin (`ScreenTimeLimitDialog`, `ScreenTimeGraphDialog`, `HomeWidgetController`, `WeatherSettingsDialog`), and the screen-time graph paints 10sp and 12sp labels.
+- Apply a role with `TextViewCompat.setTextAppearance`. Exceptions that still set `textSize` directly: in Kotlin, `ScreenTimeLimitDialog`, `ScreenTimeGraphDialog`, `HomeWidgetController`, `WeatherSettingsDialog`, `GestureLetterConfigDialog` and `BadHabitDialogs`; in layouts, `dialog_weather_settings.xml`, `fragment_onboarding.xml` and `item_onboarding_row.xml`. The screen-time graph paints 10sp and 12sp labels.
 - Bold marks the current value of a settings row (`TextSmallBold`).
 - The Font setting is a theme overlay (`helper/FontChoice.kt`), or the user's own file (`helper/CustomFont.kt`). ARCHITECTURE.md explains how dialogs follow it.
 
@@ -29,7 +29,7 @@ The `TextAppearance.Parem.*` styles are in `res/values/styles.xml`. Sizes come f
 
 ## Colour
 
-Colours are in `res/values/colors.xml`. The theme is `Base.AppTheme` (DayNight) in `values/styles.xml`. `values-night/styles.xml` overrides colour items only.
+Colours are in `res/values/colors.xml`. The theme is `AppTheme` (DayNight) in `values/styles.xml`; its parent `Base.AppTheme` holds everything that is not a colour. `values-night/styles.xml` overrides colour items only.
 
 - Home text sits directly on the wallpaper. It uses `primaryColor` (pure black or white) and its alpha variants, and the `TextOnWallpaper` style adds a shadow. The optional wallpaper dim (`wallpaperDimColor`, `bg_wallpaper_dim`) defaults to on when daily wallpaper is on. It is never shown on e-ink.
 - Everything else uses the tinted mono roles: `textColor`, `textSecondaryColor`, `surfaceColor` and `surfaceVariantColor`. The drawer and settings sit on `surfaceScrimColor`, a 90% surface over the wallpaper. Sheets use `bg_bottom_sheet` on `surfaceColor`.
@@ -48,19 +48,19 @@ Colours are in `res/values/colors.xml`. The theme is `Base.AppTheme` (DayNight) 
 
 ## Motion
 
-- The single gate is `Context.skipAnimations()` (`helper/Extensions.kt`). It is true on e-ink or when Android's animator scale is 0. Every animation checks it and jumps to the end state.
+- The single gate is `Context.skipAnimations()` (`helper/Extensions.kt`). It is true on e-ink, or when any of Android's three animation scales (window, transition, animator) is 0. Every animation checks it and jumps to the end state.
 - Durations are in `res/values/integers.xml`. Navigation fades are in `res/animator/`, and sheet and popup window animations are in `res/anim/`.
 - `ui/Motion.kt` owns press feedback (a draw-only 0.97 scale that never moves touch bounds), the row stagger and the window-animation watcher. Window animations ignore the animator scale, so `Motion.watchWindow` re-reads it while a dialog is open.
 
 ## Haptics
 
-- Use `helper/Haptics.kt`: `View.performHapticFeedback` without flags, so the system touch-feedback setting holds. Never call `Vibrator`.
+- Use `helper/Haptics.kt`: `View.performHapticFeedback` without flags, so the system touch-feedback setting holds. Never call `Vibrator`. The drawer's pull-to-close tick calls `performHapticFeedback` itself (`AppDrawerFragment`).
 - A long-press that opens a menu, a recognised or rejected gesture letter, a refused locked layout and the drawer pull-to-close threshold vibrate. Taps, toggles, sheet rows and launches do not.
 
 ## Gestures
 
 - Swipe thresholds come from `ViewConfiguration` through `helper/SwipeThresholds.kt`, never from raw pixels. A touch that never left the slop is a tap.
-- Every home gesture has another route: the custom accessibility actions on the home root and on each slot (`helper/HomeAccessibilityActions.kt`), and the home long-press sheet.
+- All apps, Settings, Notifications, Add widget and the two swipe apps have a second route: custom accessibility actions on the home root and on each slot (`helper/HomeAccessibilityActions.kt`). The home long-press sheet also offers All apps, Notifications, Add widget, Wallpaper, a Focus session and grayscale. The double-tap action, gesture letters and swipe actions that are not an app have no second route.
 - Single-match auto-launch is a setting. It is off while touch exploration or spoken feedback is on.
 
 ## Accessibility

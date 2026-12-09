@@ -20,10 +20,9 @@ is not Done.
 
 The workflow and checks are in `AGENTS.md`. Specific to this file:
 
-- **Claim first, before reading any code.** `scripts/claim-wp.sh next` takes
-  the first package in this file that you actually win.
-  `scripts/claim-wp.sh claim <id>` takes a specific one. The claim is a ref on
-  `origin` called `claim/<id>`; the second contributor to push it is refused.
+- `scripts/claim-wp.sh next` takes the first row here that is not Done and not
+  claimed. A claim is a ref on `origin` called `claim/<id>`; the second
+  contributor to push it is refused.
 - Rows are in suggested priority order. If a row names a sequence, follow it.
 
 ### Hot files

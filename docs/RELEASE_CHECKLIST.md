@@ -288,7 +288,8 @@ with TalkBack on unless a line says otherwise.
 
 ## Never checked on a device
 
-Collected on 2026-12-09 from the "not verified" lines of closed work packages.
+Collected on 2026-12-09 from the "not verified" lines of closed work packages
+and from the per-release rows of 6.0 to 6.3.
 Nothing in the repo records that any of these was ever run. Tick one off by
 running it and deleting the line; a failure becomes a roadmap row.
 
@@ -388,6 +389,23 @@ Do not clear the daily phone's data or change its wallpaper for this test.
 Record failures and device-specific behaviour without marking this gate complete
 until both release flavours have passed. Cloud backup and transfer need suitable
 spare devices and accounts; if unavailable, leave those boxes open.
+
+**From the release rows of 6.0 to 6.3**
+
+These were written for one release each and no result is on record.
+
+- [ ] On a spare phone with the published, signed v5.5.1 full APK, configure home slots, a folder, a bound widget and a non-default theme; install this release's signed full APK over it without clearing data. Home opens and all four survive. CI's upgrade run uses one debug key and does not prove the release signing key.
+- [ ] Existing and newly added widgets render after resize, rotation and a process restart.
+- [ ] Hidden-only searches offer the hint; locked Private Space never exposes a hidden-app hint; unlock refreshes the list
+- [ ] App-limit and Focus gates work for home, folders, gestures, notification opens and web routes; test default browser, blocked default, and no default
+- [ ] Midnight, timezone changes and Focus expiry refresh enforcement; deny/revoke usage, contacts, notification and accessibility permissions without a crash
+- [ ] Schedule theme/wallpaper and Focus-end grayscale work, restart the process, and confirm on-demand WorkManager still runs each enabled job
+- [ ] With per-app grayscale active, turn the screen off, wake it, then switch between marked and unmarked apps. Verify each app's colour and that returning Home restores the expected colour.
+- [ ] Full build: from a clean install, mark an app for grayscale and pair when asked. Verify the phone stays in colour outside that app and the notification says grayscale is set up. Then pair from the Grayscale row on another clean install and verify grayscale turns on
+- [ ] Icons: with an icon pack and then with system icons, check that app list, home and screen-time icons are sharp; switch packs and turn icons off and on
+- [ ] Profiles: with a work profile or Private Space, set a limit and a pause on an app present in both. The personal copy shows the limit warning; the other copy shows only the pause and no screen time on its row
+- [ ] Import: start Focus, import a settings file with a different allowed list and verify the session keeps its own; import a file with a theme schedule and daily wallpaper and verify both start without reopening Settings
+- [ ] Font (6.3): in Settings › Font pick each of Light, Regular, Condensed, Serif and Monospace. The clock, home apps, app list, settings, sheets and the screen-time graph all change at once; with Monospace at Larger text nothing on Home is cut off. On an install that had Bold font on before the update, the row shows Regular. Choose a font file and pick a TTF: every screen and sheet changes, including the screen-time graph and the titles and buttons of the theme-schedule time pickers, and home-screen widgets keep their own fonts. Choose a file that is not a font: it is refused with a message and the font does not change. With a font that has no Estonian or CJK glyphs, text in those scripts still shows, from the system font. Export settings with Custom chosen and import them on a device without the file: Parem shows Light
 
 ## Sign-off
 
