@@ -331,8 +331,8 @@ Nothing in the repo records that any of these was ever run. Tick one off by
 running it and deleting the line; a failure becomes a roadmap row.
 
 **Settings and lifecycle**
-- [ ] Rotate with Settings open in each state: no crash, and Parem stays the default home.
-- [ ] With the theme on "System default", flip the system dark mode: Parem recreates in the new colours, with daily wallpaper on and off.
+- [ ] Rotate with Settings open, once on the main list and once with a picker sheet open: no crash, and Parem stays the default home.
+- [ ] With the theme on "System", flip the system dark mode: Parem recreates in the new colours, with daily wallpaper on and off.
 - [ ] Press Home and reopen quickly while the lock consent sheet is open: the sheet closes with its screen.
 - [ ] Predictive back peeks from the drawer and from Settings on Android 14+; insets are right on API 29 and with 3-button navigation.
 
@@ -340,11 +340,11 @@ running it and deleting the line; a failure becomes a roadmap row.
 - [ ] Kill Parem while the system's widget bind or configure dialog is open: the widget ends added or cleanly removed.
 - [ ] Configure a work-profile widget, and cancel a widget's configuration: existing widgets are untouched.
 - [ ] Uninstall a widget's provider, including with the profile off or in safe mode: the placeholder offers Swap and Remove.
-- [ ] Widget sizes are reported on API 29 and 30 (the older size call).
+- [ ] On API 29 or 30, add a widget that adapts to its size (a clock) and resize it: it redraws for the new size.
 
 **Quiet notifications**
 - [ ] Snoozed notifications survive a reboot; note whether the 8 h re-snooze or a release alerts audibly.
-- [ ] Upgrading from a build with the old snoozed-key store keeps the quiet list.
+- [ ] Install v6.0.2, let Quiet hide a notification, then update to this build: the notification is still in the quiet list.
 - [ ] A quiet-list item for an app with mindful pause still opens after the pause.
 - [ ] Play Protect accepts a sideloaded Full build with notification access on.
 
@@ -352,7 +352,7 @@ running it and deleting the line; a failure becomes a roadmap row.
 - [ ] The grayscale grant survives a reboot and a system update; on Xiaomi, check the extra "USB debugging (Security settings)" switch.
 - [ ] After the grant is revoked, the grayscale quick action explains it and does nothing else.
 - [ ] With Advanced Protection on, the accessibility lock is revoked and the device-admin lock still works.
-- [ ] Onboarding's lock step on a sideloaded Android 13+ install where restricted settings grey out accessibility (onboarding offers no device-admin route).
+- [ ] Sideload on Android 13+ so restricted settings grey out accessibility, then reach onboarding's lock step: it can be skipped, and the lock gesture can be set up afterwards from Settings › Gestures with the device-admin option. Onboarding itself offers no device-admin route.
 
 **Launching and search**
 - [ ] During Focus, tapping the clock, the date or the screen-time line is gated like any other launch.
@@ -362,10 +362,10 @@ running it and deleting the line; a failure becomes a roadmap row.
 - [ ] Uninstall from the drawer menu: the list reloads without the app.
 
 **Screens and devices**
-- [ ] A real foldable (folded, unfolded, table-top), split screen and a desktop window.
+- [ ] On a real foldable folded and unfolded, in split screen and in a desktop window: home, drawer, Settings and one sheet show without clipped or stretched content.
 - [ ] Any e-ink device: no animations, readable pressed states.
-- [ ] The lock-screen wallpaper after a fallback image is set.
-- [ ] The default-home prompt after it was denied once, on an OEM ROM.
+- [ ] With daily wallpaper on and the network off for the download, so a fallback image is used: the lock screen shows that image, not a blank one.
+- [ ] On an OEM ROM (Samsung, Xiaomi), dismiss the default-home prompt once, then tap "Set as default launcher" again: the system prompt or its settings screen opens.
 
 ## Sign-off
 

@@ -132,8 +132,8 @@ The merged manifest was not inspected, because no build output exists here. Work
 | Claim | Where | Finding | Status |
 |---|---|---|---|
 | ECB URL "carrying no user data" and "one daily anonymous download" | the M2-WP3 roadmap row and the M3-WP4 design note (both under the tag `archive/docs-2026-12-09`) | URL is fixed and carries no query, but the IP and User-Agent reach the ECB. "Anonymous" is too strong | Policy words it accurately |
-| Crash reports "sent only by the user" | `docs/ROADMAP.md:97` | True of Parem's report. Crashes still reach Android vitals (S3) | Policy discloses it |
-| Roadmap destination list | `docs/ROADMAP.md:89` | Omits N4 to N6, H1 to H3, S1 and S3 | Policy lists them |
+| Crash reports "sent only by the user" | the M2 owner tasks in the roadmap (under the tag `archive/docs-2026-12-09`) | True of Parem's report. Crashes still reach Android vitals (S3) | Policy discloses it |
+| Roadmap destination list | the M2-WP3 roadmap row (under the same tag) | Omits N4 to N6, H1 to H3, S1 and S3 | Policy lists them |
 | "Nothing is collected or sent anywhere. Everything is counted on your device." | `res/values/strings.xml:97`, `res/values/strings.xml:98`, `res/values/strings.xml:390` | Reworded to say what happens, and these counts left cloud backup (S1) | Fixed |
 | "No icons, no ads, no data collection." | `fastlane/metadata/android/en-US/full_description.txt:1` | Weather sends a location to a third party, and Play defines collection as sending data off the device | Fixed: the listing no longer says it |
 | "Nothing is stored or sent anywhere." | `res/values/strings.xml:317` | Keys and the allowlist are stored. Parem does not intentionally save titles or bodies, but an app-chosen tag in a stored key may itself contain identifying or other text | Fixed |
