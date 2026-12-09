@@ -184,8 +184,8 @@ adb logcat -d -s StrictMode
 
 ## Battery soak (24 h)
 
-What the code holds (M4-WP11 audit, 2026-10-03, re-read 2026-10-16 in
-`docs/plans/2026-10-16-battery-audit.md`), so anything else in the numbers
+What the code holds (M4-WP11 audit, 2026-10-03, re-read 2026-10-16), so
+anything else in the numbers
 is a bug:
 
 - No `WAKE_LOCK` use of Parem's own, no `AlarmManager`, no foreground service.
@@ -238,7 +238,7 @@ Rewrite this section for each release from `[Unreleased]` in CHANGELOG.md and
 the roadmap rows that landed: one line per change, saying what to try on the
 device. Delete it again once the tag is pushed.
 
-**Historical example: v6.0.0-beta.2 (versionCode 104).** These rows describe that candidate and its tablet-only owner instruction, not the current release. Replace them with this release's checks. Its recorded results are in `docs/releases/v6.0.0-beta.2-validation.md`.
+**Historical example: v6.0.0-beta.2 (versionCode 104).** These rows describe that candidate and its tablet-only owner instruction, not the current release. Replace them with this release's checks. Its recorded results are in `docs/releases/v6.0.0-beta.2-validation.md` under the tag `archive/docs-2026-12-09`.
 
 - [ ] Upgrade the same package without clearing data; retain folders, home slots, widgets and app limits; export/import all preference types including wallpaper dimming
 - [ ] On a spare phone with the published, signed v5.5.1 full APK, configure home slots, a folder, a bound widget and a non-default theme; install the signed 6.0.0 full release over it without clearing data. Verify home opens and all four survive. Record the phone and Android version. CI's same-debug-key upgrade does not verify the release signing key.

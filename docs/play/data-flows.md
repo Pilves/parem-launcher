@@ -131,14 +131,14 @@ The merged manifest was not inspected, because no build output exists here. Work
 
 | Claim | Where | Finding | Status |
 |---|---|---|---|
-| ECB URL "carrying no user data" and "one daily anonymous download" | `docs/ROADMAP.md:89`, `docs/design/M3-WP4.md:52` | URL is fixed and carries no query, but the IP and User-Agent reach the ECB. "Anonymous" is too strong | Policy words it accurately |
+| ECB URL "carrying no user data" and "one daily anonymous download" | the M2-WP3 roadmap row and the M3-WP4 design note (both under the tag `archive/docs-2026-12-09`) | URL is fixed and carries no query, but the IP and User-Agent reach the ECB. "Anonymous" is too strong | Policy words it accurately |
 | Crash reports "sent only by the user" | `docs/ROADMAP.md:97` | True of Parem's report. Crashes still reach Android vitals (S3) | Policy discloses it |
 | Roadmap destination list | `docs/ROADMAP.md:89` | Omits N4 to N6, H1 to H3, S1 and S3 | Policy lists them |
 | "Nothing is collected or sent anywhere. Everything is counted on your device." | `res/values/strings.xml:97`, `res/values/strings.xml:98`, `res/values/strings.xml:390` | Reworded to say what happens, and these counts left cloud backup (S1) | Fixed |
 | "No icons, no ads, no data collection." | `fastlane/metadata/android/en-US/full_description.txt:1` | Weather sends a location to a third party, and Play defines collection as sending data off the device | Fixed: the listing no longer says it |
 | "Nothing is stored or sent anywhere." | `res/values/strings.xml:317` | Keys and the allowlist are stored. Parem does not intentionally save titles or bodies, but an app-chosen tag in a stored key may itself contain identifying or other text | Fixed |
 | Crash report holds "No apps, contacts or settings." | `res/values/strings.xml:79` | No lists are included, but free-form exception text can name a package or URL (`helper/CrashReportFormatter.kt:33`). 43 `reportNonFatal` sites | Fixed: the string says so |
-| INTERNET "Used only for downloading wallpapers" | `Manifest:8` | Weather and currency use it too. `docs/design/M4-WP15.md:163` says disclosures are written from these comments | Fixed |
+| INTERNET "Used only for downloading wallpapers" | `Manifest:8` | Weather and currency use it too. The M4-WP15 design note said disclosures are written from these comments | Fixed |
 | "Daily wallpapers … downloaded from Unsplash" | `docs/fdroid/com.parem.launcher.yml:17`, `docs/fdroid/com.parem.launcher.yml:18` | The 2026-11-05 list also included Reddit, Pexels and imgbox (N6); hosts subsequently changed | Draft recipe describes third-party image hosts without fixing a host list |
 | "Open counts are exported" | `helper/notifications/QuietNotificationListener.kt:136` | Excluded from export (`data/Prefs.kt:525`) and from cloud backup; device transfer can carry them | Stale comment |
 
@@ -158,7 +158,7 @@ Source check: READ_CONTACTS is opt-in; the ECB fetch is triggered by a currency 
 | App activity: In-app search history | H1 to H3 | Not shared | User-initiated, to a browser. The help page says open-web browsing need not be declared for a webview; the same logic applies but is not stated for intents |
 | App info: Crash logs | H8, S3 | Not collected | User-initiated through an app they pick. S3 is Google's, not app code. Confirm |
 | Device or other IDs | Metadata | No | User-Agent names a model, not a device. IP is unused by the app. Play leaves IP to "particular usage and practices" |
-| N3 to N6 | Metadata only | No declaration, policy discloses | Same open call as `docs/design/M3-WP4.md:125`, Patric's decision |
+| N3 to N6 | Metadata only | No declaration, policy discloses | Same open call as in the M3-WP4 design note, Patric's decision |
 | Encrypted in transit | N1 to N6 | Yes for the audited HTTPS addresses | Historical snapshot; image URLs and redirects can change. Recheck the final build and live list |
 | Deletion | S5 | No account. Requests by email | Policy "How to delete your data". The publisher cannot delete third-party logs, and the policy says so |
 

@@ -6,7 +6,7 @@ import java.util.Calendar
  * Weekly focus windows ("Mon–Fri 09:00–17:00", "every day 22:00–07:00"),
  * evaluated from the wall clock at check time. Nothing is scheduled: whether
  * focus is on comes from the clock at the moment of the check, so screen-off,
- * Doze and reboot cannot make it late (docs/design/M4-WP3.md).
+ * Doze and reboot cannot make it late.
  *
  * Days are 0 = Monday … 6 = Sunday; minutes are minutes of the local day.
  * A window whose end is <= its start crosses midnight and belongs to the day it
