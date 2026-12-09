@@ -3,6 +3,9 @@ name: Large text small phone capture
 on:
   push:
     branches: [master]
+    # A change to documentation alone cannot change the app. handoff.yml checks
+    # the generated files.
+    paths-ignore: ['docs/**', '*.md']
   workflow_dispatch:
 permissions:
   contents: read
