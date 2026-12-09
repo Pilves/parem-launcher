@@ -60,12 +60,23 @@ internal fun pressHomeAndAwaitParem() {
         if (resumed && homeVisible) return
         SystemClock.sleep(100)
     }
-    runCatching {
-        val directory = requireNotNull(context.getExternalFilesDir(null))
-        device.dumpWindowHierarchy(File(directory, "widget-home-failure.xml"))
-        device.takeScreenshot(File(directory, "widget-home-failure.png"))
-        device.executeShellCommand("mkdir -p /data/local/tmp/parem-diag")
-        device.executeShellCommand("cp ${directory.absolutePath}/widget-home-failure.* /data/local/tmp/parem-diag/")
-    }
+    saveFailureEvidence("widget-home-failure")
     error("HOME did not reach Parem: acknowledged=$acknowledged resumed=$resumed homeVisible=$homeVisible package=${device.currentPackageName}")
+}
+
+/**
+ * Call it before the failing screen goes away (scenario close, cleanup): a rule would only see the
+ * screen after it. The CI scripts pull /data/local/tmp/parem-diag; never throws, so the caller's
+ * own failure stays the reported one.
+ */
+internal fun saveFailureEvidence(name: String) {
+    val instrumentation = InstrumentationRegistry.getInstrumentation()
+    val device = UiDevice.getInstance(instrumentation)
+    val directory = instrumentation.targetContext.getExternalFilesDir(null) ?: return
+    runCatching { device.dumpWindowHierarchy(File(directory, "$name.xml")) }
+    runCatching { device.takeScreenshot(File(directory, "$name.png")) }
+    runCatching {
+        device.executeShellCommand("mkdir -p /data/local/tmp/parem-diag")
+        device.executeShellCommand("cp ${directory.absolutePath}/$name.* /data/local/tmp/parem-diag/")
+    }
 }

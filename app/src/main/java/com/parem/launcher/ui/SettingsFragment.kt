@@ -15,12 +15,8 @@ import com.parem.launcher.R
 import com.parem.launcher.data.Constants
 import com.parem.launcher.data.Prefs
 import com.parem.launcher.databinding.FragmentSettingsBinding
-import com.parem.launcher.helper.FocusModeManager
-import com.parem.launcher.helper.GestureLetterManager
 import com.parem.launcher.helper.padForSystemBars
 import com.parem.launcher.helper.isParemDefault
-import com.parem.launcher.helper.WeatherManager
-import com.parem.launcher.helper.WellbeingRowState
 import com.parem.launcher.helper.appUsagePermissionGranted
 import com.parem.launcher.helper.skipAnimations
 import com.parem.launcher.ui.settings.AppInfoSettingsCard
@@ -28,8 +24,6 @@ import com.parem.launcher.ui.settings.AppearanceSettingsCard
 import com.parem.launcher.ui.settings.GesturesSettingsCard
 import com.parem.launcher.ui.settings.HomeScreenSettingsCard
 import com.parem.launcher.ui.settings.WellbeingSettingsCard
-import com.parem.launcher.ui.settings.bindSwitchRow
-import com.parem.launcher.ui.settings.bindValueRow
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.launch
@@ -43,8 +37,6 @@ import kotlinx.coroutines.withContext
  *
  * This fragment keeps only: binding lifecycle, constructing/wiring the cards,
  * and logic that's genuinely cross-section:
- *  - [populateWellbeingSection], since it sets three different cards' toggle
- *    texts (weather, gesture letters, focus mode) from one place.
  *  - [importSettingsLauncher], since ActivityResultLauncher must be registered
  *    in onCreate, before the cards (which own the export/import logic) exist.
  */
@@ -118,17 +110,13 @@ class SettingsFragment : BaseFragment() {
 
         appInfoCard = AppInfoSettingsCard(this, binding, prefs, viewModel, importSettingsLauncher).also { it.bind() }
         homeScreenCard = HomeScreenSettingsCard(this, binding, prefs, viewModel, requestContactsPermissionLauncher).also { it.bind() }
-        appearanceCard = AppearanceSettingsCard(
-            this, binding, prefs, viewModel, onWellbeingChanged = ::populateWellbeingSection,
-            fontFileLauncher = fontFileLauncher,
-        ).also { it.bind() }
-        GesturesSettingsCard(this, binding, prefs, viewModel, onWellbeingChanged = ::populateWellbeingSection).bind()
+        appearanceCard = AppearanceSettingsCard(this, binding, prefs, viewModel, fontFileLauncher).also { it.bind() }
+        GesturesSettingsCard(this, binding, prefs, viewModel).bind()
         wellbeingCard = WellbeingSettingsCard(
-            this, binding, prefs, viewModel, onWellbeingChanged = ::populateWellbeingSection,
+            this, binding, prefs, viewModel,
             requestNotificationPermission = requestNotificationPermissionLauncher,
         ).also { it.bind() }
 
-        populateWellbeingSection()
         Motion.pressChildren(binding.scrollLayout)
 
         // Consumed once: returning from a picker this screen opened rebuilds
@@ -186,33 +174,6 @@ class SettingsFragment : BaseFragment() {
             row.alpha = 0.2f
             row.animate().alpha(1f).setDuration(resources.getInteger(R.integer.motion_medium).toLong()).start()
         }
-    }
-
-    internal fun populateWellbeingSection() {
-        // Also reached from sheet dismiss listeners, which can run after onDestroyView
-        if (_binding == null) return
-        val ctx = requireContext()
-        binding.focusModeToggle.text = getString(
-            when (WellbeingRowState.focus(
-                active = FocusModeManager.isActive(ctx),
-                scheduleEnabled = FocusModeManager.isScheduleEnabled(ctx),
-                hasWindows = FocusModeManager.getSchedule(ctx).isNotEmpty(),
-            )) {
-                WellbeingRowState.Row.ON -> R.string.on
-                WellbeingRowState.Row.SCHEDULED -> R.string.focus_scheduled
-                else -> R.string.off
-            }
-        )
-        binding.focusModeRow.bindValueRow(binding.focusModeToggle.text)
-
-        binding.gestureLettersToggle.text = if (GestureLetterManager.isEnabled(requireContext())) getString(R.string.on) else getString(R.string.off)
-        binding.weatherToggle.text = if (WeatherManager.isEnabled(requireContext())) {
-            val city = WeatherManager.getCityName(requireContext())
-            city.ifEmpty { getString(R.string.on) }
-        } else getString(R.string.off)
-        // Not a switch: tapping while on opens the letter config, not off
-        binding.gestureLettersRow.bindValueRow(binding.gestureLettersToggle.text)
-        binding.weatherRow.bindValueRow(binding.weatherToggle.text)
     }
 
     override fun onResume() {

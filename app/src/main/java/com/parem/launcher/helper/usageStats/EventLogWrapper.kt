@@ -7,8 +7,8 @@ import android.util.Log
 import com.parem.launcher.helper.UsageEventFilter
 
 class EventLogWrapper(context: Context, private val requireEvents: Boolean = false) {
-    private val context: Context = context.applicationContext
-    private val usageStatsManager by lazy { this.context.getSystemService("usagestats") as UsageStatsManager }
+    private val ownPackage = context.packageName
+    private val usageStatsManager = context.applicationContext.getSystemService(Context.USAGE_STATS_SERVICE) as UsageStatsManager
     private val guardian = UnmatchedCloseEventGuardian(usageStatsManager, requireEvents)
 
     /**
@@ -37,7 +37,7 @@ class EventLogWrapper(context: Context, private val requireEvents: Boolean = fal
 
         while (events.hasNextEvent()) {
             events.getNextEvent(event)
-            if (context.packageName == event.packageName) continue
+            if (ownPackage == event.packageName) continue
             if (UsageEventFilter.isDream(event.className)) continue
             sessions.add(event.eventType, event.packageName, event.className, event.timeStamp)
         }
@@ -49,9 +49,9 @@ class EventLogWrapper(context: Context, private val requireEvents: Boolean = fal
         return sessions.stats
     }
 
-    /** Sums foreground time per package. */
-    fun aggregateForegroundStats(foregroundStats: List<ComponentForegroundStat>): Map<String, Long> =
-        foregroundStats
+    /** Foreground time per package from [start] to [end]. */
+    fun usageByPackage(start: Long, end: Long): Map<String, Long> =
+        getForegroundStatsByTimestamps(start, end)
             .groupBy { it.packageName }
             .mapValues { (_, stats) -> stats.sumOf { it.endTime - it.beginTime } }
 }

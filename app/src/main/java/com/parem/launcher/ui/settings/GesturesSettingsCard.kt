@@ -18,6 +18,7 @@ import com.parem.launcher.helper.GestureLetterManager
 import com.parem.launcher.helper.GrayscaleController
 import com.parem.launcher.helper.appLabelOrNull
 import com.parem.launcher.helper.isAccessServiceEnabled
+import com.parem.launcher.helper.onOff
 import com.parem.launcher.helper.notifications.QuietNotificationsManager
 import com.parem.launcher.listener.DeviceAdmin
 import com.parem.launcher.ui.BottomSheetMenu
@@ -38,7 +39,6 @@ class GesturesSettingsCard(
     private val binding: FragmentSettingsBinding,
     private val prefs: Prefs,
     private val viewModel: MainViewModel,
-    private val onWellbeingChanged: () -> Unit,
 ) : View.OnClickListener {
 
     private val context get() = binding.root.context
@@ -54,6 +54,7 @@ class GesturesSettingsCard(
         populateSwipeDownAction()
         populateDoubleTapAction()
         populateLockMethod()
+        populateGestureLetters()
 
         initClickListeners()
         initObservers()
@@ -98,11 +99,11 @@ class GesturesSettingsCard(
                         context,
                         fragment.viewLifecycleOwner,
                         onPickAppForLetter = { showAppListForSwipe(Constants.FLAG_SET_GESTURE_LETTER_APP, it) },
-                        onDisabled = onWellbeingChanged,
+                        onDisabled = { if (fragment.isBindingAlive()) populateGestureLetters() },
                     ).show()
                 } else {
                     GestureLetterManager.setEnabled(context, true)
-                    onWellbeingChanged()
+                    populateGestureLetters()
                 }
             }
         }
@@ -114,17 +115,19 @@ class GesturesSettingsCard(
     }
 
     private fun populateKeyboardText() {
-        if (prefs.autoShowKeyboard) binding.autoShowKeyboard.text = context.getString(R.string.on)
-        else binding.autoShowKeyboard.text = context.getString(R.string.off)
-        binding.autoShowKeyboardRow.bindSwitchRow(prefs.autoShowKeyboard)
+        binding.autoShowKeyboardRow.bindSwitchRow(binding.autoShowKeyboard, prefs.autoShowKeyboard)
+    }
+
+    // Not a switch: tapping while on opens the letter config, not off
+    private fun populateGestureLetters() {
+        binding.gestureLettersRow.bindValueRow(binding.gestureLettersToggle, context.onOff(GestureLetterManager.isEnabled(context)))
     }
 
     private fun populateSwipeDownAction() {
-        binding.swipeDownAction.text = when (prefs.swipeDownAction) {
+        binding.flSwipeDown.bindValueRow(binding.swipeDownAction, when (prefs.swipeDownAction) {
             Constants.SwipeDownAction.NOTIFICATIONS -> context.getString(R.string.notifications)
             else -> context.getString(R.string.search)
-        }
-        binding.flSwipeDown.bindValueRow(binding.swipeDownAction.text)
+        })
     }
 
     private fun showSwipeDownPicker() {
@@ -144,12 +147,12 @@ class GesturesSettingsCard(
 
     private fun populateSwipeApps() {
         // A swipe turned off by an older version does nothing, so it reads None until a new pick
-        binding.swipeLeftApp.text = if (prefs.swipeLeftEnabled) gestureActionLabel(prefs.getEffectiveSwipeLeftAction(), prefs.appNameSwipeLeft)
-            else context.getString(R.string.none)
-        binding.swipeRightApp.text = if (prefs.swipeRightEnabled) gestureActionLabel(prefs.getEffectiveSwipeRightAction(), prefs.appNameSwipeRight)
-            else context.getString(R.string.none)
-        binding.swipeLeftRow.bindValueRow(binding.swipeLeftApp.text)
-        binding.swipeRightRow.bindValueRow(binding.swipeRightApp.text)
+        binding.swipeLeftRow.bindValueRow(binding.swipeLeftApp,
+            if (prefs.swipeLeftEnabled) gestureActionLabel(prefs.getEffectiveSwipeLeftAction(), prefs.appNameSwipeLeft)
+            else context.getString(R.string.none))
+        binding.swipeRightRow.bindValueRow(binding.swipeRightApp,
+            if (prefs.swipeRightEnabled) gestureActionLabel(prefs.getEffectiveSwipeRightAction(), prefs.appNameSwipeRight)
+            else context.getString(R.string.none))
     }
 
     private fun actionLabelRes(action: Int): Int? = when (action) {
@@ -249,8 +252,7 @@ class GesturesSettingsCard(
 
     private fun populateDoubleTapAction() {
         val needsAccess = lockNeedsAccess(DoubleTapActionManager.getAction(context))
-        binding.doubleTapAction.text = if (needsAccess) context.getString(R.string.lock_needs_access) else getDoubleTapLabel()
-        binding.doubleTapRow.bindValueRow(binding.doubleTapAction.text)
+        binding.doubleTapRow.bindValueRow(binding.doubleTapAction, if (needsAccess) context.getString(R.string.lock_needs_access) else getDoubleTapLabel())
     }
 
     private fun showDoubleTapActionPicker() {

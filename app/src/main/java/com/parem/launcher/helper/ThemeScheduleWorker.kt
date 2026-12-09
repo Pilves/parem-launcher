@@ -2,12 +2,10 @@ package com.parem.launcher.helper
 
 import android.content.Context
 import androidx.appcompat.app.AppCompatDelegate
-import androidx.core.content.edit
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
 import com.parem.launcher.data.Constants
 import com.parem.launcher.data.Prefs
-import com.parem.launcher.data.paremPrefs
 
 class ThemeScheduleWorker(appContext: Context, workerParams: WorkerParameters) :
     CoroutineWorker(appContext, workerParams) {
@@ -26,22 +24,11 @@ class ThemeScheduleWorker(appContext: Context, workerParams: WorkerParameters) :
             return Result.success()
         }
 
-        val prefs = applicationContext.paremPrefs()
-        val currentTheme = prefs.getInt(Prefs.KEY_APP_THEME, AppCompatDelegate.MODE_NIGHT_YES)
-
-        val isDark = currentTheme == AppCompatDelegate.MODE_NIGHT_YES
-        val isLight = currentTheme == AppCompatDelegate.MODE_NIGHT_NO
-
-        val needsChange = (shouldBeDark && isLight) || (!shouldBeDark && isDark)
-
-        if (needsChange) {
-            val newTheme = if (shouldBeDark) {
-                AppCompatDelegate.MODE_NIGHT_YES
-            } else {
-                AppCompatDelegate.MODE_NIGHT_NO
-            }
-
-            prefs.edit { putInt(Prefs.KEY_APP_THEME, newTheme) }
+        // Only a fixed light or dark choice flips; follow-system is left alone
+        val prefs = Prefs(applicationContext)
+        when {
+            prefs.appTheme == AppCompatDelegate.MODE_NIGHT_YES && !shouldBeDark -> prefs.appTheme = AppCompatDelegate.MODE_NIGHT_NO
+            prefs.appTheme == AppCompatDelegate.MODE_NIGHT_NO && shouldBeDark -> prefs.appTheme = AppCompatDelegate.MODE_NIGHT_YES
         }
 
         return Result.success()

@@ -134,19 +134,22 @@ object GrayscaleController {
     fun restorationPendingWithoutAccess(context: Context): Boolean =
         !isGranted(context) && restorationPending(context)
 
-    fun restorationPending(context: Context): Boolean {
+    private fun restorationPending(context: Context): Boolean {
         val p = context.paremPrefs()
-        val desired = GrayscalePolicy.desired(
-            manual = p.getBoolean(KEY_MANUAL, false),
-            onFocus = p.getBoolean(KEY_ON_FOCUS, false),
-            focusActive = FocusModeManager.isActive(context),
-            onLimit = p.getBoolean(KEY_ON_LIMIT, false),
-            limitOverride = p.getBoolean(KEY_LIMIT_OVERRIDE, false),
-            appForeground = p.getBoolean(KEY_APP_FG, false),
-        )
+        val desired = wantsGrey(p, p.getBoolean(KEY_ON_FOCUS, false), FocusModeManager.isActive(context))
         return GrayscalePolicy.plan(desired, p.getBoolean(KEY_APPLIED, false),
             p.getBoolean(KEY_SUPPRESSED, false), read(context.contentResolver)) == Action.RESTORE
     }
+
+    // onFocus and focusActive come in because reconcileLocked reuses its single read of each
+    private fun wantsGrey(p: SharedPreferences, onFocus: Boolean, focusActive: Boolean) = GrayscalePolicy.desired(
+        manual = p.getBoolean(KEY_MANUAL, false),
+        onFocus = onFocus,
+        focusActive = focusActive,
+        onLimit = p.getBoolean(KEY_ON_LIMIT, false),
+        limitOverride = p.getBoolean(KEY_LIMIT_OVERRIDE, false),
+        appForeground = p.getBoolean(KEY_APP_FG, false),
+    )
 
     // reconcile runs on the main thread, the focus-end worker and the pairing
     // receiver's thread. Unserialised, two of them can plan from the same reads:
@@ -166,14 +169,7 @@ object GrayscaleController {
         val current = read(cr)
         val focusActive = FocusModeManager.isActive(context)
         val onFocus = p.getBoolean(KEY_ON_FOCUS, false)
-        val desired = GrayscalePolicy.desired(
-            manual = p.getBoolean(KEY_MANUAL, false),
-            onFocus = onFocus,
-            focusActive = focusActive,
-            onLimit = p.getBoolean(KEY_ON_LIMIT, false),
-            limitOverride = p.getBoolean(KEY_LIMIT_OVERRIDE, false),
-            appForeground = p.getBoolean(KEY_APP_FG, false),
-        )
+        val desired = wantsGrey(p, onFocus, focusActive)
         val applied = p.getBoolean(KEY_APPLIED, false)
         val action = GrayscalePolicy.plan(desired, applied, p.getBoolean(KEY_SUPPRESSED, false), current)
         try {

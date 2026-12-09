@@ -43,21 +43,11 @@ class FolderManager(context: Context) {
     private val prefs = context.applicationContext.paremPrefs()
 
     /** Returns true if the given home-app [slot] is currently occupied by a folder. */
-    fun isFolderSlot(slot: Int): Boolean {
-        synchronized(lock) {
-            val root = readJson()
-            return root.has(slot.toString())
-        }
-    }
+    fun isFolderSlot(slot: Int): Boolean = synchronized(lock) { readJson().has(slot.toString()) }
 
     /** Returns the [FolderGroup] stored at [slot], or null if none exists. */
-    fun getFolderGroup(slot: Int): FolderGroup? {
-        synchronized(lock) {
-            val root = readJson()
-            val obj = root.optJSONObject(slot.toString()) ?: return null
-            return parseFolderGroup(obj)
-        }
-    }
+    fun getFolderGroup(slot: Int): FolderGroup? =
+        synchronized(lock) { readJson().optJSONObject(slot.toString())?.let(::parseFolderGroup) }
 
     /**
      * Creates (or replaces) a folder at [slot].
@@ -68,34 +58,23 @@ class FolderManager(context: Context) {
      */
     fun createFolder(slot: Int, name: String, apps: List<FolderApp>) {
         synchronized(lock) {
-            val root = readJson()
-            val folderObj = JSONObject()
-            folderObj.put(JSON_NAME, name)
-
             val appsArray = JSONArray()
-            val capped = apps.take(MAX_APPS_PER_FOLDER)
-            for (app in capped) {
-                val appObj = JSONObject()
-                appObj.put(JSON_APP_NAME, app.appName)
-                appObj.put(JSON_PACKAGE_NAME, app.packageName)
-                appObj.put(JSON_ACTIVITY_CLASS_NAME, app.activityClassName)
-                appObj.put(JSON_USER_STRING, app.userString)
-                if (app.url.isNotEmpty()) appObj.put(JSON_URL, app.url)
-                appsArray.put(appObj)
+            for (app in apps.take(MAX_APPS_PER_FOLDER)) {
+                appsArray.put(JSONObject()
+                    .put(JSON_APP_NAME, app.appName)
+                    .put(JSON_PACKAGE_NAME, app.packageName)
+                    .put(JSON_ACTIVITY_CLASS_NAME, app.activityClassName)
+                    .put(JSON_USER_STRING, app.userString)
+                    .apply { if (app.url.isNotEmpty()) put(JSON_URL, app.url) })
             }
-            folderObj.put(JSON_APPS, appsArray)
-
-            root.put(slot.toString(), folderObj)
-            writeJson(root)
+            writeJson(readJson().put(slot.toString(), JSONObject().put(JSON_NAME, name).put(JSON_APPS, appsArray)))
         }
     }
 
     /** Removes the folder at [slot], if any. */
     fun removeFolder(slot: Int) {
         synchronized(lock) {
-            val root = readJson()
-            root.remove(slot.toString())
-            writeJson(root)
+            writeJson(readJson().apply { remove(slot.toString()) })
         }
     }
 
@@ -129,17 +108,13 @@ class FolderManager(context: Context) {
     private fun parseFolderGroup(obj: JSONObject): FolderGroup {
         val name = obj.optString(JSON_NAME, "")
         val appsArray = obj.optJSONArray(JSON_APPS) ?: JSONArray()
-        val apps = mutableListOf<FolderApp>()
-        for (i in 0 until appsArray.length()) {
-            val a = appsArray.optJSONObject(i) ?: continue
-            apps.add(
-                FolderApp(
-                    appName = a.optString(JSON_APP_NAME, ""),
-                    packageName = a.optString(JSON_PACKAGE_NAME, ""),
-                    activityClassName = a.optString(JSON_ACTIVITY_CLASS_NAME, ""),
-                    userString = a.optString(JSON_USER_STRING, ""),
-                    url = a.optString(JSON_URL, "")
-                )
+        val apps = (0 until appsArray.length()).mapNotNull { appsArray.optJSONObject(it) }.map { a ->
+            FolderApp(
+                appName = a.optString(JSON_APP_NAME, ""),
+                packageName = a.optString(JSON_PACKAGE_NAME, ""),
+                activityClassName = a.optString(JSON_ACTIVITY_CLASS_NAME, ""),
+                userString = a.optString(JSON_USER_STRING, ""),
+                url = a.optString(JSON_URL, "")
             )
         }
         return FolderGroup(name, apps)

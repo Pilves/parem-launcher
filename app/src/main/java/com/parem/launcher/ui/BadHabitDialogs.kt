@@ -107,10 +107,7 @@ object BadHabitDialogs {
                         }
                         if (pause) {
                             val label = BidiFormatter.getInstance().unicodeWrap(appLabel(context, appName, packageName))
-                            showPause(context,
-                                question = context.getString(R.string.mindful_pause_question, label), note = null,
-                                waiting = { left -> context.getString(R.string.mindful_pause_wait, label, left) },
-                                ready = context.getString(R.string.mindful_pause_open, label),
+                            showMindfulPause(context, label, note = null,
                                 onProceed = {
                                     if (!isActive()) onCancel()
                                     else if (!FocusModeManager.isAppAllowed(context, packageName)) FocusModeManager.showBlocked(context)
@@ -145,15 +142,9 @@ object BadHabitDialogs {
                 LaunchGate.Decision.OPEN -> open()
                 LaunchGate.Decision.LIMIT_WARNING ->
                     showLimitWarning(context, warning.orEmpty(), openOverLimit).dismissWithScope(scope)
-                LaunchGate.Decision.PAUSE -> showPause(
-                    context,
-                    question = context.getString(R.string.mindful_pause_question, label),
-                    note = warning,
-                    waiting = { left -> context.getString(R.string.mindful_pause_wait, label, left) },
-                    ready = context.getString(R.string.mindful_pause_open, label),
-                    onProceed = openOverLimit,
-                    onCancel = onCancel,
-                ).dismissWithScope(scope)
+                LaunchGate.Decision.PAUSE ->
+                    showMindfulPause(context, label, warning, onProceed = openOverLimit, onCancel = onCancel)
+                        .dismissWithScope(scope)
             }
         }
     }
@@ -237,6 +228,22 @@ object BadHabitDialogs {
         })
     }
 
+    private fun showMindfulPause(
+        context: Context,
+        label: String,
+        note: String?,
+        onProceed: () -> Unit,
+        onCancel: () -> Unit,
+    ) = showPause(
+        context,
+        question = context.getString(R.string.mindful_pause_question, label),
+        note = note,
+        waiting = { left -> context.getString(R.string.mindful_pause_wait, label, left) },
+        ready = context.getString(R.string.mindful_pause_open, label),
+        onProceed = onProceed,
+        onCancel = onCancel,
+    )
+
     /**
      * The speed bump behind every "are you sure" in Parem: a countdown, then a
      * dimmed way through, with the calm choice first. A pause, never a block.
@@ -303,7 +310,7 @@ object BadHabitDialogs {
     }
 
     /** Toggle row for sheets that edit an app's limit; shown only while the app has one. */
-    fun addMindfulPauseToggle(menu: BottomSheetMenu, context: Context, packageName: String) {
+    private fun addMindfulPauseToggle(menu: BottomSheetMenu, context: Context, packageName: String) {
         if (!AppLimitManager.hasLimit(context, packageName)) return
         val on = AppLimitManager.hasPause(context, packageName)
         menu.option(

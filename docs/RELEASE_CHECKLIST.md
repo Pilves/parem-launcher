@@ -298,6 +298,16 @@ and from the per-release rows of 6.0 to 6.3.
 Nothing in the repo records that any of these was ever run. Tick one off by
 running it and deleting the line; a failure becomes a roadmap row.
 
+From the second lean round of 2026-12-09 (layouts and sheets rebuilt on shared code):
+
+- [ ] Settings screen at Default and at the largest text size: every row's spacing matches 6.3.0, and TalkBack reads each row as one item.
+- [ ] Weather sheet: it opens as a rounded sheet with a drag handle, the keyboard pushes the result list up without covering it, and picking a place updates the Weather row.
+- [ ] Home slots in portrait and landscape: a long app name wraps to two lines and ends in an ellipsis; a tap, a long press and d-pad focus each work on a slot.
+- [ ] Folders and gesture-letter mappings made on 6.3.0 still load after the update.
+- [ ] Focus sheet: change the allowed apps, save, reopen: same apps in the same order. Closing the sheet refreshes the Focus row.
+- [ ] App list tip line: tap it on a sum (copies), a contact (dials), a quick action and a setting.
+- [ ] New folder sheet: pick apps, accept, save: the folder holds them in the order tapped.
+
 From the fixes of 2026-12-09:
 
 - [ ] Gesture letters sheet with one letter mapped: the row is as tall as before, the ✕ sits where it did, and a tap on the edge of the ✕ clears the letter and does not open the app picker.

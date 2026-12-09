@@ -22,6 +22,8 @@ import android.widget.FrameLayout
 import android.widget.RemoteViews
 import android.widget.TextView
 import android.widget.Toast
+import androidx.core.view.isVisible
+import androidx.core.view.updateLayoutParams
 import androidx.core.widget.doAfterTextChanged
 import androidx.lifecycle.lifecycleScope
 import com.google.android.material.bottomsheet.BottomSheetDialog
@@ -60,9 +62,6 @@ class HomeWidgetController(
     private val context get() = binding.root.context
     private val mainActivity: MainActivity?
         get() = fragment.activity as? MainActivity
-
-    /** Invoked whenever widget views change so the home screen can re-fit its app rows. */
-    var onWidgetsChanged: (() -> Unit)? = null
 
     private val widgetGestureDetectors = mutableListOf<android.view.GestureDetector>()
     private var released = false
@@ -105,6 +104,9 @@ class HomeWidgetController(
     private val above get() = prefs.widgetPlacement == Constants.WidgetPlacement.ABOVE
 
     private fun getActiveContainer() = if (above) binding.widgetContainerAbove else binding.widgetContainerBelow
+
+    /** HomeSlotsController measures it when fitting the app rows. */
+    internal fun activeScrollView() = if (above) binding.widgetScrollViewAbove else binding.widgetScrollViewBelow
 
     private var isRestoringWidgets = false
     private var reconcileJob: Job? = null
@@ -383,20 +385,13 @@ class HomeWidgetController(
             contentDescription = context.getString(R.string.a11y_widget)
             setOnTouchListener { _, event ->
                 when (event.actionMasked) {
-                    MotionEvent.ACTION_DOWN -> longPressDetected = false
-                    MotionEvent.ACTION_CANCEL -> longPressDetected = false
+                    MotionEvent.ACTION_DOWN, MotionEvent.ACTION_CANCEL -> longPressDetected = false
                 }
                 gestureDetector.onTouchEvent(event)
-                if (longPressDetected) {
-                    true
-                } else {
-                    // Forward event to the widget view underneath
-                    hostView.dispatchTouchEvent(event)
-                    // Must return true to keep receiving ACTION_UP/MOVE,
-                    // otherwise GestureDetector never sees UP and the
-                    // long-press timer always fires.
-                    true
-                }
+                if (!longPressDetected) hostView.dispatchTouchEvent(event)
+                // Always true to keep receiving ACTION_UP/MOVE, otherwise
+                // GestureDetector never sees UP and the long-press timer always fires
+                true
             }
         }
         wrapper.addView(overlay)
@@ -439,10 +434,7 @@ class HomeWidgetController(
                     MotionEvent.ACTION_MOVE -> {
                         val dy = event.rawY - initialY
                         val newHeight = (initialHeight + dy.toInt()).coerceIn(minHeightPx, maxHeightPx)
-                        wrapper.layoutParams = (wrapper.layoutParams).apply {
-                            height = newHeight
-                        }
-                        wrapper.requestLayout()
+                        wrapper.updateLayoutParams { height = newHeight }
                         true
                     }
                     MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> {
@@ -451,11 +443,8 @@ class HomeWidgetController(
                         // Notify widget of new size
                         wrapper.post {
                             if (!isActive()) return@post
-                            val widthDp = (wrapper.width / density).toInt()
-                            if (widthDp > 0 && finalHeightDp > 0) {
-                                notifyWidgetSize(hostView, widthDp, finalHeightDp)
-                            }
-                            onWidgetsChanged?.invoke()
+                            reportSize(wrapper, hostView, finalHeightDp, density)
+                            fragment.slotsController?.populateHomeScreen(false)
                         }
                         // Re-allow scroll interception
                         parent?.requestDisallowInterceptTouchEvent(false)
@@ -485,30 +474,20 @@ class HomeWidgetController(
     }
 
     private fun updateWidgetContainerVisibility() {
-        val ids = prefs.getWidgetIdList()
-        val hasWidgets = ids.isNotEmpty()
-
-        if (prefs.widgetPlacement == Constants.WidgetPlacement.ABOVE) {
-            binding.widgetScrollViewAbove.visibility = if (hasWidgets) View.VISIBLE else View.GONE
-            binding.widgetScrollViewBelow.visibility = View.GONE
-            clearWrappers(binding.widgetContainerBelow)
-        } else {
-            binding.widgetScrollViewBelow.visibility = if (hasWidgets) View.VISIBLE else View.GONE
-            binding.widgetScrollViewAbove.visibility = View.GONE
-            clearWrappers(binding.widgetContainerAbove)
-        }
+        activeScrollView().isVisible = prefs.getWidgetIdList().isNotEmpty()
+        (if (above) binding.widgetScrollViewBelow else binding.widgetScrollViewAbove).isVisible = false
+        clearWrappers(if (above) binding.widgetContainerBelow else binding.widgetContainerAbove)
 
         resizeWidgetWrappers()
-        onWidgetsChanged?.invoke()
+        // Widgets are restored asynchronously; re-fit the app rows once their
+        // heights are real, otherwise apps overflow behind the widgets
+        fragment.slotsController?.populateHomeScreen(false)
     }
 
     private fun resizeWidgetWrappers() {
         val container = getActiveContainer()
-        val count = container.childCount
-        if (count == 0) return
-
         val density = context.resources.displayMetrics.density
-        for (i in 0 until count) {
+        for (i in 0 until container.childCount) {
             val wrapper = container.getChildAt(i)
             val widgetId = wrapper.tag as? Int ?: continue
             val heightDp = prefs.getWidgetHeight(widgetId)
@@ -520,12 +499,15 @@ class HomeWidgetController(
                 if (!isActive()) return@post
                 val hostView = (wrapper as? FrameLayout)?.getChildAt(0) as? AppWidgetHostView
                     ?: return@post
-                val widthDp = (wrapper.width / density).toInt()
-                if (widthDp > 0 && heightDp > 0) {
-                    notifyWidgetSize(hostView, widthDp, heightDp)
-                }
+                reportSize(wrapper, hostView, heightDp, density)
             }
         }
+    }
+
+    /** Sends the wrapper's laid-out size, once it has a width, to the widget inside it. */
+    private fun reportSize(wrapper: View, hostView: AppWidgetHostView, heightDp: Int, density: Float) {
+        val widthDp = (wrapper.width / density).toInt()
+        if (widthDp > 0 && heightDp > 0) notifyWidgetSize(hostView, widthDp, heightDp)
     }
 
     private fun showWidgetOptionsDialog(widgetId: Int) {
@@ -903,7 +885,8 @@ class HomeWidgetController(
      */
     private fun newWidgetFits(): Boolean {
         val slots = fragment.slotsController ?: return true
-        if (!slots.widgetsShareColumn) return true
+        // Landscape gives the widgets their own column, so they never cost app rows
+        if (activeScrollView().parent !== binding.homeAppsLayout) return true
         val density = context.resources.displayMetrics.density
         // Prefs.getWidgetHeight default (200dp) plus the scroll view's 8dp margin the first widget brings in
         val firstWidget = prefs.getWidgetIdList().isEmpty()

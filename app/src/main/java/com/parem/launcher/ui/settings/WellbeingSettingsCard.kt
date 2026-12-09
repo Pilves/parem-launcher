@@ -15,6 +15,7 @@ import com.parem.launcher.databinding.FragmentSettingsBinding
 import com.parem.launcher.helper.AppLimitManager
 import com.parem.launcher.helper.GrayscaleController
 import com.parem.launcher.helper.ChannelFeatures
+import com.parem.launcher.helper.FocusModeManager
 import com.parem.launcher.helper.WellbeingRowState
 import com.parem.launcher.helper.WellbeingRowState.Row
 import com.parem.launcher.helper.appUsagePermissionGranted
@@ -41,7 +42,6 @@ class WellbeingSettingsCard(
     private val binding: FragmentSettingsBinding,
     private val prefs: Prefs,
     private val viewModel: MainViewModel,
-    private val onWellbeingChanged: () -> Unit,
     private val requestNotificationPermission: ActivityResultLauncher<String>,
 ) : View.OnClickListener {
 
@@ -51,6 +51,7 @@ class WellbeingSettingsCard(
         populateUsageAccess()
         populateQuietNotif()
         populateGrayscale()
+        populateFocusMode()
 
         initClickListeners()
         // The access grant happens in system settings; re-derive the state on return
@@ -133,31 +134,29 @@ class WellbeingSettingsCard(
             onFocus = GrayscaleController.isOnFocus(context),
             onLimit = GrayscaleController.isOnLimit(context),
         )
-        binding.grayscaleToggle.text = context.getString(
+        binding.grayscaleRow.bindValueRow(binding.grayscaleToggle, context.getString(
             when (row) {
                 Row.SET_UP -> R.string.grayscale_set_up
                 Row.ON -> R.string.on
                 Row.AUTOMATIC -> R.string.grayscale_automatic
                 else -> R.string.off
             }
-        )
+        ))
         binding.grayscaleToggle.setTextColor(context.getColorFromAttr(
             if (row == Row.SET_UP) R.attr.accentColor else R.attr.textColor))
-        binding.grayscaleRow.bindValueRow(binding.grayscaleToggle.text)
     }
 
     private fun populateQuietNotif() {
         val state = QuietNotificationsManager.state(context)
-        binding.quietNotifToggle.text = context.getString(
+        binding.quietNotifRow.bindValueRow(binding.quietNotifToggle, context.getString(
             when (state) {
                 State.OFF -> R.string.off
                 State.NEEDS_ACCESS -> R.string.quiet_needs_access
                 State.ON -> R.string.on
             }
-        )
+        ))
         binding.quietNotifToggle.setTextColor(context.getColorFromAttr(
             if (state == State.NEEDS_ACCESS) R.attr.accentColor else R.attr.textColor))
-        binding.quietNotifRow.bindValueRow(binding.quietNotifToggle.text)
         binding.quietNotifHint.apply {
             when (state) {
                 State.OFF -> visibility = View.GONE
@@ -177,8 +176,7 @@ class WellbeingSettingsCard(
     /** The permission row and the limits row that depends on it, re-derived on every resume (the grant lands in system settings). */
     private fun populateUsageAccess() {
         val granted = context.appUsagePermissionGranted()
-        binding.screenTimeOnOff.text = context.onOff(granted)
-        binding.screenTimeLayout.bindValueRow(binding.screenTimeOnOff.text)
+        binding.screenTimeLayout.bindValueRow(binding.screenTimeOnOff, context.onOff(granted))
         val needsAccess = WellbeingRowState.appLimits(granted) == Row.NEEDS_ACCESS
         binding.screenTimeLimitsToggle.apply {
             text = if (needsAccess) context.getString(R.string.quiet_needs_access)
@@ -187,6 +185,20 @@ class WellbeingSettingsCard(
             setTextColor(context.getColorFromAttr(if (needsAccess) R.attr.accentColor else R.attr.textColor))
         }
         binding.screenTimeLimitsRow.bindValueRow(binding.screenTimeLimitsToggle.text)
+    }
+
+    private fun populateFocusMode() {
+        binding.focusModeRow.bindValueRow(binding.focusModeToggle, context.getString(
+            when (WellbeingRowState.focus(
+                active = FocusModeManager.isActive(context),
+                scheduleEnabled = FocusModeManager.isScheduleEnabled(context),
+                hasWindows = FocusModeManager.getSchedule(context).isNotEmpty(),
+            )) {
+                Row.ON -> R.string.on
+                Row.SCHEDULED -> R.string.focus_scheduled
+                else -> R.string.off
+            }
+        ))
     }
 
     private fun showFocusModeFromSettings() {
@@ -203,7 +215,8 @@ class WellbeingSettingsCard(
             // visible app burns two of the five whitelist slots.
             val allApps = apps.map { it.appPackage to it.appLabel }.distinctBy { it.first }
             val dialog = FocusModeDialog(context, allApps).show()
-            dialog.setOnDismissListener { onWellbeingChanged() }
+            // Dismissed by dismissOnDestroy too, after the view is gone
+            dialog.setOnDismissListener { if (fragment.isBindingAlive()) populateFocusMode() }
             dialog.dismissOnDestroy(fragment.viewLifecycleOwner)
         }
     }

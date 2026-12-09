@@ -20,6 +20,12 @@ object CrashReporter {
 
     private fun file(context: Context) = File(context.noBackupFilesDir, FILE_NAME)
 
+    private fun formatReport(error: Throwable, threadName: String) = CrashReportFormatter.format(
+        error, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE,
+        Build.VERSION.SDK_INT, Build.MANUFACTURER, Build.MODEL,
+        threadName, System.currentTimeMillis()
+    )
+
     fun install(context: Context) {
         val app = context.applicationContext
         appContext = app
@@ -29,13 +35,7 @@ object CrashReporter {
             // here may stop the crash reaching the system handler (and Play vitals).
             try {
                 if (Prefs(app).crashReportsEnabled) {
-                    file(app).writeText(
-                        CrashReportFormatter.format(
-                            throwable, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE,
-                            Build.VERSION.SDK_INT, Build.MANUFACTURER, Build.MODEL,
-                            thread.name, System.currentTimeMillis()
-                        )
-                    )
+                    file(app).writeText(formatReport(throwable, thread.name))
                 }
             } catch (_: Throwable) {
             }
@@ -56,11 +56,7 @@ object CrashReporter {
             val app = appContext ?: return
             if (!Prefs(app).crashReportsEnabled) return
             val report = file(app)
-            val entry = "\nNon-fatal: $tag\n" + CrashReportFormatter.format(
-                error, BuildConfig.VERSION_NAME, BuildConfig.VERSION_CODE,
-                Build.VERSION.SDK_INT, Build.MANUFACTURER, Build.MODEL,
-                Thread.currentThread().name, System.currentTimeMillis()
-            )
+            val entry = "\nNon-fatal: $tag\n" + formatReport(error, Thread.currentThread().name)
             report.writeText(CrashReportFormatter.cap((if (report.exists()) report.readText() else "") + entry))
         } catch (failure: Exception) {
             Log.e("CrashReporter", "Could not save recovered failure", failure)

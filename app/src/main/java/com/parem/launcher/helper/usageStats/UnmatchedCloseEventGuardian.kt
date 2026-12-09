@@ -11,7 +11,7 @@ import com.parem.launcher.helper.UsageEventFilter
  * [the documentation](https://codeberg.org/fynngodau/usageDirect/wiki/Event-log-wrapper-scenarios))
  * by seeking backwards through time and scanning for the open event.
  */
-class UnmatchedCloseEventGuardian(private val usageStatsManager: UsageStatsManager, private val requireEvents: Boolean = false) {
+class UnmatchedCloseEventGuardian(private val usageStatsManager: UsageStatsManager, private val requireEvents: Boolean) {
 
     companion object {
         private const val SCAN_INTERVAL = 1000L * 60 * 60 * 24 // 24 hours

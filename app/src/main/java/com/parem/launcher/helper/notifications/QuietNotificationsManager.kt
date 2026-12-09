@@ -10,7 +10,6 @@ import android.os.Build
 import android.provider.Settings
 import android.provider.Telephony
 import android.service.notification.NotificationListenerService
-import android.telecom.TelecomManager
 import android.util.Log
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.edit
@@ -128,7 +127,8 @@ object QuietNotificationsManager {
     }
 
     fun defaultDialer(context: Context): String? = try {
-        (context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager)?.defaultDialerPackage
+        // Qualified: the bare name would call this member
+        com.parem.launcher.helper.defaultDialer(context)
     } catch (_: Exception) {
         null
     }

@@ -243,11 +243,6 @@ class MainActivity : AppCompatActivity() {
             deliverWidgetResult(resultCode == Activity.RESULT_OK)
     }
 
-    override fun onDestroy() {
-        onAdminResult = null
-        super.onDestroy()
-    }
-
     override fun onStart() {
         super.onStart()
         try { appWidgetHost.startListening() } catch (e: Exception) { CrashReporter.reportNonFatal("MainActivity: Widget host error", e) }
@@ -315,7 +310,7 @@ class MainActivity : AppCompatActivity() {
         if (isRecreating || !NightModeChange.needsRestyle(previousNightMode, nightMode, prefs.appTheme)) return
         isRecreating = true
         if (prefs.dailyWallpaper) {
-            setPlainWallpaper()
+            setPlainWallpaper(this, if (isDarkThemeOn()) android.R.color.black else android.R.color.white)
             viewModel.setWallpaperWorker()
         }
         recreate()
@@ -367,12 +362,6 @@ class MainActivity : AppCompatActivity() {
         if (navController.currentDestination?.id == R.id.onboardingFragment) return
         if (navController.currentDestination?.id != R.id.mainFragment)
             navController.popBackStack(R.id.mainFragment, false)
-    }
-
-    private fun setPlainWallpaper() {
-        if (this.isDarkThemeOn())
-            setPlainWallpaper(this, android.R.color.black)
-        else setPlainWallpaper(this, android.R.color.white)
     }
 
     // Not the inherited Olauncher 4-hour self-recreate + cacheDir wipe, which

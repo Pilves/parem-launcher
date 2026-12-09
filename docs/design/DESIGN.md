@@ -15,7 +15,7 @@ The `TextAppearance.Parem.*` styles are in `res/values/styles.xml`. Sizes come f
 
 - Display: the clock. Subtitle: date and the screen-time total. Title: home and drawer apps, settings section headings, sheet titles. Body: settings rows and messages. Label: a sheet's primary action. Caption: summaries, usage time and hints.
 - Sheets use `SheetBody`, `SheetLabel` and `SheetCaption`. These carry `?attr/mainFontFamily`, so the Font setting reaches sheet rows.
-- Apply a role with `TextViewCompat.setTextAppearance`. Exceptions that still set `textSize` directly: in Kotlin, `ScreenTimeLimitDialog`, `ScreenTimeGraphDialog`, `HomeWidgetController`, `WeatherSettingsDialog`, `GestureLetterConfigDialog` and `BadHabitDialogs`; in layouts, `dialog_weather_settings.xml`, `fragment_onboarding.xml` and `item_onboarding_row.xml`. The screen-time graph paints 10sp and 12sp labels.
+- Apply a role with `TextViewCompat.setTextAppearance`. Exceptions that still set `textSize` directly: in Kotlin, `ScreenTimeLimitDialog`, `ScreenTimeGraphDialog`, `HomeWidgetController`, `WeatherSettingsDialog.kt`, `GestureLetterConfigDialog` and `BadHabitDialogs`; in layouts, `dialog_weather_settings.xml`, `fragment_onboarding.xml` and `item_onboarding_row.xml`. The screen-time graph paints 10sp and 12sp labels.
 - Bold marks the current value of a settings row (`TextSmallBold`).
 - The Font setting is a theme overlay (`helper/FontChoice.kt`), or the user's own file (`helper/CustomFont.kt`). ARCHITECTURE.md explains how dialogs follow it.
 
@@ -44,7 +44,7 @@ Colours are in `res/values/colors.xml`. The theme is `AppTheme` (DayNight) in `v
 - Pickers mark the current value as checked.
 - The calm choice comes first at full colour. The choice that increases use ("Open anyway") comes second and is `dimmed`. A destructive action comes last, after `gap()`, with an exact label.
 - One scroller per sheet. A long list opens in its own sheet.
-- `WeatherSettingsDialog` is the remaining hand-built `BottomSheetDialog`. The ARCHITECTURE.md rules for such sheets apply to it.
+- Every sheet is built on `BottomSheetMenu`; the weather sheet passes its search field and result list as a custom view. A sheet built any other way must follow the ARCHITECTURE.md rule for a direct `BottomSheetDialog`.
 
 ## Motion
 

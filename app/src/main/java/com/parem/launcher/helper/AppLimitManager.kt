@@ -34,19 +34,13 @@ object AppLimitManager {
 
     fun setLimit(context: Context, packageName: String, minutes: Int) {
         synchronized(lock) {
-            val limits = getAllLimitsInternal(context).toMutableMap()
-            limits[packageName] = minutes
-            save(context, limits)
-            cachedLimits = null
+            save(context, getAllLimitsInternal(context) + (packageName to minutes))
         }
     }
 
     fun removeLimit(context: Context, packageName: String) {
         synchronized(lock) {
-            val limits = getAllLimitsInternal(context).toMutableMap()
-            limits.remove(packageName)
-            save(context, limits)
-            cachedLimits = null
+            save(context, getAllLimitsInternal(context) - packageName)
             // "No limit" means leave this app alone: a pause-only app is one choice away
             savePause(context, getPauseInternal(context) - packageName)
         }
@@ -55,10 +49,7 @@ object AppLimitManager {
     /** The mindful pause with no time limit: every launch pauses, nothing counts minutes. */
     fun setPauseOnly(context: Context, packageName: String) {
         synchronized(lock) {
-            val limits = getAllLimitsInternal(context).toMutableMap()
-            limits.remove(packageName)
-            save(context, limits)
-            cachedLimits = null
+            save(context, getAllLimitsInternal(context) - packageName)
             savePause(context, getPauseInternal(context) + packageName)
         }
     }
@@ -119,31 +110,17 @@ object AppLimitManager {
 
     private fun getAllLimitsInternal(context: Context): Map<String, Int> {
         cachedLimits?.let { return it }
-
-        val prefs = context.paremPrefs()
-        val csv = prefs.getString(KEY_APP_LIMITS, "") ?: ""
-        if (csv.isBlank()) {
-            cachedLimits = emptyMap()
-            return emptyMap()
-        }
-        val result = mutableMapOf<String, Int>()
-        csv.split(",").forEach { entry ->
-            val parts = entry.split("=")
-            if (parts.size == 2) {
-                val pkg = parts[0].trim()
-                val minutes = parts[1].trim().toIntOrNull()
-                if (pkg.isNotEmpty() && minutes != null) {
-                    result[pkg] = minutes
-                }
-            }
-        }
-        cachedLimits = result
-        return result
+        // An entry with a second '=' keeps it in the value, which then fails toIntOrNull and is dropped
+        return CsvPairs.parse(context.paremPrefs().getString(KEY_APP_LIMITS, "").orEmpty(), '=')
+            .mapNotNull { (pkg, minutes) -> minutes.toIntOrNull()?.takeIf { pkg.isNotEmpty() }?.let { pkg to it } }
+            .toMap().also { cachedLimits = it }
     }
 
+    // Drops the cache rather than keeping [limits], so the next read is parsed from what was stored
     private fun save(context: Context, limits: Map<String, Int>) {
         val csv = limits.entries.joinToString(",") { "${it.key}=${it.value}" }
         context.paremPrefs()
             .edit { putString(KEY_APP_LIMITS, csv) }
+        cachedLimits = null
     }
 }

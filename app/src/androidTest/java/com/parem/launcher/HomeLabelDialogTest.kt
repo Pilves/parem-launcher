@@ -27,7 +27,6 @@ import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
 import org.junit.Test
 import org.junit.runner.RunWith
-import java.io.File
 import java.util.concurrent.atomic.AtomicReference
 
 @RunWith(AndroidJUnit4::class)
@@ -115,13 +114,7 @@ class HomeLabelDialogTest {
                 assertEquals(visible, saved.get())
                 assertEquals(visible, prefs.getHomeAppName(1))
             } catch (failure: Throwable) {
-                val directory = requireNotNull(context.getExternalFilesDir(null))
-                runCatching { device.dumpWindowHierarchy(File(directory, "home-label-failure.xml")) }
-                runCatching { device.takeScreenshot(File(directory, "home-label-failure.png")) }
-                runCatching {
-                    device.executeShellCommand("mkdir -p /data/local/tmp/parem-diag")
-                    device.executeShellCommand("cp ${directory.absolutePath}/home-label-failure.* /data/local/tmp/parem-diag/")
-                }
+                saveFailureEvidence("home-label-failure")
                 runCatching {
                     scenario.onActivity { activity ->
                         val insets = activity.window.decorView.rootWindowInsets

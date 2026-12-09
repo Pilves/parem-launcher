@@ -101,7 +101,6 @@ class AppDrawerFragment : BaseFragment() {
     // The opener loaded the shared list with or without hidden apps; a reload
     // after this picker's menu keeps that, or hiding one would drop them all
     private var includeHiddenApps = false
-    private var scrollListener: RecyclerView.OnScrollListener? = null
     private var searchTextView: TextView? = null
     private var resultAnnouncement: Runnable? = null
     private var cachedIsCjkKeyboard: Boolean? = null
@@ -401,23 +400,26 @@ class AppDrawerFragment : BaseFragment() {
                     is OmniboxMode.Conversion -> copyResult(mode.result)
                     is OmniboxMode.Currency -> copyResult(mode.result)
                     OmniboxMode.CurrencyNoRates -> {}
-                    is OmniboxMode.Dial -> dial(ctx, mode.number)
+                    is OmniboxMode.Dial -> dial(mode.number)
                     is OmniboxMode.QuickAction -> runQuickAction(mode.action)
-                    is OmniboxMode.Contact -> dial(ctx, mode.number)
+                    is OmniboxMode.Contact -> dial(mode.number)
                     OmniboxMode.WebSearch ->
                         launchUrl(ctx, Constants.URL_GOOGLE_SEARCH + java.net.URLEncoder.encode(q.trim(), "UTF-8"))
                     is OmniboxMode.Setting ->
                         if (adapter.itemCount == 0) openSetting(mode.anchor) else adapter.launchFirstInList()
-                    OmniboxMode.None -> when {
-                        flag == Constants.FLAG_LAUNCH_APP && !hiddenHintShown && HiddenAppHint.canSearchWeb(q, currentHiddenLabels()) && q.startsWith("!") ->
-                            launchUrl(ctx, Constants.URL_DUCK_SEARCH + java.net.URLEncoder.encode(q, "UTF-8"), q)
-                        flag == Constants.FLAG_LAUNCH_APP && !hiddenHintShown && HiddenAppHint.canSearchWeb(q, currentHiddenLabels()) && adapter.itemCount == 0 -> BadHabitDialogs.gateWebOpen(
-                            ctx, viewLifecycleOwner.lifecycleScope, { isAdded },
-                            Intent(Intent.ACTION_WEB_SEARCH), open = { browser ->
-                                if (canOpenImplicitSearch(q)) ctx.openSearch(q.trim(), browser)
-                            },
-                        )
-                        else -> adapter.launchFirstInList()
+                    OmniboxMode.None -> {
+                        val web = flag == Constants.FLAG_LAUNCH_APP && !hiddenHintShown && HiddenAppHint.canSearchWeb(q, currentHiddenLabels())
+                        when {
+                            web && q.startsWith("!") ->
+                                launchUrl(ctx, Constants.URL_DUCK_SEARCH + java.net.URLEncoder.encode(q, "UTF-8"), q)
+                            web && adapter.itemCount == 0 -> BadHabitDialogs.gateWebOpen(
+                                ctx, viewLifecycleOwner.lifecycleScope, { isAdded },
+                                Intent(Intent.ACTION_WEB_SEARCH), open = { browser ->
+                                    if (canOpenImplicitSearch(q)) ctx.openSearch(q.trim(), browser)
+                                },
+                            )
+                            else -> adapter.launchFirstInList()
+                        }
                     }
                 }
                 return true
@@ -570,10 +572,7 @@ class AppDrawerFragment : BaseFragment() {
     }
 
     /** Locked means a private profile exists and is in quiet mode; no profile is not locked. */
-    private fun isPrivateSpaceLocked(): Boolean {
-        val profile = privateProfile() ?: return false
-        return isQuietMode(profile)
-    }
+    private fun isPrivateSpaceLocked(): Boolean = privateProfile()?.let(::isQuietMode) ?: false
 
     private fun privateProfile(): android.os.UserHandle? {
         // Read before the lookup, so a change landing mid-lookup invalidates it
@@ -841,8 +840,7 @@ class AppDrawerFragment : BaseFragment() {
 
         binding.recyclerView.layoutManager = linearLayoutManager
         binding.recyclerView.adapter = ConcatAdapter(recentAdapter, adapter)
-        scrollListener = getRecyclerViewOnScrollListener()
-        binding.recyclerView.addOnScrollListener(scrollListener!!)
+        binding.recyclerView.addOnScrollListener(getRecyclerViewOnScrollListener())
         binding.recyclerView.itemAnimator = null
         // Height is a layout weight in both orientations, never the rows: an
         // adapter update then lays out the list without re-measuring the drawer
@@ -870,7 +868,7 @@ class AppDrawerFragment : BaseFragment() {
             if (viewModel.hiddenApps.value == null) viewModel.getHiddenApps()
             viewModel.hiddenApps.observe(viewLifecycleOwner) {
                 it?.let {
-                    adapter.setAppList(it.toMutableList(), prefs.hiddenApps)
+                    adapter.setAppList(it, prefs.hiddenApps)
                     if (binding.search.query.isNotBlank()) adapter.filter.filter(binding.search.query)
                 }
             }
@@ -883,7 +881,7 @@ class AppDrawerFragment : BaseFragment() {
                 shownAppList = it
                 it?.let { appModels ->
                     showCurrentPickerSelection(appModels)
-                    adapter.setAppList(appModels.toMutableList(), prefs.hiddenApps)
+                    adapter.setAppList(appModels, prefs.hiddenApps)
                     refreshRecent()
                     if (typedQuery.isNotEmpty()) {
                         // Keys typed after the drawer took focus follow the first one
@@ -919,43 +917,21 @@ class AppDrawerFragment : BaseFragment() {
 
     private fun initClickListeners() {
         binding.appDrawerTip.setOnClickListener {
-            if (tipRepeatsEnter()) {
-                binding.search.setQuery(binding.search.query, true)
-                return@setOnClickListener
+            val mode = omniboxMode
+            when {
+                tipRepeatsEnter() -> binding.search.setQuery(binding.search.query, true)
+                mode is OmniboxMode.Calc -> copyResult(mode.result)
+                mode is OmniboxMode.Conversion -> copyResult(mode.result)
+                mode is OmniboxMode.Currency -> copyResult(mode.result)
+                mode is OmniboxMode.Contact -> dial(mode.number)
+                mode is OmniboxMode.QuickAction -> runQuickAction(mode.action)
+                mode is OmniboxMode.Setting -> openSetting(mode.anchor)
+                mode == OmniboxMode.None && hiddenHintShown -> openHiddenApps()
+                else -> {
+                    binding.appDrawerTip.isSelected = false
+                    binding.appDrawerTip.isSelected = true
+                }
             }
-            when (val mode = omniboxMode) {
-                is OmniboxMode.Calc -> {
-                    copyResult(mode.result)
-                    return@setOnClickListener
-                }
-                is OmniboxMode.Conversion -> {
-                    copyResult(mode.result)
-                    return@setOnClickListener
-                }
-                is OmniboxMode.Currency -> {
-                    copyResult(mode.result)
-                    return@setOnClickListener
-                }
-                is OmniboxMode.Contact -> {
-                    dial(requireContext(), mode.number)
-                    return@setOnClickListener
-                }
-                is OmniboxMode.QuickAction -> {
-                    runQuickAction(mode.action)
-                    return@setOnClickListener
-                }
-                is OmniboxMode.Setting -> {
-                    openSetting(mode.anchor)
-                    return@setOnClickListener
-                }
-                OmniboxMode.None -> if (hiddenHintShown) {
-                    openHiddenApps()
-                    return@setOnClickListener
-                }
-                else -> {}
-            }
-            binding.appDrawerTip.isSelected = false
-            binding.appDrawerTip.isSelected = true
         }
         binding.appRename.setOnClickListener {
             val name = binding.search.query.toString().trim()
@@ -1030,7 +1006,7 @@ class AppDrawerFragment : BaseFragment() {
         findNavController().popBackStack(R.id.mainFragment, false)
     }
 
-    private fun dial(ctx: Context, number: String) {
+    private fun dial(number: String) {
         try {
             startActivity(
                 Intent(
@@ -1040,7 +1016,7 @@ class AppDrawerFragment : BaseFragment() {
             )
         } catch (e: Exception) {
             CrashReporter.reportNonFatal("AppDrawerFragment", e)
-            ctx.showToast(R.string.unable_to_open_app)
+            requireContext().showToast(R.string.unable_to_open_app)
         }
     }
 
@@ -1159,8 +1135,6 @@ class AppDrawerFragment : BaseFragment() {
     override fun onDestroyView() {
         settingPrefixKeys = null
         revealPrivateSpace = false
-        scrollListener?.let { binding.recyclerView.removeOnScrollListener(it) }
-        scrollListener = null
         pendingSubmit = null
         resultAnnouncement?.let { searchTextView?.removeCallbacks(it) }
         resultAnnouncement = null

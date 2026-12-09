@@ -119,13 +119,14 @@ object FocusModeManager {
         val timed = timedActive(p, now.timeInMillis)
         val timedEnd = p.getLong(KEY_END_TIME, END_TIME_UNLIMITED)
         if (timed && timedEnd == END_TIME_UNLIMITED) return ActiveLabel.Unlimited
-        val timedLabel = getRemainingTimeFormatted(context)?.let { ActiveLabel.Timed(it) }
-        if (!scheduleActive(p, now)) return if (timed) timedLabel else null
+        val timedLabel = (timedEnd - System.currentTimeMillis()).takeIf { timed && it > 0 }
+            ?.let { ActiveLabel.Timed(context.formattedTimeSpent(it)) }
+        if (!scheduleActive(p, now)) return timedLabel
         val (day, minute) = FocusSchedule.dayAndMinute(now)
         val runEnd = FocusSchedule.activeUntil(schedule(p), day, minute) ?: return timedLabel
         if (runEnd == FocusSchedule.NO_END) return ActiveLabel.ScheduledNoEnd
         val scheduledEnd = FocusSchedule.toEpochMs(now, runEnd)
-        return if (timed && timedEnd > scheduledEnd && timedLabel != null) timedLabel
+        return if (timedLabel != null && timedEnd > scheduledEnd) timedLabel
         else ActiveLabel.ScheduledUntil(scheduledEnd)
     }
 
@@ -168,8 +169,7 @@ object FocusModeManager {
         // Never block the phone app, whitelisted or not: being unable to place a call
         // is worse than a broken focus session
         try {
-            val telecom = context.getSystemService(Context.TELECOM_SERVICE) as? android.telecom.TelecomManager
-            if (telecom?.defaultDialerPackage == packageName) return true
+            if (defaultDialer(context) == packageName) return true
         } catch (e: Exception) {
             CrashReporter.reportNonFatal("FocusModeManager.defaultDialer", e)
         }
@@ -226,32 +226,13 @@ object FocusModeManager {
     }
 
     /**
-     * Returns a human-readable remaining time string ("Xm" or "Xh Ym"),
-     * or null if focus mode is inactive or set to unlimited.
-     */
-    fun getRemainingTimeFormatted(context: Context): String? {
-        if (!isActive(context)) return null
-        val prefs = context.paremPrefs()
-        val endTime = prefs.getLong(KEY_END_TIME, END_TIME_UNLIMITED)
-        if (endTime == END_TIME_UNLIMITED) return null
-
-        val remainingMs = endTime - System.currentTimeMillis()
-        if (remainingMs <= 0) return null
-
-        return context.formattedTimeSpent(remainingMs)
-    }
-
-    /**
      * If focus mode is active with a timed end and the time has passed, auto-disables it.
      * Call this from onResume to ensure expired sessions are cleaned up.
      */
     fun checkAndExpire(context: Context) {
         val prefs = context.paremPrefs()
-        if (!prefs.getBoolean(KEY_ENABLED, false)) return
         val endTime = prefs.getLong(KEY_END_TIME, END_TIME_UNLIMITED)
-        if (endTime == END_TIME_UNLIMITED) return
-        if (System.currentTimeMillis() > endTime) {
-            disable(context)
-        }
+        if (prefs.getBoolean(KEY_ENABLED, false) && endTime != END_TIME_UNLIMITED &&
+            System.currentTimeMillis() > endTime) disable(context)
     }
 }

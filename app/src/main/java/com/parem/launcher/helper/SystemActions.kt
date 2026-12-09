@@ -12,6 +12,7 @@ import android.provider.AlarmClock
 import android.provider.CalendarContract
 import android.provider.MediaStore
 import android.provider.Settings
+import android.telecom.TelecomManager
 import android.text.format.DateFormat
 import android.util.Log
 import android.view.accessibility.AccessibilityManager
@@ -68,6 +69,10 @@ fun openSettingsScreen(context: Context, action: String, unavailable: String) {
 }
 
 fun openDialerApp(context: Context) = context.startOrLog(Intent(Intent.ACTION_DIAL), "dialer app")
+
+/** Throws what TelecomManager throws: each caller decides how a failed lookup is handled. */
+fun defaultDialer(context: Context): String? =
+    (context.getSystemService(Context.TELECOM_SERVICE) as? TelecomManager)?.defaultDialerPackage
 
 fun openCameraApp(context: Context) = context.startOrLog(Intent(MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA), "camera app")
 

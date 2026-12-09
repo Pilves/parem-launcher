@@ -114,11 +114,6 @@ class ScreenTimeGraphDialog(
                 val now = System.currentTimeMillis()
                 val todayStart = now.convertEpochToMidnight()
 
-                fun scanDayPerApp(dayStart: Long, dayEnd: Long): Map<String, Long> =
-                    wrapper.aggregateForegroundStats(
-                        wrapper.getForegroundStatsByTimestamps(dayStart, dayEnd)
-                    )
-
                 val days = mutableListOf<Pair<String, Long>>()
                 val dayMaps = mutableListOf<Map<String, Long>>()
                 val weekly = mutableMapOf<String, Long>()
@@ -145,7 +140,7 @@ class ScreenTimeGraphDialog(
                         // consumers use instead of running its own scan
                         UsageStatsHelper.getPerAppUsageToday(appContext)
                     } else {
-                        completedDayStats.get(dayStart, todayStart) { scanDayPerApp(dayStart, dayEnd) }
+                        completedDayStats.get(dayStart, todayStart) { wrapper.usageByPackage(dayStart, dayEnd) }
                     }
 
                     if (offset >= WeeklyReview.DAYS) {
@@ -219,13 +214,7 @@ class ScreenTimeGraphDialog(
         riserLine: String?,
         fallerLine: String?,
     ) {
-        column.addView(TextView(context).apply {
-            text = context.getString(R.string.weekly_review_title)
-            textSize = 14f
-            setTextColor(context.getColorFromAttr(R.attr.textSecondaryColor))
-            setTypeface(typeface, Typeface.BOLD)
-            setPadding(24.dpToPx(), 12.dpToPx(), 24.dpToPx(), 4.dpToPx())
-        })
+        column.addView(header(context.getString(R.string.weekly_review_title), bottomPadding = 4))
 
         val lines = listOfNotNull(
             if (review == null) {
@@ -254,6 +243,14 @@ class ScreenTimeGraphDialog(
         }
     }
 
+    private fun header(text: String, bottomPadding: Int) = TextView(context).apply {
+        this.text = text
+        textSize = 14f
+        setTextColor(context.getColorFromAttr(R.attr.textSecondaryColor))
+        setTypeface(typeface, Typeface.BOLD)
+        setPadding(24.dpToPx(), 12.dpToPx(), 24.dpToPx(), bottomPadding.dpToPx())
+    }
+
     private fun populateTopApps(
         column: LinearLayout,
         topApps: List<Triple<String, String, Long>>,
@@ -262,14 +259,7 @@ class ScreenTimeGraphDialog(
         column.removeAllViews()
 
         // Header stays even for an empty day so a bar tap visibly lands
-        val header = TextView(context).apply {
-            text = headerText
-            textSize = 14f
-            setTextColor(context.getColorFromAttr(R.attr.textSecondaryColor))
-            setTypeface(typeface, Typeface.BOLD)
-            setPadding(24.dpToPx(), 12.dpToPx(), 24.dpToPx(), 8.dpToPx())
-        }
-        column.addView(header)
+        column.addView(header(headerText, bottomPadding = 8))
 
         val iconSize = 20.dpToPx()
         for ((pkg, label, ms) in topApps) {
