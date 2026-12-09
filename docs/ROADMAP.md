@@ -407,7 +407,7 @@ deferred here (M4-WP10, M4-WP65) are now in M7's deferred list.
 
 | M6-WP85 | **Done** (PR #109). Replace the Bold font switch with a Font choice, including the user's own font file (GitHub issue #106) | Appearance settings row and card, `FontChoice`, `CustomFont`, theme overlays, `Prefs`, settings import, `MainActivity`, `BottomSheetMenu`, `WeatherSettingsDialog`, screen-time graph text, tests, strings (en, et), architecture conventions, release checklist, changelog and handoff | Settings › Font offers Light, Regular, Condensed, Serif, Monospace and a font file the user picks, and applies at once to all of Parem's text, including sheets and the screen-time graph; widgets keep their own fonts. A file Android cannot load as a font is refused with a message and changes nothing. An install with Bold on shows Regular, an export that only has the Bold switch imports as before, and an imported Custom with no font file shows Light. |
 
-| M6-WP86 | **Done** (PR #0). Bring the roadmap and handoff up to v6.3.0, close M6 and open M7 from verified open work | `docs/ROADMAP.md`, `HANDOFF.md` Phase, `docs/handoff/M6-WP86.md` | Header and Phase match the tags and `app/build.gradle`; `claim-wp.sh next` offers only real open packages; M4 and M6 collapse in the generated handoff; harness tests pass |
+| M6-WP86 | **Done** (PR #111). Bring the roadmap and handoff up to v6.3.0, close M6 and open M7 from verified open work | `docs/ROADMAP.md`, `HANDOFF.md` Phase, `docs/handoff/M6-WP86.md` | Header and Phase match the tags and `app/build.gradle`; `claim-wp.sh next` offers only real open packages; M4 and M6 collapse in the generated handoff; harness tests pass |
 
 ## Recurring (no id)
 
