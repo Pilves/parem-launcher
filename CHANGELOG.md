@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v6.3.1 — 2026-12-10
+
 - Keep the Large text size on a new install that Android restored from a cloud backup. It started at Default.
 - The setup guide names the Font setting where it still said bold font.
 - Search: very small unit conversion results (such as 1 B in GB) use a decimal point in every language. Some languages, Estonian and German among them, showed a comma there.

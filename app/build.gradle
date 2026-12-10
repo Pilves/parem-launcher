@@ -17,8 +17,8 @@ android {
         applicationId "com.parem.launcher"
         minSdkVersion 29
         targetSdkVersion 36
-        versionCode 112
-        versionName "v6.3.0"
+        versionCode 113
+        versionName "v6.3.1"
 
         testInstrumentationRunner "androidx.test.runner.AndroidJUnitRunner"
         // Clears app data between tests, but not app-op modes: a test that sets one
