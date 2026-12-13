@@ -348,14 +348,22 @@ class DrawerAssignmentPickerTest {
         }
     }
 
-    @Test fun hiddenAppStaysOutOfTheLaunchDrawerButNotPickers() {
+    @Test fun hiddenAppStaysOutOfTheLaunchDrawerAndPickers() {
         val prefs = Prefs(context)
         val before = prefs.hiddenApps
         prefs.hiddenApps = mutableSetOf(com.parem.launcher.helper.AppListRebuilder.hiddenKey(fixture.appPackage, fixture.user.toString()))
         try {
             ActivityScenario.launch(MainActivity::class.java).useWithEvidence { scenario ->
-                scenario.open(Constants.FLAG_SET_HOME_APP_1)
-                assertTrue("picker lost the hidden app", device.wait(Until.hasObject(By.text("Picker Fixture")), timeout))
+                scenario.awaitInitialAppList()
+                scenario.onActivity { activity ->
+                    activity.findNavController(R.id.nav_host_fragment).navigate(
+                        R.id.appListFragment, bundleOf(Constants.Key.FLAG to Constants.FLAG_SET_HOME_APP_1)
+                    )
+                    // A list replayed from before the hide still holds the hidden app
+                    ViewModelProvider(activity)[MainViewModel::class.java].appList.value = listOf(fixture, launchFixture)
+                }
+                assertTrue(device.wait(Until.hasObject(By.text("Hidden Launch Fixture")), timeout))
+                assertFalse("picker offered a hidden app", device.hasObject(By.text("Picker Fixture")))
             }
             ActivityScenario.launch(MainActivity::class.java).useWithEvidence { scenario ->
                 scenario.awaitInitialAppList()
