@@ -27,11 +27,11 @@ object DrawerRows {
         if (isLaunchDrawer) apps else apps.filterNot(isPrivate)
 
     /**
-     * Hidden apps never reach the launch drawer. Pickers load them into the
-     * same shared list, which a launch drawer receives as a replay before its
-     * own reload lands, or alone when it opens without one (Settings'
-     * alignment long-press). Private apps ignore the hidden set, as in
-     * AppListRebuilder.
+     * Hidden apps reach only the Hidden apps list: never the launch drawer nor
+     * a picker, so a hidden app is never offered for a slot, folder or gesture.
+     * Filtering here as well as at load covers a list replayed before the
+     * reload that follows a hide lands. Private apps ignore the hidden set, as
+     * in AppListRebuilder.
      */
     fun <T> withoutHidden(apps: List<T>, hiddenApps: Set<String>, isPrivate: (T) -> Boolean, hiddenKey: (T) -> String): List<T> =
         if (hiddenApps.isEmpty()) apps else apps.filterNot { !isPrivate(it) && hiddenKey(it) in hiddenApps }

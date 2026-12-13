@@ -352,7 +352,7 @@ class GesturesSettingsCard(
     }
 
     private fun showAppListForSwipe(flag: Int, letter: Char? = null) {
-        viewModel.getAppList(true)
+        viewModel.getAppList()
         val args = bundleOf(Constants.Key.FLAG to flag)
         letter?.let { args.putChar(Constants.Key.LETTER, it) }
         fragment.navigateFromSettings(R.id.action_settingsFragment_to_appListFragment, args)
