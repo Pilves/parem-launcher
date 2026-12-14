@@ -389,7 +389,7 @@ class HomeSlotsController(
         menu.option(context.getString(if (occupied) R.string.change_app else R.string.select_app)) {
             // A folder shows its own name, so a slot name written over it would never be seen
             val renamable = snapshot.folder == null && (snapshot.url.isNotEmpty() || snapshot.packageName.isNotEmpty())
-            if (isActive() && !prefs.homeLayoutLocked) fragment.showAppList(slot, renamable, true)
+            if (isActive() && !prefs.homeLayoutLocked) fragment.showAppList(slot, renamable)
         }
         menu.option(context.getString(R.string.add_website)) {
             if (isActive() && !prefs.homeLayoutLocked) WebsiteDialog(context) { url, label ->

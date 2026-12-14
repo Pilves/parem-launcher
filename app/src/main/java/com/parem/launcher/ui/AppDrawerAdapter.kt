@@ -228,7 +228,9 @@ class AppDrawerAdapter(
         // Must stay first: every picker observes the same appList as the launch drawer
         val launchDrawer = flag == Constants.FLAG_LAUNCH_APP
         val gated = DrawerRows.gate(appsList, launchDrawer) { it.isPrivate }
-        val list = (if (!launchDrawer) gated else DrawerRows.withoutHidden(gated, hiddenApps, { it.isPrivate }) {
+        // A hidden app still posts notifications, so the silent picker keeps it
+        val keepsHidden = flag == Constants.FLAG_HIDDEN_APPS || flag == Constants.FLAG_PICK_SILENT_APP
+        val list = (if (keepsHidden) gated else DrawerRows.withoutHidden(gated, hiddenApps, { it.isPrivate }) {
             AppListRebuilder.hiddenKey(it.appPackage, it.user.toString())
         }).toMutableList()
         val generation = synchronized(appListLock) {

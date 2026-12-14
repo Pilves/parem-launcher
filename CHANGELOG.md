@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Hidden apps are no longer offered when you choose an app for a home slot, a swipe, double tap or a gesture letter. An app you hide where it already sits stays there.
+
 ## v6.3.1 — 2026-12-10
 
 - Keep the Large text size on a new install that Android restored from a cloud backup. It started at Default.
