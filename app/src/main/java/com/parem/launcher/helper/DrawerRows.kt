@@ -27,8 +27,9 @@ object DrawerRows {
         if (isLaunchDrawer) apps else apps.filterNot(isPrivate)
 
     /**
-     * Hidden apps reach only the Hidden apps list: never the launch drawer nor
-     * a picker, so a hidden app is never offered for a slot, folder or gesture.
+     * Hidden apps reach only the Hidden apps list and the silent-app picker:
+     * never the launch drawer nor a placement picker, so a hidden app is never
+     * offered for a slot, folder or gesture.
      * Filtering here as well as at load covers a list replayed before the
      * reload that follows a hide lands. Private apps ignore the hidden set, as
      * in AppListRebuilder.

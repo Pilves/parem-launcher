@@ -377,6 +377,16 @@ class DrawerAssignmentPickerTest {
                 assertTrue(device.wait(Until.hasObject(By.text("Hidden Launch Fixture")), timeout))
                 assertFalse("launch drawer listed a hidden app", device.hasObject(By.text("Picker Fixture")))
             }
+            ActivityScenario.launch(MainActivity::class.java).useWithEvidence { scenario ->
+                scenario.awaitInitialAppList()
+                scenario.onActivity { activity ->
+                    activity.findNavController(R.id.nav_host_fragment).navigate(
+                        R.id.appListFragment, bundleOf(Constants.Key.FLAG to Constants.FLAG_PICK_SILENT_APP)
+                    )
+                    ViewModelProvider(activity)[MainViewModel::class.java].appList.value = listOf(fixture, launchFixture)
+                }
+                assertTrue("silent picker lost the hidden app", device.wait(Until.hasObject(By.text("Picker Fixture")), timeout))
+            }
         } finally { prefs.hiddenApps = before }
     }
 
