@@ -323,11 +323,15 @@ fn is_24h(ui: &mut Ui) -> Result<bool> {
         .z()
 }
 
-fn format_window(ui: &mut Ui, w: [i32; 3]) -> Result<String> {
+/// `names` is filled on first use, so a list of windows reads them once.
+fn format_window(ui: &mut Ui, w: [i32; 3], names: &mut Option<Vec<String>>) -> Result<String> {
     let days = if w[0] == ALL_DAYS {
         ui.s("focus_schedule_every_day")
     } else {
-        let names = weekday_names(ui)?;
+        let names = match names {
+            Some(names) => names,
+            None => names.insert(weekday_names(ui)?),
+        };
         (0..7)
             .filter(|d| w[0] & (1 << d) != 0)
             .filter_map(|d| names.get(d as usize).cloned())
@@ -713,8 +717,9 @@ fn render_schedule(ui: &mut Ui, d: &Shared) -> Result {
 
 fn schedule_rows(ui: &mut Ui, d: &Shared, list: &Obj) -> Result {
     ui.rows(|ui| {
+        let mut names = None;
         for (index, &window) in d.borrow().windows.iter().enumerate() {
-            let text = format_window(ui, window)?;
+            let text = format_window(ui, window, &mut names)?;
             let row = button(ui, &text, false)?;
             ui.pad(&row, 8, 10, 0, 10)?;
             let draft = d.clone();
