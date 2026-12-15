@@ -16,6 +16,11 @@ const DESCRIPTOR = new RegExp(`^\\((?:${TYPE})*\\)(?:V|${TYPE})$`);
 const CLASS = /^(?:android|androidx|java|javax|dalvik)(?:\/\w+)+(?:\$\w+)*$/;
 const FIELD_TYPE = new RegExp(`^${TYPE}$`);
 const NAME = /^\w+$/;
+// Class files emitted by tools/src/adapters.rs are outside the SDK.
+const ADAPTER_FIELDS = new Map([
+  ['owner', 'Landroid/app/Activity;'], ['token', 'I'], ['nativeHandle', 'I'],
+  ['count', 'I'], ['showedError', 'Z'],
+]);
 
 /** String literals of a Rust file with their offsets. Comments and char literals are skipped. */
 export function literals(source) {
@@ -220,8 +225,12 @@ export function check(source, classes, strings, fieldType = () => true) {
         : (variable ? possible(source, list, at, variable) : []);
       if (!fields.length) skipped.push(lineOf(source, at));
       for (const { text: name, at: where, owner: literal } of fields) {
-        if (!NAME.test(name) || ['owner', 'token', 'nativeHandle'].includes(name)) continue;
+        if (!NAME.test(name)) continue;
         const owner = literal !== undefined && CLASS.test(literal) ? literal : undefined;
+        if (!owner && ADAPTER_FIELDS.has(name)) {
+          if (ADAPTER_FIELDS.get(name) !== text) report(where, `field ${name} is not of type ${text}`);
+          continue;
+        }
         const since = owner
           ? member(classes, owner, 'fields', name)
           : anywhere(classes, 'fields', name);

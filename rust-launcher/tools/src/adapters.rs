@@ -7,6 +7,7 @@ pub const APP: &str = "com/parem/launcher/ParemApp";
 pub const BACKUP: &str = "com/parem/launcher/ParemBackupAgent";
 pub const FAKE_HOME: &str = "com/parem/launcher/helper/FakeHomeActivity";
 pub const WIDGET_HOST: &str = "com/parem/launcher/rust/WidgetHost";
+pub const WIDGET_VIEW: &str = "com/parem/launcher/rust/WidgetView";
 pub const CHANGES: &str = "com/parem/launcher/rust/AppChanges";
 pub const HOME_ACTIONS: &str = "com/parem/launcher/rust/HomeActions";
 pub const TORCH: &str = "com/parem/launcher/rust/Torch";
@@ -39,6 +40,8 @@ const INT_2: u8 = 0x1c;
 const INT_3: u8 = 0x1d;
 const ACONST_NULL: u8 = 0x01;
 const ICONST_1: u8 = 0x04;
+const DUP: u8 = 0x59;
+const NEW: u8 = 0xbb;
 const IFEQ: u8 = 0x99;
 const GETFIELD: u8 = 0xb4;
 const I2L: u8 = 0x85;
@@ -676,6 +679,20 @@ pub fn widget_host() -> Vec<u8> {
     init.extend(instruction(PUTFIELD, owner));
     init.push(RETURN);
     class.code(PUBLIC, "<init>", "(Landroid/app/Activity;I)V", 3, 3, &init);
+    let view = class.class_ref(WIDGET_VIEW);
+    let constructor = class.member_ref(10, view, "<init>", "(Landroid/content/Context;)V");
+    let mut create = instruction(NEW, view).to_vec();
+    create.extend([DUP, OBJECT_1]);
+    create.extend(instruction(INVOKESPECIAL, constructor));
+    create.push(ARETURN);
+    class.code(
+        PUBLIC,
+        "onCreateView",
+        "(Landroid/content/Context;ILandroid/appwidget/AppWidgetProviderInfo;)Landroid/appwidget/AppWidgetHostView;",
+        3,
+        4,
+        &create,
+    );
     class.forward(
         "onProvidersChanged",
         "providers",
@@ -683,6 +700,29 @@ pub fn widget_host() -> Vec<u8> {
         &[],
         Order::AfterSuper,
     );
+    class.finish()
+}
+
+// RemoteViews can fail inside Android after createView has already returned.
+// Retain the framework's own fallback and let Rust see that it was used.
+pub fn widget_view() -> Vec<u8> {
+    let mut class = Class::new(WIDGET_VIEW, "android/appwidget/AppWidgetHostView");
+    let failed = class.field(PUBLIC, "showedError", "Z");
+    let descriptor = "(Landroid/content/Context;)V";
+    let parent = class.member_ref(10, class.parent, "<init>", descriptor);
+    let mut init = vec![THIS, OBJECT_1];
+    init.extend(instruction(INVOKESPECIAL, parent));
+    init.push(RETURN);
+    class.code(PUBLIC, "<init>", descriptor, 2, 2, &init);
+
+    let getter = "()Landroid/view/View;";
+    let fallback = class.member_ref(10, class.parent, "getErrorView", getter);
+    let mut error = vec![THIS, ICONST_1];
+    error.extend(instruction(PUTFIELD, failed));
+    error.push(THIS);
+    error.extend(instruction(INVOKESPECIAL, fallback));
+    error.push(ARETURN);
+    class.code(PUBLIC, "getErrorView", getter, 2, 1, &error);
     class.finish()
 }
 

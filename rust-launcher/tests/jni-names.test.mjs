@@ -31,6 +31,20 @@ test('correct calls pass', () => {
   }`), []);
 });
 
+test('generated callback fields must match the DEX types', () => {
+  assert.deepEqual(problems(`fn a() {
+    env.get_field(&v, "showedError", "Z");
+    env.get_field(&v, "owner", "Landroid/app/Activity;");
+    env.set_field(&v, "nativeHandle", "I", id.into());
+    env.get_field(&v, "token", "I");
+    env.set_field(&v, "count", "I", count.into());
+  }`), []);
+  assert.deepEqual(problems('fn a() { env.get_field(&v, "showedError", "I"); }'),
+    ['field showedError is not of type I']);
+  assert.deepEqual(problems('fn a() { env.get_field(&v, "showedEror", "Z"); }'),
+    ['no field showedEror']);
+});
+
 test('each kind of mistake is found', () => {
   for (const [source, expected] of [
     ['"android/widget/Buton"', 'no class android/widget/Buton'],

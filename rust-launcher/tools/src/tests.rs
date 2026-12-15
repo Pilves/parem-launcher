@@ -251,6 +251,7 @@ fn android_accepts_the_callback_set_for_each_edition() -> Result {
             build.dex(stage)?;
             Ok(build
                 .tool("dexdump")
+                .arg("-d")
                 .arg(stage.join("classes.dex"))
                 .output()?)
         })?;
@@ -260,6 +261,35 @@ fn android_accepts_the_callback_set_for_each_edition() -> Result {
         assert!(required.contains("Java_com_parem_launcher_rust_LockTarget_initInfo"));
         assert!(required.contains("Java_com_parem_launcher_rust_SwitchRow_initInfo"));
         assert!(required.contains("Java_com_parem_launcher_rust_WidgetHost_providers"));
+        let (_, host) = dump
+            .split_once(&format!("'L{};'", adapters::WIDGET_HOST))
+            .unwrap();
+        let host = host.split("Class descriptor").next().unwrap();
+        assert!(host.contains("'onCreateView'"));
+        assert!(host.contains("'(Landroid/content/Context;ILandroid/appwidget/AppWidgetProviderInfo;)Landroid/appwidget/AppWidgetHostView;'"));
+        assert!(
+            host.lines()
+                .any(|line| line.contains("new-instance") && line.contains(adapters::WIDGET_VIEW))
+        );
+        let (_, view) = dump
+            .split_once(&format!("'L{};'", adapters::WIDGET_VIEW))
+            .unwrap();
+        let view = view.split("Class descriptor").next().unwrap();
+        assert!(view.contains("'Landroid/appwidget/AppWidgetHostView;'"));
+        assert!(view.contains("'getErrorView'"));
+        assert!(view.contains("'()Landroid/view/View;'"));
+        assert!(
+            view.lines()
+                .any(|line| line.contains("iput-boolean") && line.contains("showedError"))
+        );
+        assert!(
+            view.lines()
+                .any(|line| line.contains("invoke-super") && line.contains("getErrorView"))
+        );
+        let (_, field) = view.split_once("'showedError'").unwrap();
+        let mut lines = field.lines().skip(1);
+        assert!(lines.next().unwrap().ends_with("'Z'"));
+        assert!(lines.next().unwrap().ends_with("(PUBLIC)"));
         assert!(required.contains("Java_com_parem_launcher_rust_AppChanges_onShortcutsChanged"));
         assert_eq!(required.contains(exports::PAIRING), full);
         assert_eq!(dump.contains(adapters::PAIRING), full);

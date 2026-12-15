@@ -1,6 +1,6 @@
 use super::store::{MAX_HEIGHT, MIN_HEIGHT};
 use super::{Store, delete, host, picker, profile, provider_name};
-use crate::{MATCH, Obj, Page, Result, Ui, home};
+use crate::{MATCH, Obj, Page, Result, Ui, apps, home};
 use jni::{
     JNIEnv,
     objects::{GlobalRef, JObject, JValue},
@@ -12,10 +12,48 @@ const CONTENT: i32 = 3040;
 const HANDLE: i32 = 24;
 pub(super) struct Cached {
     pub(super) view: GlobalRef,
-    signature: String,
-    generation: u64,
-    configuration: i32,
+    key: ViewKey,
     dimensions: (i32, i32),
+}
+
+// Scanning the app list again (for instance after unlocking a profile)
+// does not change installed packages. Without a working package monitor,
+// keep the conservative behaviour of rebuilding after every scan.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Packages {
+    Monitored(i64),
+    Unmonitored(u64),
+}
+
+impl Packages {
+    fn at(stamp: i64, monitored: bool, scan: u64) -> Self {
+        if monitored {
+            Self::Monitored(stamp)
+        } else {
+            Self::Unmonitored(scan)
+        }
+    }
+
+    fn current(ui: &Ui) -> Self {
+        Self::at(
+            apps::package_stamp(),
+            ui.state.monitor.is_some(),
+            ui.state.app_generation,
+        )
+    }
+}
+
+#[derive(Debug, PartialEq, Eq)]
+struct ViewKey {
+    signature: String,
+    packages: Packages,
+    configuration: i32,
+}
+
+impl ViewKey {
+    fn reusable(&self, next: &Self, showed_error: bool) -> bool {
+        !showed_error && self == next
+    }
 }
 
 pub(crate) fn render<'j>(ui: &mut Ui<'_, 'j>) -> Result<Obj<'j>> {
@@ -162,8 +200,8 @@ pub(super) fn refresh(ui: &mut Ui) -> Result {
     }
     let request = ids.clone();
     let generation = ui.state.app_generation;
+    let packages = Packages::current(ui);
     let providers_at_start = ui.state.widgets.provider_generation;
-    ui.state.widgets.loading = true;
     ui.background_work(
         move |env, ctx| match providers(env, ctx, &request) {
             Ok(data) => Ok(data),
@@ -181,7 +219,9 @@ pub(super) fn refresh(ui: &mut Ui) -> Result {
                 ui.state.started && ui.state.page == Page::Home,
                 generation,
                 ui.state.app_generation,
-                store.ids == ids && providers_at_start == ui.state.widgets.provider_generation,
+                store.ids == ids
+                    && providers_at_start == ui.state.widgets.provider_generation
+                    && packages == Packages::current(ui),
             ) {
                 ProviderReply::Ignore => return Ok(()),
                 ProviderReply::Refresh => return refresh(ui),
@@ -205,7 +245,7 @@ pub(super) fn refresh(ui: &mut Ui) -> Result {
                     &[],
                 )?
                 .l()?;
-            let stamp = ui.env.call_method(config, "hashCode", "()I", &[])?.i()?;
+            let configuration = ui.env.call_method(config, "hashCode", "()I", &[])?.i()?;
             let mut changed = false;
             for (index, (&id, provider)) in ids.iter().zip(&data).enumerate() {
                 let container = ui.find(CONTENT + index as i32)?;
@@ -214,7 +254,15 @@ pub(super) fn refresh(ui: &mut Ui) -> Result {
                 }
                 let height = store.height(id);
                 if let Some(provider) = provider {
-                    match attach(ui, &container, provider.as_obj(), id, height, stamp) {
+                    match attach(
+                        ui,
+                        &container,
+                        provider.as_obj(),
+                        id,
+                        height,
+                        packages,
+                        configuration,
+                    ) {
                         Ok(component) => {
                             changed |= store.remember(id, component);
                             continue;
@@ -224,6 +272,20 @@ pub(super) fn refresh(ui: &mut Ui) -> Result {
                 }
                 // Inaccessible work profiles and missing providers are recoverable.
                 ui.state.widgets.views.remove(&id);
+                // Keep an existing placeholder under the user's finger. Replacing
+                // it also leaves an extra click binding for every failed lookup.
+                let old = ui
+                    .env
+                    .call_method(
+                        &container,
+                        "getChildAt",
+                        "(I)Landroid/view/View;",
+                        &[0.into()],
+                    )?
+                    .l()?;
+                if !old.is_null() && ui.env.is_instance_of(&old, "android/widget/TextView")? {
+                    continue;
+                }
                 ui.clear(&container)?;
                 let label = ui.s("widget_unavailable");
                 let placeholder = ui.text(&label, 16.)?;
@@ -236,7 +298,10 @@ pub(super) fn refresh(ui: &mut Ui) -> Result {
             }
             Ok(())
         },
-    )
+    )?;
+    // A worker startup failure must leave the next resume free to retry.
+    ui.state.widgets.loading = true;
+    Ok(())
 }
 
 fn allowed_profile(user: &str, owner: i32, profiles: &[i32], private: &[i32]) -> bool {
@@ -396,6 +461,7 @@ fn attach(
     provider: &Obj,
     id: i32,
     height: i32,
+    packages: Packages,
     configuration: i32,
 ) -> Result<String> {
     let owner = profile(ui, provider)?;
@@ -409,39 +475,39 @@ fn attach(
         return Err(jni::errors::Error::NullPtr("widget profile unavailable"));
     }
     let component = provider_name(ui, provider)?;
-    let signature = format!("{component}@{owner}");
-    let generation = ui.state.app_generation;
+    let key = ViewKey {
+        signature: format!("{component}@{owner}"),
+        packages,
+        configuration,
+    };
     let width = ui.state.widgets.width_dp;
-    let previous = ui.state.widgets.views.remove(&id).filter(|view| {
-        view.signature == signature
-            && view.generation == generation
-            && view.configuration == configuration
-    });
-    let (view, dimensions) = if let Some(cached) = previous {
-        let view = ui.env.new_local_ref(&cached.view)?;
+    let previous = ui.state.widgets.views.remove(&id);
+    let (view, dimensions, attached) = if let Some(cached) = previous
+        && cached.key.reusable(
+            &key,
+            ui.env.get_field(&cached.view, "showedError", "Z")?.z()?,
+        ) {
+        let view = cached.view;
         let parent = ui
             .env
             .call_method(&view, "getParent", "()Landroid/view/ViewParent;", &[])?
             .l()?;
-        if !parent.is_null() {
-            if ui.env.is_same_object(&parent, container)? && cached.dimensions == (width, height) {
-                ui.state.widgets.views.insert(id, cached);
-                return Ok(component);
-            }
+        let attached = ui.env.is_same_object(&parent, container)?;
+        if !parent.is_null() && !attached {
             ui.env.call_method(
                 parent,
                 "removeView",
                 "(Landroid/view/View;)V",
-                &[(&view).into()],
+                &[view.as_obj().into()],
             )?;
         }
-        (view, Some(cached.dimensions))
+        (view, Some(cached.dimensions), attached)
     } else {
         let host = host(ui)?;
         let view = ui.env.call_method(host, "createView",
             "(Landroid/content/Context;ILandroid/appwidget/AppWidgetProviderInfo;)Landroid/appwidget/AppWidgetHostView;",
             &[JValue::Object(ui.activity),id.into(),provider.into()])?.l()?;
-        (view, None)
+        (ui.env.new_global_ref(view)?, None, false)
     };
     let dimensions = if size_changed(dimensions, width, height) {
         update_size(ui, &view, width, height)?;
@@ -449,16 +515,16 @@ fn attach(
     } else {
         dimensions.unwrap_or_default()
     };
-    ui.clear(container)?;
-    ui.add(container, &view, MATCH, MATCH)?;
-    super::touch::observe(ui, container, id)?;
+    if !attached {
+        ui.clear(container)?;
+        ui.add(container, &view, MATCH, MATCH)?;
+        super::touch::observe(ui, container, id)?;
+    }
     ui.state.widgets.views.insert(
         id,
         Cached {
-            view: ui.env.new_global_ref(&view)?,
-            signature,
-            generation,
-            configuration,
+            view,
+            key,
             dimensions,
         },
     );
@@ -510,6 +576,24 @@ fn update_size(ui: &mut Ui, view: &Obj, width: i32, height: i32) -> Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_a_healthy_widget_survives_an_unchanged_monitored_scan() {
+        let view = |profile: i32, stamp, monitored, scan, configuration| ViewKey {
+            signature: format!("example/widget@UserHandle{{{profile}}}"),
+            packages: Packages::at(stamp, monitored, scan),
+            configuration,
+        };
+        let original = view(0, 7, true, 1, 21);
+        let resumed = view(0, 7, true, 2, 21);
+        assert!(original.reusable(&resumed, false));
+        assert!(!original.reusable(&resumed, true));
+        assert!(!original.reusable(&view(10, 7, true, 2, 21), false));
+        assert!(!original.reusable(&view(0, 8, true, 2, 21), false));
+        assert!(!original.reusable(&view(0, 7, true, 2, 22), false));
+        let no_monitor = view(0, 7, false, 1, 21);
+        assert!(!original.reusable(&no_monitor, false));
+        assert!(!no_monitor.reusable(&view(0, 7, false, 2, 21), false));
+    }
     #[test]
     fn discard_stopped_or_stale_provider_results_before_reusing_a_host_view() {
         use super::{ProviderReply::*, provider_reply};
