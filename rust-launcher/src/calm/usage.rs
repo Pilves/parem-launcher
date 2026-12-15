@@ -3,7 +3,7 @@
 //! The numbers come from replaying UsageEvents (crate::usage), never from
 //! queryUsageStats, whose summaries are badly wrong. A scan takes hundreds of
 //! milliseconds, so it runs on a worker and is cached process-wide for a minute.
-use crate::{App, Obj, Result, Ui, lookback, now_ms, usage as replay, wellbeing};
+use crate::{Obj, Result, Ui, lookback, now_ms, usage as replay, wellbeing};
 use jni::{
     JNIEnv,
     objects::{JObject, JString},
@@ -873,24 +873,6 @@ impl<'j> Ui<'_, 'j> {
 
     pub(crate) fn usage_granted(&mut self) -> bool {
         granted(self.env, self.activity)
-    }
-
-    /// Whole minutes today from the last reading; 0 without one. Usage is only
-    /// readable for our own profile, so another profile's copy shows 0.
-    pub(crate) fn usage_minutes(&mut self, app: &App) -> i32 {
-        (self.usage_ms(app) / 60_000).clamp(0, i64::from(i32::MAX)) as i32
-    }
-
-    /// Like usage_minutes, in milliseconds.
-    pub(crate) fn usage_ms(&self, app: &App) -> i64 {
-        if app.user != self.state.user {
-            return 0;
-        }
-        let today = self.state.calm.usage.today.as_ref();
-        today
-            .and_then(|usage| usage.get(&app.package))
-            .copied()
-            .unwrap_or_default()
     }
 
     /// Home's total for today from the last reading. None until one has landed.
