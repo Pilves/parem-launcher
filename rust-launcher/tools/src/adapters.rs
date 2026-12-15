@@ -25,6 +25,7 @@ pub const QUIET: &str = "com/parem/launcher/helper/notifications/QuietNotificati
 pub const JOBS: &str = "com/parem/launcher/rust/Jobs";
 pub const ADAPTER: &str = "com/parem/launcher/rust/Adapter";
 pub const LISTENER: &str = "com/parem/launcher/rust/Listener";
+pub const KEYBOARD: &str = "com/parem/launcher/rust/Keyboard";
 
 const PUBLIC: u16 = 0x0001;
 const PRIVATE: u16 = 0x0002;
@@ -289,6 +290,35 @@ pub fn activity() -> Vec<u8> {
     body.extend(instruction(INVOKESPECIAL, parent));
     body.push(IRETURN);
     class.code(PUBLIC, "onKeyDown", key, 3, 3, &body);
+    class.finish()
+}
+
+// Keep this API 30 interface off Listener, which also loads on Android 10.
+pub fn keyboard() -> Vec<u8> {
+    // A slow IME must not keep a detached drawer and its activity alive.
+    let mut class = Class::new(KEYBOARD, "java/lang/ref/WeakReference");
+    let listener = class.class_ref("android/view/WindowInsetsAnimationControlListener");
+    class.interfaces.push(listener);
+    let init = class.member_ref(10, class.parent, "<init>", "(Ljava/lang/Object;)V");
+    let mut body = vec![THIS, OBJECT_1];
+    body.extend(instruction(INVOKESPECIAL, init));
+    body.push(RETURN);
+    class.code(PUBLIC, "<init>", "(Landroid/view/View;)V", 2, 2, &body);
+    class.native(
+        PUBLIC,
+        "onReady",
+        "(Landroid/view/WindowInsetsAnimationController;I)V",
+    );
+    for method in ["onCancelled", "onFinished"] {
+        class.code(
+            PUBLIC,
+            method,
+            "(Landroid/view/WindowInsetsAnimationController;)V",
+            0,
+            2,
+            &[RETURN],
+        );
+    }
     class.finish()
 }
 

@@ -211,6 +211,7 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
     ui.state.drawer.align = ui.int("APP_LABEL_ALIGNMENT", 0x800003);
     ui.state.drawer.show_icons = ui.boolean("SHOW_ICONS", false);
     ui.state.drawer.header = None;
+    views::build(ui)?;
     let usage = usage_access(ui, true)?;
     if ui.state.page == Page::Drawer {
         ui.state.drawer.recent = history::read(ui)?;
@@ -218,7 +219,6 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
     }
     ui.state.drawer.people = People::default();
     ui.state.drawer.contacts_started = false;
-    views::build(ui)?;
     ui.screen(|ui| rebuild(ui, usage))?;
     results::load_usage(ui)
 }

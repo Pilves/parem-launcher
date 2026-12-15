@@ -278,6 +278,9 @@ pub(super) fn build(ui: &mut Ui) -> Result {
     } else {
         ui.add(&root, &header, MATCH, WRAP)?;
     }
+    // Start search while Android can still prepare the keyboard alongside
+    // the list. Both are attached before the first traversal.
+    input::show(ui, &root, &edit)?;
     let list = ui.view("android/widget/ListView")?;
     ui.set_id(&list, LIST)?;
     // The drawer already fades the edges. ListView's extra scrollbar
@@ -320,8 +323,7 @@ pub(super) fn build(ui: &mut Ui) -> Result {
     ui.on_item_click(&list, |ui, pos| select(ui, pos, false))?;
     ui.on_item_long(&list, |ui, pos| select(ui, pos, true))?;
     ui.on_motion(&list, input::touch)?;
-    ui.weight(&root, &list, MATCH, 0, 1.)?;
-    input::show(ui, &root, &edit)
+    ui.weight(&root, &list, MATCH, 0, 1.)
 }
 
 fn select(ui: &mut Ui, pos: i32, long: bool) -> Result {

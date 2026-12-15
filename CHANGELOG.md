@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Home now switches to the scheduled light or dark theme when you return, even if Android delayed the background update.
+- With “Auto show keyboard” on, swiping up now brings up the keyboard while the app list loads.
 
 ## v7.0.0 — 2026-12-15
 

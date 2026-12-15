@@ -212,8 +212,14 @@ export async function exerciseUi(shell, resize, stopped = () => false) {
   tree = await wait('Home', home);
   console.log('Onboarding reached Home without changing defaults.');
 
+  // A focused editor accepts injected keys even if the IME never opens.
+  // Respect emulators configured to use just their physical keyboard.
+  const expectIme = shell('settings', 'get', 'secure', 'show_ime_with_hard_keyboard') === '1' ||
+    /-(?:nokeys|keyshidden)-/.test(shell('am', 'get-config').split('\n')[0]);
   swipe(tree[0]);
-  tree = await wait('drawer with apps', t => drawer(t) && edit(t).focused && titles(t).length >= 2);
+  tree = await wait(expectIme ? 'drawer with apps and keyboard' : 'drawer with apps',
+    t => drawer(t) && edit(t).focused && titles(t).length >= 2 &&
+      (!expectIme || /\bmInputShown=true\b/.test(shell('dumpsys input_method | grep -m1 mInputShown='))));
   input('text', '2+2');
   tree = await wait('calculator result', calc);
   if (resize) {

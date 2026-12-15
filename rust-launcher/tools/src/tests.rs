@@ -387,6 +387,7 @@ fn android_accepts_the_callback_set_for_each_edition() -> Result {
             adapters::BACKUP,
             adapters::CHANGES,
             adapters::LISTENER,
+            adapters::KEYBOARD,
             adapters::ADAPTER,
             adapters::TORCH,
             adapters::HOME_ACTIONS,
@@ -409,6 +410,8 @@ fn android_accepts_the_callback_set_for_each_edition() -> Result {
             assert!(lines.next().unwrap().ends_with("'I'"));
             assert!(lines.next().unwrap().ends_with("(PUBLIC)"));
         }
+        assert!(required.contains("Java_com_parem_launcher_rust_Keyboard_onReady"));
+        assert!(dump.contains("'(Landroid/view/WindowInsetsAnimationController;I)V'"));
         assert_eq!(dump.matches("'onClick'").count(), 1);
         assert!(dump.contains("'(Landroid/app/Activity;II)V'"));
         assert!(

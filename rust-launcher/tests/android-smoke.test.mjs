@@ -150,10 +150,10 @@ test('selectors decode XML and exclude system, disabled, clipped and truncated n
   assert.deepEqual(searchPair(apps), { wanted: 'Calendar', removed: 'Clock', prefix: 'cale' });
 });
 
-for (const [action, clear, focus] of [
-  ['Set as default launcher', 'Clear search', 'Focus mode'],
-  ['Make Parem your home screen', 'Clear query', 'Focus mode'],
-  ['Make Parem your home screen', 'Clear query', 'Focus mode, Off'],
+for (const [action, clear, focus, keyboard, showWithHardware, imeChecks] of [
+  ['Set as default launcher', 'Clear search', 'Focus mode', 'keysexposed-qwerty', '0', 0],
+  ['Make Parem your home screen', 'Clear query', 'Focus mode', 'keysexposed-qwerty', '1', 1],
+  ['Make Parem your home screen', 'Clear query', 'Focus mode, Off', 'keyshidden-nokeys', 'null', 2],
 ]) test(`UI walk with "${action}" and "${focus}" only touches expected controls and never submits a query`, async () => {
   const home = xml(node(action), node('Long press to select app'));
   const tips = xml(node('Long press to select app'), node('Long press the background for settings'));
@@ -163,6 +163,8 @@ for (const [action, clear, focus] of [
   const settings = xml(node('', 'LinearLayout', focus));
   const snapshots = [
     xml(node('Make Parem your home screen'), node('Not now')), xml(node('Done')), home, drawer,
+    // Focus can arrive before the software keyboard is visible.
+    ...(imeChecks === 2 ? [drawer] : []),
     xml(node('2+2', 'EditText', 'Search apps…'), node('×', 'TextView', clear), node('= 4'), node('', 'ListView')),
     drawer, search(' cale', 'Calendar'), drawer, home,
     xml(node('2+2', 'EditText', 'Search apps…'), node('= 4'), node('', 'ListView')), home,
@@ -170,7 +172,14 @@ for (const [action, clear, focus] of [
     xml(node('Duration'), node('25 minutes')), settings,
   ];
   const actions = [];
+  let checks = 0;
   await exerciseUi((...args) => {
+    if (args.join(' ') === 'settings get secure show_ime_with_hard_keyboard') return showWithHardware;
+    if (args.join(' ') === 'am get-config') return 'config: en-rUS-finger-' + keyboard + '-v34';
+    if (args[0].startsWith('dumpsys input_method')) {
+      assert.match(actions.at(-1), /^swipe /);
+      return '  mInputShown=' + (++checks === imeChecks);
+    }
     if (args[0] === 'am') {
       assert.ok(args.includes('android.intent.category.LAUNCHER'));
       return 'Status: ok';
@@ -180,6 +189,7 @@ for (const [action, clear, focus] of [
     actions.push(args.slice(1).join(' '));
     return '';
   }, false);
+  assert.equal(checks, imeChecks);
   assert.deepEqual(snapshots, []);
   assert.deepEqual(actions, [
     'tap 110 140', 'tap 110 140', 'swipe 110 162 110 124 360', 'text 2+2', 'tap 110 140',

@@ -1,6 +1,6 @@
 use super::{FIELD, Row, choose};
-use crate::{Obj, Page, Result, Ui, home_rules};
-use jni::objects::JValue;
+use crate::{Obj, Page, Result, Ui, bridge, home_rules, ui};
+use jni::{JNIEnv, objects::JValue};
 
 fn screen_reader(ui: &mut Ui) -> Result<bool> {
     let a11y = ui.service("accessibility")?;
@@ -49,12 +49,22 @@ fn hardware(ui: &mut Ui) -> Result<bool> {
 pub(super) fn show(ui: &mut Ui, root: &Obj, field: &Obj) -> Result {
     let auto = ui.boolean("AUTO_SHOW_KEYBOARD", true);
     let picker = ui.state.page != Page::Drawer;
-    // A hardware key can open the drawer with more keys already queued.
-    // Focus the attached editor before returning to Android's input loop.
-    // The IME still waits for window focus, and cold restore keeps its post.
-    if !picker && ui.state.resumed && !ui.state.drawer.query.is_empty() {
+    // A swipe and the first hardware key both open the same search field.
+    // Focus it as soon as it is attached, before binding the app rows.
+    if !picker && ui.state.resumed {
         ui.show(root)?;
-        return ui.focus(field, auto);
+        if !auto || !ui.state.drawer.query.is_empty() {
+            return ui.focus(field, auto);
+        }
+        ui.focus(field, false)?;
+        if !open_keyboard(ui, field).unwrap_or_else(|_| {
+            // A vendor can decline control. Keep the system keyboard path.
+            let _ = ui.env.exception_clear();
+            false
+        }) {
+            ui.defer_keyboard(field)?;
+        }
+        return Ok(());
     }
     let mode = if picker {
         let spoken = screen_reader(ui)?;
@@ -89,6 +99,86 @@ pub(super) fn show(ui: &mut Ui, root: &Obj, field: &Obj) -> Result {
     ui.show(root)
 }
 
+fn animators_enabled(ui: &mut Ui) -> Result<bool> {
+    ui.env
+        .call_static_method(
+            "android/animation/ValueAnimator",
+            "areAnimatorsEnabled",
+            "()Z",
+            &[],
+        )?
+        .z()
+}
+
+// Start the IME in this input dispatch. On Android 11+ we can finish its
+// entrance as soon as the keyboard is ready. Back still belongs to Android.
+fn open_keyboard(ui: &mut Ui, field: &Obj) -> Result<bool> {
+    if !ui::keyboard_target(ui.env, field)? {
+        return Ok(false);
+    }
+    if ui.state.sdk < 30 || !animators_enabled(ui)? {
+        return ui.show_keyboard(field);
+    }
+    // isActive gives the input manager a chance to connect the new editor.
+    let ime = ui.service("input_method")?;
+    if !ui
+        .env
+        .call_method(&ime, "isActive", "(Landroid/view/View;)Z", &[field.into()])?
+        .z()?
+    {
+        return ui.show_keyboard(field);
+    }
+    let controller = ui
+        .env
+        .call_method(
+            field,
+            "getWindowInsetsController",
+            "()Landroid/view/WindowInsetsController;",
+            &[],
+        )?
+        .l()?;
+    if controller.is_null() {
+        return ui.show_keyboard(field);
+    }
+    let listener = ui.env.new_object(
+        "com/parem/launcher/rust/Keyboard",
+        "(Landroid/view/View;)V",
+        &[field.into()],
+    )?;
+    ui.env.call_method(
+        controller,
+        "controlWindowInsetsAnimation",
+        "(IJLandroid/view/animation/Interpolator;Landroid/os/CancellationSignal;Landroid/view/WindowInsetsAnimationControlListener;)V",
+        &[
+            ui::KEYBOARD.into(),
+            0_i64.into(),
+            (&Obj::null()).into(),
+            (&Obj::null()).into(),
+            (&listener).into(),
+        ],
+    )?;
+    Ok(true)
+}
+
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_parem_launcher_rust_Keyboard_onReady(
+    env: JNIEnv,
+    listener: Obj,
+    controller: Obj,
+    _types: i32,
+) {
+    // Only the API 30+ listener above can call this. A quick exit can
+    // remove the editor before Android finishes preparing the keyboard.
+    bridge::guard(env, "keyboard ready", |env| {
+        let editor = env
+            .call_method(listener, "get", "()Ljava/lang/Object;", &[])?
+            .l()?;
+        let show = !editor.is_null() && ui::keyboard_target(env, &editor)?;
+        env.call_method(&controller, "finish", "(Z)V", &[show.into()])?
+            .v()
+    });
+}
+
 pub(super) fn keyboard_visible(ui: &mut Ui) -> Result<bool> {
     let field = ui.find(FIELD)?;
     if field.is_null() || !ui.env.call_method(&field, "isFocused", "()Z", &[])?.z()? {
@@ -109,7 +199,7 @@ pub(super) fn keyboard_visible(ui: &mut Ui) -> Result<bool> {
     if ui.state.sdk >= 30 {
         return ui
             .env
-            .call_method(&insets, "isVisible", "(I)Z", &[0x08.into()])?
+            .call_method(&insets, "isVisible", "(I)Z", &[ui::KEYBOARD.into()])?
             .z();
     }
     let bottom = ui
@@ -279,18 +369,7 @@ impl Pull {
 
 fn translate(ui: &mut Ui, pixels: f32) -> Result {
     // Always reset a previous translation, even if motion is now disabled.
-    if pixels == 0.
-        || (!ui.state.eink
-            && ui
-                .env
-                .call_static_method(
-                    "android/animation/ValueAnimator",
-                    "areAnimatorsEnabled",
-                    "()Z",
-                    &[],
-                )?
-                .z()?)
-    {
+    if pixels == 0. || (!ui.state.eink && animators_enabled(ui)?) {
         ui.env.call_method(
             &ui.motion_view,
             "setTranslationY",
