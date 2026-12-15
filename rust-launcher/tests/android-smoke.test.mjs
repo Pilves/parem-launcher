@@ -162,7 +162,9 @@ for (const [action, clear] of [
   const snapshots = [
     xml(node('Make Parem your home screen'), node('Not now')), xml(node('Done')), home, drawer,
     xml(node('2+2', 'EditText', 'Search apps…'), node('×', 'TextView', clear), node('= 4'), node('', 'ListView')),
-    drawer, search(' cale', 'Calendar'), drawer, home, xml(node('Settings')), settings,
+    drawer, search(' cale', 'Calendar'), drawer, home,
+    xml(node('2+2', 'EditText', 'Search apps…'), node('= 4'), node('', 'ListView')), home,
+    xml(node('Settings')), settings,
     xml(node('Duration'), node('25 minutes')), settings,
   ];
   const actions = [];
@@ -179,7 +181,8 @@ for (const [action, clear] of [
   assert.deepEqual(snapshots, []);
   assert.deepEqual(actions, [
     'tap 110 140', 'tap 110 140', 'swipe 110 162 110 124 360', 'text 2+2', 'tap 110 140',
-    'text %scale', 'keyevent KEYCODE_BACK', 'keyevent KEYCODE_BACK', 'swipe 110 140 110 140 850',
+    'text %scale', 'keyevent KEYCODE_BACK', 'keyevent KEYCODE_BACK',
+    'text 2+2', 'keyevent KEYCODE_BACK', 'swipe 110 140 110 140 850',
     'tap 110 140', 'tap 110 140', 'keyevent KEYCODE_BACK',
   ]);
 });

@@ -231,12 +231,21 @@ export async function exerciseUi(shell, resize, stopped = () => false) {
   console.log('Drawer, calculator' + (resize ? ', display resize' : '') + ' and app filtering passed.');
 
   // On a software keyboard the first Back can be consumed by the IME.
-  for (let i = 0; i < 3; i++) {
-    input('keyevent', 'KEYCODE_BACK');
-    tree = await wait('Back in drawer or Home', t => drawer(t) || home(t));
-    if (home(tree)) break;
+  async function backHome() {
+    for (let i = 0; i < 3; i++) {
+      input('keyevent', 'KEYCODE_BACK');
+      const current = await wait('Back in drawer or Home', t => drawer(t) || home(t));
+      if (home(current)) return current;
+    }
+    throw new Error('Back did not return to Home.');
   }
-  requireThat(home(tree), 'Back did not return to Home.');
+  await backHome();
+  // Inject the whole sequence while Home has focus. The first key opens
+  // the drawer and the remaining keys must reach the field immediately.
+  input('text', '2+2');
+  await wait('hardware calculator from Home', t => calc(t) && edit(t).focused);
+  tree = await backHome();
+  console.log('Rapid keyboard input from Home reached the focused drawer.');
   const hint = tree.find(n => n.clickable && n.text.includes('Long press the background for settings'));
   requireThat(hint, 'Home guidance is missing.');
   input('swipe', ...point(hint), ...point(hint), 850);
