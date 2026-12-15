@@ -124,6 +124,22 @@ fn find_app<'a>(apps: &'a [App], user: i32, key: &str) -> Option<&'a App> {
         .or_else(|| matches().next())
 }
 
+fn upgrade_hidden(
+    hidden: std::collections::BTreeSet<String>,
+    owner: i32,
+) -> std::collections::BTreeSet<String> {
+    hidden
+        .into_iter()
+        .map(|key| {
+            if key.contains('|') {
+                key
+            } else {
+                format!("{key}|UserHandle{{{owner}}}")
+            }
+        })
+        .collect()
+}
+
 fn preferred_clock(apps: &[App], owner: i32) -> Option<&App> {
     [
         "com.google.android.deskclock",
@@ -261,6 +277,11 @@ impl<'j> Ui<'_, 'j> {
     }
 
     pub fn reload_apps(&mut self) -> Result {
+        if !self.boolean("HIDDEN_APPS_UPDATED", false) {
+            let upgraded = upgrade_hidden(self.strings("HIDDEN_APPS"), self.state.user);
+            self.set_strings("HIDDEN_APPS", &upgraded)?;
+            self.set_boolean("HIDDEN_APPS_UPDATED", true)?;
+        }
         self.state.app_generation = self.state.app_generation.wrapping_add(1);
         let epoch = self.state.app_generation;
         let sdk = self.state.sdk;
@@ -354,6 +375,30 @@ mod tests {
         assert_eq!(find("", "malformed", &apps), None);
         assert_eq!(find("stale", "", &apps), None);
         assert_eq!(find("", "", &[app(0, false), app(0, false)]), None);
+    }
+    #[test]
+    fn legacy_hidden_packages_upgrade_once_for_the_current_profile() {
+        let input = [
+            "org.a",
+            "org.b|UserHandle{11}",
+            "org.c|custom",
+            "org.a|UserHandle{10}",
+        ]
+        .map(String::from)
+        .into();
+        let upgraded = upgrade_hidden(input, 10);
+        assert_eq!(
+            upgraded,
+            [
+                "org.a|UserHandle{10}",
+                "org.b|UserHandle{11}",
+                "org.c|custom"
+            ]
+            .map(String::from)
+            .into()
+        );
+        assert_eq!(upgrade_hidden(upgraded.clone(), 42), upgraded);
+        assert!(upgrade_hidden(Default::default(), 0).is_empty());
     }
     #[test]
     fn first_install_clock_uses_the_preferred_local_package_only() {

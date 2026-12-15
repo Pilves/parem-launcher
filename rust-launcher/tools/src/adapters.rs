@@ -216,6 +216,13 @@ pub fn activity() -> Vec<u8> {
         AfterSuper,
     );
     class.forward(
+        "onSaveInstanceState",
+        "save",
+        "(Landroid/os/Bundle;)V",
+        &[OBJECT_1],
+        BeforeSuper,
+    );
+    class.forward(
         "onConfigurationChanged",
         "configurationChanged",
         "(Landroid/content/res/Configuration;)V",

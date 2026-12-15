@@ -164,7 +164,7 @@ struct Ui<'a, 'j> {
 }
 
 impl Ui<'_, '_> {
-    fn create(&mut self) -> Result {
+    fn create(&mut self, saved: &Obj) -> Result {
         self.state.sdk = self
             .env
             .get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?
@@ -200,7 +200,7 @@ impl Ui<'_, '_> {
                 self.set_boolean(key, first_open)?;
             }
         }
-        onboarding::initialize(self)?;
+        onboarding::initialize(self, saved)?;
         self.monitor_apps()?;
         self.configure_window()?;
         self.refresh()?;

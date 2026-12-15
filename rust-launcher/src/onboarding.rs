@@ -20,7 +20,38 @@ pub(crate) struct State {
     guide: bool,
     requested: Option<i64>,
 }
-pub fn initialize(ui: &mut Ui) -> Result {
+const SETUP_STATE: &str = "com.parem.launcher.setup";
+
+impl State {
+    fn flags(&self) -> i32 {
+        i32::from(self.calm) | i32::from(self.guide) << 1 | i32::from(self.requested.is_some()) << 2
+    }
+
+    fn from_flags(flags: i32, default_home: bool) -> Self {
+        Self {
+            calm: default_home || flags & 1 != 0,
+            guide: flags & 2 != 0,
+            // A recreated activity can retry immediately without opening
+            // the role dialog as though this were the user's first request.
+            requested: (flags & 4 != 0).then_some(0),
+        }
+    }
+}
+
+pub fn save(ui: &mut Ui, bundle: &Obj) -> Result {
+    if ui.state.page == Page::Onboarding {
+        let key = ui.js(SETUP_STATE)?;
+        ui.env.call_method(
+            bundle,
+            "putInt",
+            "(Ljava/lang/String;I)V",
+            &[(&key).into(), ui.state.onboarding.flags().into()],
+        )?;
+    }
+    Ok(())
+}
+
+pub fn initialize(ui: &mut Ui, saved: &Obj) -> Result {
     if ui.boolean("FIRST_OPEN", true) {
         ui.state.choose_clock = true;
         ui.set_long("FIRST_OPEN_TIME", now_ms())?;
@@ -28,7 +59,15 @@ pub fn initialize(ui: &mut Ui) -> Result {
     }
     if ui.int(KEY, 0) < VERSION && ui.can_be_home() {
         ui.state.page = Page::Onboarding;
-        ui.state.onboarding.calm = ui.is_default_home();
+        let flags = if saved.is_null() {
+            0
+        } else {
+            let key = ui.js(SETUP_STATE)?;
+            ui.env
+                .call_method(saved, "getInt", "(Ljava/lang/String;)I", &[(&key).into()])?
+                .i()?
+        };
+        ui.state.onboarding = State::from_flags(flags, ui.is_default_home());
     }
     Ok(())
 }
@@ -331,4 +370,16 @@ pub fn render(ui: &mut Ui) -> Result {
     let scroll = ui.scroll(&body)?;
     ui.background(&scroll, ui.state.surface)?;
     ui.show(&scroll)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn recreation_keeps_setup_and_retries_and_respects_new_home_role() {
+        for flags in 0..8 {
+            assert_eq!(State::from_flags(flags, false).flags(), flags);
+            assert_eq!(State::from_flags(flags, true).flags(), flags | 1);
+        }
+    }
 }
