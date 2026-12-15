@@ -4,6 +4,7 @@ use crate::{Obj, Result, Ui, bridge, prefs, sheet::Row};
 use jni::JNIEnv;
 use std::{
     path::PathBuf,
+    rc::Rc,
     sync::{
         OnceLock,
         atomic::{AtomicBool, Ordering},
@@ -27,6 +28,8 @@ fn clear() {
 }
 
 pub(super) fn install(env: &mut JNIEnv, ctx: &Obj) -> Result {
+    // Let Android start loading preferences while we resolve the report path.
+    let store = prefs::open(env, ctx, prefs::NAME)?;
     let file = env
         .call_method(ctx, "getNoBackupFilesDir", "()Ljava/io/File;", &[])?
         .l()?;
@@ -34,7 +37,6 @@ pub(super) fn install(env: &mut JNIEnv, ctx: &Obj) -> Result {
         return Ok(());
     }
     let path = PathBuf::from(bridge::to_string(env, &file)?).join("crash.txt");
-    let store = prefs::open(env, ctx, prefs::NAME)?;
     let key = env.new_string("CRASH_REPORTS_ENABLED")?;
     let enabled = env
         .call_method(
@@ -92,6 +94,7 @@ pub(super) fn show_pending(ui: &mut Ui) -> Result {
         clear();
         return Ok(());
     }
+    let report = Rc::new(report);
     ui.sheet(|ui, sheet| {
         let title = ui.s("crash_report_title");
         let body = ui.s("crash_report_body");
@@ -111,7 +114,7 @@ pub(super) fn show_pending(ui: &mut Ui) -> Result {
             let subject = ui.s("crash_report_subject");
             for (extra, text) in [
                 ("android.intent.extra.SUBJECT", &subject),
-                ("android.intent.extra.TEXT", &outgoing),
+                ("android.intent.extra.TEXT", outgoing.as_ref()),
             ] {
                 let key = ui.js(extra)?;
                 let text = ui.js(text)?;

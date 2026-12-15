@@ -1,7 +1,9 @@
 //! The accessibility service is restricted by Android to this launcher's
 //! typeViewClicked events. No screen contents are requested or inspected.
 use super::{component, package_name, resource};
-use crate::{Dismiss, MATCH, Obj, Page, Result, Ui, bridge, home_rules, prefs, sheet::Row};
+use crate::{
+    Dismiss, MATCH, Obj, Page, Result, Ui, apps::java_string, bridge, home_rules, prefs, sheet::Row,
+};
 use jni::JNIEnv;
 use std::{cell::Cell, rc::Rc};
 
@@ -90,18 +92,24 @@ pub extern "system" fn clicked<'j>(env: JNIEnv<'j>, service: Obj<'j>, event: Obj
             return Ok(());
         }
         let event_type = env.call_method(&event, "getEventType", "()I", &[])?.i()?;
+        if event_type != 1 {
+            return Ok(());
+        }
         let mut text = |method: &str| {
             let value = env
                 .call_method(&event, method, "()Ljava/lang/CharSequence;", &[])?
                 .l()?;
             bridge::to_string(env, &value)
         };
-        let package = text("getPackageName")?;
         let class = text("getClassName")?;
         if class != "android.widget.FrameLayout" {
             return Ok(());
         }
         let description = text("getContentDescription")?;
+        if description.is_empty() {
+            return Ok(());
+        }
+        let package = text("getPackageName")?;
         let own = package_name(env, &service)?;
         let target = resource(env, &service, "lock_layout_description")?;
         if lock_click(&own, event_type, &package, &class, &description, &target) {
@@ -184,8 +192,7 @@ fn accessibility_enabled(ui: &mut Ui) -> Result<bool> {
             &[(&resolver).into(), (&key).into()],
         )?
         .l()?;
-    Ok(ui
-        .str(&services)?
+    Ok(java_string(ui.env, services)?
         .split(':')
         .any(|s| our_service(&ui.state.package, s)))
 }
@@ -219,12 +226,30 @@ fn bound(ui: &mut Ui) -> Result<bool> {
             .env
             .call_method(&info, "getId", "()Ljava/lang/String;", &[])?
             .l()?;
-        let id = ui.str(&id)?;
+        let id = java_string(ui.env, id)?;
         if our_service(&ui.state.package, &id) {
             return Ok(true);
         }
     }
     Ok(false)
+}
+
+// A live lock path takes precedence over both consent flags. Read those
+// flags from Android only if neither accessibility nor device admin can lock.
+fn lock_outcome(
+    enabled: bool,
+    running: bool,
+    admin: bool,
+    consent_flags: impl FnOnce() -> Result<(bool, bool)>,
+) -> Result<i32> {
+    let (connected, explained) = if (enabled && running) || admin {
+        (false, false)
+    } else {
+        consent_flags()?
+    };
+    Ok(home_rules::lock_service(
+        enabled, running, connected, explained, admin,
+    ))
 }
 
 fn admin_active(ui: &mut Ui) -> Result<bool> {
@@ -489,23 +514,25 @@ impl Ui<'_, '_> {
                 bridge::report(self.env, "lock.bound", Some(&e));
                 true
             });
-        // The service may have connected after this activity read its prefs.
-        let prefs = prefs::open(self.env, self.activity, prefs::NAME)?;
-        let mut flag = |name: &str| -> Result<bool> {
-            let name = self.env.new_string(name)?;
-            self.env
-                .call_method(
-                    &prefs,
-                    "getBoolean",
-                    "(Ljava/lang/String;Z)Z",
-                    &[(&name).into(), false.into()],
-                )?
-                .z()
-        };
-        let connected = flag(CONNECTED)?;
-        let explained = flag(EXPLAINED)?;
-        let admin = admin_active(self)?;
-        let result = match home_rules::lock_service(enabled, running, connected, explained, admin) {
+        let admin = !running && admin_active(self)?;
+        let outcome = lock_outcome(enabled, running, admin, || {
+            // The service may have connected after this activity read its prefs.
+            let prefs = prefs::open(self.env, self.activity, prefs::NAME)?;
+            let mut flag = |name: &str| -> Result<bool> {
+                let name = self.env.new_string(name)?;
+                self.env
+                    .call_method(
+                        &prefs,
+                        "getBoolean",
+                        "(Ljava/lang/String;Z)Z",
+                        &[(&name).into(), false.into()],
+                    )?
+                    .z()
+            };
+            let connected = flag(CONNECTED)?;
+            Ok((connected, connected && flag(EXPLAINED)?))
+        })?;
+        let result = match outcome {
             0 => {
                 let target = self.find(TARGET)?;
                 self.env.call_method(&target, "performClick", "()Z", &[])
@@ -542,6 +569,28 @@ impl Ui<'_, '_> {
 mod tests {
     use super::*;
     const PACKAGE: &str = "com.parem.launcher.rust";
+
+    #[test]
+    fn active_lock_paths_skip_consent_reads_without_changing_the_action() {
+        for flags in 0..32 {
+            let enabled = flags & 1 != 0;
+            let running = flags & 2 != 0;
+            let admin = flags & 4 != 0;
+            let connected = flags & 8 != 0;
+            let explained = flags & 16 != 0;
+            let mut read = false;
+            let actual = lock_outcome(enabled, running, admin, || {
+                read = true;
+                Ok((connected, connected && explained))
+            })
+            .unwrap();
+            assert_eq!(read, !(enabled && running || admin));
+            assert_eq!(
+                actual,
+                home_rules::lock_service(enabled, running, connected, explained, admin)
+            );
+        }
+    }
 
     #[test]
     fn decline_reverts_only_lock_and_never_restores_lock() {

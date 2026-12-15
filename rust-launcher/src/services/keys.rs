@@ -143,8 +143,11 @@ impl Tracked {
 pub(super) fn forget<'k>(
     env: &mut JNIEnv,
     ctx: &Obj,
-    keys: impl Iterator<Item = &'k str>,
+    keys: impl ExactSizeIterator<Item = &'k str>,
 ) -> Result {
+    if keys.len() == 0 {
+        return Ok(());
+    }
     let prefs = prefs::open(env, ctx, FILE)?;
     let updates = keys.flat_map(|key| {
         [
@@ -211,6 +214,17 @@ pub(super) fn take_mark(env: &mut JNIEnv, ctx: &Obj, key: &str) -> Result<Option
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn no_tracked_snoozes_still_clears_orphan_marks() {
+        let mut tracked = Tracked::default();
+        tracked.dismissed.insert("old".into(), 1);
+        assert_eq!(
+            tracked.prune(&HashSet::new(), 0),
+            HashSet::from(["old".to_owned()])
+        );
+        assert!(tracked.dismissed.is_empty());
+    }
+
     #[test]
     fn prune_keeps_reboot_grace_and_listed_snoozes_without_orphan_marks() {
         let mut tracked = Tracked::default();

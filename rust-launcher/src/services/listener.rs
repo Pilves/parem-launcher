@@ -2,10 +2,10 @@
 //! connected listener only until Android disconnects it. Notifications and
 //! their text are never serialized or sent off the device.
 use super::{keys, package_name, quiet, service};
-use crate::{Obj, Result, Ui, bridge, policy, prefs};
+use crate::{Obj, Result, Ui, apps::java_string, bridge, policy, prefs};
 use jni::{
     JNIEnv,
-    objects::{GlobalRef, JObjectArray},
+    objects::{GlobalRef, JObjectArray, JString},
 };
 use std::{
     cell::RefCell,
@@ -21,6 +21,9 @@ const LAUNCHABLE_MS: i64 = 10 * 60_000;
 #[derive(Default)]
 struct Connection {
     listener: Option<GlobalRef>,
+    // Both are fixed for the lifetime of a connected listener.
+    own_package: String,
+    check_ranking: bool,
     apps: AppFacts,
     passes: HashMap<String, i64>,
 }
@@ -78,7 +81,7 @@ fn allowlist(env: &mut JNIEnv, context: &Obj) -> Result<String> {
             &[(&name).into(), (&Obj::null()).into()],
         )?
         .l()?;
-    bridge::to_string(env, &value)
+    java_string(env, value)
 }
 
 // Match Kotlin's Char.isWhitespace. Iterate over borrowed rows so one post
@@ -109,7 +112,7 @@ pub(super) fn defaults(env: &mut JNIEnv, context: &Obj) -> Result<[String; 2]> {
                 &[],
             )?
             .l()?;
-        bridge::to_string(env, &pkg)?
+        java_string(env, pkg)?
     };
     let sms = env
         .call_static_method(
@@ -119,7 +122,7 @@ pub(super) fn defaults(env: &mut JNIEnv, context: &Obj) -> Result<[String; 2]> {
             &[context.into()],
         )?
         .l()?;
-    Ok([dialer, bridge::to_string(env, &sms)?])
+    Ok([dialer, java_string(env, sms)?])
 }
 
 fn exempt(own: &str, package: &str) -> bool {
@@ -140,7 +143,7 @@ fn string(env: &mut JNIEnv, object: &Obj, method: &str) -> Result<String> {
     let value = env
         .call_method(object, method, "()Ljava/lang/String;", &[])?
         .l()?;
-    bridge::to_string(env, &value)
+    java_string(env, value)
 }
 
 fn is_default(env: &mut JNIEnv, listener: &Obj, package: &str, now: i64) -> Result<bool> {
@@ -153,6 +156,35 @@ fn is_default(env: &mut JNIEnv, listener: &Obj, package: &str, now: i64) -> Resu
     Ok(found)
 }
 
+// A Bundle lookup can unpack notification extras. Avoid it entirely when
+// the shared policy already protects the post on other grounds.
+fn protected(
+    category: &str,
+    ongoing: bool,
+    clearable: bool,
+    summary: bool,
+    media: impl FnOnce() -> Result<bool>,
+) -> Result<bool> {
+    Ok(policy::quiet(category, ongoing, clearable, summary, false) || media()?)
+}
+
+fn media_session(env: &mut JNIEnv, notification: &Obj) -> Result<bool> {
+    let extras = env
+        .get_field(notification, "extras", "Landroid/os/Bundle;")?
+        .l()?;
+    if extras.is_null() {
+        return Ok(false);
+    }
+    let key = env.new_string("android.mediaSession")?;
+    env.call_method(
+        extras,
+        "containsKey",
+        "(Ljava/lang/String;)Z",
+        &[(&key).into()],
+    )?
+    .z()
+}
+
 fn eligible(
     env: &mut JNIEnv,
     listener: &Obj,
@@ -163,28 +195,17 @@ fn eligible(
     let category = env
         .get_field(notification, "category", "Ljava/lang/String;")?
         .l()?;
-    let category = bridge::to_string(env, &category)?;
+    let category = java_string(env, category)?;
     let flags = env.get_field(notification, "flags", "I")?.i()?;
     let ongoing = flags & 0x40 != 0 || env.call_method(sbn, "isOngoing", "()Z", &[])?.z()?;
-    let clearable = env.call_method(sbn, "isClearable", "()Z", &[])?.z()?;
-    let extras = env
-        .get_field(notification, "extras", "Landroid/os/Bundle;")?
-        .l()?;
-    let media_key = env.new_string("android.mediaSession")?;
-    let media = !extras.is_null()
-        && env
-            .call_method(
-                extras,
-                "containsKey",
-                "(Ljava/lang/String;)Z",
-                &[(&media_key).into()],
-            )?
-            .z()?;
-    if policy::quiet(&category, ongoing, clearable, flags & 0x200 != 0, media) {
+    let clearable = !ongoing && env.call_method(sbn, "isClearable", "()Z", &[])?.z()?;
+    if protected(&category, ongoing, clearable, flags & 0x200 != 0, || {
+        media_session(env, notification)
+    })? {
         return Ok(false);
     }
     let package = string(env, sbn, "getPackageName")?;
-    if exempt(&package_name(env, listener)?, &package)
+    if CONNECTION.with_borrow(|c| exempt(&c.own_package, &package))
         || packages(&allowlist(env, listener)?).any(|app| app == package)
         || is_default(env, listener, &package, now)?
     {
@@ -218,12 +239,7 @@ fn eligible(
 
 // Android 12+ handles silent channels via the manifest metadata.
 fn silent_channel(env: &mut JNIEnv, ranking: &Obj, key: &Obj) -> Result<bool> {
-    if ranking.is_null()
-        || env
-            .get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?
-            .i()?
-            >= 31
-    {
+    if ranking.is_null() || !CONNECTION.with_borrow(|c| c.check_ranking) {
         return Ok(false);
     }
     let rank = env.new_object(
@@ -251,17 +267,23 @@ pub extern "system" fn posted<'j>(
         if !env.is_same_object(&active, &listener)? || sbn.is_null() {
             return Ok(());
         }
-        let id = env
-            .call_method(&sbn, "getKey", "()Ljava/lang/String;", &[])?
-            .l()?;
-        let key = bridge::to_string(env, &id)?;
+        let id = JString::from(
+            env.call_method(&sbn, "getKey", "()Ljava/lang/String;", &[])?
+                .l()?,
+        );
+        let key: String = env.get_string(&id)?.into();
         let notification = env
             .call_method(&sbn, "getNotification", "()Landroid/app/Notification;", &[])?
             .l()?;
-        let when = env.get_field(&notification, "when", "J")?.j()?;
         let pass = CONNECTION.with_borrow_mut(|c| c.passes.remove(&key));
         let now = elapsed(env)?;
         let mark = keys::take_mark(env, &listener, &key)?;
+        // Only a live dismissal mark can match a version of this post.
+        let when = if mark.is_some() {
+            env.get_field(&notification, "when", "J")?.j()?
+        } else {
+            0
+        };
         match policy::posted(
             pass.is_some(),
             pass.unwrap_or_default(),
@@ -304,12 +326,19 @@ pub extern "system" fn posted<'j>(
 pub extern "system" fn connect<'j>(env: JNIEnv<'j>, listener: Obj<'j>) {
     bridge::guard(env, "quiet.connected", |env| {
         // An in-flight bind can arrive after the user just disabled filtering.
-        if !quiet::listener_enabled(env, &listener)? {
+        if quiet::enabled_target(env, &listener)?.is_none() {
             return Ok(());
         }
+        let own_package = package_name(env, &listener)?;
+        let check_ranking = env
+            .get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?
+            .i()?
+            < 31;
         let active = env.new_global_ref(&listener)?;
         CONNECTION.with_borrow_mut(|c| {
             c.apps = AppFacts::default();
+            c.own_package = own_package;
+            c.check_ranking = check_ranking;
             c.listener = Some(active);
         });
         // Reconcile restored records and release apps allowed while disconnected.
@@ -352,6 +381,11 @@ pub(super) struct Item {
 
 fn ours(env: &mut JNIEnv, listener: &Obj) -> Result<(keys::Tracked, Vec<Item>)> {
     let mut tracked = keys::read(env, listener)?;
+    if tracked.snoozed.is_empty() {
+        // No shade snooze can belong to us. Still drop orphaned dismissals.
+        tracked.reconcile(env, listener, &HashSet::new())?;
+        return Ok((tracked, Vec::new()));
+    }
     let events = JObjectArray::from(
         env.call_method(
             listener,
@@ -414,6 +448,9 @@ pub(super) fn waiting(env: &mut JNIEnv, listener: &Obj) -> Result<Vec<Item>> {
 
 pub(super) fn release(env: &mut JNIEnv, listener: &Obj, apps: Option<&HashSet<String>>) -> Result {
     let (_, items) = ours(env, listener)?;
+    if items.is_empty() && CONNECTION.with_borrow(|c| c.passes.is_empty()) {
+        return Ok(());
+    }
     let now = elapsed(env)?;
     CONNECTION.with_borrow_mut(|c| c.passes.retain(|_, until| *until >= now));
     let mut released = Vec::new();
@@ -532,6 +569,41 @@ impl Item {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn media_is_checked_only_when_it_can_change_the_decision() {
+        for category in [
+            "",
+            "call",
+            "alarm",
+            "navigation",
+            "transport",
+            "sys",
+            "err",
+            "msg",
+        ] {
+            for flags in 0..16 {
+                let ongoing = flags & 1 != 0;
+                let clearable = flags & 2 != 0;
+                let summary = flags & 4 != 0;
+                let media = flags & 8 != 0;
+                let mut inspected = false;
+                let result = protected(category, ongoing, clearable, summary, || {
+                    inspected = true;
+                    Ok(media)
+                })
+                .unwrap();
+                assert_eq!(
+                    result,
+                    policy::quiet(category, ongoing, clearable, summary, media)
+                );
+                assert_eq!(
+                    inspected,
+                    !policy::quiet(category, ongoing, clearable, summary, false)
+                );
+            }
+        }
+    }
+
     #[test]
     fn package_rows_preserve_exact_names_and_android_whitespace() {
         let csv = " , com.app,  ,com.app.beta\u{1f},\u{a0}com.app,\u{85}keep";

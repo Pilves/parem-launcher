@@ -21,10 +21,12 @@ fn manager<'j>(env: &mut JNIEnv<'j>, context: &Obj) -> Result<Obj<'j>> {
     .l()
 }
 
-pub(super) fn listener_enabled(env: &mut JNIEnv, context: &Obj) -> Result<bool> {
+// Reuse this ComponentName for the access check and requestRebind in the
+// same callback. Component state and grants can change between resumes.
+pub(super) fn enabled_target<'j>(env: &mut JNIEnv<'j>, context: &Obj) -> Result<Option<Obj<'j>>> {
     let manager = manager(env, context)?;
     let target = component(env, context, CLASS)?;
-    Ok(env
+    let enabled = env
         .call_method(
             manager,
             "getComponentEnabledSetting",
@@ -32,11 +34,8 @@ pub(super) fn listener_enabled(env: &mut JNIEnv, context: &Obj) -> Result<bool> 
             &[(&target).into()],
         )?
         .i()?
-        == 1)
-}
-
-fn enabled(ui: &mut Ui) -> Result<bool> {
-    listener_enabled(ui.env, ui.activity)
+        == 1;
+    Ok(enabled.then_some(target))
 }
 
 fn set_enabled(ui: &mut Ui, on: bool) -> Result {
@@ -55,23 +54,33 @@ fn set_enabled(ui: &mut Ui, on: bool) -> Result {
 }
 
 fn has_access(ui: &mut Ui) -> Result<bool> {
-    let manager = ui.service("notification")?;
     let target = component(ui.env, ui.activity, CLASS)?;
+    granted(ui, &target)
+}
+
+fn granted(ui: &mut Ui, target: &Obj) -> Result<bool> {
+    let manager = ui.service("notification")?;
     ui.env
         .call_method(
             manager,
             "isNotificationListenerAccessGranted",
             "(Landroid/content/ComponentName;)Z",
-            &[(&target).into()],
+            &[target.into()],
         )?
         .z()
 }
 
 fn rebind(ui: &mut Ui) -> Result {
-    if listener::connected().is_some() || !enabled(ui)? || !has_access(ui)? {
+    // The isolated preview package has no listener in its manifest.
+    if ui.state.package == "com.parem.launcher.rust.isolated" || listener::connected().is_some() {
         return Ok(());
     }
-    let target = component(ui.env, ui.activity, CLASS)?;
+    let Some(target) = enabled_target(ui.env, ui.activity)? else {
+        return Ok(());
+    };
+    if !granted(ui, &target)? {
+        return Ok(());
+    }
     ui.env
         .call_static_method(
             "android/service/notification/NotificationListenerService",
@@ -342,10 +351,12 @@ fn show_list(ui: &mut Ui) -> Result {
 
 impl Ui<'_, '_> {
     pub(crate) fn quiet_enabled(&mut self) -> bool {
-        enabled(self).unwrap_or_else(|error| {
-            bridge::report(self.env, "quiet.enabled", Some(&error));
-            false
-        })
+        enabled_target(self.env, self.activity)
+            .unwrap_or_else(|error| {
+                bridge::report(self.env, "quiet.enabled", Some(&error));
+                None
+            })
+            .is_some()
     }
 
     pub(crate) fn quiet_access(&mut self) -> bool {
@@ -363,10 +374,10 @@ impl Ui<'_, '_> {
     }
 
     pub(crate) fn quiet(&mut self) -> Result {
-        if !enabled(self)? {
+        let Some(target) = enabled_target(self.env, self.activity)? else {
             return pick_allowed(self, true);
-        }
-        if !has_access(self)? {
+        };
+        if !granted(self, &target)? {
             return needs_access(self, false);
         }
         show_list(self)
@@ -377,10 +388,10 @@ impl Ui<'_, '_> {
     }
 
     pub(crate) fn quiet_settings(&mut self) -> Result {
-        if !enabled(self)? {
+        let Some(target) = enabled_target(self.env, self.activity)? else {
             return pick_allowed(self, true);
-        }
-        if !has_access(self)? {
+        };
+        if !granted(self, &target)? {
             return needs_access(self, false);
         }
         if self.state.page == Page::Onboarding {

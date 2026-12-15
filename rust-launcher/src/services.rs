@@ -5,7 +5,7 @@ mod listener;
 mod lock;
 mod quiet;
 
-use crate::{Dismiss, Obj, Result, Ui, bridge};
+use crate::{Dismiss, Obj, Result, Ui, apps::java_string, bridge};
 use jni::JNIEnv;
 pub(crate) use listener::apps_changed;
 pub(crate) use quiet::sync_import;
@@ -72,7 +72,7 @@ fn package_name(env: &mut JNIEnv, context: &Obj) -> Result<String> {
     let package = env
         .call_method(context, "getPackageName", "()Ljava/lang/String;", &[])?
         .l()?;
-    bridge::to_string(env, &package)
+    java_string(env, package)
 }
 
 fn resource(env: &mut JNIEnv, context: &Obj, key: &str) -> Result<String> {
@@ -105,7 +105,7 @@ fn resource(env: &mut JNIEnv, context: &Obj, key: &str) -> Result<String> {
             &[id.into()],
         )?
         .l()?;
-    bridge::to_string(env, &value)
+    java_string(env, value)
 }
 
 // Like SystemActions.kt, ask the status-bar service for the optional
