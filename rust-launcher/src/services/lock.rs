@@ -442,7 +442,7 @@ impl Ui<'_, '_> {
         )?;
         self.env
             .call_method(&target, "setFocusable", "(Z)V", &[false.into()])?;
-        // Place the target below the content as in fragment_home.xml. A
+        // Place the target below the content as Kotlin's fragment_home.xml did. A
         // finger on the top edge must not become an accidental lock tap.
         let params = self.env.new_object(
             "android/widget/FrameLayout$LayoutParams",

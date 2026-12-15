@@ -27,7 +27,7 @@ pub(crate) const URL_ABOUT: &str = "https://github.com/Pilves/parem-launcher";
 pub(crate) const URL_GITHUB: &str = "https://github.com/Pilves/parem-launcher";
 pub(crate) const URL_PRIVACY: &str = "https://pilves.github.io/parem-launcher/privacy.html";
 
-/// How TalkBack reads a row (SettingsRowAccessibility.kt).
+/// How TalkBack reads a row (Kotlin's SettingsRowAccessibility).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Kind {
     /// "label, switch, on/off": a tap flips it.
@@ -91,7 +91,7 @@ const fn spec(row: Row, title: &'static str, kind: Kind) -> Spec {
     Spec { row, title, kind }
 }
 
-/// Every row in layout order (fragment_settings.xml).
+/// Every row in layout order (Kotlin's fragment_settings.xml).
 pub(crate) const ROWS: &[Spec] = &[
     spec(Row::SetDefaultTop, "settings_set_default_home", Kind::Link),
     spec(Row::ScreenTime, "settings_screen_time_access", Kind::Value),
@@ -739,7 +739,7 @@ pub(crate) fn with_letter(raw: &str, letter: char, app: Option<Target3>) -> Stri
         .join(",")
 }
 
-/// content_side_padding in dp: sw600dp-w* > w600dp > land > default.
+/// Kotlin's content_side_padding in dp: sw600dp-w* > w600dp > land > default.
 pub(crate) fn side_padding(width_dp: i32, height_dp: i32) -> i32 {
     let smallest = width_dp.min(height_dp);
     match (smallest >= 600, width_dp) {
@@ -752,7 +752,7 @@ pub(crate) fn side_padding(width_dp: i32, height_dp: i32) -> i32 {
     }
 }
 
-/// Type sizes in sp and the card gap in dp; values-sw600dp raises them.
+/// Type sizes in sp and the card gap in dp; Kotlin's values-sw600dp raised them.
 pub(crate) struct Sizes {
     pub small: f32,
     pub large: f32,
@@ -825,7 +825,7 @@ mod tests {
 
     #[test]
     fn every_omnibox_key_reaches_a_row() {
-        // settings-keys.md: the omnibox's 39 destinations
+        // The omnibox's 39 destinations in drawer::routes
         let keys = [
             "hidden_apps",
             "settings_default_home",
