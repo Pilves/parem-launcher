@@ -1,0 +1,9 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <boolean name="FIRST_OPEN" value="false" />
+    <int name="ONBOARDING_VERSION_SEEN" value="3" />
+    <boolean name="HIDDEN_APPS_UPDATED" value="true" />
+    <set name="HIDDEN_APPS">
+        <string>com.google.android.youtube|UserHandle{0}</string>
+    </set>
+</map>

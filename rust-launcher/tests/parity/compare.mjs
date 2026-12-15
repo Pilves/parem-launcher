@@ -285,7 +285,16 @@ export function compareStep(dirA, dirB, baseA, baseB, ctx) {
   const diffs = [];
   const metaA = readKeyValues(join(dirA, `${baseA}.meta.txt`));
   const metaB = readKeyValues(join(dirB, `${baseB}.meta.txt`));
+  for (const [side, dir, base, meta] of [['A', dirA, baseA, metaA], ['B', dirB, baseB, metaB]]) {
+    if (!meta.foreground || !['true', 'false'].includes(meta.ime) || !Number(meta.time_ms))
+      diffs.push({ kind: 'capture', text: `${side} is missing focus, keyboard or timestamp metadata` });
+    for (const suffix of ['xml', 'prefs.txt', 'incidents.txt']) {
+      if (!existsSync(join(dir, `${base}.${suffix}`)))
+        diffs.push({ kind: 'capture', text: `${side} is missing ${suffix}` });
+    }
+  }
   const fgA = foregroundOf(metaA, ctx.normA), fgB = foregroundOf(metaB, ctx.normB);
+  if (metaA.density !== metaB.density) diffs.push({ kind: 'device', text: `display density ${metaA.density} → ${metaB.density}` });
   if (fgA !== fgB) diffs.push({ kind: 'foreground', text: `in front: ${fgA} → ${fgB}` });
   if ((metaA.ime ?? '') !== (metaB.ime ?? '')) diffs.push({ kind: 'keyboard', text: `keyboard shown: ${metaA.ime} → ${metaB.ime}` });
   for (const [side, dir, base] of [['A', dirA, baseA], ['B', dirB, baseB]]) {
@@ -353,8 +362,10 @@ export function compareRuns(dirA, dirB) {
       if (noise) add(s, '-', [{ kind: 'note', text: `${side}: ${noise.split('\n').join(', ')}`, allowed: 'harness note: emulator dialog closed or a screen that kept changing; check the steps if a difference follows' }]);
     }
     const ra = readFileSync(join(sa, 'result.txt'), 'utf8').trim(), rb = readFileSync(join(sb, 'result.txt'), 'utf8').trim();
-    if (ra !== rb) add(s, '-', [{ kind: 'result', text: `A ${ra}; B ${rb}` }]);
+    // If both sides failed at the same selector, the path still needs checking.
+    if (ra !== 'ok' || rb !== 'ok') add(s, '-', [{ kind: 'result', text: `A ${ra}; B ${rb}` }]);
     const stA = steps(sa), stB = steps(sb);
+    if (!stA.length && !stB.length) add(s, '-', [{ kind: 'capture', text: 'Neither side captured a step' }]);
     for (const [op, x, y] of align(stA, stB, (n) => n.replace(/^\d+-/, ''))) {
       // Numbers differ when one app took an extra step earlier; each side
       // reads its own file.
@@ -379,13 +390,24 @@ export function compareImports(dir) {
   const self = join(dir, 'transfer-self'), cross = join(dir, 'transfer-cross');
   if (!existsSync(self) && !existsSync(cross)) return [];
   if (!existsSync(self) || !existsSync(cross)) return [{ kind: 'scenario', text: `only ${existsSync(self) ? 'transfer-self' : 'transfer-cross'} was captured` }];
+  const diffs = [];
+  // The main comparison already checks transfer-self. The peer can still
+  // crash on restart or fail to restore Home after reaching the import step.
+  const result = join(cross, 'result.txt');
+  if (!existsSync(result) || readFileSync(result, 'utf8').trim() !== 'ok')
+    diffs.push({ kind: 'result', text: 'transfer-cross did not complete' });
+  for (const step of steps(cross)) {
+    const file = join(cross, `${step}.incidents.txt`);
+    if (!existsSync(file)) diffs.push({ kind: 'capture', text: `transfer-cross ${step} missing incidents` });
+    else if (readFileSync(file, 'utf8').trim()) diffs.push({ kind: 'crash', text: `crash or ANR in transfer-cross ${step}` });
+  }
   const pick = (d) => steps(d).find((n) => n.endsWith('-imported'));
   const a = pick(self), b = pick(cross);
-  if (!a || !b) return [{ kind: 'step', text: `import step reached ${a ? 'only by this app' : b ? 'only by the other app' : 'by neither app'}` }];
+  if (!a || !b) return [...diffs, { kind: 'step', text: `import step reached ${a ? 'only by this app' : b ? 'only by the other app' : 'by neither app'}` }];
   const norm = (d, n) => makeNormaliser({ pkg: readKeyValues(join(d, `${n}.meta.txt`)).pkg });
   const metaA = readKeyValues(join(self, `${a}.meta.txt`)), metaB = readKeyValues(join(cross, `${b}.meta.txt`));
-  return comparePrefs(parsePrefs(readFileSync(join(self, `${a}.prefs.txt`), 'utf8')), parsePrefs(readFileSync(join(cross, `${b}.prefs.txt`), 'utf8')),
-    metaA.time_ms, metaB.time_ms, norm(self, a), norm(cross, b)).map((d) => ({ ...d, text: `imported by itself → by the other app: ${d.text}` }));
+  return diffs.concat(comparePrefs(parsePrefs(readFileSync(join(self, `${a}.prefs.txt`), 'utf8')), parsePrefs(readFileSync(join(cross, `${b}.prefs.txt`), 'utf8')),
+    metaA.time_ms, metaB.time_ms, norm(self, a), norm(cross, b)).map((d) => ({ ...d, text: `imported by itself → by the other app: ${d.text}` })));
 }
 
 // ------------------------------------------------------------ allow-list
@@ -448,4 +470,4 @@ function main(argv) {
   return open ? 1 : 0;
 }
 
-if (import.meta.url === pathToFileURL(process.argv[1]).href) process.exitCode = main(process.argv);
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) process.exitCode = main(process.argv);

@@ -1,14 +1,25 @@
 # Device helpers for capture.sh. Sourced, not run. Needs bash, coreutils, mawk
-# and adb: what the emulator container has. Elements are found by visible text
+# and Docker on the host. Elements are found by visible text
 # or content description in the uiautomator dump, never by id or fixed position.
 
 : "${SERIAL:?}" "${PKG:?}" "${WORK:?}"
 CUR="$WORK/current.xml"
-DEVICE_XML=/data/local/tmp/parity-ui.xml
 TIMEOUT_S=${PARITY_TIMEOUT:-25}
 
-A() { timeout --kill-after=5s 90s adb -s "$SERIAL" "$@"; }
-sh_() { A shell "$@" | tr -d '\r'; }
+A() {
+    # Never drain the caller's input (for example the settings-row loop).
+    # shell -T is used only when streaming the APK or accessibility helper.
+    local -a cmd=(timeout --kill-after=5s 90s docker exec -i "$PARITY_CONTAINER" adb -s "$SERIAL")
+    if [ "$1" = shell ] && [ "${2:-}" = -T ]; then "${cmd[@]}" "$@"
+    else "${cmd[@]}" "$@" < /dev/null; fi
+}
+sh_() {
+    case "$1" in input|settings|cmd|am|appops|run-as) FRESH_DUMP=no ;; esac
+    A shell "$@" | tr -d '\r'
+}
+# Reuse an observation only for consecutive checks without input in between.
+# A saved step always takes a fresh, settled capture.
+recent_dump() { [ "${FRESH_DUMP:-no}" = yes ] && (( SECONDS - DUMP_SECOND < 2 )); }
 log() { printf '  %s\n' "$*" >&2; }
 die() {
     log "FAIL: $*"
@@ -31,10 +42,10 @@ dismiss_system_dialog() {
 dump() {
     local i
     for i in 1 2 3 4 5; do
-        if sh_ CLASSPATH=/data/local/tmp/parity-a11y.jar app_process / A11yDump "$DEVICE_XML" > "$WORK/dump.log" 2>&1 &&
-            A exec-out cat "$DEVICE_XML" > "$CUR" 2> /dev/null &&
+        if sh_ CLASSPATH="$DEVICE_JAR" app_process / A11yDump "${1:-once}" > "$CUR" 2> "$WORK/dump.log" &&
             grep -q '</hierarchy>' "$CUR"; then
             if dismiss_system_dialog; then continue; fi
+            FRESH_DUMP=yes DUMP_SECOND=$SECONDS
             return 0
         fi
         sleep 0.5
@@ -45,9 +56,11 @@ dump() {
 # find_node KIND VALUE [NTH] prints "x y" of the centre of the NTH (default 1)
 # matching node with a non-empty area. KIND: text, desc, textstart, descstart,
 # textcontains, any (text or desc), res (resource id; only for system dialogs),
-# scrollable (VALUE ignored). Attribute values are unescaped before matching.
+# app (result label, excluding the query field), scrollable (VALUE ignored).
+# Attribute values are unescaped before matching.
 find_node() {
-    awk -v kind="$1" -v want="$2" -v nth="${3:-1}" '
+    awk -v kind="$1" -v want="$2" -v nth="${3:-1}" \
+        -v min_height="${MIN_TARGET_HEIGHT:-1}" -v fraction="${TAP_FRACTION:-0.5}" '
     function attr(rec, name,   i, s, j) {
         i = index(rec, " " name "=\"")
         if (i == 0) return ""
@@ -62,26 +75,29 @@ find_node() {
     }
     BEGIN { RS = "<node " }
     NR > 1 {
+        $0 = " " $0
+        if (attr($0, "visible") == "false") next
         t = attr($0, "text"); d = attr($0, "content-desc"); ok = 0
         if (kind == "text") ok = (t == want)
+        else if (kind == "app") ok = (t == want && attr($0, "class") == "android.widget.TextView")
         else if (kind == "desc") ok = (d == want)
         else if (kind == "any") ok = (t == want || d == want)
         else if (kind == "textstart") ok = (index(t, want) == 1)
         else if (kind == "descstart") ok = (index(d, want) == 1)
-        else if (kind == "textcontains") ok = (index(t, want) > 0)
+        else if (kind == "textcontains") ok = (index(tolower(t), tolower(want)) > 0)
         else if (kind == "res") ok = (attr($0, "resource-id") == want)
         else if (kind == "scrollable") ok = (attr($0, "scrollable") == "true")
         if (!ok) next
         b = attr($0, "bounds"); gsub(/[\[\]]/, ",", b); split(b, n, ",")
         # "[x1,y1][x2,y2]" splits into "", x1, y1, "", x2, y2, ""
-        if (n[5] <= n[2] || n[6] <= n[3]) next
+        if (n[5] <= n[2] || n[6] - n[3] < min_height) next
         if (kind == "scrollable") {
             # The largest scrollable area, as "x top bottom".
             a = (n[5] - n[2]) * (n[6] - n[3])
             if (a > best) { best = a; out = sprintf("%d %d %d", (n[2] + n[5]) / 2, n[3], n[6]) }
             next
         }
-        if (++seen == nth) { printf "%d %d\n", (n[2] + n[5]) / 2, (n[3] + n[6]) / 2; exit }
+        if (++seen == nth) { printf "%d %d\n", n[2] + (n[5] - n[2]) * fraction, (n[3] + n[6]) / 2; exit }
     }
     END { if (out != "") print out }' "$CUR"
 }
@@ -97,6 +113,7 @@ tap_at() { [ -n "$1" ] && sh_ input tap $1; }
 # wait_for KIND VALUE: poll the hierarchy until the node shows.
 wait_for() {
     local end=$((SECONDS + TIMEOUT_S))
+    if recent_dump && has "$@"; then return 0; fi
     while :; do
         dump || return 1
         has "$@" && return 0
@@ -118,7 +135,10 @@ wait_gone() {
 # Scroll the largest scrollable area down, then up, until the node shows.
 scroll_to() {
     local dir before x top bottom i
-    dump || return 1
+    # A row just peeking out beneath a system bar can still report visible.
+    # Scroll until at least 32 dp of the touch target is exposed.
+    local MIN_TARGET_HEIGHT=$((DENSITY / 5))
+    recent_dump || dump || return 1
     for dir in down up; do
         for i in $(seq 1 30); do
             has "$@" && return 0
@@ -155,13 +175,35 @@ swipe_screen() { # from_x from_y to_x to_y as percent of width/height
     if [ "$(rotation)" = 1 ] || [ "$(rotation)" = 3 ]; then local t=$w; w=$h; h=$t; fi
     sh_ input swipe $((w * $1 / 100)) $((h * $2 / 100)) $((w * $3 / 100)) $((h * $4 / 100)) 300
 }
+# Kotlin home labels only occupy part of the row. The Rust slot can take the
+# full width, so the middle of the right edge can open an app menu. Choose the
+# largest empty gap along the right side, ignoring the screen gesture layer.
+background_point() {
+    awk -v w="$1" -v h="$2" '
+    BEGIN { RS = "<node "; x = int(w * 0.87) }
+    NR > 1 && /visible="true"/ && /(clickable|long-clickable)="true"/ {
+        if (!match($0, /bounds="[^"]+"/)) next
+        b = substr($0, RSTART + 8, RLENGTH - 9); gsub(/[\[\]]/, ",", b); split(b, n, ",")
+        if (n[2] > x || n[5] < x || n[6] - n[3] > h * 0.75) next
+        for (i = 12; i <= 88; ++i) if (i*h/100 >= n[3] && i*h/100 <= n[6]) blocked[i] = 1
+    }
+    END {
+        for (i = 12; i <= 88; ++i) {
+            if (blocked[i]) run = 0; else ++run
+            if (run > best) { best = run; y = i - (run-1)/2 }
+        }
+        if (best >= 4) printf "%d %d\n", x, y*h/100
+    }' "$CUR"
+}
 long_press_background() {
-    local w h
+    local w h p
+    recent_dump || dump
+    grep -Fq "package=\"$PKG\"" "$CUR" || { die "expected launcher in front"; return 1; }
     read -r w h <<< "$(screen_size)"
     if [ "$(rotation)" = 1 ] || [ "$(rotation)" = 3 ]; then local t=$w; w=$h; h=$t; fi
-    # The right edge at mid height is empty space on every Parem home layout
-    # (SmokeTest.homeQuickFocusStartsWithoutShorteningAnActiveSession).
-    sh_ input swipe $((w - 20)) $((h / 2)) $((w - 20)) $((h / 2)) 900
+    p=$(background_point "$w" "$h")
+    [ -n "$p" ] || { die "no empty home background"; return 1; }
+    sh_ input swipe $p $p 900
 }
 rotation() { grep -o '<hierarchy rotation="[0-9]"' "$CUR" | grep -o '[0-9]'; }
 
@@ -189,8 +231,14 @@ wait_foreground() { # package
 # Wait until two dumps in a row are the same: the screen has settled. The clock
 # changes once a minute, so a mismatch is retried, not treated as failure.
 settle() {
-    local prev="" now i
-    for i in $(seq 1 12); do
+    local prev now i
+    dump settle || return 1
+    if ! grep -Fxq no-cache-reset "$WORK/dump.log"; then
+        if grep -Fxq unsettled "$WORK/dump.log"; then echo unsettled >> "$WORK/noise.txt"; fi
+        return 0
+    fi
+    prev=$(md5sum < "$CUR")
+    for i in $(seq 2 12); do
         dump || return 1
         now=$(md5sum < "$CUR")
         [ "$now" = "$prev" ] && return 0

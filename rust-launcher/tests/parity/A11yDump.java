@@ -1,11 +1,10 @@
 import android.app.UiAutomation;
 import android.graphics.Rect;
+import android.os.Build;
 import android.os.HandlerThread;
 import android.os.Looper;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.accessibility.AccessibilityNodeInfo.AccessibilityAction;
-import android.view.accessibility.AccessibilityWindowInfo;
-import java.io.FileOutputStream;
 import java.io.OutputStreamWriter;
 import java.io.Writer;
 import java.lang.reflect.Constructor;
@@ -20,7 +19,7 @@ import java.nio.charset.StandardCharsets;
  */
 public final class A11yDump {
     public static void main(String[] args) throws Exception {
-        String out = args.length > 0 ? args[0] : "/data/local/tmp/parity-ui.xml";
+        boolean settle = args.length == 1 && args[0].equals("settle");
         // The accessibility client builds its handler on the main looper.
         Looper.prepareMainLooper();
         HandlerThread thread = new HandlerThread("parity-a11y");
@@ -36,7 +35,72 @@ public final class A11yDump {
         UiAutomation automation = newAutomation.newInstance(thread.getLooper(), connection);
         UiAutomation.class.getDeclaredMethod("connect").invoke(automation);
         try {
-            automation.waitForIdle(300, 5000);
+            String xml = args.length == 3 && args[0].equals("camera")
+                    ? cameraAction(automation, args[1], args[2])
+                    : snapshot(automation, args.length == 0 || !args[0].equals("fast"));
+            // Capture consecutive trees in the same process, clearing Android's
+            // accessibility cache between them. The host falls back to fresh
+            // processes if cache invalidation is unavailable.
+            if (settle) {
+                for (int attempt = 2; attempt <= 12; attempt++) {
+                    if (Build.VERSION.SDK_INT < 34 || !automation.clearCache()) {
+                        System.err.println("no-cache-reset");
+                        break;
+                    }
+                    Thread.sleep(200);
+                    String previous = xml;
+                    xml = snapshot(automation, true);
+                    if (xml.equals(previous)) break;
+                    if (attempt == 12) System.err.println("unsettled");
+                }
+            }
+            Writer writer = new OutputStreamWriter(System.out, StandardCharsets.UTF_8);
+            writer.write(xml);
+            writer.flush();
+        } finally {
+            UiAutomation.class.getDeclaredMethod("disconnect").invoke(automation);
+            thread.quit();
+        }
+        System.exit(0);
+    }
+
+    // Keep UiAutomation connected throughout the swipe and row binding.
+    // ListView may skip its accessibility delegate if no client is present.
+    private static String cameraAction(UiAutomation automation, String pkg, String action) throws Exception {
+        AccessibilityAction requested;
+        if ("click".equals(action)) requested = AccessibilityAction.ACTION_CLICK;
+        else if ("long-click".equals(action)) requested = AccessibilityAction.ACTION_LONG_CLICK;
+        else throw new IllegalArgumentException("Unknown Camera action");
+        System.out.println("ready");
+        System.out.flush();
+        String observed = "Camera was absent";
+        for (int attempt = 0; attempt < 80; attempt++) {
+            Thread.sleep(250);
+            if (Build.VERSION.SDK_INT >= 34) automation.clearCache();
+            AccessibilityNodeInfo root = automation.getRootInActiveWindow();
+            if (root == null || !pkg.equals(root.getPackageName())) continue;
+            for (AccessibilityNodeInfo row : root.findAccessibilityNodeInfosByText("Camera")) {
+                if (!"Camera".equals(String.valueOf(row.getText())) || !row.isVisibleToUser()
+                        || !pkg.equals(row.getPackageName())) continue;
+                if (!row.getActionList().contains(requested)) {
+                    AccessibilityNodeInfo parent = row.getParent();
+                    if (parent != null && !parent.isScrollable() && pkg.equals(parent.getPackageName())
+                            && parent.getActionList().contains(requested)) row = parent;
+                }
+                observed = "focusable=" + row.isFocusable() + " actions=" + row.getActionList();
+                if (!row.getActionList().contains(requested)) continue;
+                if (!row.performAction(requested.getId())) throw new IllegalStateException(action + " rejected");
+                return observed + "\nperformed=" + action + "\n";
+            }
+        }
+        throw new IllegalStateException(action + " unavailable: " + observed);
+    }
+
+    private static String snapshot(UiAutomation automation, boolean idle) throws Exception {
+        try {
+            // The input method can send events on every cursor blink.
+            // Settle still requires two equal snapshots at least 200 ms apart.
+            if (idle) automation.waitForIdle(150, 1200);
         } catch (Exception busy) {
             // An animating screen is still dumped; settle() in lib.sh retries.
         }
@@ -56,11 +120,7 @@ public final class A11yDump {
         xml.append("<hierarchy rotation=\"").append(rotation).append("\">");
         node(xml, root, 0);
         xml.append("</hierarchy>\n");
-        try (Writer writer = new OutputStreamWriter(new FileOutputStream(out), StandardCharsets.UTF_8)) {
-            writer.write(xml.toString());
-        }
-        UiAutomation.class.getDeclaredMethod("disconnect").invoke(automation);
-        System.exit(0);
+        return xml.toString();
     }
 
     private static void node(StringBuilder xml, AccessibilityNodeInfo node, int index) {
@@ -95,7 +155,7 @@ public final class A11yDump {
         attr(xml, "heading", node.isHeading());
         attr(xml, "screen-reader-focusable", node.isScreenReaderFocusable());
         attr(xml, "important", node.isImportantForAccessibility());
-        attr(xml, "state-description", node.getStateDescription());
+        attr(xml, "state-description", Build.VERSION.SDK_INT >= 30 ? node.getStateDescription() : null);
         attr(xml, "pane-title", node.getPaneTitle());
         attr(xml, "hint", node.getHintText());
         attr(xml, "tooltip", node.getTooltipText());
@@ -143,12 +203,15 @@ public final class A11yDump {
                         AccessibilityAction.ACTION_SCROLL_LEFT, AccessibilityAction.ACTION_SCROLL_RIGHT,
                         AccessibilityAction.ACTION_CONTEXT_CLICK, AccessibilityAction.ACTION_SET_PROGRESS,
                         AccessibilityAction.ACTION_SHOW_TOOLTIP, AccessibilityAction.ACTION_HIDE_TOOLTIP,
-                        AccessibilityAction.ACTION_PRESS_AND_HOLD, AccessibilityAction.ACTION_IME_ENTER,
+                        Build.VERSION.SDK_INT >= 30 ? AccessibilityAction.ACTION_PRESS_AND_HOLD : null,
+                        Build.VERSION.SDK_INT >= 30 ? AccessibilityAction.ACTION_IME_ENTER : null,
                         AccessibilityAction.ACTION_PAGE_UP, AccessibilityAction.ACTION_PAGE_DOWN,
-                        AccessibilityAction.ACTION_DRAG_START, AccessibilityAction.ACTION_DRAG_DROP,
-                        AccessibilityAction.ACTION_DRAG_CANCEL, AccessibilityAction.ACTION_SHOW_TEXT_SUGGESTIONS,
-                        AccessibilityAction.ACTION_SCROLL_IN_DIRECTION}) {
-                    if (known.getId() == id) return "std:" + known.toString().replaceAll("^AccessibilityAction: ([A-Z_]+).*$", "$1");
+                        Build.VERSION.SDK_INT >= 32 ? AccessibilityAction.ACTION_DRAG_START : null,
+                        Build.VERSION.SDK_INT >= 32 ? AccessibilityAction.ACTION_DRAG_DROP : null,
+                        Build.VERSION.SDK_INT >= 32 ? AccessibilityAction.ACTION_DRAG_CANCEL : null,
+                        Build.VERSION.SDK_INT >= 33 ? AccessibilityAction.ACTION_SHOW_TEXT_SUGGESTIONS : null,
+                        Build.VERSION.SDK_INT >= 34 ? AccessibilityAction.ACTION_SCROLL_IN_DIRECTION : null}) {
+                    if (known != null && known.getId() == id) return "std:" + known.toString().replaceAll("^AccessibilityAction: ([A-Z_]+).*$", "$1");
                 }
                 return "custom";
         }

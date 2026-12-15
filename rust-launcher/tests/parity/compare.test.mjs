@@ -229,11 +229,11 @@ function writeRun(root, { pkg, label }, steps, result = 'ok') {
   }
 }
 
-function runPair(stepsA, stepsB, resultB = 'ok') {
+function runPair(stepsA, stepsB, resultB = 'ok', resultA = 'ok') {
   const root = mkdtempSync(join(tmpdir(), 'parity-'));
   try {
     mkdirSync(join(root, 'a')); mkdirSync(join(root, 'b'));
-    writeRun(join(root, 'a'), A, stepsA);
+    writeRun(join(root, 'a'), A, stepsA, resultA);
     writeRun(join(root, 'b'), B, stepsB, resultB);
     return compareRuns(join(root, 'a'), join(root, 'b'));
   } finally {
@@ -254,6 +254,13 @@ test('whole runs: foreground, keyboard, crash, result and a missing step are dif
   expectOne(runPair({ '01-x': stepA }, { '01-x': { ...stepB, incidents: '12-15 am_crash: [1,0,com.parem.launcher.rust,...]' } }), 'crash');
   expectOne(runPair({ '01-x': stepA }, { '01-x': stepB }, 'failed after step 1-x'), 'result');
   expectOne(runPair({ '01-x': stepA, '02-y': stepA }, { '01-x': stepB }), 'step', 'only in A');
+});
+
+test('whole runs: matching failures, absent captures and missing metadata are not parity', () => {
+  const failed = 'failed after step 1-x';
+  expectOne(runPair({ '01-x': stepA }, { '01-x': stepB }, failed, failed), 'result');
+  expectOne(runPair({}, {}), 'capture');
+  assert.ok(runPair({ '01-x': stepA }, { '01-x': { ...stepB, fg: '' } }).some(d => d.kind === 'capture'));
 });
 
 test('whole runs: a foreign app in front compares only which app it is', () => {
@@ -280,12 +287,19 @@ test('transfer: the other app importing this export is compared with this app im
     const put = (scenario, pkg, prefs) => {
       const d = join(root, scenario);
       mkdirSync(d, { recursive: true });
+      writeFileSync(join(d, 'result.txt'), 'ok\n');
+      writeFileSync(join(d, '05-imported.incidents.txt'), '');
       writeFileSync(join(d, '05-imported.prefs.txt'), prefs);
       writeFileSync(join(d, '05-imported.meta.txt'), `foreground=${pkg}/x\ntime_ms=${T0}\npkg=${pkg}\n`);
     };
     put('transfer-self', A.pkg, PREFS);
     put('transfer-cross', B.pkg, edit(PREFS, A.pkg, B.pkg));
     assert.deepEqual(compareImports(root), []);
+    writeFileSync(join(root, 'transfer-cross', '05-imported.incidents.txt'), 'am_crash');
+    expectOne(compareImports(root), 'crash');
+    put('transfer-cross', B.pkg, edit(PREFS, A.pkg, B.pkg));
+    writeFileSync(join(root, 'transfer-cross', 'result.txt'), 'failed after step 5-imported\n');
+    expectOne(compareImports(root), 'result');
     put('transfer-cross', B.pkg, edit(edit(PREFS, A.pkg, B.pkg), 'value="1.15"', 'value="1.0"'));
     expectOne(compareImports(root), 'prefs', 'by the other app: TEXT_SIZE_SCALE');
     rmSync(join(root, 'transfer-cross', '05-imported.prefs.txt'));
