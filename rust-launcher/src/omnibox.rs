@@ -261,8 +261,8 @@ pub(crate) fn resolve(ui: &mut Ui, raw: &str, text: &str) -> Result<Option<(Stri
                     2
                 };
                 let result = format!("{} {to}", fixed(value, places));
-                let date = rates.date.clone();
-                let hint = format_hint(&ui.s("currency_hint"), &[&result, &date]);
+                let template = ui.s("currency_hint");
+                let hint = format_hint(&template, &[&result, &ui.state.drawer.rates.date]);
                 return Ok(Some((hint, Mode::Copy(result))));
             }
         }
@@ -278,7 +278,8 @@ pub(crate) fn resolve(ui: &mut Ui, raw: &str, text: &str) -> Result<Option<(Stri
     })
 }
 
-fn encode(text: &str) -> String {
+/// URLEncoder.encode(text, "UTF-8").
+pub(crate) fn encode(text: &str) -> String {
     use std::fmt::Write;
     let mut encoded = String::with_capacity(text.len());
     for b in text.bytes() {
