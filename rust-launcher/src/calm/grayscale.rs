@@ -13,14 +13,9 @@ use crate::{
     wellbeing,
 };
 use jni::JNIEnv;
-use std::{
-    collections::HashMap,
-    sync::{
-        Mutex,
-        atomic::{AtomicU64, Ordering},
-    },
-    time::Duration,
-};
+use std::sync::Mutex;
+
+mod watch;
 
 // Exported: the user's choices
 const ON_FOCUS: &str = "GRAYSCALE_ON_FOCUS";
@@ -71,10 +66,6 @@ static RECONCILE: Mutex<()> = Mutex::new(());
 /// do not replace an identical job. In memory: after process death the next reconcile
 /// enqueues again.
 static FOCUS_END: Mutex<Option<i64>> = Mutex::new(None);
-/// The running app watch. Lock order: WATCH, then RECONCILE.
-static WATCH: Mutex<u64> = Mutex::new(0);
-static WATCH_SERIAL: AtomicU64 = AtomicU64::new(0);
-
 #[derive(Clone, Copy, Debug, PartialEq)]
 struct Screen {
     enabled: bool,
@@ -161,15 +152,15 @@ fn secure_get(env: &mut JNIEnv, cr: &Obj, name: &str, fallback: i32) -> Result<i
     .i()
 }
 
-fn secure_put(env: &mut JNIEnv, cr: &Obj, name: &str, value: i32) -> Result {
+fn secure_put(env: &mut JNIEnv, cr: &Obj, name: &str, value: i32) -> Result<bool> {
     let name = env.new_string(name)?;
     env.call_static_method(
         "android/provider/Settings$Secure",
         "putInt",
         "(Landroid/content/ContentResolver;Ljava/lang/String;I)Z",
         &[cr.into(), (&name).into(), value.into()],
-    )?;
-    Ok(())
+    )?
+    .z()
 }
 
 fn read_screen(env: &mut JNIEnv, context: &Obj) -> Result<Screen> {
@@ -180,18 +171,20 @@ fn read_screen(env: &mut JNIEnv, context: &Obj) -> Result<Screen> {
     })
 }
 
-/// Mode first when turning on, so it never flashes the old correction. False when
-/// Android refused: the grant is missing or was revoked.
+/// Set the mode before enabling and disable before restoring the old mode.
+/// A provider can refuse either write without throwing.
+fn write_ordered(state: Screen, mut put: impl FnMut(&str, i32) -> Result<bool>) -> Result<bool> {
+    if state.enabled {
+        Ok(put(SECURE_MODE, state.mode)? && put(SECURE_ENABLED, 1)?)
+    } else {
+        Ok(put(SECURE_ENABLED, 0)? && put(SECURE_MODE, state.mode)?)
+    }
+}
+
 fn write_screen(env: &mut JNIEnv, context: &Obj, state: Screen) -> Result<bool> {
     let cr = resolver(env, context)?;
-    let result = if state.enabled {
-        secure_put(env, &cr, SECURE_MODE, state.mode)
-            .and_then(|_| secure_put(env, &cr, SECURE_ENABLED, 1))
-    } else {
-        secure_put(env, &cr, SECURE_ENABLED, 0)
-            .and_then(|_| secure_put(env, &cr, SECURE_MODE, state.mode))
-    };
-    Ok(caught(env, result)?.is_some())
+    let result = write_ordered(state, |key, value| secure_put(env, &cr, key, value));
+    Ok(caught(env, result)?.unwrap_or(false))
 }
 
 fn clear_applied() -> [(&'static str, Option<Value>); 3] {
@@ -527,7 +520,7 @@ pub(super) fn row(ui: &mut Ui) -> (String, bool) {
 /// after a translucent app, which only pauses Parem), expired focus is cleaned up and
 /// a crash or missed trigger heals.
 pub(super) fn resume(ui: &mut Ui) -> Result {
-    stop_watch();
+    watch::stop(ui.env);
     if ui.state.page == crate::Page::Home {
         focus::check_and_expire(ui)?;
     }
@@ -564,7 +557,7 @@ pub(super) fn stopped(ui: &mut Ui) -> Result {
     }
     if has_marked(ui)? && app_mode_ready(ui)? {
         let since = ui.state.calm.last_pause;
-        start_watch(ui, since)?;
+        watch::start(ui, since)?;
     }
     Ok(())
 }
@@ -590,34 +583,6 @@ fn toggle_mark(ui: &mut Ui, package: &str) -> Result {
         &[(APPS, Some(Value::String(super::serialize_set(marked))))],
         false,
     )
-}
-
-fn usage_allowed(env: &mut JNIEnv, context: &Obj) -> Result<bool> {
-    let name = env.new_string("appops")?;
-    let ops = env
-        .call_method(
-            context,
-            "getSystemService",
-            "(Ljava/lang/String;)Ljava/lang/Object;",
-            &[(&name).into()],
-        )?
-        .l()?;
-    let op = env.new_string("android:get_usage_stats")?;
-    let uid = env
-        .call_static_method("android/os/Process", "myUid", "()I", &[])?
-        .i()?;
-    let package = env
-        .call_method(context, "getPackageName", "()Ljava/lang/String;", &[])?
-        .l()?;
-    Ok(env
-        .call_method(
-            &ops,
-            "unsafeCheckOpNoThrow",
-            "(Ljava/lang/String;ILjava/lang/String;)I",
-            &[(&op).into(), uid.into(), (&package).into()],
-        )?
-        .i()?
-        == 0)
 }
 
 /// The grant, usage access to see app switches, and Parem as home so pressing Home
@@ -656,169 +621,6 @@ pub(super) fn app_label(ui: &mut Ui, package: &str) -> String {
         "grayscale_set_up"
     };
     ui.s(key)
-}
-
-fn stop_watch() {
-    *WATCH.lock().unwrap_or_else(|e| e.into_inner()) = 0;
-}
-
-/// Follows app switches that skip Parem (recents, notifications) from `since`, the
-/// launcher's last pause: the next app resumes before Parem stops.
-fn start_watch(ui: &mut Ui, since: i64) -> Result {
-    let serial = WATCH_SERIAL.fetch_add(1, Ordering::Relaxed) + 1;
-    *WATCH.lock().unwrap_or_else(|e| e.into_inner()) = serial;
-    let vm = ui.env.get_java_vm()?;
-    let context = ui
-        .env
-        .call_method(
-            ui.activity,
-            "getApplicationContext",
-            "()Landroid/content/Context;",
-            &[],
-        )?
-        .l()?;
-    let context = ui.env.new_global_ref(context)?;
-    std::thread::Builder::new()
-        .name("grayscale-watch".into())
-        .spawn(move || {
-            let Ok(mut env) = vm.attach_current_thread() else {
-                return;
-            };
-            let mut since = since;
-            let mut launchable = HashMap::new();
-            while *WATCH.lock().unwrap_or_else(|e| e.into_inner()) == serial {
-                let tick = env.with_local_frame(64, |env| {
-                    watch_tick(env, context.as_obj(), serial, &mut since, &mut launchable)
-                });
-                match tick {
-                    Ok(true) => std::thread::sleep(Duration::from_secs(1)),
-                    Ok(false) => break,
-                    Err(e) => {
-                        crate::bridge::report(&mut env, "grayscale watch", Some(&e));
-                        std::thread::sleep(Duration::from_secs(1));
-                    }
-                }
-            }
-        })
-        .map_err(|_| jni::errors::Error::NullPtr("grayscale watch thread"))?;
-    Ok(())
-}
-
-/// One second of the watch. False when the watch ends.
-fn watch_tick(
-    env: &mut JNIEnv,
-    context: &Obj,
-    serial: u64,
-    since: &mut i64,
-    launchable: &mut HashMap<String, bool>,
-) -> Result<bool> {
-    let power = service(env, context, "power")?;
-    // While the screen is off only the clock is checked
-    if !env.call_method(&power, "isInteractive", "()Z", &[])?.z()? {
-        return Ok(true);
-    }
-    if !usage_allowed(env, context)? {
-        // Lost access: fall back to colour, never stay grey blind
-        let mut watch = WATCH.lock().unwrap_or_else(|e| e.into_inner());
-        if *watch == serial {
-            *watch = 0;
-            set_app_foreground(env, context, false)?;
-        }
-        return Ok(false);
-    }
-    let usage = service(env, context, "usagestats")?;
-    let events = env
-        .call_method(
-            &usage,
-            "queryEvents",
-            "(JJ)Landroid/app/usage/UsageEvents;",
-            &[(*since).into(), crate::now_ms().into()],
-        )?
-        .l()?;
-    let own = env
-        .call_method(context, "getPackageName", "()Ljava/lang/String;", &[])?
-        .l()?;
-    let own = crate::bridge::to_string(env, &own)?;
-    let event = env.new_object("android/app/usage/UsageEvents$Event", "()V", &[])?;
-    let pm = env
-        .call_method(
-            context,
-            "getPackageManager",
-            "()Landroid/content/pm/PackageManager;",
-            &[],
-        )?
-        .l()?;
-    let mut front = None;
-    while !events.is_null() && env.call_method(&events, "hasNextEvent", "()Z", &[])?.z()? {
-        env.call_method(
-            &events,
-            "getNextEvent",
-            "(Landroid/app/usage/UsageEvents$Event;)Z",
-            &[(&event).into()],
-        )?;
-        *since = env.call_method(&event, "getTimeStamp", "()J", &[])?.j()?;
-        // ACTIVITY_RESUMED. Parem's own resume would read as an unmarked app, and apps
-        // without a launcher entry (permission dialogs, recents) would flash colour
-        if env.call_method(&event, "getEventType", "()I", &[])?.i()? != 1 {
-            continue;
-        }
-        let name = env
-            .call_method(&event, "getPackageName", "()Ljava/lang/String;", &[])?
-            .l()?;
-        let package = crate::bridge::to_string(env, &name)?;
-        env.delete_local_ref(name)?;
-        if package == own {
-            continue;
-        }
-        let entry = match launchable.get(&package) {
-            Some(&known) => known,
-            None => {
-                let p = env.new_string(&package)?;
-                let intent = env
-                    .call_method(
-                        &pm,
-                        "getLaunchIntentForPackage",
-                        "(Ljava/lang/String;)Landroid/content/Intent;",
-                        &[(&p).into()],
-                    )?
-                    .l()?;
-                let known = !intent.is_null();
-                env.delete_local_ref(intent)?;
-                env.delete_local_ref(p)?;
-                launchable.insert(package.clone(), known);
-                known
-            }
-        };
-        if entry {
-            front = Some(package);
-        }
-    }
-    let marked = match &front {
-        Some(package) => Some(is_marked(&mut Raw::open(env, context)?, package)?),
-        None => None,
-    };
-    // Once Home has stopped the watch, a tick still running must not turn grey back on
-    let watch = WATCH.lock().unwrap_or_else(|e| e.into_inner());
-    if *watch != serial {
-        return Ok(false);
-    }
-    if let Some(marked) = marked
-        && marked != Raw::open(env, context)?.read_bool(APP_FG, false)?
-    {
-        set_app_foreground(env, context, marked)?;
-    }
-    Ok(true)
-}
-
-fn service<'j>(env: &mut JNIEnv<'j>, context: &Obj, name: &str) -> Result<Obj<'j>> {
-    let name = env.new_string(name)?;
-    env.call_method(
-        context,
-        "getSystemService",
-        "(Ljava/lang/String;)Ljava/lang/Object;",
-        &[(&name).into()],
-    )?
-    .l()
 }
 
 // ---- Sheets ----
@@ -1132,6 +934,25 @@ fn poll(ui: &mut Ui) -> Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_rejected_secure_write_stops_the_update_and_reports_failure() {
+        for (enabled, expected) in [
+            (true, [(SECURE_MODE, 12), (SECURE_ENABLED, 1)]),
+            (false, [(SECURE_ENABLED, 0), (SECURE_MODE, 12)]),
+        ] {
+            for fail in 0..=2 {
+                let mut count = 0;
+                let result = write_ordered(Screen { enabled, mode: 12 }, |name, value| {
+                    assert_eq!((name, value), expected[count]);
+                    count += 1;
+                    Ok(count != fail)
+                });
+                assert_eq!(result.unwrap(), fail == 0);
+                assert_eq!(count, if fail == 1 { 1 } else { 2 });
+            }
+        }
+    }
 
     #[test]
     fn focus_end_fires_a_second_after_the_end() {
