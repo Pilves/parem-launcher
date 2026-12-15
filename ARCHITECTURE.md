@@ -92,7 +92,7 @@ independent of Android, with their unit tests beside the code.
   `rust-launcher/shared-res/xml/` before adding a file. Opt-in crash reports live
   in `noBackupFilesDir`.
 - Keep the numeric job IDs in `network.rs` stable. The Rust launcher uses
-  Android's JobScheduler. On the first resume after a Kotlin upgrade, retire
+  Android's JobScheduler. On the first resume after an update from v6.3.1, retire
   the default and Android 14+ WorkManager namespaces before deleting its
   database. Cancel only WorkManager jobs. Test again after reboot.
 - The launcher contacts Open-Meteo, the ECB, the wallpaper list on GitHub
