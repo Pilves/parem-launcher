@@ -341,31 +341,46 @@ struct Event {
     time: i64,
 }
 
-/// The system refills one Event object on every read, so copy it out at once.
+fn tracks_session(kind: i32) -> bool {
+    matches!(
+        kind,
+        RESUMED | PAUSED | STOPPED | END_OF_DAY | CONTINUE_PREVIOUS_DAY | SHUTDOWN | STARTUP
+    )
+}
+
+/// The system refills a single Event. Filter while it is still on the Java
+/// side so notifications, configuration changes and other unrelated records
+/// cost no timestamp read or Java-to-Rust string copies.
 fn next_event(env: &mut JNIEnv, events: &Obj, event: &Obj) -> Result<Option<Event>> {
-    env.with_local_frame(4, |env| {
-        if !env.call_method(events, "hasNextEvent", "()Z", &[])?.z()? {
-            return Ok(None);
-        }
-        env.call_method(
+    while env
+        .call_method(
             events,
             "getNextEvent",
             "(Landroid/app/usage/UsageEvents$Event;)Z",
             &[event.into()],
-        )?;
-        let package = env
-            .call_method(event, "getPackageName", "()Ljava/lang/String;", &[])?
-            .l()?;
-        let class = env
-            .call_method(event, "getClassName", "()Ljava/lang/String;", &[])?
-            .l()?;
-        Ok(Some(Event {
-            kind: env.call_method(event, "getEventType", "()I", &[])?.i()?,
-            package: text(env, &package)?,
-            class: text(env, &class)?,
-            time: env.call_method(event, "getTimeStamp", "()J", &[])?.j()?,
-        }))
-    })
+        )?
+        .z()?
+    {
+        let kind = env.call_method(event, "getEventType", "()I", &[])?.i()?;
+        if !tracks_session(kind) {
+            continue;
+        }
+        return env.with_local_frame(4, |env| {
+            let package = env
+                .call_method(event, "getPackageName", "()Ljava/lang/String;", &[])?
+                .l()?;
+            let class = env
+                .call_method(event, "getClassName", "()Ljava/lang/String;", &[])?
+                .l()?;
+            Ok(Some(Event {
+                kind,
+                package: text(env, &package)?,
+                class: text(env, &class)?,
+                time: env.call_method(event, "getTimeStamp", "()J", &[])?.j()?,
+            }))
+        });
+    }
+    Ok(None)
 }
 
 fn query_events<'j>(env: &mut JNIEnv<'j>, manager: &Obj, start: i64, end: i64) -> Result<Obj<'j>> {
@@ -1076,6 +1091,12 @@ impl<'j> Ui<'_, 'j> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_copy_events_that_can_change_a_session_or_lookback() {
+        let tracked: Vec<_> = (0..=64).filter(|&kind| tracks_session(kind)).collect();
+        assert_eq!(tracked, [1, 2, 3, 4, 23, 26, 27]);
+    }
 
     fn map(entries: &[(&str, i64)]) -> Usage {
         entries.iter().map(|&(k, v)| (k.to_owned(), v)).collect()

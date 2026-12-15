@@ -163,7 +163,7 @@ impl<'j> Ui<'_, 'j> {
         package: &str,
         f: impl Fn(&mut Ui) -> Result + 'static,
     ) -> Result {
-        gate::gate(self, String::new(), package, true, std::rc::Rc::new(f))
+        gate::gate(self, None, package, true, std::rc::Rc::new(f))
     }
     /// Gates an app launch. A copy in another profile keeps its pause but gets
     /// no limit check: usage is readable only for this profile.
@@ -175,7 +175,7 @@ impl<'j> Ui<'_, 'j> {
         let own = app.user == self.state.user;
         gate::gate(
             self,
-            app.label.clone(),
+            Some(&app.label),
             &app.package,
             own,
             std::rc::Rc::new(f),

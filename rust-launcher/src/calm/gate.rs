@@ -48,9 +48,16 @@ impl Launch {
     }
 }
 
+/// App and shortcut taps without a pause or limit close the launch drawer
+/// even if Focus refuses the launch. Package-only actions (e.g. web
+/// search) and attempts already handled by a limit/pause stay in place.
+fn close_on_block(page: Page, app_label: Option<&str>, configured: bool) -> bool {
+    app_label.is_some() && !configured && matches!(page, Page::Drawer | Page::Hidden)
+}
+
 pub(super) fn gate(
     ui: &mut Ui,
-    label: String,
+    app_label: Option<&str>,
     package: &str,
     own_profile: bool,
     open: Action,
@@ -58,16 +65,27 @@ pub(super) fn gate(
     ui.cancel_launch();
     let allowed = focus::allowed(ui, package)?;
     // Usage is readable only for this profile, so another profile's copy keeps its pause
-    let limit = limits::limit(ui, package).filter(|_| own_profile);
+    let configured_limit = limits::limit(ui, package);
+    let limit = configured_limit.filter(|_| own_profile);
     let pause = limits::has_pause(ui, package);
     let gated = limit.is_some() || pause;
     match policy::launch(allowed, gated, false, false) {
-        BLOCK => return focus::show_blocked(ui),
+        BLOCK => {
+            focus::show_blocked(ui)?;
+            if close_on_block(
+                ui.state.page,
+                app_label,
+                configured_limit.is_some() || pause,
+            ) {
+                ui.go(Page::Home)?;
+            }
+            return Ok(());
+        }
         OPEN if !gated => return open(ui),
         _ => {}
     }
     let launch = Rc::new(Launch {
-        label,
+        label: app_label.unwrap_or_default().to_owned(),
         package: package.to_owned(),
         limit,
         pause,
@@ -339,4 +357,21 @@ fn tick(ui: &mut Ui, r: &Rc<Running>) -> Result {
         ui.dismiss()?;
         (r.pause.proceed)(ui)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn focus_returns_only_an_ungated_drawer_app_to_home() {
+        for page in [Page::Drawer, Page::Hidden] {
+            assert!(close_on_block(page, Some("Clock"), false));
+            assert!(!close_on_block(page, Some("Clock"), true));
+            assert!(!close_on_block(page, None, false));
+        }
+        for page in [Page::Home, Page::Picker, Page::Settings, Page::Onboarding] {
+            assert!(!close_on_block(page, Some("Clock"), false));
+        }
+    }
 }
