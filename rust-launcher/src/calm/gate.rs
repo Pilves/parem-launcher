@@ -22,13 +22,14 @@ struct Launch {
     limit: Option<i32>,
     pause: bool,
     page: Page,
+    visit: u32,
     open: Action,
 }
 
 impl Launch {
-    /// isActive: the screen that asked is still the one showing.
+    /// isActive: the user has not left the page that asked.
     fn alive(&self, ui: &Ui) -> bool {
-        ui.state.page == self.page
+        ui.state.visit == self.visit
     }
     /// The drawer's onCancel: backing out returns home rather than leaving the drawer open.
     fn cancel(&self, ui: &mut Ui) -> Result {
@@ -70,15 +71,17 @@ pub(super) fn gate(
         limit,
         pause,
         page: ui.state.page,
+        visit: ui.state.visit,
         open,
     });
     if limit.is_none() {
         // A pause-only app has no limit to measure against
         return measured(ui, &launch, None);
     }
-    // Screen-scoped like Kotlin's viewLifecycleOwner scope: leaving the page drops the
-    // answer, leaving the launcher does not, and a sheet closing meanwhile does not either
-    ui.screen(|ui| ui.read_usage(move |ui, reading| measured(ui, &launch, Some(reading))))
+    // Like Kotlin's viewLifecycleOwner scope: leaving the page drops the answer (see `alive`),
+    // leaving the launcher does not. Not screen-scoped: a new app list redraws the page, and
+    // the tap would be lost
+    ui.persistent(|ui| ui.read_usage(move |ui, reading| measured(ui, &launch, Some(reading))))
 }
 
 fn measured(ui: &mut Ui, launch: &Rc<Launch>, reading: Option<Reading>) -> Result {

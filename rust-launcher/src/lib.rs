@@ -98,6 +98,8 @@ type Pick = Rc<dyn Fn(&mut Ui, App) -> Result>;
 #[derive(Default)]
 struct State {
     page: Page,
+    /// Counts page changes, so a late answer can tell whether the user left in between.
+    visit: u32,
     stack: Vec<Page>,
     home: home::State,
     widgets: widgets::State,
@@ -320,6 +322,7 @@ impl Ui<'_, '_> {
         }
         let returning_home = page == Page::Home && self.state.page != Page::Home;
         self.state.page = page;
+        self.state.visit = self.state.visit.wrapping_add(1);
         if returning_home {
             self.home_calm()?;
         }
