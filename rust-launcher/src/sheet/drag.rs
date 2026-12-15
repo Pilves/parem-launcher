@@ -89,13 +89,9 @@ mod tests {
     fn touch(action: i32, x: f32, y: f32, time: i64) -> Touch {
         Touch {
             action,
-            x,
-            y,
             raw_x: x,
             raw_y: y,
             time,
-            down: 0,
-            history: Vec::new(),
         }
     }
     fn play(drag: &mut Drag, at_top: bool, steps: &[(i32, f32, f32, i64)]) -> Vec<Pull> {

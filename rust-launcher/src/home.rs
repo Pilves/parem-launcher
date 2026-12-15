@@ -42,9 +42,12 @@ pub(crate) struct State {
     clock_scheduled: bool,
 }
 
-pub(crate) fn reset(ui: &mut Ui) -> bool {
+pub(crate) fn reset(ui: &mut Ui) -> Result<bool> {
+    // A repeat Home intent can retain the same views. Cancel the rejected
+    // stroke's fade before invalidating its pending cleanup callback.
+    trail::clear(ui)?;
     ui.state.home.touch.reset();
-    ui.state.home.undo.take().is_some()
+    Ok(ui.state.home.undo.take().is_some())
 }
 
 pub(crate) fn capacity(ui: &Ui) -> i32 {

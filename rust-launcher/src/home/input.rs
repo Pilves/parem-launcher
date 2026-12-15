@@ -310,18 +310,38 @@ fn dispatch(ui: &mut Ui, e: Touch, slot: Option<usize>) -> Result {
             if ui.state.home.touch.move_to(point) {
                 pressed(ui, slot, false)?;
             }
-            let state = &mut ui.state.home.touch;
-            if state.letters_enabled {
-                let offset = [e.raw_x - e.x, e.raw_y - e.y];
-                for &(x, y) in &e.history {
-                    state.letter.add([x + offset[0], y + offset[1]]);
+            if ui.state.home.touch.letters_enabled {
+                // VelocityTracker consumes the MotionEvent itself. Reading its
+                // batched points individually is useful only for letter shapes.
+                let samples = ui
+                    .env
+                    .call_method(&ui.motion, "getHistorySize", "()I", &[])?
+                    .i()?;
+                if samples > 0 {
+                    let (local_x, local_y) = ui.motion_xy()?;
+                    for i in 0..samples {
+                        let x = ui
+                            .env
+                            .call_method(&ui.motion, "getHistoricalX", "(I)F", &[i.into()])?
+                            .f()?;
+                        let y = ui
+                            .env
+                            .call_method(&ui.motion, "getHistoricalY", "(I)F", &[i.into()])?
+                            .f()?;
+                        ui.state
+                            .home
+                            .touch
+                            .letter
+                            .add([x + (e.raw_x - local_x), y + (e.raw_y - local_y)]);
+                    }
                 }
+                let state = &mut ui.state.home.touch;
                 state.letter.advance(state.start, point, state.threshold);
                 if state.letter.started {
                     // Draw only the new segments after the threshold crossing.
                     let points = &state.letter.points;
                     let first = if state.ink.is_some() {
-                        points.len().saturating_sub((e.history.len() + 2) * 2)
+                        points.len().saturating_sub((samples as usize + 2) * 2)
                     } else {
                         0
                     };

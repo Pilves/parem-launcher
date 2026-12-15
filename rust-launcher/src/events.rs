@@ -14,39 +14,35 @@ use std::{
 #[derive(Clone, Debug)]
 pub(crate) struct Touch {
     pub action: i32,
-    pub x: f32,
-    pub y: f32,
     pub raw_x: f32,
     pub raw_y: f32,
     pub time: i64,
-    pub down: i64,
-    pub history: Vec<(f32, f32)>,
 }
+
+impl Ui<'_, '_> {
+    /// Only widget forwarding and batched letter strokes need local coordinates.
+    pub fn motion_xy(&mut self) -> Result<(f32, f32)> {
+        Ok((
+            self.env
+                .call_method(&self.motion, "getX", "()F", &[])?
+                .f()?,
+            self.env
+                .call_method(&self.motion, "getY", "()F", &[])?
+                .f()?,
+        ))
+    }
+}
+
 impl Touch {
     pub(super) fn read(env: &mut JNIEnv, motion: &Obj) -> Result<Self> {
         let action = env
             .call_method(motion, "getActionMasked", "()I", &[])?
             .i()?;
-        let n = env.call_method(motion, "getHistorySize", "()I", &[])?.i()?;
-        let mut history = Vec::with_capacity(n as usize);
-        for i in 0..n {
-            let x = env
-                .call_method(motion, "getHistoricalX", "(I)F", &[i.into()])?
-                .f()?;
-            let y = env
-                .call_method(motion, "getHistoricalY", "(I)F", &[i.into()])?
-                .f()?;
-            history.push((x, y));
-        }
         Ok(Self {
             action,
-            x: env.call_method(motion, "getX", "()F", &[])?.f()?,
-            y: env.call_method(motion, "getY", "()F", &[])?.f()?,
             raw_x: env.call_method(motion, "getRawX", "()F", &[])?.f()?,
             raw_y: env.call_method(motion, "getRawY", "()F", &[])?.f()?,
             time: env.call_method(motion, "getEventTime", "()J", &[])?.j()?,
-            down: env.call_method(motion, "getDownTime", "()J", &[])?.j()?,
-            history,
         })
     }
 }

@@ -290,7 +290,7 @@ impl Ui<'_, '_> {
         self.dismiss_all()?;
         self.state.picker = None;
         self.state.stack.clear();
-        let cleared_undo = home::reset(self);
+        let cleared_undo = home::reset(self)?;
         if self.state.page == Page::Home && !self.state.refresh_pending && !cleared_undo {
             // A second HOME intent is also delivered on the way back from
             // another app. Keep the existing View hierarchy and its widgets.

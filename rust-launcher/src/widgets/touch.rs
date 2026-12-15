@@ -73,10 +73,15 @@ pub(super) fn observe(ui: &mut Ui, frame: &Obj, id: i32) -> Result {
             return Ok(true);
         };
         let view = cached.view.clone();
+        let (x, y) = ui.motion_xy()?;
         let mut current = hold.get();
         if event.action == 0 {
-            let stamp = event.down;
-            current = Hold::press(stamp, event.x, event.y);
+            let stamp = ui
+                .env
+                .call_method(&ui.motion, "getDownTime", "()J", &[])?
+                .j()?;
+            let pressed = view.clone();
+            current = Hold::press(stamp, x, y);
             let timer = hold.clone();
             ui.after(timeout, move |ui| {
                 let mut state = timer.get();
@@ -90,6 +95,9 @@ pub(super) fn observe(ui: &mut Ui, frame: &Obj, id: i32) -> Result {
                 let Some(cached) = ui.state.widgets.views.get(&id) else {
                     return Ok(());
                 };
+                if !ui.env.is_same_object(&pressed, &cached.view)? {
+                    return Ok(());
+                }
                 timer.set(state);
                 // Tell any pressed provider child that this tap was claimed by Home.
                 let cancel = ui
@@ -120,7 +128,7 @@ pub(super) fn observe(ui: &mut Ui, frame: &Obj, id: i32) -> Result {
                 options(ui, id)
             })?;
         } else {
-            current.observe(event.action, event.x, event.y, slop);
+            current.observe(event.action, x, y, slop);
         }
         hold.set(current);
         if !current.consumed && !ui.motion.is_null() {
