@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- Home now switches to the scheduled light or dark theme when you return, even if Android delayed the background update.
 - Home shortcuts take taps only on their label again, as in v6.3.1. A double tap beside a shortcut no longer opens the app.
 
 ## v7.0.0 — 2026-12-15

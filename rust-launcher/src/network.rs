@@ -51,16 +51,20 @@ pub(crate) fn get(env: &mut JNIEnv, url: &str, max_bytes: usize) -> Result<Strin
     http::text(env, url, max_bytes, 10_000).ok_or(jni::errors::Error::JavaException)
 }
 
-/// The stored fixed theme while a schedule is on, read from the file because
-/// the theme job may have flipped it since the activity's last read.
+/// Reconcile the schedule before Home is drawn or resumed. The periodic job
+/// may run late, or have changed the live preference while we were away.
 pub(crate) fn theme(ui: &mut Ui) -> Result<Option<bool>> {
     if ui.int("THEME_SCHEDULE_MODE", theme::MANUAL) == theme::MANUAL {
         return Ok(None);
     }
     let prefs = store::Prefs::open(ui.env, ui.activity)?;
-    let stored = prefs.int(ui.env, "APP_THEME", theme::DARK)?;
+    let stored = if ui.state.page == Page::Home || !ui.state.initialized {
+        theme::apply_if_due(ui.env, &prefs, None)?
+    } else {
+        prefs.int(ui.env, "APP_THEME", theme::DARK)?
+    };
     if stored != ui.int("APP_THEME", theme::DARK) {
-        // Refresh the Activity cache only. A worker owns the live setting.
+        // The live preference already holds this value.
         ui.state
             .prefs
             .values
