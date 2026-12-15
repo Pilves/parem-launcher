@@ -160,7 +160,9 @@ and its instrumented tests are in `app/src/androidTest/`. See the
    legacy `WIDGET_ID` and pending binds in orphan checks. Update the store
    before calling `delete` in `widgets.rs` to release an allocation and
    evict its cached view. Reuse a healthy view only for the same provider,
-   profile, package stamp and configuration. In the comparison app use
+   profile, package stamp and configuration. Android shares the widget
+   callback across activities for host 1024. Only the most recent registration
+   can stop listening. In the comparison app use
    `HomeWidgetController.restoreWidgets()` and the host's
    `deleteAppWidgetId` to keep `WidgetViewCache` in sync.
 3. **Home slots are numbered 1 through 8.** `Slot::save` in `home/slots.rs`

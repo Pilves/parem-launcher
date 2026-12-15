@@ -107,6 +107,9 @@ device keys. Complete the physical restore and upgrade tests below.
       Check the live preview while holding the handle. Shortcuts move as
       each row fits or stops fitting. Releasing keeps that layout and shows
       the usual notice for hidden apps. A cancelled drag restores the size.
+- [ ] Open Parem from its app icon and press Home. Resize a digital clock
+      that adjusts its text to fit. Hold the handle still and check that
+      the text adjusts before release. Cancel and check the original size.
 - [ ] Resize both widgets in a stack. Keep the handle visible when the
       stack scrolls, then reorder the widgets and remove one.
 - [ ] Rotate: widgets survive, landscape widgets start just below the clock
