@@ -3,9 +3,15 @@ use super::{
     Check, SIDE, Sheet, body, call, check_widget, configuration, feedback, heading, set_drawable,
     widget,
 };
-use crate::{Obj, Result, Ui, WRAP, home_rules};
+use crate::{
+    Obj, Result, Ui, WRAP, apps,
+    drawer::{Index, Term},
+    home_rules,
+};
+use jni::JNIEnv;
 use std::{
     cell::RefCell,
+    collections::HashSet,
     rc::Rc,
     time::{Duration, Instant},
 };
@@ -19,7 +25,8 @@ const DOUBLE_TAP: Duration = Duration::from_millis(400);
 type Done = Rc<dyn Fn(&mut Ui, Vec<String>) -> Result>;
 type Shared = Rc<RefCell<Picker>>;
 
-/// Entries are (id, label) and keep the order given. Ids come back in the order they were ticked.
+/// Entries are (id, label). They are listed by label, as the phone's language sorts them, and
+/// the ids come back in the order they were ticked.
 pub(crate) struct Checklist {
     title: String,
     entries: Vec<(String, String)>,
@@ -39,7 +46,9 @@ impl Checklist {
         }
     }
     pub(crate) fn selected(mut self, ids: Vec<String>) -> Self {
+        let mut seen = HashSet::new();
         self.selected = ids;
+        self.selected.retain(|id| seen.insert(id.clone()));
         self
     }
     /// Refuses a tick past `count` and shows `toast` instead.
@@ -51,6 +60,21 @@ impl Checklist {
     pub(crate) fn single(mut self) -> Self {
         self.single = true;
         self
+    }
+    fn sort(&mut self, env: &mut JNIEnv) -> Result {
+        let collator = apps::collator(env)?;
+        let mut seen = HashSet::new();
+        let mut keyed = Vec::with_capacity(self.entries.len());
+        for (id, label) in self.entries.drain(..) {
+            if seen.insert(id.clone()) {
+                let key = apps::sort_key(env, &collator, &label)?;
+                keyed.push((key, id, label));
+            }
+        }
+        keyed.sort();
+        self.entries
+            .extend(keyed.into_iter().map(|(_, id, label)| (id, label)));
+        Ok(())
     }
 }
 
@@ -74,20 +98,23 @@ struct Picker {
     ticked: Vec<String>,
     max: Option<(usize, String)>,
     single: bool,
-    query: String,
+    index: Index,
+    /// A rank per entry, negative for no match. None while nothing is searched for.
+    ranks: Option<Vec<i32>>,
     lines: Vec<Line>,
     last: Option<Instant>,
     typed: u32,
 }
 
 impl Picker {
-    fn new(list: Checklist) -> Self {
+    fn new(list: Checklist, index: Index) -> Self {
         let mut picker = Self {
             entries: list.entries,
             ticked: list.selected,
             max: list.max,
             single: list.single,
-            query: String::new(),
+            index,
+            ranks: None,
             lines: Vec::new(),
             last: None,
             typed: 0,
@@ -95,19 +122,26 @@ impl Picker {
         picker.rebuild();
         picker
     }
+    fn search(&mut self, query: Option<&Term>) {
+        self.ranks = query.map(|query| self.index.ranks(query));
+        self.rebuild();
+    }
     /// Ticked apps stay in sight while the search narrows down the rest.
     fn rebuild(&mut self) {
-        let query = self.query.trim().to_lowercase();
+        let matches = |i: usize| match &self.ranks {
+            Some(ranks) => ranks.get(i).is_some_and(|rank| *rank >= 0),
+            None => true,
+        };
         let (mut ticked, mut others) = (Vec::new(), Vec::new());
-        for (i, (id, label)) in self.entries.iter().enumerate() {
+        for (i, (id, _)) in self.entries.iter().enumerate() {
             if self.ticked.contains(id) {
                 ticked.push(Line::App(i));
-            } else if label.to_lowercase().contains(&query) {
+            } else if matches(i) {
                 others.push(Line::App(i));
             }
         }
         if others.is_empty() {
-            let besides = !self.single && !self.ticked.is_empty() && !query.is_empty();
+            let besides = !self.single && !self.ticked.is_empty() && self.ranks.is_some();
             others.push(Line::Nothing { besides });
         }
         self.lines.clear();
@@ -283,10 +317,14 @@ fn search_row<'j>(ui: &mut Ui<'_, 'j>, picker: &Shared) -> Result<Obj<'j>> {
 
     let picker = Rc::clone(picker);
     ui.on_change(&edit, move |ui, query| {
+        let term = if query.trim().is_empty() {
+            None
+        } else {
+            Some(Term::new(ui.env, &query)?)
+        };
         let typed = {
             let mut picker = picker.borrow_mut();
-            picker.query = query.clone();
-            picker.rebuild();
+            picker.search(term.as_ref());
             picker.typed = picker.typed.wrapping_add(1);
             picker.typed
         };
@@ -414,14 +452,19 @@ impl Ui<'_, '_> {
     /// Opens over the current sheet. `done` gets the ticked ids; cancelling calls nothing.
     pub(crate) fn app_checklist(
         &mut self,
-        list: Checklist,
+        mut list: Checklist,
         done: impl Fn(&mut Ui, Vec<String>) -> Result + 'static,
     ) -> Result {
         let done: Done = Rc::new(done);
+        list.sort(self.env)?;
+        let mut index = Index::default();
+        for (_, label) in &list.entries {
+            index.push(self.env, label)?;
+        }
         self.child_modal(|ui| {
             ui.raise(true, |ui, sheet: &mut Sheet| {
                 sheet.title(ui, &list.title)?;
-                let picker = Rc::new(RefCell::new(Picker::new(list)));
+                let picker = Rc::new(RefCell::new(Picker::new(list, index)));
                 let search = search_row(ui, &picker)?;
                 sheet.view(ui, &search)?;
                 let apps = self::list(ui, &picker, &done)?;
@@ -444,7 +487,13 @@ mod tests {
     use super::*;
 
     fn picker(list: Checklist) -> Picker {
-        Picker::new(list)
+        let labels: Vec<_> = list
+            .entries
+            .iter()
+            .map(|(_, label)| label.as_str())
+            .collect();
+        let index = Index::plain(&labels);
+        Picker::new(list, index)
     }
     fn apps() -> Checklist {
         let entries = ["Books", "Camera", "Maps"];
@@ -456,8 +505,7 @@ mod tests {
         )
     }
     fn search(picker: &mut Picker, query: &str) {
-        picker.query = query.to_owned();
-        picker.rebuild();
+        picker.search(Some(&Term::plain(query)));
     }
     fn later(start: Instant, ms: u64) -> Instant {
         start + Duration::from_millis(ms)
@@ -476,6 +524,14 @@ mod tests {
             [Ticked, App(2), Others, Nothing { besides: true }]
         );
         assert_eq!(picker.shown(), 1);
+        picker.search(None);
+        assert_eq!(picker.lines.len(), 5);
+    }
+
+    #[test]
+    fn an_app_ticked_twice_counts_once() {
+        let twice = vec!["maps".into(), "books".into(), "maps".into()];
+        assert_eq!(apps().selected(twice).selected, ["maps", "books"]);
     }
 
     #[test]

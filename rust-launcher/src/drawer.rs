@@ -10,6 +10,7 @@ mod results;
 mod views;
 
 pub(crate) use history::{clear_history, record_launch};
+pub(crate) use index::{Index, Term};
 pub(crate) use menu::{activity_result, app_rows};
 pub(crate) use providers::{contact_search, permission_result};
 pub(crate) use results::implicit_allowed;
@@ -19,7 +20,7 @@ use crate::{
     omnibox::{Mode, Rates},
 };
 use history::Entry;
-use index::{Index, Settings, Term};
+use index::Settings;
 use jni::objects::JValue;
 use providers::{People, Shortcuts};
 

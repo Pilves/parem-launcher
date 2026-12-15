@@ -7,6 +7,7 @@ mod list;
 use crate::{Obj, Page, Result, Ui, bridge, drawer};
 pub(crate) use icons::Icons;
 use jni::JNIEnv;
+pub(crate) use list::{collator, sort_key};
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct App {

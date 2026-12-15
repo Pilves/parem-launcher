@@ -8,7 +8,7 @@ use jni::{
 };
 
 #[derive(Default)]
-pub(super) struct Index {
+pub(crate) struct Index {
     data: Vec<i32>,
     // Raw case-insensitive matches can survive when locale-independent lower-
     // casing differs (e.g. dotless i, final sigma). Keep this fallback sparse.
@@ -16,7 +16,7 @@ pub(super) struct Index {
     folded: Vec<String>,
 }
 
-pub(super) struct Term {
+pub(crate) struct Term {
     data: Vec<i32>,
     raw: String,
     cross_ascii: bool,
@@ -88,7 +88,7 @@ fn append(env: &mut JNIEnv, data: &mut Vec<i32>, text: &str) -> Result<()> {
 }
 
 impl Term {
-    pub(super) fn new(env: &mut JNIEnv, text: &str) -> Result<Self> {
+    pub(crate) fn new(env: &mut JNIEnv, text: &str) -> Result<Self> {
         let mut data = Vec::new();
         append(env, &mut data, text)?;
         // For dotless i or long s, include the ASCII matches as well.
@@ -108,7 +108,7 @@ impl Term {
 }
 
 impl Index {
-    pub(super) fn push(&mut self, env: &mut JNIEnv, text: &str) -> Result<()> {
+    pub(crate) fn push(&mut self, env: &mut JNIEnv, text: &str) -> Result<()> {
         append(env, &mut self.data, text)?;
         if !text.is_ascii() {
             self.unicode.push(self.folded.len());
@@ -121,7 +121,7 @@ impl Index {
         Ok(())
     }
 
-    pub(super) fn ranks(&self, query: &Term) -> Vec<i32> {
+    pub(crate) fn ranks(&self, query: &Term) -> Vec<i32> {
         let mut result = search::ranks(&self.data, &query.data, false);
         let mut fallback = |index: usize| {
             if result[index] < 0 && self.folded[index].contains(&query.raw) {
@@ -240,7 +240,7 @@ const SETTINGS: &[(&str, &[&str])] = &[
 
 #[cfg(test)]
 impl Term {
-    pub(super) fn plain(text: &str) -> Self {
+    pub(crate) fn plain(text: &str) -> Self {
         let mut data = Vec::new();
         pack(&mut data, text);
         let raw = fold(text);
@@ -253,7 +253,7 @@ impl Term {
 }
 #[cfg(test)]
 impl Index {
-    pub(super) fn plain(labels: &[&str]) -> Self {
+    pub(crate) fn plain(labels: &[&str]) -> Self {
         let mut index = Self::default();
         for name in labels {
             pack(&mut index.data, name);

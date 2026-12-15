@@ -142,18 +142,37 @@ fn entry(
         user,
         private,
     };
-    let label = env.new_string(&app.label)?;
-    let sort = env
-        .call_method(
-            collator,
-            "getCollationKey",
-            "(Ljava/lang/String;)Ljava/text/CollationKey;",
-            &[(&label).into()],
-        )?
-        .l()?;
-    let bytes = JByteArray::from(env.call_method(sort, "toByteArray", "()[B", &[])?.l()?);
-    Ok((env.convert_byte_array(bytes)?, app))
+    Ok((sort_key(env, collator, &app.label)?, app))
 }
+
+/// Orders names as the phone's language does.
+pub(crate) fn collator<'j>(env: &mut JNIEnv<'j>) -> Result<Obj<'j>> {
+    env.call_static_method(
+        "java/text/Collator",
+        "getInstance",
+        "()Ljava/text/Collator;",
+        &[],
+    )?
+    .l()
+}
+
+/// Comparing these bytes gives the collator's order.
+pub(crate) fn sort_key(env: &mut JNIEnv, collator: &Obj, label: &str) -> Result<Vec<u8>> {
+    env.with_local_frame(4, |env| {
+        let label = env.new_string(label)?;
+        let key = env
+            .call_method(
+                collator,
+                "getCollationKey",
+                "(Ljava/lang/String;)Ljava/text/CollationKey;",
+                &[(&label).into()],
+            )?
+            .l()?;
+        let bytes = env.call_method(&key, "toByteArray", "()[B", &[])?.l()?;
+        env.convert_byte_array(JByteArray::from(bytes))
+    })
+}
+
 impl Snapshot {
     /// Do not cache failures or misclassify unreadable profiles. Partial lists
     /// can populate the drawer but can never authorize implicit web searches.
@@ -170,14 +189,7 @@ impl Snapshot {
         let profiles = env
             .call_method(&users, "getUserProfiles", "()Ljava/util/List;", &[])?
             .l()?;
-        let collator = env
-            .call_static_method(
-                "java/text/Collator",
-                "getInstance",
-                "()Ljava/text/Collator;",
-                &[],
-            )?
-            .l()?;
+        let collator = collator(env)?;
         let mut rows = Vec::new();
         self.complete = true;
         for i in 0..size(env, &profiles)? {
