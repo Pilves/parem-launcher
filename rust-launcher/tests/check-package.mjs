@@ -146,6 +146,12 @@ export function manifest(xml, edition, gradle) {
     'Unexpected grayscale pairing receiver configuration for ' + edition);
   if (full) check(nodes.filter(n => n.tag === 'receiver' && n.name === PAIRING).every(n => n.exported === 'false'),
     'Pairing receiver must be private');
+  if (!isolated) {
+    for (const name of ['INTERNET', 'ACCESS_NETWORK_STATE', 'RECEIVE_BOOT_COMPLETED', 'SET_WALLPAPER']) {
+      check(has('uses-permission', 'android.permission.' + name), 'Missing scheduled job permission ' + name);
+    }
+    check(has('service', PKG + '.rust.Jobs'), 'Missing launcher job service');
+  }
   if (isolated) {
     check(!permissions.length && !nodes.some(n => ['service', 'receiver', 'provider', 'permission'].includes(n.tag)) &&
       !has('category', 'android.intent.category.HOME'), 'Isolated build contains permissions, services, receivers or Home');
@@ -166,7 +172,7 @@ export function classes(dump, edition, gradle) {
     check(adapters.has(name) || (gradle && /^com\/parem\/launcher\/R(?:\$\w+)?$/.test(name)),
       'Unexpected DEX class ' + name);
   }
-  for (const required of ['ParemApp', 'MainActivity', 'rust/Listener', 'rust/Adapter']) {
+  for (const required of ['ParemApp', 'MainActivity', 'rust/Listener', 'rust/Adapter', 'rust/ClockUpdates']) {
     check(names.includes('com/parem/launcher/' + required), 'Missing DEX adapter ' + required);
   }
   for (const name of [PAIRING.replaceAll('.', '/'), 'com/parem/launcher/rust/LocalServices']) {

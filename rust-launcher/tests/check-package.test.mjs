@@ -63,11 +63,14 @@ const launcher = [
   '          A: android:name="android.intent.category.LAUNCHER"',
 ].join('\n');
 const home = '\n        E: category\n          A: android:name="android.intent.category.HOME"';
+const jobs = '\n    E: service\n      A: android:name="com.parem.launcher.rust.Jobs"' +
+  ['INTERNET', 'ACCESS_NETWORK_STATE', 'RECEIVE_BOOT_COMPLETED', 'SET_WALLPAPER']
+    .map(name => '\n  E: uses-permission\n    A: android:name="android.permission.' + name + '"').join('');
 const post = '\n  E: uses-permission\n    A: android:name="android.permission.POST_NOTIFICATIONS"';
 const receiver = '\n    E: receiver\n      A: android:name="com.parem.launcher.helper.GrayscalePairing$Receiver"\n      A: android:exported=false';
 
 test('match application identity and real Home filters, excluding queries', () => {
-  const play = launcher + home;
+  const play = launcher + home + jobs;
   manifest(play, 'play', false);
   assert.throws(() => manifest(play, 'play', true), /application ID/);
   const release = play.replace('.rust"', '"');
@@ -82,8 +85,14 @@ test('match application identity and real Home filters, excluding queries', () =
   }
 });
 
+test('packaged scheduling needs the service, network, boot and wallpaper permissions', () => {
+  for (const missing of ['.Jobs', 'INTERNET', 'ACCESS_NETWORK_STATE', 'RECEIVE_BOOT_COMPLETED', 'SET_WALLPAPER']) {
+    assert.throws(() => manifest(launcher + home + jobs.replace(missing, 'missing'), 'play'), /Missing/);
+  }
+});
+
 test('only Full declares the permission and private receiver together', () => {
-  const play = launcher + home;
+  const play = launcher + home + jobs;
   manifest(play + receiver + post, 'full');
   for (const extra of [post, receiver]) {
     assert.throws(() => manifest(play + extra, 'play'));
@@ -94,7 +103,7 @@ test('only Full declares the permission and private receiver together', () => {
 
 test('DEX is limited to Rust-generated adapters and Gradle resource classes', () => {
   const describe = name => "Class descriptor  : 'L" + name + ";'\n";
-  const core = ['MainActivity', 'ParemApp', 'rust/Listener', 'rust/Adapter']
+  const core = ['MainActivity', 'ParemApp', 'rust/Listener', 'rust/Adapter', 'rust/ClockUpdates']
     .map(name => describe('com/parem/launcher/' + name)).join('');
   const full = core + describe('com/parem/launcher/rust/LocalServices') +
     describe('com/parem/launcher/helper/GrayscalePairing$Receiver');
