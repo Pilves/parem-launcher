@@ -78,13 +78,28 @@ fn submit(env: &mut JNIEnv, context: &Obj, builder: &Obj) -> Result {
         .call_method(builder, "build", "()Landroid/app/job/JobInfo;", &[])?
         .l()?;
     let scheduler = scheduler(env, context)?;
-    env.call_method(
-        &scheduler,
-        "schedule",
-        "(Landroid/app/job/JobInfo;)I",
-        &[(&info).into()],
-    )?;
-    Ok(())
+    let status = env
+        .call_method(
+            &scheduler,
+            "schedule",
+            "(Landroid/app/job/JobInfo;)I",
+            &[(&info).into()],
+        )?
+        .i()?;
+    check_schedule(status)
+}
+
+/// JobScheduler can reject a submission without throwing. In particular,
+/// callers must not cache a Focus end time until the job was accepted.
+fn check_schedule(status: i32) -> Result {
+    const RESULT_SUCCESS: i32 = 1;
+    if status == RESULT_SUCCESS {
+        Ok(())
+    } else {
+        Err(jni::errors::Error::JniCall(jni::errors::JniError::Other(
+            status,
+        )))
+    }
 }
 
 pub(crate) fn schedule_once(env: &mut JNIEnv, context: &Obj, job: Job, delay_ms: i64) -> Result {
@@ -141,7 +156,7 @@ fn pending(env: &mut JNIEnv, context: &Obj, job: Job) -> Result<bool> {
 
 /// Every 8 hours on any network with the battery not low, linear one-hour
 /// backoff. KEEP: a waiting run stays as it is.
-pub(crate) fn keep_wallpaper(env: &mut JNIEnv, context: &Obj) -> Result {
+fn keep_wallpaper(env: &mut JNIEnv, context: &Obj) -> Result {
     if pending(env, context, Job::Wallpaper)? {
         return Ok(());
     }
@@ -180,7 +195,7 @@ pub(crate) fn keep_wallpaper(env: &mut JNIEnv, context: &Obj) -> Result {
 }
 
 /// Every 3 hours with the battery not low. REPLACE: always a fresh schedule.
-pub(crate) fn schedule_theme(env: &mut JNIEnv, context: &Obj) -> Result {
+fn schedule_theme(env: &mut JNIEnv, context: &Obj) -> Result {
     env.with_local_frame(16, |env| {
         let b = builder(env, context, Job::Theme)?;
         call(
@@ -259,34 +274,43 @@ fn retire_work_manager(env: &mut JNIEnv, context: &Obj) -> Result<bool> {
     })
 }
 
-/// Makes the scheduled jobs match the stored settings. `stale` after an
-/// import or restore: the periodic theme job is replaced, as Kotlin did.
-pub(crate) fn reconcile(
-    env: &mut JNIEnv,
-    context: &Obj,
-    daily: bool,
-    theme_on: bool,
-    stale: bool,
-) -> Result {
-    let fresh = retire_work_manager(env, context)? || stale;
-    if daily {
-        keep_wallpaper(env, context)?;
+/// Serialize the periodic jobs and read their policy here. A worker
+/// started before an import may run after the worker started by the import.
+pub(super) fn reconcile(env: &mut JNIEnv, context: &Obj, replace_theme: bool) -> Result {
+    static SCHEDULING: Mutex<()> = Mutex::new(());
+    let _guard = SCHEDULING.lock().unwrap_or_else(|e| e.into_inner());
+    let fresh = retire_work_manager(env, context)? || replace_theme;
+    let prefs = Prefs::open(env, context)?;
+    let wallpaper = if prefs.boolean(env, "DAILY_WALLPAPER", false)? {
+        keep_wallpaper(env, context)
     } else {
-        cancel(env, context, Job::Wallpaper)?;
+        cancel(env, context, Job::Wallpaper)
+    };
+    // A failed wallpaper submission must still allow the theme job to run.
+    if wallpaper.is_err() {
+        super::http::clear(env);
     }
-    if !theme_on {
+    let schedule = if prefs.int(env, "THEME_SCHEDULE_MODE", theme::MANUAL)? == theme::MANUAL {
         cancel(env, context, Job::Theme)
     } else if fresh || !pending(env, context, Job::Theme)? {
         schedule_theme(env, context)
     } else {
         Ok(())
-    }
+    };
+    wallpaper.and(schedule)
 }
 
 fn job(id: i32) -> Option<Job> {
     [Job::Wallpaper, Job::Theme, Job::FocusEnd]
         .into_iter()
         .find(|j| *j as i32 == id)
+}
+
+/// Called again after slow work, before applying the result to the device.
+pub(super) fn current(job: Job, token: u64) -> bool {
+    RUNNING
+        .lock()
+        .is_ok_and(|runs| runs.contains(&(job as i32, token)))
 }
 
 /// Takes the job off the running list; true if this run still owned it.
@@ -300,7 +324,7 @@ fn release(id: i32, token: u64) -> bool {
 }
 
 /// The wallpaper attempt count decides between retry and waiting for the next period.
-fn work(env: &mut JNIEnv, service: &Obj, job: Job) -> Result<bool> {
+fn work(env: &mut JNIEnv, service: &Obj, job: Job, token: u64) -> Result<bool> {
     match job {
         Job::Wallpaper => {
             if WALLPAPER_ATTEMPTS.load(Ordering::Relaxed) > MAX_RETRIES {
@@ -311,7 +335,11 @@ fn work(env: &mut JNIEnv, service: &Obj, job: Job) -> Result<bool> {
             let sdk = env
                 .get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?
                 .i()?;
-            match wallpaper::run(env, service, &prefs, sdk)? {
+            let outcome = wallpaper::run(env, service, &prefs, sdk, token)?;
+            if !current(job, token) {
+                return Ok(false);
+            }
+            match outcome {
                 wallpaper::Outcome::Done => {
                     WALLPAPER_ATTEMPTS.store(0, Ordering::Relaxed);
                     Ok(false)
@@ -324,7 +352,7 @@ fn work(env: &mut JNIEnv, service: &Obj, job: Job) -> Result<bool> {
         }
         Job::Theme => {
             let prefs = Prefs::open(env, service)?;
-            theme::run(env, &prefs).map(|_| false)
+            theme::run(env, &prefs, token).map(|_| false)
         }
         Job::FocusEnd => crate::calm::focus_ended(env, service).map(|_| false),
     }
@@ -352,7 +380,7 @@ fn start(env: &mut JNIEnv, service: &Obj, params: &Obj) -> Result<bool> {
                 return;
             };
             let run = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                work(&mut env, service.as_obj(), job)
+                work(&mut env, service.as_obj(), job, token)
             }));
             let reschedule = match run {
                 Ok(Ok(reschedule)) => reschedule,
@@ -421,13 +449,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn only_a_successful_schedule_can_be_cached() {
+        assert!(check_schedule(1).is_ok());
+        for rejected in [0, -1, 2] {
+            assert!(check_schedule(rejected).is_err());
+        }
+    }
+
+    #[test]
     fn ids_match_the_job_enum_and_a_stopped_run_cannot_finish() {
         assert_eq!(job(1), Some(Job::Wallpaper));
         assert_eq!(job(2), Some(Job::Theme));
         assert_eq!(job(3), Some(Job::FocusEnd));
         assert_eq!(job(0), None);
         RUNNING.lock().unwrap().push((2, 77));
+        assert!(current(Job::Theme, 77));
+        assert!(!current(Job::Wallpaper, 77));
+        assert!(!current(Job::Theme, 78));
         assert!(release(2, 77));
+        assert!(!current(Job::Theme, 77));
         assert!(!release(2, 77));
     }
 }

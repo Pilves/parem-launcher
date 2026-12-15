@@ -1,9 +1,25 @@
 //! Daily wallpaper, ported from WallpaperUtils and WallpaperWorker. The
 //! image decodes in the launcher's own process, so it is size-bounded first.
-use super::{http, store::Prefs, theme};
+use super::{Job, http, jobs, store::Prefs, theme};
 use crate::{Obj, Result, wallpaper};
 use jni::{JNIEnv, objects::JObject};
 use serde_json::Value;
+use std::sync::{
+    Mutex,
+    atomic::{AtomicU64, Ordering},
+};
+
+/// Switching the daily job off and on again still invalidates any
+/// outstanding photo from the previous settings.
+static REVISION: AtomicU64 = AtomicU64::new(0);
+
+pub(super) fn invalidate() {
+    REVISION.fetch_add(1, Ordering::Relaxed);
+}
+
+pub(super) fn revision() -> u64 {
+    REVISION.load(Ordering::Relaxed)
+}
 
 const LIST_URL: &str = "https://pilves.github.io/parem-launcher/wallpapers.json";
 const DEFAULT_DARK: &str =
@@ -110,9 +126,21 @@ fn manager<'j>(env: &mut JNIEnv<'j>, context: &Obj) -> Result<Obj<'j>> {
 
 /// Two calls, not FLAG_SYSTEM or FLAG_LOCK: a combined call leaves no
 /// lock-specific wallpaper, so the lock screen would share the home one.
-fn set_both(env: &mut JNIEnv, context: &Obj, bitmap: &Obj) -> Result {
+fn set_both(
+    env: &mut JNIEnv,
+    context: &Obj,
+    bitmap: &Obj,
+    current: impl Fn(&mut JNIEnv) -> Result<bool>,
+) -> Result<bool> {
+    // A user-requested plain wallpaper must win even if an old job had
+    // already started a Binder call. Only background writers take this lock.
+    static WRITING: Mutex<()> = Mutex::new(());
+    let _guard = WRITING.lock().unwrap_or_else(|e| e.into_inner());
     let manager = manager(env, context)?;
     for flag in [FLAG_SYSTEM, FLAG_LOCK] {
+        if !current(env)? {
+            return Ok(false);
+        }
         env.call_method(
             &manager,
             "setBitmap",
@@ -125,7 +153,7 @@ fn set_both(env: &mut JNIEnv, context: &Obj, bitmap: &Obj) -> Result {
             ],
         )?;
     }
-    Ok(())
+    Ok(true)
 }
 
 fn argb_config<'j>(env: &mut JNIEnv<'j>) -> Result<Obj<'j>> {
@@ -155,15 +183,15 @@ fn recycle(env: &mut JNIEnv, bitmap: &Obj) {
 }
 
 /// A plain black or white wallpaper on home and lock screen. Errors are ignored, as in Kotlin.
-pub(crate) fn set_plain(env: &mut JNIEnv, context: &Obj, dark: bool) {
+pub(super) fn set_plain(env: &mut JNIEnv, context: &Obj, dark: bool, requested: u64) {
     let _ = env.with_local_frame(8, |env| -> Result {
         let bitmap = create_bitmap(env, 2, 2)?;
         let color = if dark { 0xFF00_0000_u32 as i32 } else { -1 };
         let result = env
             .call_method(&bitmap, "eraseColor", "(I)V", &[color.into()])
-            .and_then(|_| set_both(env, context, &bitmap));
+            .and_then(|_| set_both(env, context, &bitmap, |_| Ok(revision() == requested)));
         recycle(env, &bitmap);
-        result
+        result.map(|_| ())
     });
     http::clear(env);
 }
@@ -246,7 +274,13 @@ fn locked_landscape(env: &mut JNIEnv, context: &Obj) -> Result<bool> {
 
 /// Downloads, decodes sampled down, centre-crops to the screen and sets both
 /// wallpapers. False on any failure, which the job retries.
-fn set_from_url(env: &mut JNIEnv, context: &Obj, url: &str, sdk: i32) -> bool {
+fn set_from_url(
+    env: &mut JNIEnv,
+    context: &Obj,
+    url: &str,
+    sdk: i32,
+    current: &impl Fn(&mut JNIEnv) -> Result<bool>,
+) -> bool {
     let done = env.with_local_frame(16, |env| -> Result<bool> {
         if locked_landscape(env, context)? {
             return Ok(false);
@@ -289,9 +323,9 @@ fn set_from_url(env: &mut JNIEnv, context: &Obj, url: &str, sdk: i32) -> bool {
         let scaled = crop(env, &original, width, height);
         recycle(env, &original);
         let scaled = scaled?;
-        let set = set_both(env, context, &scaled);
+        let set = set_both(env, context, &scaled, current);
         recycle(env, &scaled);
-        set.map(|_| true)
+        set
     });
     // Covers OutOfMemoryError too: this update fails, not the launcher.
     http::clear(env);
@@ -388,8 +422,21 @@ pub(crate) enum Outcome {
 }
 
 /// WallpaperWorker.doWork, without the attempt count, which the job keeps.
-pub(crate) fn run(env: &mut JNIEnv, context: &Obj, prefs: &Prefs, sdk: i32) -> Result<Outcome> {
-    if !prefs.boolean(env, "DAILY_WALLPAPER", false)? || !is_default_home(env, context)? {
+pub(super) fn run(
+    env: &mut JNIEnv,
+    context: &Obj,
+    prefs: &Prefs,
+    sdk: i32,
+    token: u64,
+) -> Result<Outcome> {
+    let requested = revision();
+    let current = |env: &mut JNIEnv| -> Result<bool> {
+        Ok(prefs.boolean(env, "DAILY_WALLPAPER", false)?
+            && is_default_home(env, context)?
+            && jobs::current(Job::Wallpaper, token)
+            && requested == revision())
+    };
+    if !current(env)? {
         return Ok(Outcome::Done);
     }
     let dark = match prefs.int(env, "APP_THEME", theme::DARK)? {
@@ -399,10 +446,14 @@ pub(crate) fn run(env: &mut JNIEnv, context: &Obj, prefs: &Prefs, sdk: i32) -> R
     };
     let first_open = prefs.long(env, "FIRST_OPEN_TIME", 0)?;
     let url = todays_url(env, dark, first_open);
-    if prefs.string(env, "DAILY_WALLPAPER_URL", "")? == url {
+    if !current(env)? || prefs.string(env, "DAILY_WALLPAPER_URL", "")? == url {
         return Ok(Outcome::Done);
     }
-    if set_from_url(env, context, &url, sdk) {
+    let updated = set_from_url(env, context, &url, sdk, &current);
+    if !current(env)? {
+        return Ok(Outcome::Done);
+    }
+    if updated {
         prefs.put_string(env, "DAILY_WALLPAPER_URL", &url)?;
         return Ok(Outcome::Done);
     }
@@ -412,6 +463,16 @@ pub(crate) fn run(env: &mut JNIEnv, context: &Obj, prefs: &Prefs, sdk: i32) -> R
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn turning_wallpaper_off_and_on_invalidates_outstanding_work() {
+        let old = revision();
+        invalidate();
+        let off = revision();
+        invalidate();
+        assert_ne!(old, revision());
+        assert_ne!(off, revision());
+    }
 
     #[test]
     fn list_keys_follow_first_days_then_the_date() {

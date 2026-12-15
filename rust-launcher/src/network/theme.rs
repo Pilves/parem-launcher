@@ -1,6 +1,6 @@
 //! The theme schedule: fixed times or the sun at the weather place, ported
 //! from ThemeScheduleManager, ThemeScheduleWorker and the theme sheet.
-use super::{Job, jobs, store::Prefs};
+use super::{Job, jobs, store::Prefs, wallpaper};
 use crate::{Result, Ui, schedule, sheet::Row};
 use jni::JNIEnv;
 
@@ -144,7 +144,7 @@ pub(crate) fn flipped(app_theme: i32, dark: bool) -> Option<i32> {
 }
 
 /// The theme job's work, on any thread.
-pub(crate) fn run(env: &mut JNIEnv, prefs: &Prefs) -> Result {
+pub(super) fn run(env: &mut JNIEnv, prefs: &Prefs, token: u64) -> Result {
     let mode = prefs.int(env, "THEME_SCHEDULE_MODE", MANUAL)?;
     if mode == MANUAL {
         return Ok(());
@@ -157,8 +157,17 @@ pub(crate) fn run(env: &mut JNIEnv, prefs: &Prefs) -> Result {
         lng: &prefs.string(env, "WEATHER_LNG", "")?,
     };
     let dark = should_be_dark(&schedule, &now(env)?);
-    if let Some(theme) = flipped(prefs.int(env, "APP_THEME", DARK)?, dark) {
+    if let Some(theme) = flipped(prefs.int(env, "APP_THEME", DARK)?, dark)
+        // The schedule, place or manual theme can change while this job runs.
+        && prefs.int(env, "THEME_SCHEDULE_MODE", MANUAL)? == mode
+        && prefs.string(env, "THEME_LIGHT_TIME", "07:00")? == schedule.light
+        && prefs.string(env, "THEME_DARK_TIME", "19:00")? == schedule.dark
+        && prefs.string(env, "WEATHER_LAT", "")? == schedule.lat
+        && prefs.string(env, "WEATHER_LNG", "")? == schedule.lng
+        && jobs::current(Job::Theme, token)
+    {
         prefs.put_int(env, "APP_THEME", theme)?;
+        wallpaper::invalidate();
     }
     Ok(())
 }
@@ -253,25 +262,20 @@ impl Ui<'_, '_> {
     }
 
     fn manual_theme(&mut self, mode: i32) -> Result {
+        wallpaper::invalidate();
         self.set_int("THEME_SCHEDULE_MODE", MANUAL)?;
-        let context = self.app_context()?;
-        jobs::cancel(self.env, &context, Job::Theme)?;
-        self.apply_theme(mode)
-    }
-
-    /// AppearanceSettingsCard.updateTheme. There is no early return when the
-    /// mode already matches: the row must stop naming the schedule.
-    pub(super) fn apply_theme(&mut self, theme: i32) -> Result {
         let old = self.int("APP_THEME", DARK);
-        self.set_int("APP_THEME", theme)?;
-        if old != theme && self.boolean("DAILY_WALLPAPER", false) {
-            let dark = match theme {
+        self.set_int("APP_THEME", mode)?;
+        let plain = if old != mode && self.boolean("DAILY_WALLPAPER", false) {
+            Some(match mode {
                 DARK => true,
                 LIGHT => false,
                 _ => super::system_dark(self.env, self.activity)?,
-            };
-            self.plain_wallpaper(dark, true)?;
-        }
+            })
+        } else {
+            None
+        };
+        self.update_jobs(false, plain)?;
         self.refresh()
     }
 
@@ -297,9 +301,8 @@ impl Ui<'_, '_> {
 
     /// Applies at once instead of waiting for the job's next run.
     fn scheduled_theme(&mut self, mode: i32) -> Result {
+        wallpaper::invalidate();
         self.set_int("THEME_SCHEDULE_MODE", mode)?;
-        let context = self.app_context()?;
-        jobs::schedule_theme(self.env, &context)?;
         let now = now(self.env)?;
         let theme = if should_be_dark(&self.schedule(), &now) {
             DARK
@@ -309,6 +312,7 @@ impl Ui<'_, '_> {
         if self.int("APP_THEME", DARK) != theme {
             self.set_int("APP_THEME", theme)?;
         }
+        self.update_jobs(true, None)?;
         self.refresh()
     }
 }

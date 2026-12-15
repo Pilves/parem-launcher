@@ -9,7 +9,7 @@ mod weather;
 
 use crate::{Obj, Page, Result, Ui};
 use jni::JNIEnv;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 #[derive(Default)]
 pub(crate) struct State {
@@ -30,6 +30,8 @@ pub(crate) enum Job {
 /// Jobs are not persisted across reboot, so the first resume of each process
 /// schedules them again from the stored settings.
 static RECONCILED: AtomicBool = AtomicBool::new(false);
+static REQUEST: AtomicU64 = AtomicU64::new(0);
+const STALE: &str = "SCHEDULED_JOBS_STALE";
 
 /// Replaces any pending run of the same job.
 pub(crate) fn schedule_once(env: &mut JNIEnv, context: &Obj, job: Job, delay_ms: i64) -> Result {
@@ -58,7 +60,11 @@ pub(crate) fn theme(ui: &mut Ui) -> Result<Option<bool>> {
     let prefs = store::Prefs::open(ui.env, ui.activity)?;
     let stored = prefs.int(ui.env, "APP_THEME", theme::DARK)?;
     if stored != ui.int("APP_THEME", theme::DARK) {
-        ui.set_int("APP_THEME", stored)?;
+        // Refresh the Activity cache only. A worker owns the live setting.
+        ui.state
+            .prefs
+            .values
+            .insert("APP_THEME".into(), crate::prefs::Value::Int(stored));
     }
     Ok(match stored {
         theme::DARK => Some(true),
@@ -101,34 +107,46 @@ pub(crate) fn system_dark(env: &mut JNIEnv, context: &Obj) -> Result<bool> {
     })
 }
 
-impl<'j> Ui<'_, 'j> {
-    fn app_context(&mut self) -> Result<Obj<'j>> {
-        self.env
-            .call_method(
-                self.activity,
-                "getApplicationContext",
-                "()Landroid/content/Context;",
-                &[],
-            )?
-            .l()
+impl Ui<'_, '_> {
+    /// Mark the current settings reconciled only after both jobs succeed.
+    /// A failed submission or a dropped callback leaves the next resume free
+    /// to retry. An older success cannot clear a newer import's stale flag.
+    fn update_jobs(&mut self, replace_theme: bool, plain: Option<bool>) -> Result {
+        let stale = self.boolean(STALE, false);
+        let request = REQUEST.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
+        RECONCILED.store(false, Ordering::Relaxed);
+        let revision = wallpaper::revision();
+        self.persistent(|ui| {
+            ui.background_work(
+                move |env, context| {
+                    if let Some(dark) = plain {
+                        wallpaper::set_plain(env, context, dark, revision);
+                    }
+                    jobs::reconcile(env, context, replace_theme || stale)
+                },
+                move |ui, ()| {
+                    if request == REQUEST.load(Ordering::Relaxed) {
+                        if stale {
+                            ui.set_boolean(STALE, false)?;
+                        }
+                        RECONCILED.store(true, Ordering::Relaxed);
+                    }
+                    Ok(())
+                },
+            )
+        })
     }
 
     pub(crate) fn resume_network(&mut self) -> Result {
-        // Import and restore write the schedule settings without their jobs.
-        let stale = self.boolean("SCHEDULED_JOBS_STALE", false);
+        let stale = self.boolean(STALE, false);
         if stale {
-            self.set_boolean("SCHEDULED_JOBS_STALE", false)?;
+            wallpaper::invalidate();
             if !self.boolean("DAILY_WALLPAPER", false) {
-                self.stop_daily_wallpaper()?;
+                self.clear_daily_wallpaper()?;
             }
         }
-        if stale || !RECONCILED.swap(true, Ordering::Relaxed) {
-            let daily = self.boolean("DAILY_WALLPAPER", false);
-            let theme_on = self.int("THEME_SCHEDULE_MODE", theme::MANUAL) != theme::MANUAL;
-            self.background_work(
-                move |env, context| jobs::reconcile(env, context, daily, theme_on, stale),
-                |_, _| Ok(()),
-            )?;
+        if stale || !RECONCILED.load(Ordering::Relaxed) {
+            self.update_jobs(false, None)?;
         }
         if self.state.page == Page::Home {
             self.refresh_weather()?;
@@ -163,18 +181,27 @@ impl<'j> Ui<'_, 'j> {
         self.toast(&text)
     }
 
+    /// Also used when an older import has no daily-wallpaper preference.
+    fn clear_daily_wallpaper(&mut self) -> Result {
+        self.set_boolean("DAILY_WALLPAPER", false)?;
+        self.set_string("DAILY_WALLPAPER_URL", "")
+    }
+
     /// The Appearance daily wallpaper row.
     pub(crate) fn daily_wallpaper(&mut self) -> Result {
-        if self.boolean("DAILY_WALLPAPER", false) {
-            self.set_boolean("DAILY_WALLPAPER", false)?;
-            self.stop_daily_wallpaper()?;
-        } else {
-            if !self.is_default_home() {
-                let text = self.s("set_as_default_launcher_first");
-                return self.toast(&text);
-            }
+        let enable = !self.boolean("DAILY_WALLPAPER", false);
+        if enable && !self.is_default_home() {
+            let text = self.s("set_as_default_launcher_first");
+            return self.toast(&text);
+        }
+        wallpaper::invalidate();
+        if enable {
             self.set_boolean("DAILY_WALLPAPER", true)?;
-            self.keep_wallpaper_job()?;
+        } else {
+            self.clear_daily_wallpaper()?;
+        }
+        self.update_jobs(false, None)?;
+        if enable {
             let text = self.s("your_wallpaper_will_update_shortly");
             self.toast(&text)?;
         }
@@ -183,47 +210,24 @@ impl<'j> Ui<'_, 'j> {
 
     /// The daily wallpaper row's long press: a black wallpaper and no daily one.
     pub(crate) fn remove_wallpaper(&mut self) -> Result {
-        self.plain_wallpaper(true, false)?;
-        if !self.boolean("DAILY_WALLPAPER", false) {
-            return Ok(());
+        wallpaper::invalidate();
+        let daily = self.boolean("DAILY_WALLPAPER", false);
+        if daily {
+            self.clear_daily_wallpaper()?;
         }
-        self.set_boolean("DAILY_WALLPAPER", false)?;
-        self.stop_daily_wallpaper()?;
-        self.refresh()
+        self.update_jobs(false, Some(true))?;
+        if daily {
+            self.refresh()?;
+        }
+        Ok(())
     }
 
-    /// MainViewModel.cancelWallpaperWorker.
-    fn stop_daily_wallpaper(&mut self) -> Result {
-        let context = self.app_context()?;
-        jobs::cancel(self.env, &context, Job::Wallpaper)?;
-        self.set_string("DAILY_WALLPAPER_URL", "")?;
-        self.set_boolean("DAILY_WALLPAPER", false)
-    }
-
-    fn keep_wallpaper_job(&mut self) -> Result {
-        self.background_work(jobs::keep_wallpaper, |_, _| Ok(()))
-    }
-
-    /// Plain black or white, then optionally the daily job, in that order.
-    fn plain_wallpaper(&mut self, dark: bool, then_daily: bool) -> Result {
-        self.background_work(
-            move |env, context| {
-                wallpaper::set_plain(env, context, dark);
-                if then_daily {
-                    jobs::keep_wallpaper(env, context)
-                } else {
-                    Ok(())
-                }
-            },
-            |_, _| Ok(()),
-        )
-    }
-
-    /// For the night-mode restyle Kotlin did in onConfigurationChanged: with
-    /// a daily wallpaper, a plain one in the new mode until the job runs.
+    /// With a daily wallpaper, put up a plain one in the new mode until
+    /// the next photo is ready.
     pub(crate) fn night_mode_changed(&mut self, dark: bool) -> Result {
         if self.boolean("DAILY_WALLPAPER", false) {
-            self.plain_wallpaper(dark, true)?;
+            wallpaper::invalidate();
+            self.update_jobs(false, Some(dark))?;
         }
         Ok(())
     }
