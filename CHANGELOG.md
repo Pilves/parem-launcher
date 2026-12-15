@@ -4,7 +4,7 @@
 
 - Home now switches to the scheduled light or dark theme when you return, even if Android delayed the background update.
 - With “Auto show keyboard” on, swiping up starts the keyboard while the app list loads. On Android 11 and later, the keys rise into place with a shorter slide. The app list skips its static edge shading to draw sooner on the first swipe.
-- Menus show all their actions together with a short slide and fade. Time pickers, settings highlights and gesture feedback also settle sooner.
+- Menus show their actions together with a short slide and fade. Long menus keep a slim scrollbar visible and scroll clear of Android’s navigation buttons. Time pickers, settings highlights and gesture feedback also settle sooner.
 
 ## v7.0.0 — 2026-12-15
 

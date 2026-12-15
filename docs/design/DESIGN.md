@@ -66,6 +66,9 @@ The earlier proposal is at `archive/docs-2026-12-09:docs/design/DESIGN.md`.
   exact label and put them last after a gap.
 - Give a long list its own sheet with one scroller. The app checklist
   in `sheet/checklist.rs` is a working example.
+- Keep the rounded surface on the scroll view. Its padding keeps the rows
+  clear of the top corners and navigation buttons as they move. Show a
+  steady 2dp scrollbar when the sheet has more content than fits.
 
 ## Motion
 

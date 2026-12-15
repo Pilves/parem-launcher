@@ -15,7 +15,6 @@ type Action = Rc<dyn Fn(&mut Ui) -> Result>;
 
 pub(crate) const ROOT: i32 = 9000;
 const SCROLL: i32 = 9001;
-const COLUMN: i32 = 9002;
 const TIME: i32 = 9003;
 
 const SIDE: i32 = 24;
@@ -464,22 +463,7 @@ fn unspoken(ui: &mut Ui, view: &Obj) -> Result {
 impl<'j> Sheet<'j> {
     fn new(ui: &mut Ui<'_, 'j>) -> Result<Self> {
         let column = ui.column()?;
-        ui.set_id(&column, COLUMN)?;
-        ui.pad(&column, 0, 12, 0, SIDE)?;
-        let surface = shape(ui, ui.state.surface, 0)?;
-        let corner = ui.dp(16) as f32;
-        let corners = ui.env.new_float_array(8)?;
-        let radii = [corner, corner, corner, corner, 0., 0., 0., 0.];
-        ui.env.set_float_array_region(&corners, 0, &radii)?;
-        call(
-            ui,
-            &surface,
-            "setCornerRadii",
-            "([F)V",
-            &[(&corners).into()],
-        )?;
-        set_drawable(ui, &column, "setBackground", &surface)?;
-
+        ui.pad(&column, 0, 0, 0, SIDE)?;
         let handle = ui.view("android/view/View")?;
         let bar = shape(ui, tints(ui).outline, 2)?;
         set_drawable(ui, &handle, "setBackground", &bar)?;
@@ -626,6 +610,40 @@ impl<'j> Sheet<'j> {
         })
     }
 
+    fn scroll_view(&self, ui: &mut Ui<'_, 'j>, fill: bool) -> Result<Obj<'j>> {
+        let scroll = ui.scroll(&self.column)?;
+        ui.set_id(&scroll, SCROLL)?;
+        // Keep the rounded background in place while the rows scroll.
+        let surface = shape(ui, ui.state.surface, 0)?;
+        let corner = ui.dp(16) as f32;
+        let corners = ui.env.new_float_array(8)?;
+        let radii = [corner, corner, corner, corner, 0., 0., 0., 0.];
+        ui.env.set_float_array_region(&corners, 0, &radii)?;
+        call(
+            ui,
+            &surface,
+            "setCornerRadii",
+            "([F)V",
+            &[(&corners).into()],
+        )?;
+        set_drawable(ui, &scroll, "setBackground", &surface)?;
+
+        // Android fades the scrollbar even when all the rows fit.
+        // A steady thumb only appears when there is more to scroll.
+        let width = ui.dp(2);
+        call(ui, &scroll, "setScrollBarSize", "(I)V", &[width.into()])?;
+        call(
+            ui,
+            &scroll,
+            "setScrollbarFadingEnabled",
+            "(Z)V",
+            &[false.into()],
+        )?;
+        call(ui, &scroll, "setFillViewport", "(Z)V", &[fill.into()])?;
+        self.draggable(ui, &scroll)?;
+        Ok(scroll)
+    }
+
     fn draggable(&self, ui: &mut Ui<'_, 'j>, view: &Obj) -> Result {
         let slop = self.slop;
         let drag = Rc::clone(&self.drag);
@@ -718,11 +736,7 @@ impl<'j> Ui<'_, 'j> {
         let mut sheet = Sheet::new(self)?;
         build(self, &mut sheet)?;
 
-        let scroll = self.scroll(&sheet.column)?;
-        self.set_id(&scroll, SCROLL)?;
-        call(self, &scroll, "setFillViewport", "(Z)V", &[fill.into()])?;
-        sheet.draggable(self, &scroll)?;
-
+        let scroll = sheet.scroll_view(self, fill)?;
         let root = self.view("android/widget/FrameLayout")?;
         self.set_id(&root, ROOT)?;
         let params = self.env.new_object(
@@ -997,19 +1011,6 @@ pub(crate) fn insets(env: &mut JNIEnv, root: &Obj, insets: &Obj) -> Result {
         .l()?;
     let density = env.get_field(&metrics, "density", "F")?.f()?;
     let dp = |value: i32| (value as f32 * density).round() as i32;
-    let column = env
-        .call_method(
-            root,
-            "findViewById",
-            "(I)Landroid/view/View;",
-            &[COLUMN.into()],
-        )?
-        .l()?;
-    if !column.is_null() {
-        let bottom = dp(SIDE) + if keyboard > 0 { 0 } else { navigation };
-        let edges = [0, dp(12), 0, bottom].map(JValue::Int);
-        env.call_method(&column, "setPadding", "(IIII)V", &edges)?;
-    }
     let scroll = env
         .call_method(
             root,
@@ -1019,6 +1020,11 @@ pub(crate) fn insets(env: &mut JNIEnv, root: &Obj, insets: &Obj) -> Result {
         )?
         .l()?;
     if !scroll.is_null() {
+        // Put both insets on the viewport so a row can never scroll
+        // over the rounded corners or behind the navigation buttons.
+        let bottom = if keyboard > 0 { 0 } else { navigation };
+        let padding = [0, dp(12), 0, bottom].map(JValue::Int);
+        env.call_method(&scroll, "setPadding", "(IIII)V", &padding)?;
         let wide = configuration(env, root, "screenWidthDp")? > 640;
         let params = env
             .call_method(
