@@ -1,0 +1,26 @@
+== com.parem.launcher.xml
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <int name="ONBOARDING_VERSION_SEEN" value="3" />
+    <set name="HIDDEN_APPS">
+        <string>com.google.android.apps.youtube.music|UserHandle{0}</string>
+        <string>com.android.chrome|UserHandle{0}</string>
+    </set>
+    <boolean name="FIRST_OPEN" value="false" />
+    <float name="TEXT_SIZE_SCALE" value="1.15" />
+    <long name="FIRST_OPEN_TIME" value="1797329117728" />
+    <long name="FOCUS_MODE_END_TIME" value="1797330617728" />
+    <string name="APP_NAME_1">Clock &amp; &quot;alarms&quot;</string>
+    <string name="APP_PACKAGE_2"></string>
+    <string name="APP_PACKAGE_1">com.google.android.deskclock</string>
+    <string name="GESTURE_LETTER_MAPPINGS">V:com.parem.launcher.perfref:com.parem.launcher.MainActivity:UserHandle{0}</string>
+    <int name="SEARCH_HINT_OPENS" value="5" />
+    <set name="EMPTY_SET" />
+</map>
+
+== com.parem.launcher.omnibox_history.xml
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <string name="OMNIBOX_HISTORY">[]</string>
+</map>
+
