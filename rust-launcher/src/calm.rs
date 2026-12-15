@@ -14,7 +14,7 @@ use std::collections::BTreeMap;
 
 const PREFS: &str = "com.parem.launcher";
 
-// View ids of this module's sheets. Codex's ranges are 1000..3999.
+// View ids for the wellbeing sheets.
 const ID_PAUSE_ROW: i32 = 7001;
 const ID_FOCUS_DURATION: i32 = 7010;
 const ID_FOCUS_ALLOWED: i32 = 7020;

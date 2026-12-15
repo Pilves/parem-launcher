@@ -67,6 +67,11 @@ pub(crate) fn theme(ui: &mut Ui) -> Result<Option<bool>> {
     })
 }
 
+/// The job can change the photo without restarting the activity.
+pub(crate) fn wallpaper_url(ui: &mut Ui) -> Result<String> {
+    store::Prefs::open(ui.env, ui.activity)?.string(ui.env, "DAILY_WALLPAPER_URL", "")
+}
+
 /// For home's date line: the cached temperature, and whether to dim it as
 /// stale. None when there is none or it is older than a day.
 pub(crate) fn weather_reading(ui: &Ui) -> Option<(String, bool)> {

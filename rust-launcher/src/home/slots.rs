@@ -82,6 +82,13 @@ impl Link {
         fallback
     }
 
+    pub fn selection(self) -> Option<crate::apps::Selection> {
+        if !self.url.is_empty() {
+            return None;
+        }
+        crate::apps::Selection::new(self.package, self.activity, self.user)
+    }
+
     pub fn resolve(&self, ui: &Ui) -> Option<App> {
         self.current(&ui.state.apps, ui.state.user).cloned()
     }

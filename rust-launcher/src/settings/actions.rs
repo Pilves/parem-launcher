@@ -3,7 +3,7 @@ use super::{
     sync, system,
     table::{self, Prefs, Row, Target},
 };
-use crate::{App, Page, Result, Ui, drawer, sheet::Row as Item};
+use crate::{App, Page, Result, Ui, apps::Selection, drawer, sheet::Row as Item};
 use std::rc::Rc;
 
 type Pick = Rc<dyn Fn(&mut Ui, i32) -> Result>;
@@ -72,9 +72,13 @@ pub(super) fn click(ui: &mut Ui, row: Row) -> Result {
         | Row::AutoKeyboard
         | Row::SortByUsage
         | Row::AutoLaunch
-        | Row::DimWallpaper
-        | Row::StatusBar => {
+        | Row::DimWallpaper => {
             flip(ui, row)?;
+            sync(ui)
+        }
+        Row::StatusBar => {
+            flip(ui, row)?;
+            ui.system_bars()?;
             sync(ui)
         }
         Row::ShowIcons => show_icons(ui),
@@ -177,7 +181,7 @@ pub(super) fn clear_history(ui: &mut Ui) -> Result {
 }
 
 pub(super) fn wallpaper_source(ui: &mut Ui) -> Result {
-    let url = ui.string("DAILY_WALLPAPER_URL");
+    let url = crate::network::wallpaper_url(ui)?;
     ui.open_url(&url)
 }
 
@@ -373,6 +377,11 @@ fn swipe(ui: &mut Ui, side: &'static str) -> Result {
                 // Open app is stored by the pick, so backing out keeps the old action
                 if value == table::OPEN_APP {
                     let title = ui.s("select_app");
+                    ui.state.picker_current = Selection::new(
+                        ui.string(&format!("APP_PACKAGE_{side}")),
+                        ui.string(&format!("APP_ACTIVITY_CLASS_NAME_{side}")),
+                        ui.string(&format!("APP_USER_{side}")),
+                    );
                     return ui.pick_app(title, move |ui, app| {
                         let name = ui.label(&app);
                         ui.set_string(&format!("APP_NAME_{side}"), &name)?;
@@ -419,6 +428,11 @@ fn double_tap(ui: &mut Ui) -> Result {
             sheet.row(ui, Item::new(&label).choice(value == current), move |ui| {
                 if value == table::OPEN_APP {
                     let title = ui.s("select_app");
+                    ui.state.picker_current = Selection::new(
+                        ui.string("DOUBLE_TAP_APP_PACKAGE"),
+                        ui.string("DOUBLE_TAP_APP_ACTIVITY"),
+                        ui.string("DOUBLE_TAP_APP_USER"),
+                    );
                     return ui.pick_app(title, |ui, app| {
                         ui.set_string("DOUBLE_TAP_APP_PACKAGE", &app.package)?;
                         ui.set_string("DOUBLE_TAP_APP_ACTIVITY", &app.activity)?;
@@ -478,9 +492,17 @@ fn letters(ui: &mut Ui) -> Result {
         sheet.title(ui, &title)?;
         for (letter, text, clear) in rows {
             let row = super::letter_row(ui, &text, clear.as_deref())?;
+            let saved =
+                mapped
+                    .iter()
+                    .find(|m| m.0 == letter)
+                    .and_then(|(_, (package, activity, user))| {
+                        Selection::new(package.clone(), activity.clone(), user.clone())
+                    });
             ui.on_click(&row.0, move |ui| {
                 ui.dismiss()?;
                 let title = ui.s("select_app");
+                ui.state.picker_current = saved.clone();
                 ui.pick_app(title, move |ui, app| {
                     let raw = ui.string("GESTURE_LETTER_MAPPINGS");
                     let target = (app.package.clone(), app.activity.clone(), app.user_string());

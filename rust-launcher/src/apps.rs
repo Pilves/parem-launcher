@@ -27,6 +27,62 @@ impl App {
     }
 }
 
+/// Keep the stored identity until the visible picker rows are known. A stale
+/// activity, a hidden profile or an ambiguous package must not select a
+/// different app for the "current" hint.
+#[derive(Clone, Debug)]
+pub(crate) struct Selection {
+    package: String,
+    activity: String,
+    user: Option<i32>,
+}
+
+impl Selection {
+    pub fn new(package: String, activity: String, user: String) -> Option<Self> {
+        if package.trim().is_empty() {
+            return None;
+        }
+        let user = if user.is_empty() {
+            None
+        } else {
+            let id: i32 = user
+                .strip_prefix("UserHandle{")?
+                .strip_suffix('}')?
+                .parse()
+                .ok()?;
+            if id < 0 || user != format!("UserHandle{{{id}}}") {
+                return None;
+            }
+            Some(id)
+        };
+        Some(Self {
+            package,
+            activity,
+            user,
+        })
+    }
+
+    pub fn index<'a>(&self, apps: impl Iterator<Item = &'a App>, owner: i32) -> Option<usize> {
+        let flags: Vec<_> = apps
+            .map(|app| {
+                if app.private {
+                    return 0;
+                }
+                i32::from(app.package == self.package)
+                    | (i32::from(app.activity == self.activity) << 1)
+                    | (i32::from(Some(app.user) == self.user) << 2)
+                    | (i32::from(app.user == owner) << 3)
+            })
+            .collect();
+        usize::try_from(crate::home_rules::picker_index(
+            &flags,
+            !self.activity.is_empty(),
+            self.user.is_some(),
+        ))
+        .ok()
+    }
+}
+
 pub(crate) fn dialer(ui: &mut Ui) -> Result<String> {
     let manager = ui.service("telecom")?;
     if manager.is_null() {
@@ -285,6 +341,19 @@ mod tests {
             private,
             ..Default::default()
         }
+    }
+    #[test]
+    fn picker_hints_require_a_unique_visible_activity_and_profile() {
+        let apps = [app(0, false), app(10, false), app(15, true)];
+        let find = |activity: &str, user: &str, n: &[App]| {
+            Selection::new("org.app".into(), activity.into(), user.into())?.index(n.iter(), 0)
+        };
+        assert_eq!(find("", "", &apps), Some(0));
+        assert_eq!(find("", "UserHandle{10}", &apps), Some(1));
+        assert_eq!(find("", "UserHandle{15}", &apps), None);
+        assert_eq!(find("", "malformed", &apps), None);
+        assert_eq!(find("stale", "", &apps), None);
+        assert_eq!(find("", "", &[app(0, false), app(0, false)]), None);
     }
     #[test]
     fn first_install_clock_uses_the_preferred_local_package_only() {

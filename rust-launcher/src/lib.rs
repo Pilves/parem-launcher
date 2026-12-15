@@ -121,7 +121,7 @@ struct State {
     picker: Option<Pick>,
     picker_title: String,
     picker_include_hidden: bool,
-    picker_current: Option<App>,
+    picker_current: Option<apps::Selection>,
     apps: Vec<App>,
     icons: apps::Icons,
     apps_ready: bool,

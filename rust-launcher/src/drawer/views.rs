@@ -2,7 +2,7 @@
 //! are native ListView rows recycled by Android, including icon and metadata.
 use super::{CLEAR, FIELD, LIST, Row, TIP, change, choose, input, set_query, submit};
 use crate::{
-    MATCH, Obj, Page, Result, Ui, WRAP, home_rules,
+    MATCH, Obj, Page, Result, Ui, WRAP,
     omnibox::{Mode, format_hint},
 };
 use jni::objects::{JObjectArray, JValue};
@@ -349,24 +349,9 @@ fn select(ui: &mut Ui, pos: i32, long: bool) -> Result {
 
 fn picker_selection(ui: &mut Ui) -> Option<String> {
     let selected = ui.state.picker_current.as_ref()?;
-    if selected.package.is_empty() || selected.private {
-        return None;
-    }
-    let flags: Vec<_> = ui
-        .state
-        .drawer
-        .apps
-        .iter()
-        .map(|row| {
-            let app = &row.app;
-            i32::from(app.package == selected.package)
-                | (i32::from(app.activity == selected.activity) << 1)
-                | (i32::from(app.user == selected.user) << 2)
-                | (i32::from(app.user == ui.state.user) << 3)
-        })
-        .collect();
-    let pos = home_rules::picker_index(&flags, !selected.activity.is_empty(), true);
-    let item = ui.state.drawer.apps.get(pos as usize)?;
+    let rows = &ui.state.drawer.apps;
+    let pos = selected.index(rows.iter().map(|row| &row.app), ui.state.user)?;
+    let item = rows.get(pos)?;
     let mut label = format!("\u{2068}{}\u{2069}", item.title);
     if item.app.user != ui.state.user {
         label.push_str(" · ");

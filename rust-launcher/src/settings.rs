@@ -66,7 +66,6 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
 }
 
 /// Values set in system settings or another app while this page was away.
-/// Codex: call from Ui::resume.
 pub(crate) fn resume(ui: &mut Ui) -> Result {
     if ui.state.page != Page::Settings {
         return Ok(());

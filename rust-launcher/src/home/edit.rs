@@ -76,7 +76,7 @@ pub(super) fn long(ui: &mut Ui, number: usize) -> Result {
         };
         option(ui, sheet, choose, move |ui| {
             let title = ui.s(choose);
-            ui.state.picker_current = Slot::read(ui, number).link.resolve(ui);
+            ui.state.picker_current = Slot::read(ui, number).link.selection();
             ui.pick_app(title, move |ui, app| {
                 let link = Link::from_app(&app, ui.label(&app));
                 replace(ui, number, Slot { link, folder: None })

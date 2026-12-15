@@ -21,7 +21,7 @@ pub(crate) fn pick_clock(ui: &mut Ui, clock: bool) -> Result {
         "home_rust_calendar"
     });
     let choose = move |ui: &mut Ui| {
-        ui.state.picker_current = Link::from_prefs(ui, prefix).resolve(ui);
+        ui.state.picker_current = Link::from_prefs(ui, prefix).selection();
         ui.pick_app(title.clone(), move |ui, app| {
             ui.set_string(&format!("{prefix}_PACKAGE"), &app.package)?;
             ui.set_string(&format!("{prefix}_CLASS_NAME"), &app.activity)?;

@@ -1,4 +1,4 @@
-use crate::{Obj, Page, Result, Ui, documents, home_rules, network};
+use crate::{Obj, Result, Ui, documents, home_rules, network};
 use jni::objects::{GlobalRef, JObjectArray};
 
 fn hisense(model: &str) -> bool {
@@ -134,7 +134,7 @@ impl<'j> Ui<'_, 'j> {
     }
 
     pub(crate) fn system_bars(&mut self) -> Result {
-        let hide = self.state.page == Page::Home && !self.boolean("STATUS_BAR", false);
+        let hide = !self.boolean("STATUS_BAR", false);
         let window = self.window()?;
         if self.state.sdk >= 30 {
             let controller = self
