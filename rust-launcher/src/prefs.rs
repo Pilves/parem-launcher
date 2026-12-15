@@ -178,44 +178,52 @@ fn editor<'j>(env: &mut JNIEnv<'j>, ctx: &Obj, file: &str) -> Result<Obj<'j>> {
     .l()
 }
 fn put(env: &mut JNIEnv, ed: &Obj, key: &str, value: Option<&Value>) -> Result {
-    let k = env.new_string(key)?;
-    let (method, sig, val);
+    macro_rules! sig {
+        ($arg:literal) => {
+            concat!(
+                "(Ljava/lang/String;",
+                $arg,
+                ")Landroid/content/SharedPreferences$Editor;"
+            )
+        };
+    }
+    // Callers put many keys in a loop, so free each call's references here.
+    let k = env.auto_local(env.new_string(key)?);
     let obj;
-    match value {
-        None => {
-            env.call_method(
-                ed,
-                "remove",
-                "(Ljava/lang/String;)Landroid/content/SharedPreferences$Editor;",
-                &[(&k).into()],
-            )?;
-            return Ok(());
-        }
+    let (method, sig, val) = match value {
+        None => ("remove", sig!(""), None),
         Some(Value::String(s)) => {
-            obj = Obj::from(env.new_string(s)?);
-            (method, sig, val) = ("putString", "Ljava/lang/String;", JValue::Object(&obj));
+            obj = env.auto_local(Obj::from(env.new_string(s)?));
+            (
+                "putString",
+                sig!("Ljava/lang/String;"),
+                Some(JValue::Object(&obj)),
+            )
         }
-        Some(Value::Int(n)) => (method, sig, val) = ("putInt", "I", JValue::Int(*n)),
-        Some(Value::Long(n)) => (method, sig, val) = ("putLong", "J", JValue::Long(*n)),
-        Some(Value::Boolean(b)) => {
-            (method, sig, val) = ("putBoolean", "Z", JValue::Bool((*b).into()))
-        }
-        Some(Value::Float(f)) => (method, sig, val) = ("putFloat", "F", JValue::Float(*f)),
+        Some(Value::Int(n)) => ("putInt", sig!("I"), Some(JValue::Int(*n))),
+        Some(Value::Long(n)) => ("putLong", sig!("J"), Some(JValue::Long(*n))),
+        Some(Value::Boolean(b)) => ("putBoolean", sig!("Z"), Some(JValue::Bool((*b).into()))),
+        Some(Value::Float(f)) => ("putFloat", sig!("F"), Some(JValue::Float(*f))),
         Some(Value::Strings(values)) => {
-            obj = env.new_object("java/util/HashSet", "()V", &[])?;
+            let set = env.new_object("java/util/HashSet", "()V", &[])?;
+            obj = env.auto_local(set);
             for s in values {
                 let s = env.auto_local(env.new_string(s)?);
                 env.call_method(&obj, "add", "(Ljava/lang/Object;)Z", &[JValue::Object(&s)])?;
             }
-            (method, sig, val) = ("putStringSet", "Ljava/util/Set;", JValue::Object(&obj));
+            (
+                "putStringSet",
+                sig!("Ljava/util/Set;"),
+                Some(JValue::Object(&obj)),
+            )
         }
-    }
-    env.call_method(
-        ed,
-        method,
-        format!("(Ljava/lang/String;{sig})Landroid/content/SharedPreferences$Editor;"),
-        &[(&k).into(), val],
-    )?;
+    };
+    let editor = match val {
+        None => env.call_method(ed, method, sig, &[JValue::Object(&k)]),
+        Some(val) => env.call_method(ed, method, sig, &[JValue::Object(&k), val]),
+    }?
+    .l()?;
+    env.delete_local_ref(editor)?;
     Ok(())
 }
 fn apply(env: &mut JNIEnv, ed: &Obj) -> Result {

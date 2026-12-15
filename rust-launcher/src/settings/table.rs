@@ -733,10 +733,13 @@ pub(crate) fn with_letter(raw: &str, letter: char, app: Option<Target3>) -> Stri
         }
         (None, None) => {}
     }
-    all.iter()
-        .map(|(l, (p, a, u))| format!("{l}:{p}:{a}:{u}"))
-        .collect::<Vec<_>>()
-        .join(",")
+    use std::fmt::Write;
+    let mut text = String::new();
+    for (i, (l, (p, a, u))) in all.iter().enumerate() {
+        let separator = if i == 0 { "" } else { "," };
+        let _ = write!(text, "{separator}{l}:{p}:{a}:{u}");
+    }
+    text
 }
 
 /// content_side_padding in dp: sw600dp-w* > w600dp > land > default.

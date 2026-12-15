@@ -1,4 +1,5 @@
 use crate::{App, Obj, Page, Result, Ui, drawer, query};
+use jni::JNIEnv;
 use jni::objects::JValue;
 
 const MAIN: &str = "android.intent.action.MAIN";
@@ -19,6 +20,23 @@ fn supported_web_url(url: &str) -> bool {
             .is_empty()
         && !url.chars().any(|c| c.is_control())
 }
+
+fn resolved_package(env: &mut JNIEnv, resolve: &Obj) -> Result<String> {
+    if resolve.is_null() {
+        return Ok(String::new());
+    }
+    let info = env
+        .get_field(resolve, "activityInfo", "Landroid/content/pm/ActivityInfo;")?
+        .l()?;
+    if info.is_null() {
+        return Ok(String::new());
+    }
+    let package = env
+        .get_field(&info, "packageName", "Ljava/lang/String;")?
+        .l()?;
+    crate::bridge::to_string(env, &package)
+}
+
 impl<'j> Ui<'_, 'j> {
     pub fn intent(&mut self, action: &str) -> Result<Obj<'j>> {
         let action = self.js(action)?;
@@ -223,23 +241,6 @@ impl<'j> Ui<'_, 'j> {
         Ok(())
     }
 
-    fn resolved_package(&mut self, resolve: &Obj) -> Result<String> {
-        if resolve.is_null() {
-            return Ok(String::new());
-        }
-        let info = self
-            .env
-            .get_field(resolve, "activityInfo", "Landroid/content/pm/ActivityInfo;")?
-            .l()?;
-        if info.is_null() {
-            return Ok(String::new());
-        }
-        let package = self
-            .env
-            .get_field(&info, "packageName", "Ljava/lang/String;")?
-            .l()?;
-        self.str(&package)
-    }
     fn handler_package(&mut self, intent: &Obj) -> Result<String> {
         let pm = self.pm()?;
         let info = self
@@ -251,7 +252,7 @@ impl<'j> Ui<'_, 'j> {
                 &[intent.into(), MATCH_DEFAULT_ONLY.into()],
             )?
             .l()?;
-        self.resolved_package(&info)
+        resolved_package(self.env, &info)
     }
 
     fn allowed_handler(&mut self, intent: &Obj) -> Result<Option<String>> {
@@ -272,11 +273,12 @@ impl<'j> Ui<'_, 'j> {
             .l()?;
         let n = self.env.call_method(&infos, "size", "()I", &[])?.i()?;
         for i in 0..n {
-            let item = self
-                .env
-                .call_method(&infos, "get", "(I)Ljava/lang/Object;", &[i.into()])?
-                .l()?;
-            let p = self.resolved_package(&item)?;
+            let p = self.env.with_local_frame(4, |env| {
+                let item = env
+                    .call_method(&infos, "get", "(I)Ljava/lang/Object;", &[i.into()])?
+                    .l()?;
+                resolved_package(env, &item)
+            })?;
             if !p.is_empty() && (p == dialer || packages.split(',').any(|other| other.trim() == p))
             {
                 return Ok(Some(p));

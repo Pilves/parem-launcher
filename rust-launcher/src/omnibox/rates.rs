@@ -46,13 +46,13 @@ impl Rates {
     }
 
     fn encode(&self) -> String {
-        let body = self
-            .per_euro
-            .iter()
-            .map(|(key, value)| format!("{key}={value}"))
-            .collect::<Vec<_>>()
-            .join(";");
-        format!("{}|{body}", self.date)
+        use std::fmt::Write;
+        let mut text = format!("{}|", self.date);
+        for (i, (key, value)) in self.per_euro.iter().enumerate() {
+            let separator = if i == 0 { "" } else { ";" };
+            let _ = write!(text, "{separator}{key}={value}");
+        }
+        text
     }
 
     pub(super) fn rate(&self, code: &str) -> Option<f64> {

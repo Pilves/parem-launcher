@@ -349,9 +349,12 @@ pub(super) fn current(job: Job, token: u64) -> bool {
 
 /// Takes the job off the running list; true if this run still owned it.
 fn release(id: i32, token: u64) -> bool {
-    let Ok(mut running) = RUNNING.lock() else {
-        return false;
-    };
+    RUNNING
+        .lock()
+        .is_ok_and(|mut running| remove(&mut running, id, token))
+}
+
+fn remove(running: &mut Vec<(i32, u64)>, id: i32, token: u64) -> bool {
     let before = running.len();
     running.retain(|&(i, t)| !(i == id && t == token));
     running.len() != before
@@ -432,9 +435,7 @@ fn start(env: &mut JNIEnv, service: &Obj, params: &Obj) -> Result<bool> {
             let Ok(mut running) = RUNNING.lock() else {
                 return;
             };
-            let before = running.len();
-            running.retain(|&(i, t)| !(i == id && t == token));
-            if running.len() != before {
+            if remove(&mut running, id, token) {
                 let _ = env.call_method(
                     service.as_obj(),
                     "jobFinished",
