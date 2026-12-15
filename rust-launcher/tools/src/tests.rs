@@ -428,11 +428,21 @@ fn android_accepts_the_callback_set_for_each_edition() -> Result {
                 "imeController",
                 "Landroid/view/WindowInsetsAnimationController;",
             ),
+            ("imeNext", "Landroid/os/Message;"),
+            ("imeShown", "Z"),
             ("imeDuration", "J"),
             ("imeStart", "J"),
             (
                 "onReady",
                 "(Landroid/view/WindowInsetsAnimationController;I)V",
+            ),
+            (
+                "onCancelled",
+                "(Landroid/view/WindowInsetsAnimationController;)V",
+            ),
+            (
+                "onFinished",
+                "(Landroid/view/WindowInsetsAnimationController;)V",
             ),
             ("doFrame", "(J)V"),
         ] {
@@ -441,6 +451,13 @@ fn android_accepts_the_callback_set_for_each_edition() -> Result {
                 entry.lines().nth(1).unwrap().ends_with(&format!("'{ty}'")),
                 "{name}"
             );
+        }
+        for callback in ["onCancelled", "onFinished"] {
+            let (_, body) = keyboard.split_once(&format!("'{callback}'")).unwrap();
+            let body = body.split("\n    #").next().unwrap();
+            assert!(body.contains(".imeController:"), "{callback}");
+            assert!(body.contains(".clear:()V"), "{callback}");
+            assert!(body.contains(".sendToTarget:()V"), "{callback}");
         }
         assert_eq!(dump.matches("'onClick'").count(), 1);
         assert!(dump.contains("'(Landroid/app/Activity;II)V'"));

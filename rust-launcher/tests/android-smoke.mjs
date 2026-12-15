@@ -202,9 +202,12 @@ export async function exerciseUi(shell, resize, stopped = () => false) {
     throw new Error(`Timed out waiting for ${step} (${summary}).`);
   }
 
-  const started = shell('am', 'start', '-W', '-a', 'android.intent.action.MAIN',
-    '-c', 'android.intent.category.LAUNCHER', '-n', `${PKG}/${ACTIVITY}`);
-  requireThat(/^Status: ok$/m.test(started), 'Could not launch the Rust activity.');
+  function launch() {
+    const started = shell('am', 'start', '-W', '-a', 'android.intent.action.MAIN',
+      '-c', 'android.intent.category.LAUNCHER', '-n', `${PKG}/${ACTIVITY}`);
+    requireThat(/^Status: ok$/m.test(started), 'Could not launch the Rust activity.');
+  }
+  launch();
   let tree = await wait('first-run setup', t => button(t, 'Not now'), true);
   tap(button(tree, 'Not now'));
   tree = await wait('optional setup', t => button(t, 'Done'), true);
@@ -216,10 +219,10 @@ export async function exerciseUi(shell, resize, stopped = () => false) {
   // Respect emulators configured to use just their physical keyboard.
   const expectIme = shell('settings', 'get', 'secure', 'show_ime_with_hard_keyboard') === '1' ||
     /-(?:nokeys|keyshidden)-/.test(shell('am', 'get-config').split('\n')[0]);
+  const ready = t => drawer(t) && edit(t).focused && titles(t).length >= 2 &&
+    (!expectIme || /\bmInputShown=true\b/.test(shell('dumpsys input_method | grep -m1 mInputShown=')));
   swipe(tree[0]);
-  tree = await wait(expectIme ? 'drawer with apps and keyboard' : 'drawer with apps',
-    t => drawer(t) && edit(t).focused && titles(t).length >= 2 &&
-      (!expectIme || /\bmInputShown=true\b/.test(shell('dumpsys input_method | grep -m1 mInputShown='))));
+  tree = await wait(expectIme ? 'drawer with apps and keyboard' : 'drawer with apps', ready);
   input('text', '2+2');
   tree = await wait('calculator result', calc);
   if (resize) {
@@ -247,7 +250,18 @@ export async function exerciseUi(shell, resize, stopped = () => false) {
     }
     throw new Error('Back did not return to Home.');
   }
-  await backHome();
+  tree = await backHome();
+  if (expectIme) {
+    // Deliver a second intent to our singleTask activity, without setting
+    // the default launcher. Swipe above any keyboard still sliding away.
+    const screen = tree[0];
+    swipe(screen);
+    launch();
+    input('swipe', ...point(screen, 0.50), ...point(screen, 0.18), 200);
+    await wait('reopened drawer with keyboard', ready);
+    await backHome();
+    console.log('The keyboard opened again after leaving during startup.');
+  }
   // Inject the whole sequence while Home has focus. The first key opens
   // the drawer and the remaining keys must reach the field immediately.
   input('text', '2+2');

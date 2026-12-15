@@ -3,7 +3,7 @@
 ## [Unreleased]
 
 - Home now switches to the scheduled light or dark theme when you return, even if Android delayed the background update.
-- With “Auto show keyboard” on, swiping up starts the keyboard while the app list loads. On Android 11 and later, the keys rise into place with a shorter slide. The app list skips the edge fade to open faster the first time.
+- With “Auto show keyboard” on, swiping up starts the keyboard while the app list loads. On Android 11 and later, the keys rise into place with a shorter slide. The app list skips its static edge shading to draw sooner on the first swipe.
 
 ## v7.0.0 — 2026-12-15
 

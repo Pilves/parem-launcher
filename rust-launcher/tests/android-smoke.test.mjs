@@ -167,21 +167,24 @@ for (const [action, clear, focus, keyboard, showWithHardware, imeChecks] of [
     ...(imeChecks === 2 ? [drawer] : []),
     xml(node('2+2', 'EditText', 'Search apps…'), node('×', 'TextView', clear), node('= 4'), node('', 'ListView')),
     drawer, search(' cale', 'Calendar'), drawer, home,
+    ...(imeChecks ? [drawer, home] : []),
     xml(node('2+2', 'EditText', 'Search apps…'), node('= 4'), node('', 'ListView')), home,
     tips, xml(node('Settings')), settings,
     xml(node('Duration'), node('25 minutes')), settings,
   ];
   const actions = [];
   let checks = 0;
+  let launches = 0;
   await exerciseUi((...args) => {
     if (args.join(' ') === 'settings get secure show_ime_with_hard_keyboard') return showWithHardware;
     if (args.join(' ') === 'am get-config') return 'config: en-rUS-finger-' + keyboard + '-v34';
     if (args[0].startsWith('dumpsys input_method')) {
       assert.match(actions.at(-1), /^swipe /);
-      return '  mInputShown=' + (++checks === imeChecks);
+      return '  mInputShown=' + (++checks >= imeChecks);
     }
     if (args[0] === 'am') {
-      assert.ok(args.includes('android.intent.category.LAUNCHER'));
+      launches++;
+      assert.deepEqual(args.slice(-4), ['-c', 'android.intent.category.LAUNCHER', '-n', pkg + '/com.parem.launcher.MainActivity']);
       return 'Status: ok';
     }
     if (args[0].startsWith('uiautomator dump ')) return snapshots.shift();
@@ -189,11 +192,13 @@ for (const [action, clear, focus, keyboard, showWithHardware, imeChecks] of [
     actions.push(args.slice(1).join(' '));
     return '';
   }, false);
-  assert.equal(checks, imeChecks);
+  assert.equal(checks, imeChecks ? imeChecks + 1 : 0);
+  assert.equal(launches, imeChecks ? 2 : 1);
   assert.deepEqual(snapshots, []);
   assert.deepEqual(actions, [
     'tap 110 140', 'tap 110 140', 'swipe 110 162 110 124 360', 'text 2+2', 'tap 110 140',
     'text %scale', 'keyevent KEYCODE_BACK', 'keyevent KEYCODE_BACK',
+    ...(imeChecks ? ['swipe 110 162 110 124 360', 'swipe 110 140 110 114 200', 'keyevent KEYCODE_BACK'] : []),
     'text 2+2', 'keyevent KEYCODE_BACK', 'swipe 110 140 110 140 850', 'swipe 110 140 110 140 850',
     'tap 110 140', 'tap 110 140', 'keyevent KEYCODE_BACK',
   ]);

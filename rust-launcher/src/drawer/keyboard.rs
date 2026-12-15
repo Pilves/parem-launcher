@@ -4,6 +4,11 @@ use jni::JNIEnv;
 
 const RISE_MS: f32 = 80.;
 
+fn editor<'j>(env: &mut JNIEnv<'j>, listener: &Obj) -> Result<Obj<'j>> {
+    env.call_method(listener, "get", "()Ljava/lang/Object;", &[])?
+        .l()
+}
+
 // Start the IME in this input dispatch. Android still handles dismissal.
 pub(super) fn request(ui: &mut Ui, field: &Obj) -> Result<bool> {
     if !ui::keyboard_target(ui.env, field)? {
@@ -11,6 +16,23 @@ pub(super) fn request(ui: &mut Ui, field: &Obj) -> Result<bool> {
     }
     if ui.state.sdk < 30 || !super::input::animators_enabled(ui)? {
         return ui.show_keyboard(field);
+    }
+    // A swipe immediately after Home can race the previous IME hide.
+    // Send this editor's request once the old controller has let go.
+    if let Some(previous) = ui.state.drawer_keyboard.take()
+        && !ui.env.get_field(&previous, "imeShown", "Z")?.z()?
+    {
+        if editor(ui.env, previous.as_obj())?.is_null() {
+            return Ok(false);
+        }
+        let target = ui.env.new_global_ref(field)?;
+        ui.keyboard_message(previous.as_obj(), move |ui| {
+            if ui.state.resumed && ui::keyboard_target(ui.env, target.as_obj())? {
+                ui.defer_keyboard(target.as_obj())?;
+            }
+            Ok(())
+        })?;
+        return Ok(true);
     }
     // isActive gives the input manager a chance to connect the new editor.
     let ime = ui.service("input_method")?;
@@ -54,6 +76,14 @@ pub(super) fn request(ui: &mut Ui, field: &Obj) -> Result<bool> {
             (&listener).into(),
         ],
     )?;
+    // A synchronous refusal clears the listener before this call returns.
+    // Later cancellations must never reopen the keyboard.
+    if editor(ui.env, &listener)?.is_null() {
+        return Ok(false);
+    }
+    // Only the small listener survives until the next swipe. Its editor
+    // is weak and both terminal callbacks release the controller.
+    ui.state.drawer_keyboard = Some(ui.env.new_global_ref(listener)?);
     Ok(true)
 }
 
@@ -134,9 +164,7 @@ fn advance(env: &mut JNIEnv, listener: &Obj, controller: &Obj, elapsed: i64) -> 
     if !env.call_method(controller, "isReady", "()Z", &[])?.z()? {
         return Ok(());
     }
-    let editor = env
-        .call_method(listener, "get", "()Ljava/lang/Object;", &[])?
-        .l()?;
+    let editor = editor(env, listener)?;
     let show = !editor.is_null() && ui::keyboard_target(env, &editor)?;
     if show {
         match frame(env, listener, controller, elapsed) {
@@ -145,8 +173,8 @@ fn advance(env: &mut JNIEnv, listener: &Obj, controller: &Obj, elapsed: i64) -> 
             Err(err) => bridge::report(env, "keyboard frame", Some(&err)),
         }
     }
-    env.call_method(controller, "finish", "(Z)V", &[show.into()])?
-        .v()
+    env.call_method(controller, "finish", "(Z)V", &[show.into()])?;
+    env.set_field(listener, "imeShown", "Z", show.into())
 }
 
 #[unsafe(no_mangle)]

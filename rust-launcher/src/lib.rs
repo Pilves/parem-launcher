@@ -122,6 +122,7 @@ struct State {
     main_handler: Option<GlobalRef>,
     application_context: Option<GlobalRef>,
     pending_keyboard: Option<GlobalRef>,
+    drawer_keyboard: Option<GlobalRef>,
     dialogs: Vec<GlobalRef>,
     on_dismiss: HashMap<usize, Dismiss>,
     package: String,

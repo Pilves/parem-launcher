@@ -442,6 +442,35 @@ impl<'j> Ui<'_, 'j> {
     pub fn after(&mut self, ms: i64, f: impl Fn(&mut Ui) -> Result + 'static) -> Result {
         self.post(ms, action_handler(f))
     }
+    // The animation can finish inside another callback. Give it a one-shot
+    // main-thread message so the new screen never re-enters a borrowed Ui.
+    pub(super) fn keyboard_message(
+        &mut self,
+        listener: &Obj,
+        f: impl Fn(&mut Ui) -> Result + 'static,
+    ) -> Result {
+        let token = self.state.bindings.token();
+        let run = self.listener(token)?;
+        let handler = self.handler()?;
+        let message = self
+            .env
+            .call_static_method(
+                "android/os/Message",
+                "obtain",
+                "(Landroid/os/Handler;Ljava/lang/Runnable;)Landroid/os/Message;",
+                &[(&handler).into(), (&run).into()],
+            )?
+            .l()?;
+        self.env.set_field(
+            listener,
+            "imeNext",
+            "Landroid/os/Message;",
+            (&message).into(),
+        )?;
+        self.state.bindings.posted(token, action_handler(f));
+        Ok(())
+    }
+
     fn post(&mut self, ms: i64, callback: Handler) -> Result {
         let token = self.state.bindings.token();
         let run = self.listener(token)?;
