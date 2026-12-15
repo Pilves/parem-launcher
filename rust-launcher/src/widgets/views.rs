@@ -1,15 +1,15 @@
-use super::store::{MAX_HEIGHT, MIN_HEIGHT};
+mod resize;
+
 use super::{Store, delete, host, picker, profile, provider_name};
 use crate::{MATCH, Obj, Page, Result, Ui, apps, home};
 use jni::{
     JNIEnv,
     objects::{GlobalRef, JObject, JValue},
 };
-use std::cell::Cell;
+use std::rc::Rc;
 
 const FRAME: i32 = 3010;
 const CONTENT: i32 = 3040;
-const HANDLE: i32 = 24;
 pub(super) struct Cached {
     pub(super) view: GlobalRef,
     key: ViewKey,
@@ -73,7 +73,7 @@ impl ViewKey {
     }
 }
 
-pub(crate) fn render<'j>(ui: &mut Ui<'_, 'j>) -> Result<Obj<'j>> {
+pub(crate) fn render<'j>(ui: &mut Ui<'_, 'j>, fitter: &Rc<home::Fitter>) -> Result<Obj<'j>> {
     let column = ui.column()?;
     let store = Store::read(ui);
     // Persist the legacy ID before fetching its provider, even if the manager
@@ -90,13 +90,12 @@ pub(crate) fn render<'j>(ui: &mut Ui<'_, 'j>) -> Result<Obj<'j>> {
     ui.state.widgets.width_dp = 0;
     for (index, &id) in store.ids.iter().enumerate() {
         let frame = ui.view("android/widget/FrameLayout")?;
-        let frame_id = FRAME + index as i32;
-        ui.set_id(&frame, frame_id)?;
+        ui.set_id(&frame, FRAME + index as i32)?;
         let height = store.height(id);
         let content = ui.view("android/widget/FrameLayout")?;
         ui.set_id(&content, CONTENT + index as i32)?;
         ui.add(&frame, &content, MATCH, MATCH)?;
-        resize_handle(ui, &frame, frame_id, id, height)?;
+        resize::attach(ui, &frame, index, id, height, fitter.clone())?;
         ui.add(&column, &frame, MATCH, ui.dp(height))?;
     }
     // A previous page's screen-scoped query was cancelled during navigation.
@@ -124,29 +123,32 @@ pub(crate) fn measure_width(ui: &mut Ui) -> Result {
     ui.state.widgets.width_dp = width;
     let store = Store::read(ui);
     for (index, &id) in store.ids.iter().enumerate() {
-        let height = store.height(id);
-        let Some(cached) = ui.state.widgets.views.get(&id) else {
-            continue;
-        };
-        if !size_changed(Some(cached.dimensions), width, height) {
-            continue;
-        }
-        let view = cached.view.clone();
-        let parent = ui
-            .env
-            .call_method(&view, "getParent", "()Landroid/view/ViewParent;", &[])?
-            .l()?;
-        let container = ui.find(CONTENT + index as i32)?;
-        // A retained view on a previous screen still needs provider/profile
-        // validation. Only resize widgets already attached to this screen.
-        if !parent.is_null() && ui.env.is_same_object(&parent, &container)? {
-            if let Err(error) = update_size(ui, view.as_obj(), width, height) {
-                crate::bridge::report(ui.env, "resize widget", Some(&error));
-                continue;
-            }
-            if let Some(cached) = ui.state.widgets.views.get_mut(&id) {
-                cached.dimensions = (width, height);
-            }
+        report_size(ui, index, id, store.height(id))?;
+    }
+    Ok(())
+}
+
+fn report_size(ui: &mut Ui, index: usize, id: i32, height: i32) -> Result {
+    let width = ui.state.widgets.width_dp;
+    let Some(cached) = ui.state.widgets.views.get(&id) else {
+        return Ok(());
+    };
+    if !size_changed(Some(cached.dimensions), width, height) {
+        return Ok(());
+    }
+    let view = cached.view.clone();
+    let parent = ui
+        .env
+        .call_method(&view, "getParent", "()Landroid/view/ViewParent;", &[])?
+        .l()?;
+    let container = ui.find(CONTENT + index as i32)?;
+    // A retained view on a previous screen still needs provider/profile
+    // validation. Only resize widgets already attached to this screen.
+    if !parent.is_null() && ui.env.is_same_object(&parent, &container)? {
+        if let Err(error) = update_size(ui, view.as_obj(), width, height) {
+            crate::bridge::report(ui.env, "resize widget", Some(&error));
+        } else if let Some(cached) = ui.state.widgets.views.get_mut(&id) {
+            cached.dimensions = (width, height);
         }
     }
     Ok(())
@@ -413,106 +415,6 @@ fn profile_id(user: &str) -> Option<i32> {
 fn allowed_profile(user: i32, owner: i32, profiles: &[i32], private: &[i32]) -> bool {
     (user == owner || profiles.contains(&user)) && !private.contains(&user)
 }
-fn placement(ui: &mut Ui, child: &Obj, gravity: i32) -> Result {
-    let lp = ui
-        .env
-        .call_method(
-            child,
-            "getLayoutParams",
-            "()Landroid/view/ViewGroup$LayoutParams;",
-            &[],
-        )?
-        .l()?;
-    ui.env.set_field(&lp, "gravity", "I", gravity.into())?;
-    ui.env.call_method(
-        child,
-        "setLayoutParams",
-        "(Landroid/view/ViewGroup$LayoutParams;)V",
-        &[JValue::Object(&lp)],
-    )?;
-    Ok(())
-}
-
-fn resize_handle(ui: &mut Ui, frame: &Obj, frame_id: i32, id: i32, initial: i32) -> Result {
-    let handle = ui.view("android/widget/FrameLayout")?;
-    let bar = ui.view("android/view/View")?;
-    ui.background(&bar, ui.state.muted)?;
-    ui.add(&handle, &bar, ui.dp(40), ui.dp(3))?;
-    placement(ui, &bar, 17)?;
-    ui.add(frame, &handle, MATCH, ui.dp(HANDLE))?;
-    placement(ui, &handle, 80)?;
-    let description = ui.s("widget_options");
-    ui.describe(&handle, &description)?;
-    ui.on_click(&handle, move |ui| options(ui, id))?;
-    ui.on_long(&handle, move |ui| options(ui, id))?;
-    let start_y = Cell::new(0f32);
-    let height = Cell::new(initial);
-    let dragging = Cell::new(false);
-    ui.on_motion(&handle, move |ui, action| {
-        let wrapper = ui.find(frame_id)?;
-        if wrapper.is_null() {
-            return Ok(false);
-        }
-        match action {
-            0 => {
-                start_y.set(ui.motion_raw_y()?);
-                dragging.set(false);
-                ui.env.call_method(
-                    wrapper,
-                    "requestDisallowInterceptTouchEvent",
-                    "(Z)V",
-                    &[true.into()],
-                )?;
-            }
-            2 => {
-                let delta = (ui.motion_raw_y()? - start_y.get()) / ui.state.density;
-                if !dragging.get() && delta.abs() < 4. {
-                    return Ok(true);
-                }
-                dragging.set(true);
-                let next = (initial + delta as i32).clamp(MIN_HEIGHT, MAX_HEIGHT);
-                if next != height.get() {
-                    let lp = ui
-                        .env
-                        .call_method(
-                            &wrapper,
-                            "getLayoutParams",
-                            "()Landroid/view/ViewGroup$LayoutParams;",
-                            &[],
-                        )?
-                        .l()?;
-                    ui.env.set_field(&lp, "height", "I", ui.dp(next).into())?;
-                    ui.env.call_method(
-                        &wrapper,
-                        "setLayoutParams",
-                        "(Landroid/view/ViewGroup$LayoutParams;)V",
-                        &[JValue::Object(&lp)],
-                    )?;
-                    height.set(next);
-                }
-            }
-            1 | 3 => {
-                ui.env.call_method(
-                    wrapper,
-                    "requestDisallowInterceptTouchEvent",
-                    "(Z)V",
-                    &[false.into()],
-                )?;
-                if dragging.get() {
-                    let mut store = Store::read(ui);
-                    store.resize(id, height.get());
-                    store.save(ui)?;
-                    ui.refresh()?;
-                } else if action == 1 {
-                    options(ui, id)?;
-                }
-            }
-            _ => {}
-        }
-        Ok(true)
-    })
-}
-
 pub(super) fn options(ui: &mut Ui, id: i32) -> Result {
     let store = Store::read(ui);
     let Some(index) = store.ids.iter().position(|&saved| saved == id) else {
