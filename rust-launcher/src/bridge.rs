@@ -192,6 +192,8 @@ activity!(keyDown(ui,key:i32,event:Obj<'j>)->jboolean{
     if ui.state.page==Page::Drawer {
         return Ok((!shortcut && drawer::opening_key(ui,key,&event)?).into());
     }
+    // Holding a key across a return to Home must not reopen the drawer.
+    if ui.env.call_method(&event,"getRepeatCount","()I",&[])?.i()?!=0 {return Ok(0);}
     let ch=ui.env.call_method(&event,"getUnicodeChar","()I",&[])?.i()? as u32;
     let ch=char::from_u32(ch).unwrap_or_default();
     match home_rules::home_key(key==82,ch.is_alphanumeric(),shortcut){

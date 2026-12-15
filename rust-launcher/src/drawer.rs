@@ -336,12 +336,16 @@ pub(crate) fn back(ui: &mut Ui) -> Result<bool> {
 // child. Before the new drawer's first layout, the editor can be focused
 // but still have no bounds. Deliver those queued edits to the real field.
 pub(crate) fn opening_key(ui: &mut Ui, key: i32, event: &Obj) -> Result<bool> {
-    const DEL: i32 = 67;
     const SPACE: i32 = 62;
+    const ENTER: i32 = 66;
+    const DEL: i32 = 67;
+    const NUMPAD_ENTER: i32 = 160;
     if !ui.state.resumed {
         return Ok(false);
     }
-    let editing = matches!(key, DEL | SPACE)
+    let enter = matches!(key, ENTER | NUMPAD_ENTER);
+    let editing = enter
+        || matches!(key, DEL | SPACE)
         || ui
             .env
             .call_method(event, "isPrintingKey", "()Z", &[])?
@@ -355,6 +359,18 @@ pub(crate) fn opening_key(ui: &mut Ui, key: i32, event: &Obj) -> Result<bool> {
         || !ui.env.call_method(&field, "isFocused", "()Z", &[])?.z()?
     {
         return Ok(false);
+    }
+    if enter {
+        // A nested editor action cannot re-enter this Activity's Rust state.
+        // Each earlier queued edit has already published the field's text.
+        let repeats = ui
+            .env
+            .call_method(event, "getRepeatCount", "()I", &[])?
+            .i()?;
+        if repeats == 0 {
+            submit(ui, false)?;
+        }
+        return Ok(true);
     }
     let consumed = ui
         .env
