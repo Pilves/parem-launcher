@@ -422,6 +422,9 @@ fn change(ui: &mut Ui, text: String, launch: bool) -> Result {
         return Ok(());
     }
     let scroll_to_start = !drawer.reveal_space;
+    // A match may already be waiting for a usage check or an activity retry.
+    // Those callbacks outlive this screen and check the launch epoch.
+    ui.cancel_launch();
     update_query(ui, scroll_to_start)
 }
 
@@ -479,14 +482,22 @@ fn local_submission(page: Page, drawer: &State) -> bool {
     }
 }
 
+// A new submission or row action also supersedes any launch already in flight.
+fn begin_action(ui: &mut Ui) {
+    ui.cancel_launch();
+    let drawer = &mut ui.state.drawer;
+    drawer.edit = drawer.edit.wrapping_add(1);
+    drawer.auto_launch = false;
+    drawer.pending_submit = false;
+}
+
 fn submit(ui: &mut Ui, tip: bool) -> Result {
     let text = ui.state.drawer.query.clone();
     if text.trim().is_empty() {
         return Ok(());
     }
     let mode = ui.state.drawer.mode.clone();
-    ui.state.drawer.auto_launch = false;
-    ui.state.drawer.edit = ui.state.drawer.edit.wrapping_add(1);
+    begin_action(ui);
     // Tapping a setting is explicit. Enter alone lets a matching app win.
     if tip && matches!(mode, Mode::Setting(_)) {
         return mode.run(ui, &text);
@@ -541,9 +552,7 @@ fn submit(ui: &mut Ui, tip: bool) -> Result {
 }
 
 fn choose(ui: &mut Ui, row: Row, long: bool) -> Result {
-    ui.state.drawer.edit = ui.state.drawer.edit.wrapping_add(1);
-    ui.state.drawer.auto_launch = false;
-    ui.state.drawer.pending_submit = false;
+    begin_action(ui);
     let index = match &row {
         Row::Recent => return Ok(()),
         Row::Query(text) => return set_query(ui, text, true),
@@ -614,6 +623,22 @@ mod tests {
         let mut failed = State::opened(4, false, Some('c'));
         assert!(!failed.take_auto_launch(false, false));
         assert!(!failed.take_auto_launch(true, false));
+    }
+
+    #[test]
+    fn pending_enter_survives_unchanged_text_but_never_a_clear_and_retype() {
+        let mut drawer = State::from_search(2, "Clock", false);
+        drawer.pending_submit = true;
+        let edit = drawer.edit;
+        assert!(!drawer.replace_query("Clock".into(), true));
+        assert!(drawer.pending_submit);
+        assert_eq!(drawer.edit, edit);
+        assert!(!drawer.auto_launch);
+        assert!(drawer.replace_query(String::new(), false));
+        assert!(!drawer.pending_submit);
+        assert!(drawer.replace_query("Clock".into(), true));
+        assert_ne!(drawer.edit, edit);
+        assert!(!drawer.pending_submit);
     }
 
     #[test]
