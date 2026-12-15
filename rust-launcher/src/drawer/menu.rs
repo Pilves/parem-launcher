@@ -151,16 +151,9 @@ fn save(ui: &mut Ui, app: &App) -> Result {
 fn rename(ui: &mut Ui, app: &App) -> Result {
     let name = ui.label(app);
     let title = ui.s("app_menu_rename_list");
-    let caption = ui.s("app_menu_name");
     ui.sheet(|ui, sheet| {
         sheet.title(ui, &title)?;
-        let edit = ui.edit(&caption, &name)?;
-        ui.set_id(&edit, RENAME)?;
-        ui.describe(&edit, &caption)?;
-        ui.env
-            .call_method(&edit, "setSelectAllOnFocus", "(Z)V", &[JValue::Bool(1)])?;
-        ui.env
-            .call_method(&edit, "setImeOptions", "(I)V", &[JValue::Int(6)])?;
+        let edit = ui.rename_field(RENAME, &name)?;
         let target = app.clone();
         ui.on_edit(&edit, move |ui| save(ui, &target))?;
         sheet.view(ui, &edit)?;
@@ -169,13 +162,7 @@ fn rename(ui: &mut Ui, app: &App) -> Result {
         sheet.row(ui, Row::new(&label).primary().keep_open(), move |ui| {
             save(ui, &target)
         })?;
-        ui.after(0, |ui| {
-            let field = ui.find(RENAME)?;
-            if !field.is_null() {
-                ui.focus(&field, true)?;
-            }
-            Ok(())
-        })
+        Ok(())
     })
 }
 

@@ -120,6 +120,27 @@ impl<'j> Ui<'_, 'j> {
         }
         Ok(v)
     }
+    /// Open with the existing name selected in both the Home and drawer
+    /// editors. Defer focus until the sheet is attached to its own window.
+    pub fn rename_field(&mut self, id: i32, name: &str) -> Result<Obj<'j>> {
+        let caption = self.s("app_menu_name");
+        let field = self.edit(&caption, name)?;
+        self.set_id(&field, id)?;
+        self.describe(&field, &caption)?;
+        self.env
+            .call_method(&field, "setSelectAllOnFocus", "(Z)V", &[true.into()])?;
+        self.env
+            .call_method(&field, "setImeOptions", "(I)V", &[6.into()])?;
+        self.after(0, move |ui| {
+            let field = ui.find(id)?;
+            if !field.is_null() {
+                ui.focus(&field, true)?;
+                ui.env.call_method(&field, "selectAll", "()V", &[])?;
+            }
+            Ok(())
+        })?;
+        Ok(field)
+    }
     pub fn scroll(&mut self, child: &Obj) -> Result<Obj<'j>> {
         let scroll = self.view("android/widget/ScrollView")?;
         self.add(&scroll, child, MATCH, WRAP)?;

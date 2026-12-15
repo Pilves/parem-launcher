@@ -150,17 +150,15 @@ fn rename(ui: &mut Ui, number: usize) -> Result {
     ui.sheet(|ui, sheet| {
         let title = ui.s("app_menu_rename_home");
         sheet.title(ui, &title)?;
-        let hint = ui.s("app_menu_name");
-        let edit = ui.edit(&hint, &slot.link.name)?;
+        const RENAME_HOME: i32 = 1017;
+        let edit = ui.rename_field(RENAME_HOME, &slot.link.name)?;
         let name = Rc::new(RefCell::new(slot.link.name.clone()));
         let change = name.clone();
         ui.on_change(&edit, move |_, text| {
             *change.borrow_mut() = text;
             Ok(())
         })?;
-        sheet.view(ui, &edit)?;
-        let save = ui.s("save");
-        sheet.row(ui, Row::new(&save).primary().keep_open(), move |ui| {
+        let commit = move |ui: &mut Ui| {
             let label = slots::label(&name.borrow());
             if !slots::visible(&label) {
                 return message(ui, "type_a_new_app_name_first");
@@ -171,7 +169,11 @@ fn rename(ui: &mut Ui, number: usize) -> Result {
             let mut value = slot.clone();
             value.link.name = label;
             replace(ui, number, value)
-        })?;
+        };
+        ui.on_edit(&edit, commit.clone())?;
+        sheet.view(ui, &edit)?;
+        let save = ui.s("save");
+        sheet.row(ui, Row::new(&save).primary().keep_open(), commit)?;
         Ok(())
     })
 }
