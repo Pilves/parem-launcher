@@ -371,6 +371,8 @@ impl<'j> Ui<'_, 'j> {
                     let text = ui.s("settings_imported");
                     ui.toast(&text)?;
                     // In place of Kotlin's recreate(): jobs from the new settings, then a fresh screen.
+                    let role = ui.home_role();
+                    ui.reconcile_home_features(role)?;
                     ui.resume_network()?;
                     ui.refresh()
                 },

@@ -83,11 +83,18 @@ impl<'j> Ui<'_, 'j> {
             )?
             .z()
     }
+    /// A failed Binder query must never erase the user's launcher settings.
+    pub(crate) fn home_role(&mut self) -> Option<bool> {
+        match self.role_held() {
+            Ok(held) => Some(held),
+            Err(_) => {
+                let _ = self.env.exception_clear();
+                None
+            }
+        }
+    }
     pub fn is_default_home(&mut self) -> bool {
-        self.role_held().unwrap_or_else(|_| {
-            let _ = self.env.exception_clear();
-            false
-        })
+        self.home_role().unwrap_or(false)
     }
     pub fn can_be_home(&mut self) -> bool {
         let possible = |ui: &mut Self| -> Result<bool> {

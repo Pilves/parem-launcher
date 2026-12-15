@@ -111,7 +111,7 @@ impl Ui<'_, '_> {
     /// Mark the current settings reconciled only after both jobs succeed.
     /// A failed submission or a dropped callback leaves the next resume free
     /// to retry. An older success cannot clear a newer import's stale flag.
-    fn update_jobs(&mut self, replace_theme: bool, plain: Option<bool>) -> Result {
+    fn update_jobs(&mut self, replace_theme: bool, plain: Option<wallpaper::Plain>) -> Result {
         let stale = self.boolean(STALE, false);
         let request = REQUEST.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
         RECONCILED.store(false, Ordering::Relaxed);
@@ -119,8 +119,8 @@ impl Ui<'_, '_> {
         self.persistent(|ui| {
             ui.background_work(
                 move |env, context| {
-                    if let Some(dark) = plain {
-                        wallpaper::set_plain(env, context, dark, revision);
+                    if let Some(request) = plain {
+                        wallpaper::set_plain(env, context, request, revision);
                     }
                     jobs::reconcile(env, context, replace_theme || stale)
                 },
@@ -135,6 +135,25 @@ impl Ui<'_, '_> {
                 },
             )
         })
+    }
+
+    /// Keep imports, cold starts and returning from Android Home settings
+    /// consistent. Losing Home must stop automatic changes to both wallpapers.
+    pub(crate) fn reconcile_home_features(&mut self, role: Option<bool>) -> Result<bool> {
+        if role != Some(false) {
+            return Ok(false);
+        }
+        let daily = self.boolean("DAILY_WALLPAPER", false);
+        let bottom = self.boolean("HOME_BOTTOM_ALIGNMENT", false);
+        if daily {
+            wallpaper::invalidate();
+            self.clear_daily_wallpaper()?;
+            RECONCILED.store(false, Ordering::Relaxed);
+        }
+        if bottom {
+            self.set_boolean("HOME_BOTTOM_ALIGNMENT", false)?;
+        }
+        Ok(daily || bottom)
     }
 
     pub(crate) fn resume_network(&mut self) -> Result {
@@ -215,7 +234,7 @@ impl Ui<'_, '_> {
         if daily {
             self.clear_daily_wallpaper()?;
         }
-        self.update_jobs(false, Some(true))?;
+        self.update_jobs(false, Some(wallpaper::Plain::Remove))?;
         if daily {
             self.refresh()?;
         }
@@ -227,7 +246,7 @@ impl Ui<'_, '_> {
     pub(crate) fn night_mode_changed(&mut self, dark: bool) -> Result {
         if self.boolean("DAILY_WALLPAPER", false) {
             wallpaper::invalidate();
-            self.update_jobs(false, Some(dark))?;
+            self.update_jobs(false, Some(wallpaper::Plain::Theme(dark)))?;
         }
         Ok(())
     }

@@ -267,11 +267,11 @@ impl Ui<'_, '_> {
         let old = self.int("APP_THEME", DARK);
         self.set_int("APP_THEME", mode)?;
         let plain = if old != mode && self.boolean("DAILY_WALLPAPER", false) {
-            Some(match mode {
+            Some(wallpaper::Plain::Theme(match mode {
                 DARK => true,
                 LIGHT => false,
                 _ => super::system_dark(self.env, self.activity)?,
-            })
+            }))
         } else {
             None
         };

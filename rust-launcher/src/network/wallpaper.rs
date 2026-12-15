@@ -182,14 +182,39 @@ fn recycle(env: &mut JNIEnv, bitmap: &Obj) {
     http::clear(env);
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum Plain {
+    /// Explicit long-press action. Daily wallpaper has just been turned off.
+    Remove,
+    /// Temporary background while waiting for the next daily photo.
+    Theme(bool),
+}
+
+impl Plain {
+    fn permitted(self, current: bool, automatic: impl FnOnce() -> Result<bool>) -> Result<bool> {
+        Ok(current && (matches!(self, Self::Remove) || automatic()?))
+    }
+}
+
 /// A plain black or white wallpaper on home and lock screen. Errors are ignored, as in Kotlin.
-pub(super) fn set_plain(env: &mut JNIEnv, context: &Obj, dark: bool, requested: u64) {
+pub(super) fn set_plain(env: &mut JNIEnv, context: &Obj, action: Plain, requested: u64) {
+    let dark = !matches!(action, Plain::Theme(false));
     let _ = env.with_local_frame(8, |env| -> Result {
         let bitmap = create_bitmap(env, 2, 2)?;
         let color = if dark { 0xFF00_0000_u32 as i32 } else { -1 };
         let result = env
             .call_method(&bitmap, "eraseColor", "(I)V", &[color.into()])
-            .and_then(|_| set_both(env, context, &bitmap, |_| Ok(revision() == requested)));
+            .and_then(|_| {
+                set_both(env, context, &bitmap, |env| {
+                    action.permitted(revision() == requested, || {
+                        Ok(
+                            Prefs::open(env, context)?.boolean(env, "DAILY_WALLPAPER", false)?
+                                && is_default_home(env, context)?
+                                && revision() == requested,
+                        )
+                    })
+                })
+            });
         recycle(env, &bitmap);
         result.map(|_| ())
     });
@@ -463,6 +488,21 @@ pub(super) fn run(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_a_current_explicit_removal_can_bypass_the_home_check() {
+        for action in [Plain::Remove, Plain::Theme(true), Plain::Theme(false)] {
+            assert!(!action.permitted(false, || panic!("stale request")).unwrap());
+            assert!(action.permitted(true, || Ok(true)).unwrap());
+        }
+        assert!(
+            Plain::Remove
+                .permitted(true, || panic!("explicit action"))
+                .unwrap()
+        );
+        assert!(!Plain::Theme(false).permitted(true, || Ok(false)).unwrap());
+        assert!(!Plain::Theme(true).permitted(true, || Ok(false)).unwrap());
+    }
 
     #[test]
     fn turning_wallpaper_off_and_on_invalidates_outstanding_work() {

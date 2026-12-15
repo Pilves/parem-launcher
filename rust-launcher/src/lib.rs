@@ -230,7 +230,9 @@ impl Ui<'_, '_> {
     fn resume(&mut self) -> Result {
         self.state.resumed = true;
         self.check_screen_time_access()?;
-        let default = self.is_default_home();
+        let role = self.home_role();
+        let cleared = self.reconcile_home_features(role)?;
+        let default = role.unwrap_or(false);
         let role_changed = self
             .state
             .default_home
@@ -244,7 +246,7 @@ impl Ui<'_, '_> {
             self.state.stale = true;
             self.hide_private_apps()?;
         }
-        let refresh = theme_changed || (role_changed && self.state.page == Page::Home);
+        let refresh = theme_changed || cleared || (role_changed && self.state.page == Page::Home);
         let redraw = refresh && self.state.dialogs.is_empty();
         if redraw {
             self.refresh()?;
