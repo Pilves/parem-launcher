@@ -38,8 +38,12 @@ impl Ui<'_, '_> {
     }
     pub(crate) fn dismissed(&mut self) -> Result {
         self.pop_modal()?;
-        if self.state.dialogs.is_empty() && self.state.refresh_pending {
-            self.refresh()?;
+        if self.state.dialogs.is_empty() {
+            if self.state.refresh_pending {
+                self.refresh()?;
+            } else if self.state.page == crate::Page::Onboarding {
+                crate::onboarding::refresh_rows(self)?;
+            }
         }
         Ok(())
     }

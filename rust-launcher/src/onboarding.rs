@@ -79,7 +79,7 @@ pub fn resume(ui: &mut Ui) -> Result {
         return next(ui);
     }
     if ui.state.onboarding.calm && ui.state.initialized {
-        ui.refresh()?;
+        refresh_rows(ui)?;
     }
     Ok(())
 }
@@ -153,15 +153,117 @@ fn button(
     ui.on_click(&view, action)?;
     ui.add(parent, &view, MATCH, WRAP)
 }
+// The five optional actions can change while a system screen or nested
+// sheet is open. Keep the same rows, focus and scroll position on return.
+#[derive(Clone, Copy)]
+enum Step {
+    Usage,
+    Pause,
+    Quiet,
+    Lock,
+    Grayscale,
+}
+
+const STEPS: [Step; 5] = [
+    Step::Usage,
+    Step::Pause,
+    Step::Quiet,
+    Step::Lock,
+    Step::Grayscale,
+];
+
+impl Step {
+    fn id(self) -> i32 {
+        6200 + 2 * self as i32
+    }
+
+    fn labels(self) -> (&'static str, &'static str) {
+        match self {
+            Self::Usage => ("screen_time", "onboarding_screen_time_caption"),
+            Self::Pause => (
+                "onboarding_row_slow_down",
+                "onboarding_row_slow_down_caption",
+            ),
+            Self::Quiet => ("onboarding_row_quiet", "onboarding_row_quiet_caption"),
+            Self::Lock => ("double_tap_lock", "onboarding_lock_caption"),
+            Self::Grayscale => ("grayscale", "onboarding_row_grayscale_caption"),
+        }
+    }
+
+    fn status(self, ui: &mut Ui) -> &'static str {
+        match self {
+            Self::Usage if ui.usage_granted() => "on",
+            Self::Pause if !crate::calm::parse_set(&ui.string("MINDFUL_PAUSE_APPS")).is_empty() => {
+                "on"
+            }
+            Self::Quiet if ui.quiet_enabled() => {
+                if ui.quiet_access() {
+                    "on"
+                } else {
+                    "quiet_needs_access"
+                }
+            }
+            Self::Lock if ui.int("DOUBLE_TAP_ACTION", 3) == 3 && ui.lock_ready() => "on",
+            Self::Grayscale if ui.grayscale_granted() => {
+                if ui.boolean("GRAYSCALE_MANUAL", false) {
+                    "on"
+                } else if ui.boolean("GRAYSCALE_ON_FOCUS", false)
+                    || ui.boolean("GRAYSCALE_ON_LIMIT", false)
+                {
+                    "grayscale_automatic"
+                } else {
+                    "off"
+                }
+            }
+            _ => "onboarding_set_up",
+        }
+    }
+
+    fn open(self, ui: &mut Ui) -> Result {
+        match self {
+            Self::Usage if ui.usage_granted() => {
+                explanation(ui, "screen_time", "onboarding_guide_calm_body")
+            }
+            Self::Usage => ui.usage_access_sheet(),
+            Self::Pause => pause(ui),
+            Self::Quiet => ui.quiet_settings(),
+            Self::Lock if self.status(ui) == "on" => {
+                explanation(ui, "double_tap_lock", "onboarding_lock_enabled_body")
+            }
+            Self::Lock => ui.set_lock_action("DOUBLE_TAP_ACTION"),
+            Self::Grayscale => ui.grayscale_settings(),
+        }
+    }
+}
+
+pub(crate) fn refresh_rows(ui: &mut Ui) -> Result {
+    if ui.state.page != Page::Onboarding || !ui.state.onboarding.calm {
+        return Ok(());
+    }
+    for step in STEPS {
+        let row = ui.find(step.id())?;
+        let status = ui.find(step.id() + 1)?;
+        if row.is_null() || status.is_null() {
+            continue;
+        }
+        let (key, subtitle) = step.labels();
+        let value = step.status(ui);
+        let state = ui.s(value);
+        ui.set_text(&status, &state)?;
+        describe_status(ui, &row, key, subtitle, &state)?;
+    }
+    Ok(())
+}
+
 fn setup_row(
     ui: &mut Ui,
     parent: &Obj,
     key: &str,
     subtitle: &str,
     status: &str,
+    step: Option<Step>,
     action: impl Fn(&mut Ui) -> Result + 'static,
 ) -> Result {
-    let title = ui.s(key);
     let state = ui.s(status);
     let row = ui.row()?;
     ui.gravity(&row, 16)?;
@@ -176,26 +278,33 @@ fn setup_row(
     ui.color(&status, ui.state.accent)?;
     ui.pad(&status, 12, 0, 0, 0)?;
     ui.add(&row, &status, WRAP, WRAP)?;
-    let mut speech = title;
+    if let Some(step) = step {
+        ui.set_id(&row, step.id())?;
+        ui.set_id(&status, step.id() + 1)?;
+    }
+    describe_status(ui, &row, key, subtitle, &state)?;
+    ui.on_click(&row, action)?;
+    ui.add(parent, &row, MATCH, WRAP)
+}
+fn describe_status(ui: &mut Ui, row: &Obj, key: &str, subtitle: &str, state: &str) -> Result {
+    let mut speech = ui.s(key);
     if !subtitle.is_empty() {
         speech.push_str(". ");
         speech.push_str(&ui.s(subtitle));
     }
     if ui.state.sdk >= 30 {
-        let text = ui.js(&state)?;
+        let text = ui.js(state)?;
         ui.env.call_method(
-            &row,
+            row,
             "setStateDescription",
             "(Ljava/lang/CharSequence;)V",
             &[(&text).into()],
         )?;
     } else {
         speech.push_str(". ");
-        speech.push_str(&state);
+        speech.push_str(state);
     }
-    ui.describe(&row, &speech)?;
-    ui.on_click(&row, action)?;
-    ui.add(parent, &row, MATCH, WRAP)
+    ui.describe(row, &speech)
 }
 fn explanation(ui: &mut Ui, title: &str, body: &str) -> Result {
     ui.sheet(|ui, sheet| {
@@ -238,89 +347,13 @@ fn pause(ui: &mut Ui) -> Result {
 fn calm(ui: &mut Ui, parent: &Obj) -> Result {
     label(ui, parent, "onboarding_calm_title", 28.0, 0)?;
     label(ui, parent, "onboarding_calm_body", 18.0, 16)?;
-    const SETUP: &str = "onboarding_set_up";
-    let access = ui.usage_granted();
-    setup_row(
-        ui,
-        parent,
-        "screen_time",
-        "onboarding_screen_time_caption",
-        if access { "on" } else { SETUP },
-        |ui| {
-            if ui.usage_granted() {
-                explanation(ui, "screen_time", "onboarding_guide_calm_body")
-            } else {
-                ui.screen_time()
-            }
-        },
-    )?;
-    let pause_set = !ui.string("MINDFUL_PAUSE_APPS").is_empty();
-    setup_row(
-        ui,
-        parent,
-        "onboarding_row_slow_down",
-        "onboarding_row_slow_down_caption",
-        if pause_set { "on" } else { SETUP },
-        pause,
-    )?;
-    let quiet = if !ui.quiet_enabled() {
-        SETUP
-    } else if ui.quiet_access() {
-        "on"
-    } else {
-        "quiet_needs_access"
-    };
-    setup_row(
-        ui,
-        parent,
-        "onboarding_row_quiet",
-        "onboarding_row_quiet_caption",
-        quiet,
-        |ui| ui.quiet_settings(),
-    )?;
-    let lock = ui.int("DOUBLE_TAP_ACTION", 3) == 3 && ui.lock_ready();
-    setup_row(
-        ui,
-        parent,
-        "double_tap_lock",
-        "onboarding_lock_caption",
-        if lock { "on" } else { SETUP },
-        move |ui| {
-            if lock {
-                explanation(ui, "double_tap_lock", "onboarding_lock_enabled_body")
-            } else {
-                ui.set_lock_action("DOUBLE_TAP_ACTION")
-            }
-        },
-    )?;
-    let permission = ui.js("android.permission.WRITE_SECURE_SETTINGS")?;
-    let granted = ui
-        .env
-        .call_method(
-            ui.activity,
-            "checkSelfPermission",
-            "(Ljava/lang/String;)I",
-            &[(&permission).into()],
-        )?
-        .i()?
-        == 0;
-    let gray = if !granted {
-        SETUP
-    } else if ui.boolean("GRAYSCALE_MANUAL", false) {
-        "on"
-    } else if ui.boolean("GRAYSCALE_ON_FOCUS", false) || ui.boolean("GRAYSCALE_ON_LIMIT", false) {
-        "grayscale_automatic"
-    } else {
-        "off"
-    };
-    setup_row(
-        ui,
-        parent,
-        "grayscale",
-        "onboarding_row_grayscale_caption",
-        gray,
-        |ui| ui.grayscale_settings(),
-    )?;
+    for step in STEPS {
+        let (key, subtitle) = step.labels();
+        let status = step.status(ui);
+        setup_row(ui, parent, key, subtitle, status, Some(step), move |ui| {
+            step.open(ui)
+        })?;
+    }
     label(ui, parent, "onboarding_footer", 14.0, 10)?;
     let guide = ui.state.onboarding.guide;
     setup_row(
@@ -333,6 +366,7 @@ fn calm(ui: &mut Ui, parent: &Obj) -> Result {
         } else {
             "onboarding_guide_collapsed"
         },
+        None,
         move |ui| {
             ui.state.onboarding.guide = !guide;
             ui.refresh()
@@ -342,9 +376,15 @@ fn calm(ui: &mut Ui, parent: &Obj) -> Result {
         for key in GUIDES {
             let topic = format!("onboarding_guide_{key}");
             let label = topic.clone();
-            setup_row(ui, parent, &label, "", "onboarding_guide_read", move |ui| {
-                explanation(ui, &topic, &format!("{topic}_body"))
-            })?;
+            setup_row(
+                ui,
+                parent,
+                &label,
+                "",
+                "onboarding_guide_read",
+                None,
+                move |ui| explanation(ui, &topic, &format!("{topic}_body")),
+            )?;
         }
     }
     button(ui, parent, "onboarding_done", true, finish)
