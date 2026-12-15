@@ -3,8 +3,8 @@
 Evidence behind `web/privacy.html`, and the table the Play Data safety form is checked against.
 
 - Original audit on 2026-11-05 for 6.0.0, rechecked on 2026-12-09 for `v6.3.0`. Those checks included live requests from a desk machine.
-- On 2026-12-15 we compared the `v6.3.1` source (versionCode 113) with the Rust candidate. The tables describe the candidate. The [earlier audit](https://github.com/Pilves/parem-launcher/blob/v6.3.1/docs/play/data-flows.md) points to the Kotlin implementation.
-- This pass checked code, resources and the tracked wallpaper list. It did not measure traffic, contact external services or review their current terms. *Platform default* means expected Android behaviour.
+- On 2026-12-15 we compared the `v6.3.1` source (versionCode 113) with the Rust launcher. The tables describe `v7.0.0` (versionCode 115), rechecked against `master` on 2026-12-16 with no change to any flow. The [earlier audit](https://github.com/Pilves/parem-launcher/blob/v6.3.1/docs/play/data-flows.md) points to the Kotlin implementation.
+- The Rust passes checked code, resources and the tracked wallpaper list, not live traffic or the providers' current terms. *Platform default* means expected Android behaviour.
 - **Re-check before each release.** Section 7 has the commands.
 
 Rust paths start at `rust-launcher/src/`. `Manifest` means the template at `rust-launcher/AndroidManifest.xml`. `rust-launcher/tools/src/main.rs` generates the flavour manifests, copies the shared resources from `rust-launcher/shared-res/` (`res/` below) and uses the original accessibility package filter for Gradle builds.
@@ -22,7 +22,7 @@ Every row also exposes **connection metadata** to the host: IP address, time, TL
 | N3 | `www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml` | Drawer query shaped like `<amount> <code> [to/in] <code>`, both codes known, and saved rates older than 24 h | No switch. Runs only for a matching query | Fixed URL. The query stays on the phone | One attempt per drawer view, with 24 h between successes and 10 min between retries | `omnibox.rs`, `omnibox/rates.rs` | ECB, under Regulation (EU) 2018/1725. Logs max 10 months, personal data max 14 months. Myra Security GmbH sees IPs ([statement](https://www.ecb.europa.eu/services/data-protection/privacy-statements/html/ecb.privacy_statement_website.en.html)) |
 | N4 | `pilves.github.io/parem-launcher/wallpapers.json` | Daily new wallpaper enabled and Parem is the default Home | Off | Fixed list URL | Every 8 h with network and sufficient battery, plus up to three retries on failure | `network/jobs.rs`, `network/wallpaper.rs` | GitHub, Inc. / GitHub B.V., as the Pages host. The publisher deploys `web/wallpapers.json` from `master` |
 | N5 | `images.unsplash.com` | As N4 when today's image URL differs from the last applied one. A missing list or blank entry uses a fixed fallback | Off | The image choice reflects the theme and either days since the recorded first open (first 10 days) or the date. Hosts could infer how recently Parem was first used | As N4. The URL is stored after successful application | `network/wallpaper.rs` (`list_key`, `pick`, `todays_url`) | Unsplash Inc. |
-| N6 | Any image host in `web/wallpapers.json`. Both `v6.3.1` and the candidate have 749 HTTPS URLs, 741 on `images.unsplash.com` and 8 on `images.pexels.com`. Another 17 dark entries use the fallback | As N5 | Off | As N5 | As N5 | `network/wallpaper.rs`, `network/http.rs` | The publisher can update the list between releases. Check live URLs and redirects separately |
+| N6 | Any image host in `web/wallpapers.json`. Both `v6.3.1` and `v7.0.0` have 749 HTTPS URLs, 741 on `images.unsplash.com` and 8 on `images.pexels.com`. Another 17 dark entries use the fallback | As N5 | Off | As N5 | As N5 | `network/wallpaper.rs`, `network/http.rs` | The publisher can update the list between releases. Check live URLs and redirects separately |
 
 **Provider-policy scope (checked 2026-11-13):** Open-Meteo's linked terms describe 90-day webserver logs for its free non-commercial API and specify usage limits and conditions; check applicability to the intended distribution. The ECB figures in N3 come from its website privacy statement, not a verified trace of the exchange-rate endpoint. The proposed Data safety answers below need a fresh review against current Play guidance and the actual flows before submission.
 
@@ -88,7 +88,7 @@ Device transfer (S2) and settings import restore the saved switches for weather,
 | Rust panic report with version, time, source file and line if known, and a backtrace. Capped at 64 KiB | Opt-in, default off | `noBackupFilesDir/crash.txt` | Only by H8 or H9. Dismissing the sheet or switching reports off deletes the file | `crash.rs` |
 | Weather place, coordinates, last temperature | User selection, import or transfer | Main prefs. Turning weather off removes the temperature. Only a sunrise theme keeps the place | N1, N2 | `network/weather.rs` |
 | Sunrise and sunset times | Computed from the saved coordinates | Memory | No | `network/theme.rs` |
-| Accessibility events | Click events from Parem’s release and debug packages only. No window content | Nothing | No | `res/xml/accessibility_service_config.xml`, `services/lock.rs` |
+| Accessibility events | Click events from Parem’s release and debug packages only. No window content | Nothing | No | `rust-launcher/res/xml/accessibility_service_config.xml`, `services/lock.rs` |
 | Device admin | `force-lock` policy only | Nothing | No | `rust-launcher/res/xml/policies.xml` |
 | Pairing code | User enters it in a notification reply in Full only | In memory with a temporary RSA key | Loopback only | `pairing.rs`, `pairing/identity.rs`, `pairing/transport.rs` |
 | Display colour setting | `WRITE_SECURE_SETTINGS`, granted through adb | Android settings. Device-specific prefs preserve the previous setting | No | `calm/grayscale.rs`, `prefs.rs` |
@@ -141,12 +141,12 @@ These are proposals, not submitted answers. The owner answers the Console form a
 | App activity: In-app search history | H1 to H3 | Not shared | User-initiated, to a browser. The help page says open-web browsing need not be declared for a webview; the same logic applies but is not stated for intents |
 | App info: Crash logs | H8, S3 | Not collected | User-initiated through an app they pick. S3 is Google's, not app code. Confirm |
 | Device or other IDs | Metadata | No | User-Agent names a model, not a device. IP is unused by the app. Play leaves IP to "particular usage and practices" |
-| N3 to N6 | Metadata only | No declaration, policy discloses | Same open call as in the M3-WP4 design note, Patric's decision |
+| N3 to N6 | Metadata only | No declaration, policy discloses | Same open call as in the M3-WP4 design note, the owner's decision |
 | Encrypted in transit | N1 to N6 | Yes for the audited HTTPS addresses | Historical snapshot; image URLs and redirects can change. Recheck the final build and live list |
 | Deletion | S5 | No account. Requests by email | Policy "How to delete your data". The publisher cannot delete third-party logs, and the policy says so |
-| Independent security review | None | No | No independent security audit has been done |
+| Independent security review | None | No | Not submitted for MASA validation |
 | Ads, advertising ID | None | No ads; no advertising ID | No ad SDK or ID read in source (section 4). A library could still add the AD_ID permission: check the uploaded bundle's manifest |
-| Accessibility API | None | Optional home lock only | `res/xml/accessibility_service_config.xml` permits click events from Parem’s release and debug packages without window content. The declaration, reviewer instructions and demo video are owner tasks |
+| Accessibility API | None | Optional home lock only | `rust-launcher/res/xml/accessibility_service_config.xml` permits click events from Parem’s release and debug packages without window content. The declaration, reviewer instructions and demo video are owner tasks |
 | Foreground service | None | Not used | `Manifest` declares a service protected by `BIND_JOB_SERVICE`. No foreground service or `FOREGROUND_SERVICE` permission. Confirm in the uploaded bundle |
 | App category, contact, privacy policy | None | Personalization, `info@chaidla.ee` and `URL_PRIVACY` in `settings/table.rs` | Category reasoning is in `docs/play/listing.md` |
 
@@ -171,7 +171,7 @@ Still open: G2's wallpaper half, G4's single host, G9 if a paid or ad feature is
 | G13 | A restored phone or imported file restarts weather requests with no action on that phone. The policy discloses this, but it weakens per-device consent | Add `WEATHER_ENABLED` and `DAILY_WALLPAPER` to `DEVICE_KEYS` in `prefs.rs`, which also drops them from export, so the user turns them on again | Trivial |
 | G14 | Notification keys outlive the filter when it is turned off | **Narrowed** (M6-WP18): turning off attempts to release tracked keys the connected listener can reach and forgets successful requests. Unreachable or failed keys remain; once the filter is on and the listener connects or the list is built, unlisted keys older than 8 h plus 10 min are pruned. This cleanup depends on those paths running | Small |
 
-Publisher commitments in the policy that need Patric's agreement: reply within one month, delete emails and reports once dealt with, use crash data only to fix bugs, update the page before any release that changes data handling.
+Publisher commitments in the policy that need the owner's agreement: reply within one month, delete emails and reports once dealt with, use crash data only to fix bugs, update the page before any release that changes data handling.
 
 The legal bases in policy section 6 are a reasoned choice, not legal advice. Weakest spot: consent for daily wallpaper rests on the policy until G2's wallpaper half lands.
 
