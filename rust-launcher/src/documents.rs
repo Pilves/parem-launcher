@@ -4,7 +4,7 @@ mod font;
 mod settings;
 
 use crate::{Obj, Page, Result, Ui, services, sheet::Row};
-use jni::objects::GlobalRef;
+use jni::objects::{GlobalRef, JByteArray};
 
 const IMPORT_REQUEST: i32 = 5000;
 const FONT_REQUEST: i32 = 5001;
@@ -135,42 +135,91 @@ fn read_bounded(
         if input.is_null() {
             return Ok(None);
         }
-        let out = env.new_object("java/io/ByteArrayOutputStream", "()V", &[])?;
-        let chunk = env.new_byte_array(8192)?;
-        let mut total = 0_usize;
-        let complete = loop {
-            let n = env
-                .call_method(&input, "read", "([B)I", &[(&chunk).into()])?
-                .i()?;
-            let Ok(n) = usize::try_from(n) else {
-                break true;
-            };
-            total += n;
-            if total > limit {
-                break false;
-            }
-            env.call_method(
-                &out,
-                "write",
-                "([BII)V",
-                &[(&chunk).into(), 0.into(), (n as i32).into()],
-            )?;
-        };
-        env.call_method(&input, "close", "()V", &[])?;
-        if !complete {
-            return Ok(None);
-        }
-        let bytes = env.call_method(&out, "toByteArray", "()[B", &[])?.l()?;
-        Ok(Some(env.convert_byte_array(
-            jni::objects::JByteArray::from(bytes),
-        )?))
+        with_stream(env, &input, |env| {
+            let mut bytes = Vec::new();
+            let mut buffer = [0i8; 8192];
+            let complete =
+                copy_chunks(env, &input, buffer.len() as i32, limit, |env, chunk, n| {
+                    env.get_byte_array_region(chunk, 0, &mut buffer[..n])?;
+                    bytes.extend(buffer[..n].iter().map(|&b| b as u8));
+                    Ok(())
+                })?;
+            Ok(complete.then_some(bytes))
+        })
     })
+}
+
+/// A nonempty read buffer must yield bytes or -1. Reject a stalled or
+/// oversized provider reply before copying, even if the limit is exhausted.
+fn chunk_len(read: i32, capacity: i32, remaining: usize) -> Option<usize> {
+    match read {
+        -1 => Some(0),
+        n if n > 0 && n <= capacity && n as usize <= remaining => Some(n as usize),
+        _ => None,
+    }
+}
+
+/// Keep font data on the Java side. Settings alone need a copy into Rust.
+fn copy_chunks<'j>(
+    env: &mut jni::JNIEnv<'j>,
+    input: &Obj,
+    capacity: i32,
+    mut remaining: usize,
+    mut consume: impl FnMut(&mut jni::JNIEnv<'j>, &JByteArray<'j>, usize) -> Result,
+) -> Result<bool> {
+    let chunk = env.new_byte_array(capacity)?;
+    loop {
+        let n = env
+            .call_method(input, "read", "([B)I", &[(&chunk).into()])?
+            .i()?;
+        match chunk_len(n, capacity, remaining) {
+            Some(0) => return Ok(true),
+            None => return Ok(false),
+            Some(count) => {
+                consume(env, &chunk, count)?;
+                remaining -= count;
+            }
+        }
+    }
 }
 
 fn clear(env: &mut jni::JNIEnv) {
     if env.exception_check().unwrap_or(false) {
         let _ = env.exception_clear();
     }
+}
+
+/// Close even on an I/O error. Android may defer write errors until close.
+fn with_stream<'j, T>(
+    env: &mut jni::JNIEnv<'j>,
+    stream: &Obj,
+    operation: impl FnOnce(&mut jni::JNIEnv<'j>) -> Result<T>,
+) -> Result<T> {
+    let result = operation(env);
+    if result.is_err() {
+        clear(env);
+    }
+    env.call_method(stream, "close", "()V", &[])?;
+    result
+}
+
+fn write_download(env: &mut jni::JNIEnv, resolver: &Obj, uri: &Obj, text: &str) -> Result {
+    let output = env
+        .call_method(
+            resolver,
+            "openOutputStream",
+            "(Landroid/net/Uri;)Ljava/io/OutputStream;",
+            &[uri.into()],
+        )?
+        .l()?;
+    if output.is_null() {
+        return Err(jni::errors::Error::NullPtr("export stream"));
+    }
+    with_stream(env, &output, |env| {
+        let bytes = env.byte_array_from_slice(text.as_bytes())?;
+        env.call_method(&output, "write", "([B)V", &[(&bytes).into()])?
+            .v()
+    })
 }
 
 /// Saves parem_settings.json to Downloads through MediaStore.
@@ -217,21 +266,19 @@ fn save(env: &mut jni::JNIEnv, context: &Obj, text: &str) -> Result {
         if uri.is_null() {
             return Err(jni::errors::Error::NullPtr("export file"));
         }
-        let output = env
-            .call_method(
-                &resolver,
-                "openOutputStream",
-                "(Landroid/net/Uri;)Ljava/io/OutputStream;",
-                &[(&uri).into()],
-            )?
-            .l()?;
-        // A provider without a stream wrote nothing; Kotlin still reported success.
-        if !output.is_null() {
-            let bytes = env.byte_array_from_slice(text.as_bytes())?;
-            let written = env.call_method(&output, "write", "([B)V", &[(&bytes).into()]);
+        if let Err(error) = write_download(env, &resolver, &uri, text) {
+            // Only remove this attempt's new row. An older good backup may
+            // have exactly the same display name.
             clear(env);
-            env.call_method(&output, "close", "()V", &[])?;
-            written?;
+            let null = Obj::null();
+            let _ = env.call_method(
+                &resolver,
+                "delete",
+                "(Landroid/net/Uri;Ljava/lang/String;[Ljava/lang/String;)I",
+                &[(&uri).into(), (&null).into(), (&null).into()],
+            );
+            clear(env);
+            return Err(error);
         }
         Ok(())
     })
@@ -239,13 +286,13 @@ fn save(env: &mut jni::JNIEnv, context: &Obj, text: &str) -> Result {
 
 impl<'j> Ui<'_, 'j> {
     pub(crate) fn export_settings(&mut self) -> Result {
-        let Some(text) = settings::export(&self.state.prefs.values) else {
-            let failed = self.s("settings_export_failed_plain");
-            return self.toast(&failed);
-        };
         self.background_work(
-            move |env, context| {
-                let saved = save(env, context, &text).is_ok();
+            |env, context| {
+                // Wallpaper and theme jobs write directly to SharedPreferences.
+                let saved = crate::prefs::read(env, context)
+                    .ok()
+                    .and_then(|values| settings::export(&values))
+                    .is_some_and(|text| save(env, context, &text).is_ok());
                 clear(env);
                 Ok(saved)
             },
@@ -307,8 +354,19 @@ impl<'j> Ui<'_, 'j> {
                     };
                     // Mid-session the file must not loosen Focus: ending it early goes through the countdown.
                     let focus = ui.focus_active();
-                    let values = settings::merge(&ui.state.prefs.values, imported.clone(), focus);
+                    // Preserve the latest device state, including the saved
+                    // screen colors managed by the grayscale worker.
+                    let Ok(current) = crate::prefs::read(ui.env, ui.activity) else {
+                        clear(ui.env);
+                        let text = ui.s("settings_import_failed_plain");
+                        return ui.toast(&text);
+                    };
+                    let values = settings::merge(&current, imported, focus);
+                    let old_place = ui.forecast_place();
                     ui.replace_prefs(values)?;
+                    if old_place.is_none() || ui.forecast_place() != old_place {
+                        ui.reset_weather()?;
+                    }
                     services::sync_import(ui)?;
                     let text = ui.s("settings_imported");
                     ui.toast(&text)?;
@@ -422,5 +480,27 @@ impl<'j> Ui<'_, 'j> {
                 },
             )
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn bounded_streams_require_eof_at_the_exact_size_limit() {
+        for (capacity, limit) in [(8192, settings::MAX_BYTES), (64 * 1024, 32 * 1024 * 1024)] {
+            assert_eq!(
+                chunk_len(capacity, capacity, limit),
+                Some(capacity as usize)
+            );
+            assert_eq!(chunk_len(17, capacity, 17), Some(17));
+            assert_eq!(chunk_len(18, capacity, 17), None);
+            assert_eq!(chunk_len(1, capacity, 0), None);
+            assert_eq!(chunk_len(-1, capacity, 0), Some(0));
+            for invalid in [-2, 0, capacity + 1] {
+                assert_eq!(chunk_len(invalid, capacity, limit), None);
+            }
+        }
     }
 }

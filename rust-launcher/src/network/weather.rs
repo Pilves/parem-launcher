@@ -177,6 +177,9 @@ fn search(env: &mut jni::JNIEnv, query: &str) -> Option<Vec<City>> {
 /// What home shows: the reading, and whether it is dimmed as stale. None when
 /// there is none or it is older than a day.
 pub(crate) fn reading(ui: &Ui) -> Option<(String, bool)> {
+    if !ui.boolean(ENABLED, false) {
+        return None;
+    }
     let temp = ui.string(CACHED);
     let level = if ui.has(SUCCESS) {
         wellbeing::weather_level(now_ms().wrapping_sub(ui.long(SUCCESS, 0)))
@@ -186,15 +189,37 @@ pub(crate) fn reading(ui: &Ui) -> Option<(String, bool)> {
     (!temp.is_empty() && level != 2).then_some((temp, level == 1))
 }
 
+fn accepts_reply(
+    current: Option<(f64, f64)>,
+    request: (f64, f64),
+    checked: i64,
+    sent: i64,
+) -> bool {
+    checked == sent && current == Some(request)
+}
+
 impl Ui<'_, '_> {
-    /// WeatherManager.clearUnusedData: weather off drops the reading, and the
-    /// place too unless the sunrise and sunset theme computes from it.
-    pub(super) fn clear_unused_weather(&mut self) -> Result {
-        if self.boolean(ENABLED, false) {
-            return Ok(());
+    /// A disabled place may still be stored for local sunrise calculations.
+    pub(crate) fn forecast_place(&self) -> Option<(f64, f64)> {
+        if !self.boolean(ENABLED, false) {
+            return None;
         }
+        Some((
+            self.string(LAT).parse().ok()?,
+            self.string(LNG).parse().ok()?,
+        ))
+    }
+
+    /// The reading and both throttle timestamps belong to a single place.
+    /// Keep a disabled place only while the sunrise theme still needs it.
+    pub(crate) fn reset_weather(&mut self) -> Result {
+        self.state.network.weather_checked = 0;
         let sunrise = self.int("THEME_SCHEDULE_MODE", theme::MANUAL) == theme::SUNRISE_SUNSET;
-        let place: &[&str] = if sunrise { &[] } else { &[LAT, LNG, CITY] };
+        let place: &[&str] = if self.boolean(ENABLED, false) || sunrise {
+            &[]
+        } else {
+            &[LAT, LNG, CITY]
+        };
         for key in place.iter().chain(&[CACHED, FETCHED, SUCCESS]) {
             if self.has(key) {
                 self.remove(key)?;
@@ -204,9 +229,9 @@ impl Ui<'_, '_> {
     }
 
     /// MainViewModel.getWeather, on every home resume.
-    pub(super) fn refresh_weather(&mut self) -> Result {
+    pub(crate) fn refresh_weather(&mut self) -> Result {
         if !self.boolean(ENABLED, false) {
-            return self.clear_unused_weather();
+            return self.reset_weather();
         }
         let now = now_ms();
         if !due(now, self.state.network.weather_checked, THROTTLE_MS) {
@@ -217,10 +242,7 @@ impl Ui<'_, '_> {
             return Ok(());
         }
         // A missing or unreadable place is no attempt, so no retry stamp either.
-        let (Ok(lat), Ok(lng)) = (
-            self.string(LAT).parse::<f64>(),
-            self.string(LNG).parse::<f64>(),
-        ) else {
+        let Some((lat, lng)) = self.forecast_place() else {
             return Ok(());
         };
         // Activity scope: Kotlin stored the reading even when home had gone.
@@ -228,6 +250,14 @@ impl Ui<'_, '_> {
             ui.background_work(
                 move |env, _| Ok(fetch(env, lat, lng)),
                 move |ui, reading| {
+                    if !accepts_reply(
+                        ui.forecast_place(),
+                        (lat, lng),
+                        ui.state.network.weather_checked,
+                        now,
+                    ) {
+                        return Ok(());
+                    }
                     match reading {
                         Some(temp) => {
                             ui.set_string(CACHED, &temp)?;
@@ -259,7 +289,7 @@ impl Ui<'_, '_> {
     pub(crate) fn weather(&mut self) -> Result {
         if self.boolean(ENABLED, false) {
             self.set_boolean(ENABLED, false)?;
-            self.clear_unused_weather()?;
+            self.reset_weather()?;
             return self.refresh();
         }
         self.weather_sheet()
@@ -391,8 +421,7 @@ impl Ui<'_, '_> {
         self.set_string(LNG, &java_double(city.longitude))?;
         self.set_string(CITY, &city.display_name())?;
         self.set_boolean(ENABLED, true)?;
-        // Turning weather off cleared the cache, so the new place must not wait out the throttle.
-        self.state.network.weather_checked = 0;
+        self.reset_weather()?;
         self.refresh()
     }
 }
@@ -407,6 +436,16 @@ fn visible(ui: &mut Ui, view: &crate::Obj, shown: bool) -> Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn disabled_changed_and_superseded_forecasts_cannot_restore_old_data() {
+        let city = (59.43, 24.75);
+        assert!(accepts_reply(Some(city), city, 42, 42));
+        assert!(!accepts_reply(None, city, 42, 42));
+        assert!(!accepts_reply(Some((58.38, 26.72)), city, 42, 42));
+        assert!(!accepts_reply(Some(city), city, 0, 42));
+        assert!(!accepts_reply(Some(city), city, 43, 42));
+    }
 
     #[test]
     fn requests_round_the_place_like_weather_privacy() {

@@ -1,11 +1,12 @@
 //! The user's own font file, ported from CustomFont. A theme cannot name a
 //! file picked at runtime, so the typeface is handed to the views instead.
+use super::{clear, copy_chunks, with_stream};
 use crate::{Obj, Result};
 use jni::{JNIEnv, objects::GlobalRef};
 
 const FILE: &str = "custom_font";
 const TEMP: &str = "custom_font.tmp";
-const MAX_BYTES: i64 = 32 * 1024 * 1024;
+const MAX_BYTES: usize = 32 * 1024 * 1024;
 pub(crate) const CUSTOM: i32 = 5;
 
 /// Where `install` keeps the font. Not exported or backed up, so it may be missing.
@@ -82,15 +83,13 @@ pub(crate) fn load_current(env: &mut JNIEnv, context: &Obj) -> Result<Option<Glo
     })
 }
 
-fn clear(env: &mut JNIEnv) {
-    if env.exception_check().unwrap_or(false) {
-        let _ = env.exception_clear();
-    }
-}
-
 /// Copies the picked document in as the font file. False, with the previous
 /// file untouched, when it is too large or not a font Android can load.
 pub(crate) fn install(env: &mut JNIEnv, context: &Obj, uri: &Obj) -> bool {
+    // The provider may still be copying a previous choice. Share the
+    // temporary file only after its writer has finished or rolled back.
+    static COPYING: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let _guard = COPYING.lock().unwrap_or_else(|e| e.into_inner());
     let installed = env.with_local_frame(16, |env| -> Result<bool> {
         let incoming = file(env, context, TEMP)?;
         let copied = copy(env, context, uri, &incoming);
@@ -138,44 +137,22 @@ fn copy(env: &mut JNIEnv, context: &Obj, uri: &Obj, target: &Obj) -> Result<bool
     if input.is_null() {
         return Ok(false);
     }
-    let output = env.new_object(
-        "java/io/FileOutputStream",
-        "(Ljava/io/File;)V",
-        &[target.into()],
-    );
-    let output = match output {
-        Ok(output) => output,
-        Err(err) => {
-            clear(env);
-            let _ = env.call_method(&input, "close", "()V", &[]);
-            return Err(err);
-        }
-    };
-    let buffer = env.new_byte_array(64 * 1024)?;
-    let mut total = 0_i64;
-    let result = (|| -> Result<bool> {
-        loop {
-            let read = env
-                .call_method(&input, "read", "([B)I", &[(&buffer).into()])?
-                .i()?;
-            if read < 0 {
-                return Ok(true);
-            }
-            total += i64::from(read);
-            if total > MAX_BYTES {
-                return Ok(false);
-            }
-            env.call_method(
-                &output,
-                "write",
-                "([BII)V",
-                &[(&buffer).into(), 0.into(), read.into()],
-            )?;
-        }
-    })();
-    clear(env);
-    let _ = env.call_method(&output, "close", "()V", &[]);
-    clear(env);
-    let _ = env.call_method(&input, "close", "()V", &[]);
-    result
+    with_stream(env, &input, |env| {
+        let output = env.new_object(
+            "java/io/FileOutputStream",
+            "(Ljava/io/File;)V",
+            &[target.into()],
+        )?;
+        with_stream(env, &output, |env| {
+            copy_chunks(env, &input, 64 * 1024, MAX_BYTES, |env, chunk, n| {
+                env.call_method(
+                    &output,
+                    "write",
+                    "([BII)V",
+                    &[chunk.into(), 0.into(), (n as i32).into()],
+                )?
+                .v()
+            })
+        })
+    })
 }

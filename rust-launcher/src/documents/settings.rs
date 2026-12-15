@@ -381,6 +381,30 @@ mod tests {
     }
 
     #[test]
+    fn device_workers_preserve_their_local_state_across_transfers() {
+        let local = BTreeMap::from([
+            ("GRAYSCALE_APPLIED".into(), Value::Boolean(true)),
+            ("GRAYSCALE_PREV_MODE".into(), Value::Int(12)),
+            (
+                "RUST_WIDGET_PENDING".into(),
+                Value::String("local provider".into()),
+            ),
+            ("RUST_WIDGET_RESULT".into(), Value::Boolean(false)),
+        ]);
+        assert_eq!(
+            parse(export(&local).unwrap().as_bytes()),
+            Some(BTreeMap::new())
+        );
+        let mut foreign = local.clone();
+        foreign.insert("GRAYSCALE_PREV_MODE".into(), Value::Int(0));
+        foreign.insert("RUST_WIDGET_RESULT".into(), Value::Boolean(true));
+        let merged = merge(&local, foreign, false);
+        for (key, value) in local {
+            assert_eq!(merged[&key], value);
+        }
+    }
+
+    #[test]
     fn import_keeps_device_state_text_size_and_a_running_focus_session() {
         let current: BTreeMap<String, Value> = [
             ("WIDGET_ID", Value::Int(-1)),
