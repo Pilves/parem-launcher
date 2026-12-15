@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- A full-screen window: the sheet places itself at the bottom and handles insets. -->
+    <style name="SheetWindow" parent="@android:style/Theme.Material.NoActionBar">
+        <item name="android:windowBackground">@android:color/transparent</item>
+        <item name="android:backgroundDimEnabled">true</item>
+        <item name="android:backgroundDimAmount">0.5</item>
+        <item name="android:statusBarColor">@android:color/transparent</item>
+        <item name="android:navigationBarColor">@android:color/transparent</item>
+        <item name="android:enforceNavigationBarContrast">false</item>
+        <item name="android:windowAnimationStyle">@style/SheetMotion</item>
+    </style>
+    <style name="SheetMotion">
+        <item name="android:windowEnterAnimation">@anim/sheet_rust_enter</item>
+        <item name="android:windowExitAnimation">@anim/sheet_rust_exit</item>
+    </style>
+
+    <style name="TimeDialogDark" parent="@android:style/Theme.Material.Dialog.Alert">
+        <item name="android:colorAccent">@color/parem_accent_dark</item>
+        <item name="android:windowAnimationStyle">@style/TimeDialogMotion</item>
+    </style>
+    <style name="TimeDialogLight" parent="@android:style/Theme.Material.Light.Dialog.Alert">
+        <item name="android:colorAccent">@color/parem_accent_light</item>
+        <item name="android:windowAnimationStyle">@style/TimeDialogMotion</item>
+    </style>
+    <style name="TimeDialogMotion">
+        <item name="android:windowEnterAnimation">@anim/time_rust_enter</item>
+        <item name="android:windowExitAnimation">@anim/time_rust_exit</item>
+    </style>
+</resources>

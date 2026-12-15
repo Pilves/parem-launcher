@@ -241,7 +241,7 @@ impl<'j> Ui<'_, 'j> {
             .l()?;
         Ok(Some(self.env.new_global_ref(face)?))
     }
-    pub(super) fn apply_type(&mut self, v: &Obj, sp: f32) -> Result {
+    pub(crate) fn apply_type(&mut self, v: &Obj, sp: f32) -> Result {
         self.color(v, self.state.fg)?;
         self.env
             .call_method(v, "setTextSize", "(F)V", &[(sp * self.state.scale).into()])?;

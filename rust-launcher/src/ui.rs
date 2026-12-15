@@ -328,6 +328,9 @@ impl<'j> Ui<'_, 'j> {
 }
 
 pub(super) fn insets(env: &mut JNIEnv, view: &Obj, insets: &Obj) -> Result {
+    if env.call_method(view, "getId", "()I", &[])?.i()? == crate::sheet::ROOT {
+        return crate::sheet::insets(env, view, insets);
+    }
     let sdk = env
         .get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?
         .i()?;
