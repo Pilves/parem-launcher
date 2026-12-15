@@ -271,6 +271,7 @@ impl Ui<'_, '_> {
     fn pause(&mut self) -> Result {
         self.cancel_launch();
         self.state.resumed = false;
+        drawer::pause(self);
         home::stop_clock(self);
         self.state.pending_keyboard = None;
         self.pause_calm();

@@ -89,6 +89,40 @@ pub(super) fn show(ui: &mut Ui, root: &Obj, field: &Obj) -> Result {
     ui.show(root)
 }
 
+pub(super) fn keyboard_visible(ui: &mut Ui) -> Result<bool> {
+    let field = ui.find(FIELD)?;
+    if field.is_null() || !ui.env.call_method(&field, "isFocused", "()Z", &[])?.z()? {
+        return Ok(false);
+    }
+    let insets = ui
+        .env
+        .call_method(
+            &field,
+            "getRootWindowInsets",
+            "()Landroid/view/WindowInsets;",
+            &[],
+        )?
+        .l()?;
+    if insets.is_null() {
+        return Ok(false);
+    }
+    if ui.state.sdk >= 30 {
+        return ui
+            .env
+            .call_method(&insets, "isVisible", "(I)Z", &[0x08.into()])?
+            .z();
+    }
+    let bottom = ui
+        .env
+        .call_method(&insets, "getSystemWindowInsetBottom", "()I", &[])?
+        .i()?;
+    let bars = ui
+        .env
+        .call_method(&insets, "getStableInsetBottom", "()I", &[])?
+        .i()?;
+    Ok(bottom > bars)
+}
+
 fn composing(ui: &mut Ui, text: &Obj) -> Result<bool> {
     let start = ui
         .env

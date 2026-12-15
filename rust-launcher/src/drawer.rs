@@ -42,6 +42,7 @@ pub(crate) struct State {
     reveal_space: bool,
     private_menu: Option<i32>,
     pull: input::Pull,
+    restore_ime: bool,
     open: i32,
     guidance: bool,
     mode: Mode,
@@ -205,6 +206,18 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
     results::load_usage(ui)
 }
 
+// Remember a visible keyboard separately from the field's focus. Scrolling
+// and Back both dismiss the IME without blurring the editor.
+pub(crate) fn pause(ui: &mut Ui) {
+    ui.state.drawer.restore_ime = ui.state.page == Page::Drawer
+        && ui.state.dialogs.is_empty()
+        && ui.boolean("AUTO_SHOW_KEYBOARD", true)
+        && input::keyboard_visible(ui).unwrap_or_else(|_| {
+            let _ = ui.env.exception_clear();
+            false
+        });
+}
+
 /// A system settings trip can change grants without changing packages.
 /// The profile refresh itself is owned by the activity's app monitor.
 pub(crate) fn resume(ui: &mut Ui) -> Result {
@@ -217,6 +230,15 @@ pub(crate) fn resume(ui: &mut Ui) -> Result {
     }
     if !matches!(ui.state.page, Page::Drawer | Page::Hidden | Page::Picker) {
         return Ok(());
+    }
+    if std::mem::take(&mut ui.state.drawer.restore_ime)
+        && ui.state.page == Page::Drawer
+        && ui.state.dialogs.is_empty()
+    {
+        let field = ui.find(FIELD)?;
+        if !field.is_null() && ui.env.call_method(&field, "isFocused", "()Z", &[])?.z()? {
+            ui.focus(&field, true)?;
+        }
     }
     prepare_icons(ui)?;
     let usage = usage_access(ui, false)?;
