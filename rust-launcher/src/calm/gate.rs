@@ -1,0 +1,324 @@
+//! The launch gate (ui/BadHabitDialogs.gateLaunch, helper/LaunchGate): Focus blocks
+//! before the mindful pause or the limit warning. Focus is checked afresh after every
+//! wait, never combined from two snapshots.
+use super::{ID_PAUSE_ROW, bidi, duration, fill, focus, grayscale, limits, usage::Reading};
+use crate::{Page, Result, Ui, policy, sheet::Row, wellbeing};
+use std::{cell::Cell, rc::Rc};
+
+type Action = Rc<dyn Fn(&mut Ui) -> Result>;
+
+const BLOCK: i32 = 0;
+const OPEN: i32 = 1;
+const LIMIT_WARNING: i32 = 2;
+const PAUSE: i32 = 3;
+const DELAY_SECONDS: i32 = 5;
+
+/// One launch going through the gate.
+struct Launch {
+    label: String,
+    package: String,
+    limit: Option<i32>,
+    pause: bool,
+    page: Page,
+    open: Action,
+}
+
+impl Launch {
+    /// isActive: the screen that asked is still the one showing.
+    fn alive(&self, ui: &Ui) -> bool {
+        ui.state.page == self.page
+    }
+    /// The drawer's onCancel: backing out returns home rather than leaving the drawer open.
+    fn cancel(&self, ui: &mut Ui) -> Result {
+        if self.alive(ui) && matches!(self.page, Page::Drawer | Page::Hidden) {
+            ui.go(Page::Home)?;
+        }
+        Ok(())
+    }
+    /// Gesture letters pass no name; show the app's label rather than its package.
+    fn name(&self, ui: &Ui) -> String {
+        if !self.label.is_empty() {
+            return self.label.clone();
+        }
+        ui.app(&self.package)
+            .map_or_else(|| self.package.clone(), |app| app.label)
+    }
+}
+
+pub(super) fn gate(
+    ui: &mut Ui,
+    label: String,
+    package: &str,
+    own_profile: bool,
+    open: Action,
+) -> Result {
+    let allowed = focus::allowed(ui, package)?;
+    // Usage is readable only for this profile, so another profile's copy keeps its pause
+    let limit = limits::limit(ui, package).filter(|_| own_profile);
+    let pause = limits::has_pause(ui, package);
+    let gated = limit.is_some() || pause;
+    match policy::launch(allowed, gated, false, false) {
+        BLOCK => return focus::show_blocked(ui),
+        OPEN if !gated => return open(ui),
+        _ => {}
+    }
+    let launch = Rc::new(Launch {
+        label,
+        package: package.to_owned(),
+        limit,
+        pause,
+        page: ui.state.page,
+        open,
+    });
+    if limit.is_none() {
+        // A pause-only app has no limit to measure against
+        return measured(ui, &launch, None);
+    }
+    // Activity-scoped, so a sheet that closes meanwhile does not drop the answer
+    ui.persistent(|ui| ui.read_usage(move |ui, reading| measured(ui, &launch, Some(reading))))
+}
+
+fn measured(ui: &mut Ui, launch: &Rc<Launch>, reading: Option<Reading>) -> Result {
+    if !launch.alive(ui) {
+        return Ok(());
+    }
+    let reading = match reading {
+        Some(_) if !ui.usage_granted() => Some(Reading::NoAccess),
+        other => other,
+    };
+    let usage_ms = match &reading {
+        None => 0,
+        Some(Reading::Available(usage)) => usage.get(&launch.package).copied().unwrap_or(0),
+        Some(other) => return unmeasured(ui, launch, other),
+    };
+    let minutes = usage_ms / 60_000;
+    let over = launch
+        .limit
+        .is_some_and(|limit| minutes >= i64::from(limit));
+    let name = launch.name(ui);
+    let label = bidi(ui, &name)?;
+    let warning = match launch.limit {
+        Some(limit) if over => {
+            let used = duration(ui, minutes * 60_000)?;
+            let limit = duration(ui, i64::from(limit) * 60_000)?;
+            Some(fill(&ui.s("app_limit_warning"), &[&label, &used, &limit]))
+        }
+        _ => None,
+    };
+    // Opening past the limit is the "after a limit" grayscale trigger
+    let open_over: Action = {
+        let launch = launch.clone();
+        Rc::new(move |ui| {
+            if !launch.alive(ui) {
+                return Ok(());
+            }
+            if !focus::allowed(ui, &launch.package)? {
+                return focus::show_blocked(ui);
+            }
+            if over {
+                grayscale::on_limit_override(ui)?;
+            }
+            (launch.open)(ui)
+        })
+    };
+    let allowed = focus::allowed(ui, &launch.package)?;
+    match policy::launch(allowed, true, launch.pause, over) {
+        BLOCK => focus::show_blocked(ui),
+        LIMIT_WARNING => limit_warning(ui, warning.unwrap_or_default(), open_over),
+        PAUSE => mindful_pause(ui, launch, &label, warning, open_over),
+        _ => (launch.open)(ui),
+    }
+}
+
+fn limit_warning(ui: &mut Ui, warning: String, open_over: Action) -> Result {
+    let back = ui.s("go_back");
+    let anyway = ui.s("open_anyway");
+    ui.sheet(|ui, sheet| {
+        sheet.message(ui, &warning)?;
+        sheet.row(ui, Row::new(&back), |_| Ok(()))?;
+        sheet.row(ui, Row::new(&anyway).dimmed(), move |ui| open_over(ui))?;
+        Ok(())
+    })
+}
+
+/// Usage could not be read: say so, and let the user go back, fix access or open anyway.
+fn unmeasured(ui: &mut Ui, launch: &Rc<Launch>, reading: &Reading) -> Result {
+    let message = ui.s(if *reading == Reading::NoAccess {
+        "limit_usage_access_missing"
+    } else {
+        "limit_usage_unavailable"
+    });
+    let back = ui.s("go_back");
+    let settings = ui.s("usage_access_open_settings");
+    let anyway = ui.s("open_anyway");
+    let continued = Rc::new(Cell::new(false));
+    ui.sheet(|ui, sheet| {
+        sheet.message(ui, &message)?;
+        sheet.row(ui, Row::new(&back), |_| Ok(()))?;
+        let l = launch.clone();
+        sheet.row(ui, Row::new(&settings), move |ui| {
+            if l.alive(ui) {
+                super::open_usage_settings(ui)?;
+            }
+            Ok(())
+        })?;
+        let (l, c) = (launch.clone(), continued.clone());
+        sheet.row(ui, Row::new(&anyway).dimmed().keep_open(), move |ui| {
+            c.set(true);
+            ui.dismiss()?;
+            if !l.alive(ui) {
+                return l.cancel(ui);
+            }
+            if !focus::allowed(ui, &l.package)? {
+                return focus::show_blocked(ui);
+            }
+            if !l.pause {
+                return (l.open)(ui);
+            }
+            let name = l.name(ui);
+            let label = bidi(ui, &name)?;
+            let after = l.clone();
+            let proceed: Action = Rc::new(move |ui| {
+                if !after.alive(ui) {
+                    after.cancel(ui)
+                } else if !focus::allowed(ui, &after.package)? {
+                    focus::show_blocked(ui)
+                } else {
+                    (after.open)(ui)
+                }
+            });
+            mindful_pause(ui, &l, &label, None, proceed)
+        })?;
+        let (l, c) = (launch.clone(), continued);
+        sheet.on_dismiss(move |ui| if c.get() { Ok(()) } else { l.cancel(ui) });
+        Ok(())
+    })
+}
+
+fn mindful_pause(
+    ui: &mut Ui,
+    launch: &Rc<Launch>,
+    label: &str,
+    note: Option<String>,
+    proceed: Action,
+) -> Result {
+    let question = fill(&ui.s("mindful_pause_question"), &[label]);
+    let wait = ui.s("mindful_pause_wait");
+    let ready = fill(&ui.s("mindful_pause_open"), &[label]);
+    let name = label.to_owned();
+    let l = launch.clone();
+    show_pause(
+        ui,
+        Pause {
+            question,
+            note,
+            waiting: Box::new(move |left| fill(&wait, &[&name, &left.to_string()])),
+            ready,
+            proceed,
+            cancel: Rc::new(move |ui| l.cancel(ui)),
+        },
+        false,
+    )
+}
+
+/// BadHabitDialogs.showPause: a countdown, then a dimmed way through, with the calm
+/// choice first. A pause, never a block.
+pub(super) struct Pause {
+    pub question: String,
+    pub note: Option<String>,
+    pub waiting: Box<dyn Fn(i32) -> String>,
+    pub ready: String,
+    pub proceed: Action,
+    /// Runs on "Go back", Back and swipe-down.
+    pub cancel: Action,
+}
+
+struct Running {
+    serial: u64,
+    pause: Pause,
+    start: Cell<Option<i64>>,
+    done: Cell<bool>,
+    proceeded: Cell<bool>,
+}
+
+pub(super) fn show_pause(ui: &mut Ui, pause: Pause, over_parent: bool) -> Result {
+    ui.state.calm.pause += 1;
+    let running = Rc::new(Running {
+        serial: ui.state.calm.pause,
+        pause,
+        start: Cell::new(None),
+        done: Cell::new(false),
+        proceeded: Cell::new(false),
+    });
+    let back = ui.s("go_back");
+    let r = running.clone();
+    super::open_sheet(ui, over_parent, |ui, sheet| {
+        let running = r;
+        let p = &running.pause;
+        sheet.message(ui, &p.question)?;
+        if let Some(note) = &p.note {
+            sheet.message(ui, note)?;
+        }
+        sheet.row(ui, Row::new(&back), |_| Ok(()))?;
+        // A plain row: a tap during the countdown must do nothing
+        let row = super::line(ui, &(p.waiting)(DELAY_SECONDS), false)?;
+        let muted = ui.state.muted;
+        ui.color(&row, muted)?;
+        ui.set_id(&row, ID_PAUSE_ROW)?;
+        ui.pad(&row, 24, 14, 24, 14)?;
+        let min = ui.dp(48);
+        super::call_int(ui, &row, "setMinimumHeight", min)?;
+        sheet.view(ui, &row)?;
+        let r = running.clone();
+        sheet.on_dismiss(move |ui| {
+            r.done.set(true);
+            if r.proceeded.get() {
+                Ok(())
+            } else {
+                (r.pause.cancel)(ui)
+            }
+        });
+        Ok(())
+    })?;
+    let r = running.clone();
+    ui.after(0, move |ui| tick(ui, &r))
+}
+
+/// The clock starts on the first main-loop turn after the sheet is shown, so a busy
+/// main thread does not use up the pause before it is seen.
+fn tick(ui: &mut Ui, r: &Rc<Running>) -> Result {
+    if r.done.get() || r.serial != ui.state.calm.pause {
+        return Ok(());
+    }
+    let row = ui.find(ID_PAUSE_ROW)?;
+    if row.is_null() {
+        return Ok(());
+    }
+    let now = super::elapsed(ui.env)?;
+    let start = r.start.get().unwrap_or(now);
+    r.start.set(Some(start));
+    let elapsed = now - start;
+    let left = wellbeing::pause_tick(elapsed, DELAY_SECONDS, false);
+    if left > 0 {
+        ui.set_text(&row, &(r.pause.waiting)(left))?;
+        let next = r.clone();
+        return ui.after(
+            i64::from(wellbeing::pause_tick(elapsed, DELAY_SECONDS, true)),
+            move |ui| tick(ui, &next),
+        );
+    }
+    // Live only for this one change: the countdown ticks above stay silent
+    super::call_int(ui, &row, "setAccessibilityLiveRegion", 1)?;
+    ui.set_text(&row, &r.pause.ready)?;
+    super::tappable(ui, &row)?;
+    let r = r.clone();
+    ui.on_click(&row, move |ui| {
+        if r.done.get() {
+            return Ok(());
+        }
+        // Before the dismiss reaches on_dismiss
+        r.proceeded.set(true);
+        ui.dismiss()?;
+        (r.pause.proceed)(ui)
+    })
+}

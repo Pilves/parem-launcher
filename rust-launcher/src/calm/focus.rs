@@ -1,0 +1,855 @@
+//! Focus mode (helper/FocusModeManager, FocusSchedule, ui/FocusModeDialog): a timed or
+//! unlimited session and weekly windows, both judged from the wall clock at check time.
+use super::{
+    Clock, ID_FOCUS_ALLOWED, ID_FOCUS_DAY, ID_FOCUS_DURATION, ID_FOCUS_HINT, ID_FOCUS_TOGGLE,
+    ID_FOCUS_WARNING, ID_FOCUS_WINDOWS, Prefs, check, clock, fill, grayscale, is_checked, line,
+    set_visible, tappable, text_of, to_epoch,
+};
+use crate::{Result, Ui, schedule, sheet::Row};
+use jni::JNIEnv;
+use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
+
+const ENABLED: &str = "FOCUS_MODE_ENABLED";
+const END_TIME: &str = "FOCUS_MODE_END_TIME";
+const WHITELIST: &str = "FOCUS_MODE_WHITELIST";
+const SCHEDULE: &str = "FOCUS_SCHEDULE";
+const SCHEDULE_ENABLED: &str = "FOCUS_SCHEDULE_ENABLED";
+const SKIP_UNTIL: &str = "FOCUS_SCHEDULE_SKIP_UNTIL";
+const MAX_WHITELIST: usize = 5;
+const UNLIMITED: i64 = -1;
+const NO_END: i32 = -1;
+const ALL_DAYS: i32 = 0b111_1111;
+const DURATIONS: [(&str, i32); 4] = [
+    ("focus_25_min", 25),
+    ("focus_1_hour", 60),
+    ("focus_2_hours", 120),
+    ("focus_until_disable", -1),
+];
+
+/// One read of everything Focus decides from.
+pub(super) struct Focus {
+    enabled: bool,
+    end: i64,
+    schedule_enabled: bool,
+    skip_until: i64,
+    schedule: String,
+}
+
+impl Focus {
+    pub(super) fn read(p: &mut impl Prefs) -> Result<Self> {
+        Ok(Self {
+            enabled: p.read_bool(ENABLED, false)?,
+            end: p.read_long(END_TIME, UNLIMITED)?,
+            schedule_enabled: p.read_bool(SCHEDULE_ENABLED, false)?,
+            skip_until: p.read_long(SKIP_UNTIL, 0)?,
+            schedule: super::ascii_digits(&p.read_string(SCHEDULE)?),
+        })
+    }
+    fn timed(&self, now: i64) -> bool {
+        self.enabled && schedule::timer(self.end, now) > 0
+    }
+    /// End of the running schedule window, in minutes from today's midnight.
+    fn schedule_end(&self, c: Clock, pause: bool) -> Option<i32> {
+        if !self.schedule_enabled || c.now < self.skip_until || self.schedule.is_empty() {
+            return None;
+        }
+        Some(schedule::stored_run(&self.schedule, c.day, c.minute, pause))
+            .filter(|&e| e != i32::MIN)
+    }
+    pub(super) fn active(&self, c: Clock) -> bool {
+        self.timed(c.now) || self.schedule_end(c, false).is_some()
+    }
+    /// getActiveLabel. An unlimited session wins; otherwise whichever of the timed
+    /// session and the schedule run ends later.
+    pub(super) fn label(
+        &self,
+        c: Clock,
+        epoch: &mut dyn FnMut(i32) -> Result<i64>,
+    ) -> Result<Option<Label>> {
+        let timed = self.timed(c.now);
+        if timed && self.end == UNLIMITED {
+            return Ok(Some(Label::Unlimited));
+        }
+        let timed_label = (timed && self.end - c.now > 0).then(|| Label::Timed(self.end - c.now));
+        let Some(run_end) = self.schedule_end(c, false) else {
+            return Ok(timed_label);
+        };
+        if run_end == NO_END {
+            return Ok(Some(Label::ScheduledNoEnd));
+        }
+        let scheduled = epoch(run_end)?;
+        Ok(Some(match timed_label {
+            Some(label) if self.end > scheduled => label,
+            _ => Label::ScheduledUntil(scheduled),
+        }))
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Label {
+    /// Milliseconds left.
+    Timed(i64),
+    ScheduledUntil(i64),
+    ScheduledNoEnd,
+    Unlimited,
+}
+
+pub(super) fn active(ui: &mut Ui) -> Result<bool> {
+    let c = clock(ui.env)?;
+    Ok(Focus::read(ui)?.active(c))
+}
+
+pub(super) fn label(ui: &mut Ui) -> Result<Option<Label>> {
+    let focus = Focus::read(ui)?;
+    label_env(ui.env, focus)
+}
+
+pub(super) fn label_env(env: &mut JNIEnv, focus: Focus) -> Result<Option<Label>> {
+    let c = clock(env)?;
+    focus.label(c, &mut |m| to_epoch(env, c.now, m))
+}
+
+pub(super) fn enable(ui: &mut Ui, minutes: i32) -> Result {
+    let end = schedule::deadline(crate::now_ms(), minutes);
+    ui.set_boolean(ENABLED, true)?;
+    ui.set_long(END_TIME, end)
+}
+
+pub(super) fn disable(ui: &mut Ui) -> Result {
+    ui.set_boolean(ENABLED, false)?;
+    ui.set_long(END_TIME, UNLIMITED)
+}
+
+/// The sheet's Disable: pauses the schedule until the current run ends, or for an
+/// always-on run until the current single window ends. Never from an expiring session.
+fn pause_schedule(ui: &mut Ui) -> Result {
+    let c = clock(ui.env)?;
+    if let Some(end) = Focus::read(ui)?.schedule_end(c, true) {
+        let until = to_epoch(ui.env, c.now, end)?;
+        ui.set_long(SKIP_UNTIL, until)?;
+    }
+    Ok(())
+}
+
+/// Home resume: a timed session past its deadline is cleaned up strictly after it.
+pub(super) fn check_and_expire(ui: &mut Ui) -> Result {
+    if ui.boolean(ENABLED, false)
+        && schedule::timer(ui.long(END_TIME, UNLIMITED), crate::now_ms()) < 0
+    {
+        disable(ui)?;
+    }
+    Ok(())
+}
+
+fn whitelist(ui: &mut Ui) -> Vec<String> {
+    super::parse_set(&ui.string(WHITELIST))
+}
+
+/// Ticked apps first, then current entries the picker could not offer (a locked
+/// Private Space, a paused profile), so the cap never cuts a fresh choice.
+fn merge_whitelist(
+    selected: &[String],
+    current: &[String],
+    offered: &BTreeSet<String>,
+) -> Vec<String> {
+    let mut merged: Vec<String> = Vec::new();
+    let all = selected
+        .iter()
+        .chain(current.iter().filter(|p| !offered.contains(*p)));
+    for package in all.take(MAX_WHITELIST) {
+        if !merged.contains(package) {
+            merged.push(package.clone());
+        }
+    }
+    merged
+}
+
+/// Focus allows the default dialer, whitelisted or not: being unable to call is worse.
+pub(super) fn allowed(ui: &mut Ui, package: &str) -> Result<bool> {
+    if !active(ui)? {
+        return Ok(true);
+    }
+    match crate::apps::dialer(ui) {
+        Ok(dialer) if dialer == package => return Ok(true),
+        Ok(_) => {}
+        Err(jni::errors::Error::JavaException) => ui.env.exception_clear()?,
+        Err(e) => return Err(e),
+    }
+    Ok(whitelist(ui).iter().any(|p| p == package))
+}
+
+/// The one "blocked by focus" toast. A schedule block names its end and the override.
+pub(super) fn show_blocked(ui: &mut Ui) -> Result {
+    let path = {
+        let section = ui.s("settings_calm_section");
+        fill(&ui.s("setting_hint"), &[&section])
+    };
+    let message = match label(ui)? {
+        Some(Label::ScheduledUntil(epoch)) => {
+            let end = scheduled_end(ui, epoch)?;
+            Some(fill(&ui.s("app_blocked_focus_scheduled"), &[&end, &path]))
+        }
+        Some(Label::ScheduledNoEnd) => {
+            Some(fill(&ui.s("app_blocked_focus_scheduled_no_end"), &[&path]))
+        }
+        _ => None,
+    };
+    match message {
+        Some(text) => super::toast_long(ui, &text),
+        None => {
+            let text = ui.s("app_blocked_focus");
+            ui.toast(&text)
+        }
+    }
+}
+
+fn time_format(ui: &mut Ui, epoch: i64) -> Result<String> {
+    let env = &mut *ui.env;
+    let format = env
+        .call_static_method(
+            "android/text/format/DateFormat",
+            "getTimeFormat",
+            "(Landroid/content/Context;)Ljava/text/DateFormat;",
+            &[ui.activity.into()],
+        )?
+        .l()?;
+    let date = env.new_object("java/util/Date", "(J)V", &[epoch.into()])?;
+    let s = env
+        .call_method(
+            &format,
+            "format",
+            "(Ljava/util/Date;)Ljava/lang/String;",
+            &[(&date).into()],
+        )?
+        .l()?;
+    crate::bridge::to_string(env, &s)
+}
+
+/// formatScheduledEnd: the time within 24 h, otherwise short weekday and time.
+fn scheduled_end(ui: &mut Ui, epoch: i64) -> Result<String> {
+    let time = time_format(ui, epoch)?;
+    if epoch - crate::now_ms() < 24 * 60 * 60_000 {
+        return Ok(time);
+    }
+    let env = &mut *ui.env;
+    let locale = env
+        .call_static_method(
+            "java/util/Locale",
+            "getDefault",
+            "()Ljava/util/Locale;",
+            &[],
+        )?
+        .l()?;
+    let pattern = env.new_string("EEE")?;
+    let format = env.new_object(
+        "java/text/SimpleDateFormat",
+        "(Ljava/lang/String;Ljava/util/Locale;)V",
+        &[(&pattern).into(), (&locale).into()],
+    )?;
+    let date = env.new_object("java/util/Date", "(J)V", &[epoch.into()])?;
+    let s = env
+        .call_method(
+            &format,
+            "format",
+            "(Ljava/util/Date;)Ljava/lang/String;",
+            &[(&date).into()],
+        )?
+        .l()?;
+    let weekday = crate::bridge::to_string(env, &s)?;
+    Ok(format!("{weekday} {time}"))
+}
+
+fn weekday_names(ui: &mut Ui) -> Result<Vec<String>> {
+    let env = &mut *ui.env;
+    let symbols = env
+        .call_static_method(
+            "java/text/DateFormatSymbols",
+            "getInstance",
+            "()Ljava/text/DateFormatSymbols;",
+            &[],
+        )?
+        .l()?;
+    let names = env
+        .call_method(&symbols, "getShortWeekdays", "()[Ljava/lang/String;", &[])?
+        .l()?;
+    let names = jni::objects::JObjectArray::from(names);
+    // 0 = Monday … 6 = Sunday; Calendar.SUNDAY is 1, MONDAY 2.
+    let mut out = Vec::with_capacity(7);
+    for day in 0..7 {
+        let index = if day == 6 { 1 } else { 2 + day };
+        let name = env.get_object_array_element(&names, index)?;
+        out.push(crate::bridge::to_string(env, &name)?);
+    }
+    Ok(out)
+}
+
+fn is_24h(ui: &mut Ui) -> Result<bool> {
+    ui.env
+        .call_static_method(
+            "android/text/format/DateFormat",
+            "is24HourFormat",
+            "(Landroid/content/Context;)Z",
+            &[ui.activity.into()],
+        )?
+        .z()
+}
+
+fn format_window(ui: &mut Ui, w: [i32; 3]) -> Result<String> {
+    let days = if w[0] == ALL_DAYS {
+        ui.s("focus_schedule_every_day")
+    } else {
+        let names = weekday_names(ui)?;
+        (0..7)
+            .filter(|d| w[0] & (1 << d) != 0)
+            .filter_map(|d| names.get(d as usize).cloned())
+            .collect::<Vec<_>>()
+            .join(" ")
+    };
+    let now = crate::now_ms();
+    let start = to_epoch(ui.env, now, w[1])?;
+    let end = to_epoch(ui.env, now, w[2])?;
+    let (start, end) = (time_format(ui, start)?, time_format(ui, end)?);
+    Ok(format!("{days}  {start}–{end}"))
+}
+
+fn windows(ui: &mut Ui) -> Vec<[i32; 3]> {
+    let text = super::ascii_digits(&ui.string(SCHEDULE));
+    schedule::parse(&text)
+        .chunks_exact(3)
+        .map(|w| [w[0], w[1], w[2]])
+        .collect()
+}
+
+fn serialize(windows: &[[i32; 3]]) -> String {
+    windows
+        .iter()
+        .map(|w| format!("{},{},{}", w[0], w[1], w[2]))
+        .collect::<Vec<_>>()
+        .join(";")
+}
+
+pub(super) fn row(ui: &mut Ui) -> String {
+    let active = active(ui).unwrap_or(false);
+    let has_windows = !windows(ui).is_empty();
+    let key =
+        match crate::wellbeing::focus_row(active, ui.boolean(SCHEDULE_ENABLED, false), has_windows)
+        {
+            1 => "on",
+            2 => "focus_scheduled",
+            _ => "off",
+        };
+    ui.s(key)
+}
+
+pub(super) fn quick(ui: &mut Ui) -> Result {
+    if active(ui)? {
+        let text = ui.s("quick_focus_already_active");
+        return ui.toast(&text);
+    }
+    enable(ui, 25)?;
+    grayscale::reconcile(ui)?;
+    let text = ui.s("quick_focus_started");
+    ui.toast(&text)
+}
+
+// ---- The sheet ----
+
+/// Edits stay here until Save or Enable.
+struct Draft {
+    duration: i32,
+    allowed: Vec<String>,
+    offered: BTreeSet<String>,
+    entries: Vec<(String, String)>,
+    hidden: usize,
+    windows: Vec<[i32; 3]>,
+    schedule_on: bool,
+    open: bool,
+}
+type Shared = Rc<RefCell<Draft>>;
+
+pub(super) fn sheet(ui: &mut Ui) -> Result {
+    // Every launchable app, hidden and unlocked Private Space ones too, so anything focus
+    // can block can be allowed. The whitelist is by package, so profiles collapse.
+    let mut entries: Vec<(String, String)> = Vec::new();
+    for app in ui.state.apps.clone() {
+        if !app.package.is_empty() && !entries.iter().any(|(p, _)| *p == app.package) {
+            let label = ui.label(&app);
+            entries.push((app.package, label));
+        }
+    }
+    if active(ui)? {
+        return active_sheet(ui);
+    }
+    let current = whitelist(ui);
+    let offered: BTreeSet<String> = entries.iter().map(|(p, _)| p.clone()).collect();
+    let draft = Rc::new(RefCell::new(Draft {
+        duration: 25,
+        allowed: entries
+            .iter()
+            .map(|(p, _)| p.clone())
+            .filter(|p| current.contains(p))
+            .collect(),
+        hidden: current.iter().filter(|p| !offered.contains(*p)).count(),
+        offered,
+        entries,
+        windows: windows(ui),
+        schedule_on: ui.boolean(SCHEDULE_ENABLED, false),
+        open: true,
+    }));
+    inactive_sheet(ui, draft)
+}
+
+fn active_sheet(ui: &mut Ui) -> Result {
+    let title = ui.s("focus_mode");
+    let status = ui.s("focus_mode_on");
+    let time = match label(ui)? {
+        Some(Label::Timed(ms)) => {
+            let left = super::duration(ui, ms)?;
+            fill(&ui.s("focus_remaining"), &[&left])
+        }
+        Some(Label::ScheduledUntil(epoch)) => {
+            let end = scheduled_end(ui, epoch)?;
+            fill(&ui.s("focus_schedule_until"), &[&end])
+        }
+        Some(Label::ScheduledNoEnd) => ui.s("focus_schedule_no_end"),
+        Some(Label::Unlimited) | None => ui.s("focus_until_disabled_status"),
+    };
+    let disable_text = ui.s("disable_focus");
+    ui.sheet(|ui, sheet| {
+        sheet.title(ui, &title)?;
+        let column = ui.column()?;
+        ui.pad(&column, 16, 0, 16, 0)?;
+        let status_view = line(ui, &status, false)?;
+        ui.pad(&status_view, 0, 8, 0, 4)?;
+        ui.add(&column, &status_view, crate::MATCH, crate::WRAP)?;
+        let time_view = line(ui, &time, true)?;
+        ui.pad(&time_view, 0, 0, 0, 16)?;
+        ui.add(&column, &time_view, crate::MATCH, crate::WRAP)?;
+        sheet.view(ui, &column)?;
+        sheet.row(ui, Row::new(&disable_text).keep_open(), move |ui| {
+            let question = ui.s("focus_end_early");
+            let wait = ui.s("focus_end_wait");
+            let ready = ui.s("focus_end_now");
+            super::gate::show_pause(
+                ui,
+                super::gate::Pause {
+                    question,
+                    note: Some(time.clone()),
+                    waiting: Box::new(move |left| fill(&wait, &[&left.to_string()])),
+                    ready,
+                    proceed: Rc::new(|ui| {
+                        disable(ui)?;
+                        pause_schedule(ui)?;
+                        grayscale::cancel_focus_end(ui.env, ui.activity)?;
+                        grayscale::reconcile(ui)?;
+                        ui.dismiss()
+                    }),
+                    cancel: Rc::new(|_| Ok(())),
+                },
+                true,
+            )
+        })?;
+        Ok(())
+    })
+}
+
+fn inactive_sheet(ui: &mut Ui, d: Shared) -> Result {
+    let title = ui.s("focus_mode");
+    let duration_text = ui.s("focus_duration");
+    let schedule_text = ui.s("focus_schedule");
+    let hint_text = ui.s("focus_schedule_hint");
+    let warning_text = ui.s("focus_schedule_empty_whitelist");
+    let add_text = ui.s("focus_schedule_add");
+    let save_text = ui.s("save");
+    let enable_text = ui.s("enable_focus");
+    ui.sheet(|ui, sheet| {
+        sheet.title(ui, &title)?;
+        let column = ui.column()?;
+        ui.pad(&column, 16, 0, 16, 0)?;
+
+        let caption = line(ui, &duration_text, true)?;
+        ui.pad(&caption, 0, 8, 0, 4)?;
+        ui.add(&column, &caption, crate::MATCH, crate::WRAP)?;
+        let group = ui.view("android/widget/RadioGroup")?;
+        ui.set_id(&group, ID_FOCUS_DURATION)?;
+        for (i, (key, minutes)) in DURATIONS.iter().enumerate() {
+            let text = ui.s(key);
+            let on = *minutes == d.borrow().duration;
+            let radio = check(ui, ID_FOCUS_DURATION + 1 + i as i32, &text, on, true)?;
+            let draft = d.clone();
+            let minutes = *minutes;
+            ui.on_click(&radio, move |_| {
+                draft.borrow_mut().duration = minutes;
+                Ok(())
+            })?;
+            ui.add(&group, &radio, crate::MATCH, crate::WRAP)?;
+        }
+        ui.add(&column, &group, crate::MATCH, crate::WRAP)?;
+
+        if !d.borrow().entries.is_empty() {
+            let allowed = line(ui, "", false)?;
+            ui.set_id(&allowed, ID_FOCUS_ALLOWED)?;
+            ui.pad(&allowed, 8, 10, 0, 10)?;
+            tappable(ui, &allowed)?;
+            let draft = d.clone();
+            ui.on_click(&allowed, move |ui| pick_allowed(ui, draft.clone()))?;
+            ui.add(&column, &allowed, crate::MATCH, crate::WRAP)?;
+        }
+
+        let header = ui.row()?;
+        ui.gravity(&header, 0x10)?;
+        let caption = line(ui, &schedule_text, true)?;
+        ui.pad(&caption, 0, 8, 0, 4)?;
+        ui.weight(&header, &caption, 0, crate::WRAP, 1.0)?;
+        let toggle = line(ui, "", true)?;
+        let fg = ui.state.fg;
+        ui.color(&toggle, fg)?;
+        ui.set_id(&toggle, ID_FOCUS_TOGGLE)?;
+        ui.pad(&toggle, 8, 8, 0, 8)?;
+        tappable(ui, &toggle)?;
+        let draft = d.clone();
+        ui.on_click(&toggle, move |ui| {
+            let on = !draft.borrow().schedule_on;
+            draft.borrow_mut().schedule_on = on;
+            render_schedule(ui, &draft)
+        })?;
+        ui.add(&header, &toggle, crate::WRAP, crate::WRAP)?;
+        ui.add(&column, &header, crate::MATCH, crate::WRAP)?;
+
+        let list = ui.column()?;
+        ui.set_id(&list, ID_FOCUS_WINDOWS)?;
+        ui.add(&column, &list, crate::MATCH, crate::WRAP)?;
+        let hint = line(ui, &hint_text, true)?;
+        ui.set_id(&hint, ID_FOCUS_HINT)?;
+        ui.pad(&hint, 8, 0, 0, 8)?;
+        ui.add(&column, &hint, crate::MATCH, crate::WRAP)?;
+
+        let add = line(ui, &add_text, false)?;
+        ui.pad(&add, 8, 10, 0, 10)?;
+        tappable(ui, &add)?;
+        let draft = d.clone();
+        ui.on_click(&add, move |ui| edit_window(ui, draft.clone(), None))?;
+        ui.add(&column, &add, crate::MATCH, crate::WRAP)?;
+
+        let warning = line(ui, &warning_text, true)?;
+        ui.set_id(&warning, ID_FOCUS_WARNING)?;
+        ui.pad(&warning, 8, 0, 0, 8)?;
+        ui.add(&column, &warning, crate::MATCH, crate::WRAP)?;
+        sheet.view(ui, &column)?;
+
+        let draft = d.clone();
+        sheet.row(ui, Row::new(&save_text), move |ui| save(ui, &draft))?;
+        let draft = d.clone();
+        sheet.row(ui, Row::new(&enable_text), move |ui| {
+            save(ui, &draft)?;
+            let minutes = draft.borrow().duration;
+            enable(ui, minutes)?;
+            // Also queues the focus-end job when grey goes on
+            grayscale::reconcile(ui)
+        })?;
+        let draft = d.clone();
+        sheet.on_dismiss(move |_| {
+            draft.borrow_mut().open = false;
+            Ok(())
+        });
+        Ok(())
+    })?;
+    update_count(ui, &d)?;
+    render_schedule(ui, &d)
+}
+
+fn merged(ui: &mut Ui, d: &Shared) -> Vec<String> {
+    let current = whitelist(ui);
+    let d = d.borrow();
+    merge_whitelist(&d.allowed, &current, &d.offered)
+}
+
+fn update_count(ui: &mut Ui, d: &Shared) -> Result {
+    let count = merged(ui, d).len();
+    let label = ui.s("focus_allowed_apps");
+    let text = fill(
+        &ui.s("picker_selected_count"),
+        &[&label, &count.to_string()],
+    );
+    text_of(ui, ID_FOCUS_ALLOWED, &text)
+}
+
+fn update_warning(ui: &mut Ui, d: &Shared) -> Result {
+    let no_apps = merged(ui, d).is_empty();
+    let on = d.borrow().schedule_on;
+    set_visible(ui, ID_FOCUS_WARNING, on && no_apps)
+}
+
+fn pick_allowed(ui: &mut Ui, d: Shared) -> Result {
+    let title = ui.s("focus_allowed_apps");
+    let cap = fill(&ui.s("a11y_picker_cap"), &[&MAX_WHITELIST.to_string()]);
+    let (entries, selected, max) = {
+        let d = d.borrow();
+        (
+            d.entries.clone(),
+            d.allowed.clone(),
+            MAX_WHITELIST.saturating_sub(d.hidden),
+        )
+    };
+    let list = crate::sheet::Checklist::new(&title, entries)
+        .selected(selected)
+        .max(max, &cap);
+    ui.app_checklist(list, move |ui, ids| {
+        d.borrow_mut().allowed = ids;
+        update_warning(ui, &d)?;
+        update_count(ui, &d)
+    })
+}
+
+fn render_schedule(ui: &mut Ui, d: &Shared) -> Result {
+    let on = d.borrow().schedule_on;
+    let state = ui.s(if on { "on" } else { "off" });
+    text_of(ui, ID_FOCUS_TOGGLE, &state)?;
+    let list = ui.find(ID_FOCUS_WINDOWS)?;
+    if list.is_null() {
+        return Ok(());
+    }
+    ui.clear(&list)?;
+    let windows = d.borrow().windows.clone();
+    for (index, window) in windows.iter().enumerate() {
+        let text = format_window(ui, *window)?;
+        let row = line(ui, &text, false)?;
+        ui.pad(&row, 8, 10, 0, 10)?;
+        tappable(ui, &row)?;
+        let draft = d.clone();
+        ui.on_click(&row, move |ui| edit_window(ui, draft.clone(), Some(index)))?;
+        let draft = d.clone();
+        ui.on_long(&row, move |ui| {
+            let mut dr = draft.borrow_mut();
+            if index < dr.windows.len() {
+                dr.windows.remove(index);
+            }
+            drop(dr);
+            render_schedule(ui, &draft)
+        })?;
+        ui.add(&list, &row, crate::MATCH, crate::WRAP)?;
+    }
+    set_visible(ui, ID_FOCUS_HINT, !windows.is_empty())?;
+    update_warning(ui, d)
+}
+
+/// Days, then start, then end. Applies only if all three are confirmed while the
+/// Focus sheet is still open.
+fn edit_window(ui: &mut Ui, d: Shared, index: Option<usize>) -> Result {
+    let initial = index.and_then(|i| d.borrow().windows.get(i).copied());
+    let names = weekday_names(ui)?;
+    let title = ui.s("focus_schedule_days");
+    let ok = super::android_string(ui, super::ANDROID_OK)?;
+    let cancel = super::android_string(ui, super::ANDROID_CANCEL)?;
+    ui.child_sheet(|ui, sheet| {
+        sheet.title(ui, &title)?;
+        let column = ui.column()?;
+        for (day, name) in names.iter().enumerate() {
+            let on = initial.is_none_or(|w| w[0] & (1 << day) != 0);
+            let view = check(ui, ID_FOCUS_DAY + day as i32, name, on, false)?;
+            ui.pad(&view, 16, 0, 16, 0)?;
+            ui.add(&column, &view, crate::MATCH, crate::WRAP)?;
+        }
+        sheet.view(ui, &column)?;
+        let draft = d.clone();
+        sheet.row(ui, Row::new(&ok).keep_open(), move |ui| {
+            if !draft.borrow().open {
+                return Ok(());
+            }
+            let mut days = 0;
+            for day in 0..7 {
+                if is_checked(ui, ID_FOCUS_DAY + day)? {
+                    days |= 1 << day;
+                }
+            }
+            if days == 0 {
+                let text = ui.s("focus_schedule_pick_day");
+                return ui.toast(&text);
+            }
+            ui.dismiss()?;
+            pick_times(ui, draft.clone(), index, initial, days)
+        })?;
+        sheet.row(ui, Row::new(&cancel).dimmed(), |_| Ok(()))?;
+        Ok(())
+    })
+}
+
+fn pick_times(
+    ui: &mut Ui,
+    d: Shared,
+    index: Option<usize>,
+    initial: Option<[i32; 3]>,
+    days: i32,
+) -> Result {
+    let is_24h = is_24h(ui)?;
+    let start_title = ui.s("focus_schedule_start");
+    let end_title = ui.s("focus_schedule_end");
+    let start = initial.map_or(9 * 60, |w| w[1]);
+    let end = initial.map_or(17 * 60, |w| w[2]);
+    ui.pick_time(&start_title, start, is_24h, move |ui, start| {
+        if !d.borrow().open {
+            return Ok(());
+        }
+        let d = d.clone();
+        ui.pick_time(&end_title, end, is_24h, move |ui, end| {
+            if !d.borrow().open {
+                return Ok(());
+            }
+            let window = [days, start, end];
+            {
+                let mut dr = d.borrow_mut();
+                match index {
+                    Some(i) => {
+                        if let Some(w) = dr.windows.get_mut(i) {
+                            *w = window;
+                        }
+                    }
+                    None => {
+                        dr.windows.push(window);
+                        // Adding a window means the user wants a schedule
+                        dr.schedule_on = true;
+                    }
+                }
+            }
+            render_schedule(ui, &d)
+        })
+    })
+}
+
+// Stand-in until sheet.rs's Ui::pick_time (same signature) is merged. An inherent method
+// takes precedence over a trait method, so this goes unused then and must be deleted.
+trait PickTime {
+    fn pick_time(
+        &mut self,
+        title: &str,
+        minute_of_day: i32,
+        is_24h: bool,
+        done: impl Fn(&mut Ui, i32) -> Result + 'static,
+    ) -> Result;
+}
+impl PickTime for Ui<'_, '_> {
+    fn pick_time(
+        &mut self,
+        _: &str,
+        _: i32,
+        _: bool,
+        _: impl Fn(&mut Ui, i32) -> Result + 'static,
+    ) -> Result {
+        Ok(())
+    }
+}
+
+fn save(ui: &mut Ui, d: &Shared) -> Result {
+    // Entries the picker could not offer survive a save instead of being blocked from then on
+    let list = merged(ui, d);
+    ui.set_string(WHITELIST, &list.join(","))?;
+    let (windows, on) = {
+        let d = d.borrow();
+        (serialize(&d.windows), d.schedule_on)
+    };
+    ui.set_string(SCHEDULE, &windows)?;
+    ui.set_boolean(SCHEDULE_ENABLED, on)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn strings(v: &[&str]) -> Vec<String> {
+        v.iter().map(|s| s.to_string()).collect()
+    }
+
+    #[test]
+    fn merge_keeps_entries_the_picker_could_not_offer() {
+        let offered = ["com.mail", "com.whatsapp", "com.maps"]
+            .map(String::from)
+            .into();
+        let merged = merge_whitelist(
+            &strings(&["com.mail"]),
+            &strings(&["com.whatsapp", "com.private.bank", "com.mail"]),
+            &offered,
+        );
+        assert_eq!(merged, ["com.mail", "com.private.bank"]);
+    }
+
+    #[test]
+    fn merge_lets_fresh_choices_win_the_cap() {
+        let offered = ["a", "b", "c", "d"].map(String::from).into();
+        let merged = merge_whitelist(
+            &strings(&["a", "b", "c", "d"]),
+            &strings(&["x", "y"]),
+            &offered,
+        );
+        assert_eq!(merged, ["a", "b", "c", "d", "x"]);
+    }
+
+    fn focus(enabled: bool, end: i64, schedule: &str, skip: i64) -> Focus {
+        Focus {
+            enabled,
+            end,
+            schedule_enabled: !schedule.is_empty(),
+            skip_until: skip,
+            schedule: schedule.into(),
+        }
+    }
+
+    fn at(now: i64, day: i32, minute: i32) -> Clock {
+        Clock { now, day, minute }
+    }
+
+    // Fake wall clock: minutes from today are plain offsets from a midnight at 0.
+    fn epoch(m: i32) -> Result<i64> {
+        Ok(i64::from(m) * 60_000)
+    }
+
+    #[test]
+    fn active_combines_timer_and_schedule_and_respects_the_skip() {
+        let noon = at(720 * 60_000, 0, 720);
+        assert!(focus(true, -1, "", 0).active(noon));
+        assert!(!focus(true, noon.now, "", 0).active(noon));
+        assert!(focus(false, -1, "31,540,1020", 0).active(noon));
+        assert!(!focus(false, -1, "31,540,1020", noon.now + 1).active(noon));
+        assert!(!focus(false, -1, "31,540,1020", 0).active(at(noon.now, 5, 720)));
+    }
+
+    #[test]
+    fn label_prefers_unlimited_then_the_later_end() {
+        let noon = at(720 * 60_000, 0, 720);
+        let label = |f: Focus| f.label(noon, &mut epoch).unwrap();
+        assert_eq!(
+            label(focus(true, -1, "31,540,1020", 0)),
+            Some(Label::Unlimited)
+        );
+        assert_eq!(
+            label(focus(false, -1, "31,540,1020", 0)),
+            Some(Label::ScheduledUntil(1020 * 60_000))
+        );
+        let late = 1100 * 60_000;
+        assert_eq!(
+            label(focus(true, late, "31,540,1020", 0)),
+            Some(Label::Timed(late - noon.now))
+        );
+        let early = 800 * 60_000;
+        assert_eq!(
+            label(focus(true, early, "31,540,1020", 0)),
+            Some(Label::ScheduledUntil(1020 * 60_000))
+        );
+        assert_eq!(
+            label(focus(true, early, "", 0)),
+            Some(Label::Timed(early - noon.now))
+        );
+        assert_eq!(
+            label(focus(false, -1, "127,0,0", 0)),
+            Some(Label::ScheduledNoEnd)
+        );
+        assert_eq!(label(focus(false, -1, "", 0)), None);
+    }
+
+    #[test]
+    fn schedule_round_trips() {
+        assert_eq!(
+            serialize(&[[31, 540, 1020], [127, 1320, 420]]),
+            "31,540,1020;127,1320,420"
+        );
+    }
+}
