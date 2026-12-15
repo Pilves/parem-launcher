@@ -61,6 +61,12 @@ APKs. With a signed APK, the checker also compares entries while ignoring
 signature files. The Rust release workflow signs the unsigned Gradle output
 with `apksigner`.
 
+Build from a checkout where Gradle can read the Git revision. A source
+archive or a container missing the worktree’s Git directory can produce
+`NO_VALID_GIT_FOUND` in `META-INF/version-control-info.textproto`. That
+changes the APK even when the code and resources match. Check that the
+signed APK and both clones use the same commit.
+
 F-Droid's signature and ZIP-layout verification is separate. If the local
 check passes but F-Droid's fails, compare the JDK, SDK, NDK, Rust toolchain,
 crate sources and ZIP layout. CI builds with Temurin 17. The script keeps
