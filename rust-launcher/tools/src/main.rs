@@ -388,7 +388,14 @@ impl Build {
         self.libraries(&stage)?;
         self.dex(&stage)?;
         self.verify_exports(&stage)?;
-        self.shared_resources(&stage)?;
+        let shared = self.shared_resources(&stage)?;
+        // The channel source set overrides the standalone .rust filter.
+        // Match the exact click-only scope declared by the shipping app.
+        copy_resource(
+            &self.root.join("../app/src/main/res"),
+            &shared,
+            "xml/accessibility_service_config.xml",
+        )?;
         let manifest = fs::read_to_string(self.root.join("AndroidManifest.xml"))?;
         fs::write(
             stage.join("AndroidManifest.xml"),

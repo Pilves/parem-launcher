@@ -287,8 +287,16 @@ fn system_component_names_and_accessibility_scope_match_the_launcher() {
     assert!(quiet.contains(r#"android:enabled="false""#));
     assert!(quiet.contains("android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"));
     assert!(ACCESSIBILITY.contains(r#"android:packageNames="com.parem.launcher.rust""#));
-    assert!(ACCESSIBILITY.contains(r#"android:accessibilityEventTypes="typeViewClicked""#));
-    assert!(!ACCESSIBILITY.contains("canRetrieveWindowContent"));
+    let upgrade = include_str!("../../../app/src/main/res/xml/accessibility_service_config.xml");
+    let (_, upgrade) = upgrade.split_once("<accessibility-service").unwrap();
+    assert!(
+        upgrade.contains(r#"android:packageNames="com.parem.launcher.debug,com.parem.launcher""#)
+    );
+    for config in [ACCESSIBILITY, upgrade] {
+        assert!(config.contains(r#"android:accessibilityEventTypes="typeViewClicked""#));
+        assert!(config.contains(r#"android:accessibilityFlags="flagDefault""#));
+        assert!(!config.contains("canRetrieveWindowContent"));
+    }
 }
 
 // D8 checks the hand-emitted class files while lowering them to DEX. Check

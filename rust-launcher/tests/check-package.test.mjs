@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { options, contents, elf, bundleConfig, manifest, classes, pairing } from './check-package.mjs';
+import { options, contents, elf, bundleConfig, manifest, lockResource, lockFilter, classes, pairing } from './check-package.mjs';
 
 test('require an explicit edition and default to all four ABIs', () => {
   const { abis } = options(['play', 'app.apk']);
@@ -83,6 +83,40 @@ test('match application identity and real Home filters, excluding queries', () =
   for (const extra of [home, post, '\n    E: service', '\n    E: receiver', '\n  E: uses-permission-sdk-23']) {
     assert.throws(() => manifest(isolated + extra, 'isolated', false));
   }
+});
+
+test('match the compiled lock filter to the installed application IDs', () => {
+  const xml = [
+    'E: service',
+    '  A: android:name="com.parem.launcher.helper.MyAccessibilityService"',
+    '  A: android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"',
+    '  A: android:exported=false',
+    '  E: meta-data',
+    '    A: android:name="android.accessibilityservice"',
+    '    A: android:resource(0x01010025)=@0x7f080000',
+  ].join('\n');
+  const table = '    resource 0x7f080000 xml/accessibility_service_config\n      () (file) res/-N.xml type=XML';
+  assert.equal(lockResource(xml, table), 'res/-N.xml');
+  assert.equal(lockResource(xml.replace('@0x7f080000', '@xml/accessibility_service_config'),
+    table.replace('-N', 'xml/accessibility_service_config').replace('type=XML', 'type=protoXML')),
+    'res/xml/accessibility_service_config.xml');
+  for (const bad of [xml.replace('7f080000', '7f080001'), xml.replace('BIND_', 'NOT_'), xml.replace('exported=false', 'exported=true')]) {
+    assert.throws(() => lockResource(bad, table));
+  }
+  assert.throws(() => lockResource(xml, table.replace('-N', '../../escape')));
+  const filter = [
+    'E: accessibility-service',
+    '  A: android:packageNames(0x01010381)="com.parem.launcher.rust"',
+    '  A: android:accessibilityEventTypes(0x01010380)=0x00000001',
+    '  A: android:accessibilityFlags(0x01010384)=0x00000001',
+  ].join('\n');
+  lockFilter(filter, false);
+  assert.throws(() => lockFilter(filter, true), /package filter/);
+  const upgrade = filter.replace(pkg + '.rust', pkg + '.debug,' + pkg);
+  lockFilter(upgrade, true);
+  assert.throws(() => lockFilter(upgrade, false));
+  assert.throws(() => lockFilter(filter.replace('00000001', '00000003'), false));
+  assert.throws(() => lockFilter(filter + '\n  A: android:canRetrieveWindowContent=true', false));
 });
 
 test('packaged scheduling needs the service, network, boot and wallpaper permissions', () => {

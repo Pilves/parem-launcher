@@ -4,7 +4,7 @@
 //   node tests/check-package.mjs play --abi x86_64 target/apk/parem-rust-debug.apk
 //   node tests/check-package.mjs full --gradle app-full-debug.apk app-full-release.aab
 import { execFileSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -114,7 +114,7 @@ export function bundleConfig(bytes) {
 
 // aapt2 prints the same tree for binary APK XML and the bundle's proto XML.
 // Keep parents so a HOME query can never stand in for MainActivity's filter.
-export function manifest(xml, edition, gradle) {
+function xmlTree(xml) {
   const nodes = [], stack = [];
   for (const line of xml.split('\n')) {
     const element = line.match(/^( *)E: ([\w-]+)/);
@@ -125,9 +125,38 @@ export function manifest(xml, edition, gradle) {
       nodes.push(node);
       stack.push(node);
     }
-    const attr = line.match(/^\s*A: (?:[^= ]+:)?(package|name|debuggable|extractNativeLibs|exported)(?:\(0x[\da-f]+\))?=(?:"([^"]*)"|(\S+))/i);
+    const attr = line.match(/^\s*A: (?:[^= ]+:)?(package|name|debuggable|extractNativeLibs|exported|resource|permission|packageNames|accessibilityEventTypes|accessibilityFlags)(?:\(0x[\da-f]+\))?=(?:"([^"]*)"|(\S+))/i);
     if (attr && stack.length) stack.at(-1)[attr[1]] = attr[2] ?? attr[3];
   }
+  return nodes;
+}
+
+// Release packaging can shorten resource filenames. Follow the service's
+// manifest reference and the compiled table, including proto bundle XML.
+export function lockResource(xml, resources) {
+  const nodes = xmlTree(xml);
+  const service = nodes.find(n => n.tag === 'service' && n.name === PKG + '.helper.MyAccessibilityService');
+  check(service?.permission === 'android.permission.BIND_ACCESSIBILITY_SERVICE' &&
+    service.exported === 'false', 'Missing or unprotected accessibility service');
+  const meta = nodes.find(n => n.tag === 'meta-data' && n.parent === service &&
+    n.name === 'android.accessibilityservice');
+  const config = resources.match(/^\s*resource (0x[\da-f]+) xml\/accessibility_service_config[ \t]*\r?\n\s+\(\) \(file\) (res\/(?:xml\/)?[-+\w]+\.xml) /im);
+  check(config && [('@' + config[1]), '@xml/accessibility_service_config'].includes(meta?.resource),
+    'Accessibility service must reference the packaged lock filter');
+  return config[2];
+}
+
+export function lockFilter(xml, gradle) {
+  const [service] = xmlTree(xml);
+  const expected = gradle ? PKG + '.debug,' + PKG : PKG + '.rust';
+  check(service?.tag === 'accessibility-service' && service.packageNames === expected,
+    'Wrong lock event package filter, expected ' + expected);
+  check(Number(service.accessibilityEventTypes) === 1 && Number(service.accessibilityFlags) === 1 &&
+    !/canRetrieveWindowContent/.test(xml), 'Lock requires only view-click events and default flags');
+}
+
+export function manifest(xml, edition, gradle) {
+  const nodes = xmlTree(xml);
   const isolated = edition === 'isolated', full = edition === 'full';
   const has = (tag, name) => nodes.some(n => n.tag === tag && n.name === name);
   const app = nodes.find(n => n.tag === 'application');
@@ -224,8 +253,18 @@ function inspect(file, opts, tools) {
     } else {
       sdk('zipalign', '-c', '-P', '16', '4', file);
     }
-    const id = manifest(sdk('aapt2', 'dump', 'xmltree', '--file', 'AndroidManifest.xml', apk), edition, gradle);
+    const xml = sdk('aapt2', 'dump', 'xmltree', '--file', 'AndroidManifest.xml', apk);
+    const id = manifest(xml, edition, gradle);
     const resources = sdk('aapt2', 'dump', 'resources', apk);
+    if (edition !== 'isolated') {
+      const path = lockResource(xml, resources);
+      if (bundle) {
+        mkdirSync(join(work, 'res/xml'), { recursive: true });
+        writeFileSync(join(work, path), read('base/' + path));
+        invoke('zip', '-q0', apk, path);
+      }
+      lockFilter(sdk('aapt2', 'dump', 'xmltree', '--file', path, apk), gradle);
+    }
     check(/string\/grayscale_pair_/.test(resources) === (edition === 'full'),
       'Unexpected grayscale pairing resources for ' + edition);
     if (edition !== 'full') check(!/Wireless debugging|Allow restricted settings|grayscale_grant_wifi/.test(resources),
