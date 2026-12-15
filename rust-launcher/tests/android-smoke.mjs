@@ -248,8 +248,14 @@ export async function exerciseUi(shell, resize, stopped = () => false) {
   await wait('hardware calculator from Home', t => calc(t) && edit(t).focused);
   tree = await backHome();
   console.log('Rapid keyboard input from Home reached the focused drawer.');
-  const hint = tree.find(n => n.clickable && n.text.includes('Long press the background for settings'));
-  requireThat(hint, 'Home guidance is missing.');
+  // As in the original launcher, first-run hints wait until the default
+  // prompt is out of the way. Long press hides the prompt on this install.
+  const prompt = button(tree, 'Make Parem your home screen') || button(tree, 'Set as default launcher');
+  const hintText = 'Long press the background for settings';
+  requireThat(prompt && !label(tree, hintText), 'Expected only the default Home prompt.');
+  input('swipe', ...point(prompt), ...point(prompt), 850);
+  tree = await wait('first-run tips after hiding the prompt', t => button(t, hintText));
+  const hint = button(tree, hintText);
   input('swipe', ...point(hint), ...point(hint), 850);
   tree = await wait('Home menu', t => button(t, 'Settings'), true);
   tap(button(tree, 'Settings'));

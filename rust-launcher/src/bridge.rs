@@ -197,8 +197,8 @@ activity!(keyDown(ui,key:i32,event:Obj<'j>)->jboolean{
     let ch=ui.env.call_method(&event,"getUnicodeChar","()I",&[])?.i()? as u32;
     let ch=char::from_u32(ch).unwrap_or_default();
     match home_rules::home_key(key==82,ch.is_alphanumeric(),shortcut){
-        1=>ui.go(Page::Drawer)?,
-        2=>ui.go_with_key(Page::Drawer,Some(ch))?,
+        1=>crate::home::open_drawer(ui,None)?,
+        2=>crate::home::open_drawer(ui,Some(ch))?,
         _=>return Ok(0),
     }
     Ok(1)

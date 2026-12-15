@@ -86,8 +86,13 @@ pub(crate) fn option<'j>(
 }
 
 fn home_menu(ui: &mut Ui) -> Result {
-    if ui.boolean("HOME_GUIDANCE_LONG_PRESS", true) {
+    if ui.boolean("HOME_GUIDANCE_LONG_PRESS", false) {
         ui.set_boolean("HOME_GUIDANCE_LONG_PRESS", false)?;
+        // Only a visible tip changes Home's available height. Refit after
+        // the menu closes, including Back or a repeat Home intent.
+        if !ui.state.home.labels.role_visible {
+            ui.state.refresh_pending = true;
+        }
     }
     ui.sheet(|ui, sheet| {
         let title = ui.s("app_menu_home");
@@ -105,10 +110,14 @@ fn home_menu(ui: &mut Ui) -> Result {
 }
 
 fn drawer(ui: &mut Ui) -> Result {
-    if ui.boolean("HOME_GUIDANCE_SWIPE", true) {
+    open_drawer(ui, None)
+}
+
+pub(crate) fn open_drawer(ui: &mut Ui, key: Option<char>) -> Result {
+    if ui.boolean("HOME_GUIDANCE_SWIPE", false) {
         ui.set_boolean("HOME_GUIDANCE_SWIPE", false)?;
     }
-    ui.go(Page::Drawer)
+    ui.go_with_key(Page::Drawer, key)
 }
 
 fn locked(ui: &Ui) -> bool {
@@ -631,6 +640,10 @@ fn prompt<'j>(ui: &mut Ui<'_, 'j>) -> Result<Option<Obj<'j>>> {
         ui.on_click(&view, drawer)?;
         ui.on_long(&view, home_menu)?;
         return Ok(Some(view));
+    }
+    // As in the original Home, give the default-launcher prompt priority.
+    if ui.state.home.labels.role_visible {
+        return Ok(None);
     }
     let mut hints = Vec::new();
     if ui.boolean("HOME_GUIDANCE_SWIPE", false) {

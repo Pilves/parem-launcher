@@ -155,7 +155,8 @@ for (const [action, clear, focus] of [
   ['Make Parem your home screen', 'Clear query', 'Focus mode'],
   ['Make Parem your home screen', 'Clear query', 'Focus mode, Off'],
 ]) test(`UI walk with "${action}" and "${focus}" only touches expected controls and never submits a query`, async () => {
-  const home = xml(node(action), node('Long press to select app'), node('Long press the background for settings'));
+  const home = xml(node(action), node('Long press to select app'));
+  const tips = xml(node('Long press to select app'), node('Long press the background for settings'));
   const search = (text, ...rows) => xml(node(text, 'EditText', 'Search apps…'), node('', 'ListView', '', 300),
     ...rows.map(label => node(label, 'TextView', '', 360)));
   const drawer = search('', 'Calendar', 'Clock');
@@ -165,7 +166,7 @@ for (const [action, clear, focus] of [
     xml(node('2+2', 'EditText', 'Search apps…'), node('×', 'TextView', clear), node('= 4'), node('', 'ListView')),
     drawer, search(' cale', 'Calendar'), drawer, home,
     xml(node('2+2', 'EditText', 'Search apps…'), node('= 4'), node('', 'ListView')), home,
-    xml(node('Settings')), settings,
+    tips, xml(node('Settings')), settings,
     xml(node('Duration'), node('25 minutes')), settings,
   ];
   const actions = [];
@@ -183,7 +184,7 @@ for (const [action, clear, focus] of [
   assert.deepEqual(actions, [
     'tap 110 140', 'tap 110 140', 'swipe 110 162 110 124 360', 'text 2+2', 'tap 110 140',
     'text %scale', 'keyevent KEYCODE_BACK', 'keyevent KEYCODE_BACK',
-    'text 2+2', 'keyevent KEYCODE_BACK', 'swipe 110 140 110 140 850',
+    'text 2+2', 'keyevent KEYCODE_BACK', 'swipe 110 140 110 140 850', 'swipe 110 140 110 140 850',
     'tap 110 140', 'tap 110 140', 'keyevent KEYCODE_BACK',
   ]);
 });

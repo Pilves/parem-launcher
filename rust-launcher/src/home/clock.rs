@@ -195,7 +195,8 @@ pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
         ui.on_click(&text, |ui| ui.set_default_home())?;
         ui.on_long(&text, |ui| {
             ui.set_boolean("HIDE_SET_DEFAULT_LAUNCHER", true)?;
-            ui.refresh()
+            ui.refresh()?;
+            super::message(ui, "set_as_default_launcher")
         })?;
         ui.add(&top, &text, MATCH, ui.dp(48))?;
     }
@@ -216,7 +217,7 @@ fn battery(ui: &mut Ui) -> Result<i32> {
 pub(super) struct Labels {
     pub(super) visible: bool,
     pub(super) show_time: bool,
-    role_visible: bool,
+    pub(super) role_visible: bool,
     date: Option<(i64, i32)>,
     date_text: String,
     zero: Option<u16>,
