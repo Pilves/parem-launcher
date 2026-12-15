@@ -210,43 +210,13 @@ pub(super) fn reject(ui: &mut Ui) -> Result {
         ui.state.home.touch.ink = None;
         return Ok(());
     };
-    if ui.state.eink
-        || !ui
-            .env
-            .call_static_method(
-                "android/animation/ValueAnimator",
-                "areAnimatorsEnabled",
-                "()Z",
-                &[],
-            )?
-            .z()?
-    {
+    let scale = ui.motion_scale()?;
+    if scale == 0. || !ui.animators_enabled()? {
         return clear(ui);
     }
-    let animation = ui
-        .env
-        .call_method(
-            &overlay,
-            "animate",
-            "()Landroid/view/ViewPropertyAnimator;",
-            &[],
-        )?
-        .l()?;
-    ui.env.call_method(
-        &animation,
-        "alpha",
-        "(F)Landroid/view/ViewPropertyAnimator;",
-        &[0f32.into()],
-    )?;
-    ui.env.call_method(
-        &animation,
-        "setDuration",
-        "(J)Landroid/view/ViewPropertyAnimator;",
-        &[150i64.into()],
-    )?;
-    ui.env.call_method(&animation, "start", "()V", &[])?;
+    ui.fade_to(&overlay, 0.)?;
     let serial = ui.state.home.touch.serial;
-    ui.after(150, move |ui| {
+    ui.after(Ui::feedback_duration(scale), move |ui| {
         if ui.state.home.touch.serial == serial {
             clear(ui)?;
         }

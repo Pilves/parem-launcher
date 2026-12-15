@@ -71,8 +71,14 @@ The earlier proposal is at `archive/docs-2026-12-09:docs/design/DESIGN.md`.
 
 - Check `Ui::still` before adding motion. It is true on e-ink or when
   Android's window, transition or animator scale is zero.
-- Sheet and time-picker animations live in `rust-launcher/res/anim/`.
-  `sheet.rs` handles row motion and skips window animations when still.
+- Show the full menu on the first frame. The sheet rises 2% of the
+  window height as a unit. The time picker grows from 98% of its final
+  size. Both start at 90% opacity, settle in 80 ms and exit in 70 ms at
+  normal speed. Keep these transitions in `rust-launcher/res/anim/`.
+- Use `Ui::fade_to` or `Ui::settle_y` in `ui/motion.rs` for short feedback.
+  Android applies the animator scale. Use `Ui::feedback_duration` for
+  cleanup that has to run on the same timeline. Keep taps available
+  throughout the transition.
 
 ## Haptics
 

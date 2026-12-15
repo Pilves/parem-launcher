@@ -1,6 +1,7 @@
 //! Android Views assembled from Rust. Dimensions passed to add/weight are
 //! pixels, and spacing, tap targets and type sizes use Android dp and sp.
 mod dialog;
+mod motion;
 mod style;
 
 use crate::{MATCH, Obj, Page, Result, Ui, WRAP, bridge};

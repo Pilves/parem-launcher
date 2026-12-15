@@ -19,7 +19,6 @@ const COLUMN: i32 = 9002;
 const TIME: i32 = 9003;
 
 const SIDE: i32 = 24;
-const ANIMATED_ROWS: usize = 6;
 const CHECKED: i32 = 0x0101_00a0;
 const PRESSED: i32 = 0x0101_00a7;
 const FOCUSED: i32 = 0x0101_009c;
@@ -106,7 +105,6 @@ impl Row {
 
 pub(crate) struct Sheet<'j> {
     column: Obj<'j>,
-    rows: Vec<Obj<'j>>,
     on_dismiss: Option<Action>,
     drag: Rc<RefCell<Drag>>,
     slop: f32,
@@ -505,7 +503,6 @@ impl<'j> Sheet<'j> {
             .i()? as f32;
         Ok(Self {
             column,
-            rows: Vec::new(),
             on_dismiss: None,
             drag: Rc::default(),
             slop,
@@ -593,9 +590,6 @@ impl<'j> Sheet<'j> {
         } else {
             ui.add(&self.column, &view, MATCH, WRAP)?;
         }
-        if self.rows.len() < ANIMATED_ROWS && !ui.state.eink {
-            self.rows.push(ui.env.new_local_ref(&view)?);
-        }
         Ok(view)
     }
 
@@ -659,16 +653,10 @@ impl<'j> Sheet<'j> {
                     call(ui, &scroll, "setPressed", "(Z)V", &[false.into()])?;
                 }
                 Pull::Move(by) => call(ui, &scroll, "setTranslationY", "(F)V", &[by.into()])?,
-                Pull::Settle => {
-                    let motion = get(
-                        ui,
-                        &scroll,
-                        "animate",
-                        "()Landroid/view/ViewPropertyAnimator;",
-                        &[],
-                    )?;
-                    animate(ui, &motion, "translationY", 0., 0, 200)?;
+                Pull::Settle if ui.still()? => {
+                    call(ui, &scroll, "setTranslationY", "(F)V", &[0f32.into()])?
                 }
+                Pull::Settle => ui.settle_y(&scroll)?,
                 Pull::Close => ui.dismiss()?,
             }
             Ok(true)
@@ -680,35 +668,6 @@ impl<'j> Sheet<'j> {
     pub(crate) fn on_dismiss(&mut self, action: impl Fn(&mut Ui) -> Result + 'static) {
         self.on_dismiss = Some(Rc::new(action));
     }
-}
-
-fn animate(ui: &mut Ui, motion: &Obj, property: &str, to: f32, delay: i64, ms: i64) -> Result {
-    const SELF: &str = "Landroid/view/ViewPropertyAnimator;";
-    call(ui, motion, property, &format!("(F){SELF}"), &[to.into()])?;
-    call(
-        ui,
-        motion,
-        "setStartDelay",
-        &format!("(J){SELF}"),
-        &[delay.into()],
-    )?;
-    call(
-        ui,
-        motion,
-        "setDuration",
-        &format!("(J){SELF}"),
-        &[ms.into()],
-    )?;
-    let curve = ui
-        .env
-        .new_object("android/view/animation/DecelerateInterpolator", "()V", &[])?;
-    call(
-        ui,
-        motion,
-        "setInterpolator",
-        &format!("(Landroid/animation/TimeInterpolator;){SELF}"),
-        &[(&curve).into()],
-    )
 }
 
 impl<'j> Ui<'_, 'j> {
@@ -748,41 +707,6 @@ impl<'j> Ui<'_, 'j> {
     pub(crate) fn touchable(&mut self, view: &Obj) -> Result {
         let effect = feedback(self, None)?;
         set_drawable(self, view, "setBackground", &effect)
-    }
-
-    /// Nothing may slide or fade on e-ink, or when the user turned any system animation off.
-    pub(crate) fn still(&mut self) -> Result<bool> {
-        Ok(self.motion_scale()? == 0.)
-    }
-
-    /// Framework animators use this scale automatically. A frame callback
-    /// needs it explicitly, including the zero that disables motion.
-    pub(crate) fn motion_scale(&mut self) -> Result<f32> {
-        if self.state.eink {
-            return Ok(0.);
-        }
-        let resolver = get(
-            self,
-            self.activity,
-            "getContentResolver",
-            "()Landroid/content/ContentResolver;",
-            &[],
-        )?;
-        let mut scale = |key| -> Result<f32> {
-            let key = self.js(key)?;
-            self.env
-                .call_static_method(
-                    "android/provider/Settings$Global",
-                    "getFloat",
-                    "(Landroid/content/ContentResolver;Ljava/lang/String;F)F",
-                    &[(&resolver).into(), (&key).into(), 1f32.into()],
-                )?
-                .f()
-        };
-        if scale("window_animation_scale")? == 0. || scale("transition_animation_scale")? == 0. {
-            return Ok(0.);
-        }
-        scale("animator_duration_scale")
     }
 
     /// `fill` gives the sheet the whole height, for a list that scrolls inside it.
@@ -849,21 +773,8 @@ impl<'j> Ui<'_, 'j> {
         if let Some(action) = sheet.on_dismiss {
             self.after_dismiss(move |ui| action(ui))?;
         }
-        self.present(&dialog)?;
-        if !still {
-            for (i, row) in sheet.rows.iter().enumerate() {
-                call(self, row, "setAlpha", "(F)V", &[0f32.into()])?;
-                let motion = get(
-                    self,
-                    row,
-                    "animate",
-                    "()Landroid/view/ViewPropertyAnimator;",
-                    &[],
-                )?;
-                animate(self, &motion, "alpha", 1., 30 * i as i64, 200)?;
-            }
-        }
-        Ok(())
+        // The window moves as a whole. All actions are visible together.
+        self.present(&dialog)
     }
 
     fn prepare_window(&mut self, dialog: &Obj, fill: bool, still: bool) -> Result {

@@ -92,17 +92,6 @@ pub(super) fn show(ui: &mut Ui, root: &Obj, field: &Obj) -> Result {
     ui.show(root)
 }
 
-pub(super) fn animators_enabled(ui: &mut Ui) -> Result<bool> {
-    ui.env
-        .call_static_method(
-            "android/animation/ValueAnimator",
-            "areAnimatorsEnabled",
-            "()Z",
-            &[],
-        )?
-        .z()
-}
-
 pub(super) fn keyboard_visible(ui: &mut Ui) -> Result<bool> {
     let field = ui.find(FIELD)?;
     if field.is_null() || !ui.env.call_method(&field, "isFocused", "()Z", &[])?.z()? {
@@ -293,7 +282,7 @@ impl Pull {
 
 fn translate(ui: &mut Ui, pixels: f32) -> Result {
     // Always reset a previous translation, even if motion is now disabled.
-    if pixels == 0. || (!ui.state.eink && animators_enabled(ui)?) {
+    if pixels == 0. || (!ui.state.eink && ui.animators_enabled()?) {
         ui.env.call_method(
             &ui.motion_view,
             "setTranslationY",
