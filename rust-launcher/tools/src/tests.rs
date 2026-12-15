@@ -411,7 +411,37 @@ fn android_accepts_the_callback_set_for_each_edition() -> Result {
             assert!(lines.next().unwrap().ends_with("(PUBLIC)"));
         }
         assert!(required.contains("Java_com_parem_launcher_rust_Keyboard_onReady"));
-        assert!(dump.contains("'(Landroid/view/WindowInsetsAnimationController;I)V'"));
+        assert!(required.contains("Java_com_parem_launcher_rust_Keyboard_doFrame"));
+        let (_, keyboard) = dump
+            .split_once("'Lcom/parem/launcher/rust/Keyboard;'")
+            .unwrap();
+        let keyboard = keyboard.split("Class descriptor").next().unwrap();
+        for kind in [
+            "Ljava/lang/ref/WeakReference;",
+            "Landroid/view/WindowInsetsAnimationControlListener;",
+            "Landroid/view/Choreographer$FrameCallback;",
+        ] {
+            assert!(keyboard.contains(kind), "{kind}");
+        }
+        for (name, ty) in [
+            (
+                "imeController",
+                "Landroid/view/WindowInsetsAnimationController;",
+            ),
+            ("imeDuration", "J"),
+            ("imeStart", "J"),
+            (
+                "onReady",
+                "(Landroid/view/WindowInsetsAnimationController;I)V",
+            ),
+            ("doFrame", "(J)V"),
+        ] {
+            let (_, entry) = keyboard.split_once(&format!("'{name}'")).unwrap();
+            assert!(
+                entry.lines().nth(1).unwrap().ends_with(&format!("'{ty}'")),
+                "{name}"
+            );
+        }
         assert_eq!(dump.matches("'onClick'").count(), 1);
         assert!(dump.contains("'(Landroid/app/Activity;II)V'"));
         assert!(

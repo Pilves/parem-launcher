@@ -297,8 +297,20 @@ pub fn activity() -> Vec<u8> {
 pub fn keyboard() -> Vec<u8> {
     // A slow IME must not keep a detached drawer and its activity alive.
     let mut class = Class::new(KEYBOARD, "java/lang/ref/WeakReference");
-    let listener = class.class_ref("android/view/WindowInsetsAnimationControlListener");
-    class.interfaces.push(listener);
+    for interface in [
+        "android/view/WindowInsetsAnimationControlListener",
+        "android/view/Choreographer$FrameCallback",
+    ] {
+        let listener = class.class_ref(interface);
+        class.interfaces.push(listener);
+    }
+    class.field(PRIVATE, "imeDuration", "J");
+    class.field(PRIVATE, "imeStart", "J");
+    let controller = class.field(
+        PRIVATE,
+        "imeController",
+        "Landroid/view/WindowInsetsAnimationController;",
+    );
     let init = class.member_ref(10, class.parent, "<init>", "(Ljava/lang/Object;)V");
     let mut body = vec![THIS, OBJECT_1];
     body.extend(instruction(INVOKESPECIAL, init));
@@ -309,14 +321,18 @@ pub fn keyboard() -> Vec<u8> {
         "onReady",
         "(Landroid/view/WindowInsetsAnimationController;I)V",
     );
+    class.native(PUBLIC, "doFrame", "(J)V");
+    let mut clear = vec![THIS, ACONST_NULL];
+    clear.extend(instruction(PUTFIELD, controller));
+    clear.push(RETURN);
     for method in ["onCancelled", "onFinished"] {
         class.code(
             PUBLIC,
             method,
             "(Landroid/view/WindowInsetsAnimationController;)V",
-            0,
             2,
-            &[RETURN],
+            2,
+            &clear,
         );
     }
     class.finish()

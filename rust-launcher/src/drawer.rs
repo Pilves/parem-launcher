@@ -3,6 +3,7 @@
 mod history;
 mod index;
 mod input;
+mod keyboard;
 mod menu;
 mod private;
 mod providers;

@@ -20,6 +20,7 @@ const NAME = /^\w+$/;
 const ADAPTER_FIELDS = new Map([
   ['owner', 'Landroid/app/Activity;'], ['token', 'I'], ['nativeHandle', 'I'],
   ['count', 'I'], ['showedError', 'Z'],
+  ['imeDuration', 'J'], ['imeStart', 'J'], ['imeController', 'Landroid/view/WindowInsetsAnimationController;'],
 ]);
 
 /** String literals of a Rust file with their offsets. Comments and char literals are skipped. */
