@@ -2,7 +2,7 @@
 //! before the mindful pause or the limit warning. Focus is checked afresh after every
 //! wait, never combined from two snapshots.
 use super::{ID_PAUSE_ROW, bidi, duration, fill, focus, grayscale, limits, usage::Reading};
-use crate::{Page, Result, Ui, policy, sheet::Row, wellbeing};
+use crate::{App, Page, Result, Ui, policy, sheet::Row, wellbeing};
 use std::{cell::Cell, rc::Rc};
 
 type Action = Rc<dyn Fn(&mut Ui) -> Result>;
@@ -19,6 +19,7 @@ const DELAY_SECONDS: i32 = 5;
 struct Launch {
     label: String,
     package: String,
+    private_user: Option<i32>,
     limit: Option<i32>,
     pause: bool,
     page: Page,
@@ -55,14 +56,10 @@ fn close_on_block(page: Page, app_label: Option<&str>, configured: bool) -> bool
     app_label.is_some() && !configured && matches!(page, Page::Drawer | Page::Hidden)
 }
 
-pub(super) fn gate(
-    ui: &mut Ui,
-    app_label: Option<&str>,
-    package: &str,
-    own_profile: bool,
-    open: Action,
-) -> Result {
+pub(super) fn gate(ui: &mut Ui, app: Option<&App>, package: &str, open: Action) -> Result {
     ui.cancel_launch();
+    let app_label = app.map(|a| a.label.as_str());
+    let own_profile = app.is_none_or(|a| a.user == ui.state.user);
     let allowed = focus::allowed(ui, package)?;
     // Usage is readable only for this profile, so another profile's copy keeps its pause
     let configured_limit = limits::limit(ui, package);
@@ -87,6 +84,7 @@ pub(super) fn gate(
     let launch = Rc::new(Launch {
         label: app_label.unwrap_or_default().to_owned(),
         package: package.to_owned(),
+        private_user: app.filter(|a| a.private).map(|a| a.user),
         limit,
         pause,
         page: ui.state.page,
@@ -259,7 +257,11 @@ fn mindful_pause(
             cancel: Rc::new(move |ui| l.cancel(ui)),
         },
         false,
-    )
+    )?;
+    if let Some(user) = launch.private_user {
+        crate::drawer::mark_private_sheet(ui, user)?;
+    }
+    Ok(())
 }
 
 /// BadHabitDialogs.showPause: a countdown, then a dimmed way through, with the calm

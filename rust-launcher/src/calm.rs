@@ -168,7 +168,7 @@ impl<'j> Ui<'_, 'j> {
         package: &str,
         f: impl Fn(&mut Ui) -> Result + 'static,
     ) -> Result {
-        gate::gate(self, None, package, true, std::rc::Rc::new(f))
+        gate::gate(self, None, package, std::rc::Rc::new(f))
     }
     /// Gates an app launch. A copy in another profile keeps its pause but gets
     /// no limit check: usage is readable only for this profile.
@@ -177,14 +177,7 @@ impl<'j> Ui<'_, 'j> {
         app: &App,
         f: impl Fn(&mut Ui) -> Result + 'static,
     ) -> Result {
-        let own = app.user == self.state.user;
-        gate::gate(
-            self,
-            Some(&app.label),
-            &app.package,
-            own,
-            std::rc::Rc::new(f),
-        )
+        gate::gate(self, Some(app), &app.package, std::rc::Rc::new(f))
     }
     /// A scheduled Focus window can start while Android resolves a renamed
     /// activity. The original tap already passed any app limit and pause.

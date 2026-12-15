@@ -40,7 +40,7 @@ pub(crate) struct State {
     pending_submit: bool,
     auto_launch: bool,
     reveal_space: bool,
-    private_menu: Option<i32>,
+    private_sheet: Option<(i32, usize)>,
     pull: input::Pull,
     restore_ime: bool,
     open: i32,
@@ -102,7 +102,7 @@ fn hidden(ui: &Ui, app: &App) -> bool {
 
 impl State {
     pub(super) fn saved_search(&self) -> (i32, &str) {
-        let query = if self.private_menu.is_some() || self.reveal_space {
+        let query = if self.private_sheet.is_some() || self.reveal_space {
             ""
         } else {
             &self.query
@@ -148,6 +148,23 @@ impl State {
             self.reveal_space = false;
         }
         true
+    }
+
+    fn should_dismiss_private_sheet(&self, depth: usize) -> bool {
+        self.private_sheet.is_some_and(|(user, sheet)| {
+            sheet == depth
+                && !self
+                    .apps
+                    .iter()
+                    .any(|row| row.app.private && row.app.user == user)
+        })
+    }
+
+    fn cancel_submission(&mut self) {
+        // The edit ticket also invalidates a singleton posted before the interruption.
+        self.edit = self.edit.wrapping_add(1);
+        self.auto_launch = false;
+        self.pending_submit = false;
     }
 
     fn take_auto_launch(&mut self, ready: bool, loading: bool) -> bool {
@@ -209,6 +226,9 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
 // Remember a visible keyboard separately from the field's focus. Scrolling
 // and Back both dismiss the IME without blurring the editor.
 pub(crate) fn pause(ui: &mut Ui) {
+    // A worker can finish after the user has left and returned to the same
+    // drawer. Preserve the query, but never submit the old edit on return.
+    ui.state.drawer.cancel_submission();
     ui.state.drawer.restore_ime = ui.state.page == Page::Drawer
         && ui.state.dialogs.is_empty()
         && ui.boolean("AUTO_SHOW_KEYBOARD", true)
@@ -244,8 +264,7 @@ pub(crate) fn resume(ui: &mut Ui) -> Result {
     let usage = usage_access(ui, false)?;
     let contacts = ui.state.page == Page::Drawer && providers::active(ui)?;
     if usage != ui.state.drawer.usage_allowed || contacts != ui.state.drawer.contacts_started {
-        ui.state.drawer.auto_launch = false;
-        ui.state.drawer.pending_submit = false;
+        ui.state.drawer.cancel_submission();
         if !contacts {
             ui.state.drawer.people = People::default();
             ui.state.drawer.contacts_started = false;
@@ -311,6 +330,16 @@ fn prepare_icons(ui: &mut Ui) -> Result {
     Ok(())
 }
 
+/// The private app menu and its mindful pause both name the app.
+/// Bind the marker to the displayed sheet, independently of any public copy.
+pub(crate) fn mark_private_sheet(ui: &mut Ui, user: i32) -> Result {
+    ui.state.drawer.private_sheet = Some((user, ui.state.dialogs.len()));
+    ui.after_dismiss(|ui| {
+        ui.state.drawer.private_sheet = None;
+        Ok(())
+    })
+}
+
 fn rebuild(ui: &mut Ui, usage: bool) -> Result {
     prepare_icons(ui)?;
     ui.state.drawer.generation = ui.state.drawer.generation.wrapping_add(1);
@@ -319,18 +348,17 @@ fn rebuild(ui: &mut Ui, usage: bool) -> Result {
     ui.state.drawer.hidden_generation = None;
     results::snapshot(ui, usage)?;
     views::show_selection(ui)?;
-    if let Some(user) = ui.state.drawer.private_menu
-        && !ui
-            .state
-            .drawer
-            .apps
-            .iter()
-            .any(|row| row.app.private && row.app.user == user)
+    if ui
+        .state
+        .drawer
+        .should_dismiss_private_sheet(ui.state.dialogs.len())
     {
-        // The menu title itself contains a private label. A profile lock
-        // or pause must remove it at the same time as the underlying rows.
-        ui.state.drawer.private_menu = None;
+        // Remove the private label together with the underlying rows. Cancelling
+        // a mindful pause can already have returned the user to Home.
         ui.dismiss()?;
+        if ui.state.page != Page::Drawer {
+            return Ok(());
+        }
     }
     update(ui)?;
     providers::start(ui)
@@ -507,10 +535,7 @@ fn local_submission(page: Page, drawer: &State) -> bool {
 // A new submission or row action also supersedes any launch already in flight.
 fn begin_action(ui: &mut Ui) {
     ui.cancel_launch();
-    let drawer = &mut ui.state.drawer;
-    drawer.edit = drawer.edit.wrapping_add(1);
-    drawer.auto_launch = false;
-    drawer.pending_submit = false;
+    ui.state.drawer.cancel_submission();
 }
 
 fn submit(ui: &mut Ui, tip: bool) -> Result {
@@ -664,6 +689,29 @@ mod tests {
     }
 
     #[test]
+    fn interruption_disarms_waiting_enter_and_posted_singleton_without_losing_text() {
+        let mut drawer = State::opened(2, false, Some('c'));
+        assert!(!drawer.take_auto_launch(false, true));
+        drawer.cancel_submission();
+        assert!(!drawer.take_auto_launch(true, false));
+
+        drawer.replace_query("Clock".into(), true);
+        let posted = drawer.edit;
+        assert!(drawer.take_auto_launch(true, false));
+        drawer.cancel_submission();
+        assert_ne!(posted, drawer.edit);
+
+        drawer.pending_submit = true;
+        drawer.cancel_submission();
+        assert!(!drawer.pending_submit);
+        assert_eq!(drawer.saved_search(), (2, "Clock"));
+        assert!(!drawer.replace_query("Clock".into(), true));
+        assert!(!drawer.take_auto_launch(true, false));
+        assert!(drawer.replace_query("Cloc".into(), true));
+        assert!(drawer.take_auto_launch(true, false));
+    }
+
+    #[test]
     fn partial_list_permits_explicit_local_results_only() {
         let mut drawer = State::default();
         assert!(!local_submission(Page::Drawer, &drawer));
@@ -704,13 +752,41 @@ mod tests {
     }
 
     #[test]
+    fn only_a_marked_sheet_losing_its_private_profile_closes() {
+        let row = |user, private| Item {
+            app: App {
+                package: "same.package".into(),
+                user,
+                private,
+                ..App::default()
+            },
+            title: "Clock".into(),
+            recent_install: false,
+            detail: None,
+            weight: 0,
+            opens: 0,
+        };
+        let mut state = State {
+            apps: vec![row(0, false), row(10, false), row(12, true)],
+            ..State::default()
+        };
+        state.private_sheet = Some((12, 1));
+        assert!(!state.should_dismiss_private_sheet(1));
+        state.apps.pop();
+        assert!(!state.should_dismiss_private_sheet(2));
+        assert!(state.should_dismiss_private_sheet(1));
+        state.private_sheet = None;
+        assert!(!state.should_dismiss_private_sheet(1));
+    }
+
+    #[test]
     fn restoring_a_query_cannot_replay_a_launch_or_reveal_private_results() {
         let mut state = State::from_search(3, "Clock", true);
         assert_eq!(state.saved_search(), (3, "Clock"));
         assert!(!state.pending_submit && !state.auto_launch && !state.reveal_space);
-        state.private_menu = Some(12);
+        state.private_sheet = Some((12, 1));
         assert_eq!(state.saved_search(), (3, ""));
-        state.private_menu = None;
+        state.private_sheet = None;
         state.reveal_space = true;
         assert_eq!(state.saved_search(), (3, ""));
     }

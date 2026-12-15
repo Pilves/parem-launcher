@@ -278,15 +278,11 @@ pub(super) fn show(ui: &mut Ui, app: &App) -> Result {
     let title = format!("\u{2068}{}\u{2069}", ui.label(app));
     ui.sheet(|ui, sheet| {
         sheet.title(ui, &title)?;
-        if app.private {
-            sheet.on_dismiss(|ui| {
-                ui.state.drawer.private_menu = None;
-                Ok(())
-            });
-        }
         rows(ui, sheet, app, false)
     })?;
-    ui.state.drawer.private_menu = app.private.then_some(app.user);
+    if app.private {
+        super::mark_private_sheet(ui, app.user)?;
+    }
     Ok(())
 }
 
