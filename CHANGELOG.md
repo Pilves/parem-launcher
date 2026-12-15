@@ -13,6 +13,7 @@
 - Settings in the Rust launcher updates only the rows that changed. Turning off icons frees cached images, and leaving the drawer stops pending shortcut reads.
 - Hidden apps are no longer offered when you choose an app for a home slot, a swipe, double tap or a gesture letter. An app you hide where it already sits stays there.
 - The drawer calculator can handle deeply nested expressions without overflowing the stack. Rust now handles gestures, search, home and widget layout, focus, screen-time calculations and settings validation.
+- Home now switches to the scheduled light or dark theme when you return, even if Android delayed the background update.
 
 ## v6.3.1 — 2026-12-10
 
