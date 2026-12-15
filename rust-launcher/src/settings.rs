@@ -267,6 +267,17 @@ fn state_description(
     }
 }
 
+impl State {
+    pub(super) fn restore_scroll(&mut self, y: i32) {
+        self.scroll = Some(y);
+    }
+}
+
+pub(super) fn scroll_position(ui: &mut Ui) -> Result<i32> {
+    save_scroll(ui)?;
+    Ok(ui.state.settings.scroll.unwrap_or_default())
+}
+
 fn save_scroll(ui: &mut Ui) -> Result {
     let scroll = ui.find(SCROLL)?;
     if !scroll.is_null() {

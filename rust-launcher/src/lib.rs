@@ -15,6 +15,7 @@ mod onboarding;
 #[cfg(feature = "full")]
 mod pairing;
 mod prefs;
+mod saved;
 mod services;
 mod settings;
 mod sheet;
@@ -206,6 +207,7 @@ impl Ui<'_, '_> {
             }
         }
         onboarding::initialize(self, saved)?;
+        saved::restore(self, saved)?;
         self.monitor_apps()?;
         self.configure_window()?;
         self.refresh()?;

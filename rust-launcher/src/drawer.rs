@@ -98,6 +98,31 @@ fn hidden(ui: &Ui, app: &App) -> bool {
             || (app.user == ui.state.user && hidden.contains(&app.package)))
 }
 
+impl State {
+    pub(super) fn saved_search(&self) -> (i32, &str) {
+        let query = if self.private_menu.is_some() || self.reveal_space {
+            ""
+        } else {
+            &self.query
+        };
+        (self.open, query)
+    }
+
+    fn from_search(open: i32, query: &str, fresh: bool) -> Self {
+        Self {
+            open,
+            query: query.to_owned(),
+            guidance: crate::home_rules::search_hint(fresh, open, 20) == 1,
+            ..Self::default()
+        }
+    }
+}
+
+pub(super) fn restore_search(ui: &mut Ui, open: i32, query: &str) {
+    ui.state.drawer =
+        State::from_search(open, query, ui.boolean("HOME_GUIDANCE_NEW_INSTALL", false));
+}
+
 pub(crate) fn reset(ui: &mut Ui) -> Result {
     let mut drawer = State {
         generation: ui.state.drawer.generation.wrapping_add(1),
@@ -108,12 +133,10 @@ pub(crate) fn reset(ui: &mut Ui) -> Result {
         if open < 20 {
             ui.set_int("SEARCH_HINT_OPENS", open + 1)?;
         }
-        drawer.open = open;
-        drawer.guidance = crate::home_rules::search_hint(
-            ui.boolean("HOME_GUIDANCE_NEW_INSTALL", false),
-            open,
-            20,
-        ) == 1;
+        drawer = State {
+            generation: drawer.generation,
+            ..State::from_search(open, "", ui.boolean("HOME_GUIDANCE_NEW_INSTALL", false))
+        };
     }
     ui.state.drawer = drawer;
     Ok(())
@@ -527,6 +550,18 @@ mod tests {
         assert!(!local_submission(Page::Drawer, &drawer));
         assert!(local_submission(Page::Picker, &drawer));
         assert!(local_submission(Page::Hidden, &drawer));
+    }
+
+    #[test]
+    fn restoring_a_query_cannot_replay_a_launch_or_reveal_private_results() {
+        let mut state = State::from_search(3, "Clock", true);
+        assert_eq!(state.saved_search(), (3, "Clock"));
+        assert!(!state.pending_submit && !state.auto_launch && !state.reveal_space);
+        state.private_menu = Some(12);
+        assert_eq!(state.saved_search(), (3, ""));
+        state.private_menu = None;
+        state.reveal_space = true;
+        assert_eq!(state.saved_search(), (3, ""));
     }
 
     #[test]

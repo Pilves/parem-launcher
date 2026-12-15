@@ -196,6 +196,10 @@ pub(super) fn build(ui: &mut Ui) -> Result {
     let initial = ui.state.drawer.query.clone();
     let edit = ui.edit(&title, &initial)?;
     ui.set_id(&edit, FIELD)?;
+    // The Rust snapshot owns restoration. A second restore by Android after
+    // the TextWatcher is attached would count as fresh typing and can launch.
+    ui.env
+        .call_method(&edit, "setSaveEnabled", "(Z)V", &[false.into()])?;
     // Match AppSearchText. A keyboard should not replace a partial app name
     // or an expression with a learned suggestion when the user presses Enter.
     const TEXT: i32 = 1;
