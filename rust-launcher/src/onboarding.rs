@@ -1,0 +1,325 @@
+//! Both setup steps are optional. No default role or system permission is
+//! requested until the user selects its row.
+use crate::{MATCH, Obj, Page, Result, Ui, WRAP, now_ms, sheet::Row};
+const VERSION: i32 = 3;
+const KEY: &str = "ONBOARDING_VERSION_SEEN";
+const GUIDES: [&str; 8] = [
+    "home",
+    "search",
+    "tools",
+    "gestures",
+    "calm",
+    "quiet",
+    "appearance",
+    "data",
+];
+
+#[derive(Default)]
+pub(crate) struct State {
+    calm: bool,
+    guide: bool,
+    requested: Option<i64>,
+}
+impl Ui<'_, '_> {
+    pub fn onboarding(&mut self) -> Result {
+        self.state.onboarding = State {
+            calm: true,
+            guide: true,
+            ..Default::default()
+        };
+        self.go(Page::Onboarding)
+    }
+}
+pub fn initialize(ui: &mut Ui) -> Result {
+    if ui.boolean("FIRST_OPEN", true) {
+        ui.set_long("FIRST_OPEN_TIME", now_ms())?;
+        ui.set_boolean("FIRST_OPEN", false)?;
+    }
+    if ui.int(KEY, 0) < VERSION && ui.can_be_home() {
+        ui.state.page = Page::Onboarding;
+        ui.state.onboarding.calm = ui.is_default_home();
+    }
+    Ok(())
+}
+pub fn resume(ui: &mut Ui) -> Result {
+    if ui.state.page != Page::Onboarding || !ui.state.dialogs.is_empty() {
+        return Ok(());
+    }
+    if !ui.state.onboarding.calm && ui.is_default_home() {
+        return next(ui);
+    }
+    if ui.state.onboarding.calm && ui.state.initialized {
+        ui.refresh()?;
+    }
+    Ok(())
+}
+fn next(ui: &mut Ui) -> Result {
+    ui.state.onboarding.calm = true;
+    ui.refresh()
+}
+pub fn back(ui: &mut Ui) -> Result {
+    if ui.state.onboarding.calm {
+        finish(ui)
+    } else {
+        next(ui)
+    }
+}
+fn finish(ui: &mut Ui) -> Result {
+    if ui.state.page != Page::Onboarding {
+        return Ok(());
+    }
+    ui.set_int(KEY, VERSION)?;
+    let previous = ui.state.stack.pop().unwrap_or(Page::Home);
+    ui.enter(previous)
+}
+fn request_home(ui: &mut Ui) -> Result {
+    let now = now_ms();
+    if let Some(last) = ui.state.onboarding.requested {
+        if (0..1000).contains(&(now - last)) {
+            return Ok(());
+        }
+        ui.state.onboarding.requested = Some(now);
+        return ui.start_action("android.settings.HOME_SETTINGS", None);
+    }
+    ui.state.onboarding.requested = Some(now);
+    ui.set_default_home()
+}
+
+fn label(ui: &mut Ui, parent: &Obj, key: &str, sp: f32, top: i32) -> Result {
+    let value = ui.s(key);
+    let text = ui.text(&value, sp)?;
+    if sp >= 24.0 {
+        ui.env
+            .call_method(&text, "setAccessibilityHeading", "(Z)V", &[true.into()])?;
+    }
+    if sp < 16.0 {
+        ui.color(&text, ui.state.muted)?;
+    }
+    ui.pad(&text, 0, top, 0, 0)?;
+    ui.add(parent, &text, MATCH, WRAP)
+}
+fn button(
+    ui: &mut Ui,
+    parent: &Obj,
+    key: &str,
+    primary: bool,
+    action: impl Fn(&mut Ui) -> Result + 'static,
+) -> Result {
+    let value = ui.s(key);
+    let view = ui.text(&value, 18.0)?;
+    ui.pad(&view, 0, 14, 0, 14)?;
+    ui.color(
+        &view,
+        if primary {
+            ui.state.accent
+        } else {
+            ui.state.muted
+        },
+    )?;
+    ui.on_click(&view, action)?;
+    ui.add(parent, &view, MATCH, WRAP)
+}
+fn setup_row(
+    ui: &mut Ui,
+    parent: &Obj,
+    key: &str,
+    subtitle: &str,
+    status: &str,
+    action: impl Fn(&mut Ui) -> Result + 'static,
+) -> Result {
+    let title = ui.s(key);
+    let state = ui.s(status);
+    let row = ui.row()?;
+    ui.gravity(&row, 16)?;
+    ui.pad(&row, 0, 12, 0, 12)?;
+    let group = ui.column()?;
+    label(ui, &group, key, 18.0, 0)?;
+    if !subtitle.is_empty() {
+        label(ui, &group, subtitle, 14.0, 2)?;
+    }
+    ui.weight(&row, &group, 0, WRAP, 1.0)?;
+    let status = ui.text(&state, 15.0)?;
+    ui.color(&status, ui.state.accent)?;
+    ui.pad(&status, 12, 0, 0, 0)?;
+    ui.add(&row, &status, WRAP, WRAP)?;
+    let mut speech = title;
+    if !subtitle.is_empty() {
+        speech.push_str(". ");
+        speech.push_str(&ui.s(subtitle));
+    }
+    if ui.state.sdk >= 30 {
+        let text = ui.js(&state)?;
+        ui.env.call_method(
+            &row,
+            "setStateDescription",
+            "(Ljava/lang/CharSequence;)V",
+            &[(&text).into()],
+        )?;
+    } else {
+        speech.push_str(". ");
+        speech.push_str(&state);
+    }
+    ui.describe(&row, &speech)?;
+    ui.on_click(&row, action)?;
+    ui.add(parent, &row, MATCH, WRAP)
+}
+fn explanation(ui: &mut Ui, title: &str, body: &str) -> Result {
+    ui.sheet(|ui, sheet| {
+        let title = ui.s(title);
+        let message = ui.s(body);
+        sheet.title(ui, &title)?;
+        sheet.message(ui, &message)
+    })
+}
+fn pause(ui: &mut Ui) -> Result {
+    if !ui.usage_granted() {
+        return ui.screen_time();
+    }
+    ui.sheet(|ui, sheet| {
+        let title = ui.s("onboarding_row_slow_down");
+        let body = ui.s("onboarding_pause_steps");
+        let open = ui.s("onboarding_open_limits");
+        let later = ui.s("not_now");
+        sheet.title(ui, &title)?;
+        sheet.message(ui, &body)?;
+        sheet.row(ui, Row::new(&open), |ui| ui.limit_settings())?;
+        sheet.row(ui, Row::new(&later).dimmed(), |_| Ok(()))?;
+        Ok(())
+    })
+}
+fn calm(ui: &mut Ui, parent: &Obj) -> Result {
+    label(ui, parent, "onboarding_calm_title", 28.0, 0)?;
+    label(ui, parent, "onboarding_calm_body", 18.0, 16)?;
+    const SETUP: &str = "onboarding_set_up";
+    let access = ui.usage_granted();
+    setup_row(
+        ui,
+        parent,
+        "screen_time",
+        "onboarding_screen_time_caption",
+        if access { "on" } else { SETUP },
+        |ui| {
+            if ui.usage_granted() {
+                explanation(ui, "screen_time", "onboarding_guide_calm_body")
+            } else {
+                ui.screen_time()
+            }
+        },
+    )?;
+    let pause_set = !ui.string("MINDFUL_PAUSE_APPS").is_empty();
+    setup_row(
+        ui,
+        parent,
+        "onboarding_row_slow_down",
+        "onboarding_row_slow_down_caption",
+        if pause_set { "on" } else { SETUP },
+        pause,
+    )?;
+    let quiet = if !ui.quiet_enabled() {
+        SETUP
+    } else if ui.quiet_access() {
+        "on"
+    } else {
+        "quiet_needs_access"
+    };
+    setup_row(
+        ui,
+        parent,
+        "onboarding_row_quiet",
+        "onboarding_row_quiet_caption",
+        quiet,
+        |ui| ui.quiet_settings(),
+    )?;
+    let lock = ui.int("DOUBLE_TAP_ACTION", 3) == 3 && ui.lock_ready();
+    setup_row(
+        ui,
+        parent,
+        "double_tap_lock",
+        "onboarding_lock_caption",
+        if lock { "on" } else { SETUP },
+        move |ui| {
+            if lock {
+                explanation(ui, "double_tap_lock", "onboarding_lock_enabled_body")
+            } else {
+                ui.set_lock_action("DOUBLE_TAP_ACTION")
+            }
+        },
+    )?;
+    let permission = ui.js("android.permission.WRITE_SECURE_SETTINGS")?;
+    let granted = ui
+        .env
+        .call_method(
+            ui.activity,
+            "checkSelfPermission",
+            "(Ljava/lang/String;)I",
+            &[(&permission).into()],
+        )?
+        .i()?
+        == 0;
+    let gray = if !granted {
+        SETUP
+    } else if ui.boolean("GRAYSCALE_MANUAL", false) {
+        "on"
+    } else if ui.boolean("GRAYSCALE_ON_FOCUS", false) || ui.boolean("GRAYSCALE_ON_LIMIT", false) {
+        "grayscale_automatic"
+    } else {
+        "off"
+    };
+    setup_row(
+        ui,
+        parent,
+        "grayscale",
+        "onboarding_row_grayscale_caption",
+        gray,
+        |ui| ui.grayscale_settings(),
+    )?;
+    label(ui, parent, "onboarding_footer", 14.0, 10)?;
+    let guide = ui.state.onboarding.guide;
+    setup_row(
+        ui,
+        parent,
+        "onboarding_feature_guide",
+        "",
+        if guide {
+            "onboarding_guide_expanded"
+        } else {
+            "onboarding_guide_collapsed"
+        },
+        move |ui| {
+            ui.state.onboarding.guide = !guide;
+            ui.refresh()
+        },
+    )?;
+    if guide {
+        for key in GUIDES {
+            let topic = format!("onboarding_guide_{key}");
+            let label = topic.clone();
+            setup_row(ui, parent, &label, "", "onboarding_guide_read", move |ui| {
+                explanation(ui, &topic, &format!("{topic}_body"))
+            })?;
+        }
+    }
+    button(ui, parent, "onboarding_done", true, finish)
+}
+
+pub fn render(ui: &mut Ui) -> Result {
+    let body = ui.column()?;
+    let width = (ui.state.width as f32 / ui.state.density) as i32;
+    let side = 32.max((width - 560) / 2);
+    let short = ui.state.height < ui.dp(630);
+    ui.pad(&body, side, if short { 32 } else { 76 }, side, 32)?;
+    if ui.state.onboarding.calm {
+        calm(ui, &body)?;
+    } else {
+        label(ui, &body, "onboarding_home_screen_title", 28.0, 0)?;
+        label(ui, &body, "onboarding_home_screen_body", 18.0, 16)?;
+        label(ui, &body, "onboarding_home_screen_reassure", 14.0, 8)?;
+        let gap = ui.view("android/view/View")?;
+        ui.add(&body, &gap, MATCH, ui.dp(32))?;
+        button(ui, &body, "onboarding_set_home", true, request_home)?;
+        button(ui, &body, "not_now", false, next)?;
+    }
+    let scroll = ui.scroll(&body)?;
+    ui.background(&scroll, ui.state.surface)?;
+    ui.show(&scroll)
+}

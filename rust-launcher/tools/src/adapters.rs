@@ -7,6 +7,9 @@ pub const APP: &str = "com/parem/launcher/ParemApp";
 pub const BACKUP: &str = "com/parem/launcher/ParemBackupAgent";
 pub const FAKE_HOME: &str = "com/parem/launcher/helper/FakeHomeActivity";
 pub const CHANGES: &str = "com/parem/launcher/rust/AppChanges";
+pub const HOME_ACTIONS: &str = "com/parem/launcher/rust/HomeActions";
+pub const TORCH: &str = "com/parem/launcher/rust/Torch";
+pub const LOCK_TARGET: &str = "com/parem/launcher/rust/LockTarget";
 pub const LOCK: &str = "com/parem/launcher/helper/MyAccessibilityService";
 pub const ADMIN: &str = "com/parem/launcher/listener/DeviceAdmin";
 pub const QUIET: &str = "com/parem/launcher/helper/notifications/QuietNotificationListener";
@@ -102,8 +105,8 @@ impl Class {
         self.constant(tag, &words(&[owner, pair]))
     }
 
-    fn field(&mut self, name: &str, descriptor: &str) -> u16 {
-        let field = words(&[PUBLIC | FINAL, self.text(name), self.text(descriptor), 0]);
+    fn field(&mut self, access: u16, name: &str, descriptor: &str) -> u16 {
+        let field = words(&[access, self.text(name), self.text(descriptor), 0]);
         self.fields.push(field);
         self.member_ref(9, self.name, name, descriptor)
     }
@@ -203,8 +206,7 @@ fn component(name: &str, parent: &str) -> Class {
 pub fn activity() -> Vec<u8> {
     use Order::*;
     let mut class = component(ACTIVITY, "android/app/Activity");
-    let handle = words(&[PUBLIC, class.text("nativeHandle"), class.text("I"), 0]);
-    class.fields.push(handle);
+    class.field(PUBLIC, "nativeHandle", "I");
     class.forward(
         "onCreate",
         "create",
@@ -335,8 +337,8 @@ pub fn listener() -> Vec<u8> {
 }
 
 fn owner_constructor(class: &mut Class, count: Option<u16>) {
-    let owner = class.field("owner", "Landroid/app/Activity;");
-    let token = class.field("token", "I");
+    let owner = class.field(PUBLIC | FINAL, "owner", "Landroid/app/Activity;");
+    let token = class.field(PUBLIC | FINAL, "token", "I");
     let mut body = class.super_init();
     body.extend([THIS, OBJECT_1]);
     body.extend(instruction(PUTFIELD, owner));
@@ -355,10 +357,10 @@ fn owner_constructor(class: &mut Class, count: Option<u16>) {
 
 pub fn adapter() -> Vec<u8> {
     let mut class = Class::new(ADAPTER, "android/widget/BaseAdapter");
-    let count = class.field("count", "I");
+    let count = class.field(PUBLIC, "count", "I");
     owner_constructor(&mut class, Some(count));
 
-    // The Rust side owns rows. Android only needs the snapshot size and
+    // The Rust side owns rows. Android only needs the current size and
     // position to recycle views and dispatch item taps.
     let mut size = vec![THIS];
     size.extend(instruction(GETFIELD, count));
@@ -377,6 +379,21 @@ pub fn adapter() -> Vec<u8> {
         PUBLIC,
         "getView",
         "(ILandroid/view/View;Landroid/view/ViewGroup;)Landroid/view/View;",
+    );
+    class.finish()
+}
+
+pub fn lock_target() -> Vec<u8> {
+    let mut class = Class::new(LOCK_TARGET, "android/view/View$AccessibilityDelegate");
+    let mut constructor = class.super_init();
+    constructor.push(RETURN);
+    class.code(PUBLIC, "<init>", "()V", 1, 1, &constructor);
+    class.forward(
+        "onInitializeAccessibilityNodeInfo",
+        "initInfo",
+        "(Landroid/view/View;Landroid/view/accessibility/AccessibilityNodeInfo;)V",
+        &[OBJECT_1, OBJECT_2],
+        Order::AfterSuper,
     );
     class.finish()
 }
@@ -461,15 +478,72 @@ pub fn fake_home() -> Vec<u8> {
     class.finish()
 }
 
-pub fn changes() -> Vec<u8> {
-    let mut class = Class::new(CHANGES, "android/content/pm/LauncherApps$Callback");
-    let owner = class.field("owner", "Landroid/app/Activity;");
+fn activity_owner(class: &mut Class) {
+    let owner = class.field(PUBLIC | FINAL, "owner", "Landroid/app/Activity;");
     let mut body = class.super_init();
     body.extend([THIS, OBJECT_1]);
     body.extend(instruction(PUTFIELD, owner));
     body.push(RETURN);
     class.code(PUBLIC, "<init>", "(Landroid/app/Activity;)V", 2, 2, &body);
+}
 
+pub fn home_actions() -> Vec<u8> {
+    let mut class = Class::new(HOME_ACTIONS, "android/view/View$AccessibilityDelegate");
+    activity_owner(&mut class);
+    let touch = class.class_ref(
+        "android/view/accessibility/AccessibilityManager$TouchExplorationStateChangeListener",
+    );
+    class.interfaces.push(touch);
+    class.native(PUBLIC, "onTouchExplorationStateChanged", "(Z)V");
+
+    let info = "(Landroid/view/View;Landroid/view/accessibility/AccessibilityNodeInfo;)V";
+    let desc = "(Landroid/view/accessibility/AccessibilityNodeInfo;)V";
+    class.native(PRIVATE, "initInfo", desc);
+    let parent = class.member_ref(10, class.parent, "onInitializeAccessibilityNodeInfo", info);
+    let native = class.member_ref(10, class.name, "initInfo", desc);
+    let mut body = vec![THIS, OBJECT_1, OBJECT_2];
+    body.extend(instruction(INVOKESPECIAL, parent));
+    body.extend([THIS, OBJECT_2]);
+    body.extend(instruction(INVOKESPECIAL, native));
+    body.push(RETURN);
+    class.code(
+        PUBLIC,
+        "onInitializeAccessibilityNodeInfo",
+        info,
+        3,
+        3,
+        &body,
+    );
+
+    let action = "(Landroid/view/View;ILandroid/os/Bundle;)Z";
+    class.native(PRIVATE, "action", "(I)Z");
+    let native = class.member_ref(10, class.name, "action", "(I)Z");
+    let parent = class.member_ref(10, class.parent, "performAccessibilityAction", action);
+    let mut body = vec![THIS, INT_2];
+    body.extend(instruction(INVOKESPECIAL, native));
+    body.extend(instruction(IFEQ, 5));
+    body.extend([ICONST_1, IRETURN]);
+    body.extend([THIS, OBJECT_1, INT_2, OBJECT_3]);
+    body.extend(instruction(INVOKESPECIAL, parent));
+    body.push(IRETURN);
+    class.code(PUBLIC, "performAccessibilityAction", action, 4, 4, &body);
+    class.finish()
+}
+
+pub fn torch() -> Vec<u8> {
+    let mut class = Class::new(
+        TORCH,
+        "android/hardware/camera2/CameraManager$TorchCallback",
+    );
+    activity_owner(&mut class);
+    class.native(PUBLIC, "onTorchModeChanged", "(Ljava/lang/String;Z)V");
+    class.native(PUBLIC, "onTorchModeUnavailable", "(Ljava/lang/String;)V");
+    class.finish()
+}
+
+pub fn changes() -> Vec<u8> {
+    let mut class = Class::new(CHANGES, "android/content/pm/LauncherApps$Callback");
+    activity_owner(&mut class);
     class.native(PRIVATE, "invalidate", "()V");
     let invalidate = class.member_ref(10, class.name, "invalidate", "()V");
     let mut notify = vec![THIS];

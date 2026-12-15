@@ -1,0 +1,554 @@
+//! One touch stream arbitrates taps, long press, swipes and optional letter
+//! gestures. A captured letter can never also open the drawer or launch a slot.
+use super::{drawer, edit, home_menu, slots::Link, torch, trail};
+use crate::{Obj, Page, Result, Touch, Ui, gesture, home_rules, policy, stored};
+use jni::objects::{GlobalRef, JValue};
+
+pub(super) const BACKGROUND: i32 = 1005;
+const LEFT: &str = "SWIPE_LEFT_ACTION";
+const RIGHT: &str = "SWIPE_RIGHT_ACTION";
+const DOUBLE: &str = "DOUBLE_TAP_ACTION";
+type Point = [f32; 2];
+
+#[derive(Default)]
+pub(super) struct Tracker {
+    active: bool,
+    pub(super) serial: u64,
+    moved: bool,
+    start: Point,
+    letter: Stroke,
+    letters_enabled: bool,
+    previous_tap: Option<(i64, Point)>,
+    slop: f32,
+    double_slop: f32,
+    double_timeout: i64,
+    hold_timeout: i64,
+    min_distance: f32,
+    min_velocity: f32,
+    threshold: f32,
+    velocity: Option<GlobalRef>,
+    pub(super) ink: Option<trail::Ink>,
+}
+
+impl Tracker {
+    pub fn reset(&mut self) {
+        self.serial = self.serial.wrapping_add(1);
+        self.active = false;
+        self.previous_tap = None;
+        self.letter.clear();
+        self.ink = None;
+        self.velocity = None;
+    }
+
+    fn down(&mut self, point: Point, time: i64, background: bool) -> bool {
+        let double = background
+            && self.previous_tap.take().is_some_and(|(stamp, [x, y])| {
+                (40..=self.double_timeout).contains(&time.saturating_sub(stamp))
+                    && !home_rules::past_slop(point[0] - x, point[1] - y, self.double_slop)
+            });
+        self.reset();
+        if double {
+            return true;
+        }
+        self.active = true;
+        self.start = point;
+        self.moved = false;
+        if self.letters_enabled {
+            self.letter.add(point);
+        }
+        false
+    }
+
+    fn held(&self, serial: u64) -> bool {
+        self.active && !self.moved && self.serial == serial
+    }
+
+    fn move_to(&mut self, point: Point) -> bool {
+        let past = home_rules::past_slop(
+            point[0] - self.start[0],
+            point[1] - self.start[1],
+            self.slop,
+        );
+        let release_feedback = !self.moved && past;
+        self.moved |= past;
+        release_feedback
+    }
+
+    fn swipe(&self, end: Point, velocity: Point) -> i32 {
+        policy::swipe(
+            end[0] - self.start[0],
+            end[1] - self.start[1],
+            velocity[0],
+            velocity[1],
+            self.slop,
+            self.min_distance,
+            self.min_velocity,
+        )
+    }
+}
+
+#[derive(Default)]
+struct Stroke {
+    points: Vec<f64>,
+    started: bool,
+    captured: bool,
+    anchor: Point,
+}
+
+impl Stroke {
+    fn clear(&mut self) {
+        self.points.clear();
+        self.started = false;
+        self.captured = false;
+    }
+
+    fn add(&mut self, point: Point) {
+        if self.points.len() >= 1024 {
+            let kept = gesture::compact(&mut self.points).unwrap_or_default();
+            self.points.truncate(kept);
+        }
+        self.points.extend(point.map(f64::from));
+    }
+
+    fn advance(&mut self, start: Point, point: Point, threshold: f32) {
+        self.add(point);
+        if self.captured {
+            return;
+        }
+        match gesture::stroke_move(start, self.anchor, point, threshold, self.started) {
+            gesture::Move::Wait => {}
+            gesture::Move::Start | gesture::Move::AdvanceAnchor => {
+                self.started = true;
+                self.anchor = point;
+            }
+            gesture::Move::Capture => self.captured = true,
+        }
+    }
+
+    fn finish(&mut self, point: Point) -> Option<char> {
+        if !self.started || self.points.len() < 4 {
+            return None;
+        }
+        self.points.extend(point.map(f64::from));
+        gesture::recognize(&self.points)
+    }
+}
+
+pub(super) fn configure(ui: &mut Ui) -> Result {
+    let class = "android/view/ViewConfiguration";
+    let config = ui
+        .env
+        .call_static_method(
+            class,
+            "get",
+            "(Landroid/content/Context;)Landroid/view/ViewConfiguration;",
+            &[JValue::Object(ui.activity)],
+        )?
+        .l()?;
+    let slop = ui
+        .env
+        .call_method(&config, "getScaledTouchSlop", "()I", &[])?
+        .i()? as f32;
+    let double_slop = ui
+        .env
+        .call_method(&config, "getScaledDoubleTapSlop", "()I", &[])?
+        .i()? as f32;
+    let fling = ui
+        .env
+        .call_method(&config, "getScaledMinimumFlingVelocity", "()I", &[])?
+        .i()? as f32;
+    let double_timeout = i64::from(
+        ui.env
+            .call_static_method(class, "getDoubleTapTimeout", "()I", &[])?
+            .i()?,
+    );
+    let hold_timeout = i64::from(
+        ui.env
+            .call_static_method(class, "getLongPressTimeout", "()I", &[])?
+            .i()?,
+    );
+    let letters = ui.boolean("GESTURE_LETTERS_ENABLED", false);
+    let threshold = ui.dp(30) as f32;
+    let state = &mut ui.state.home.touch;
+    state.slop = slop;
+    state.double_slop = double_slop;
+    state.double_timeout = double_timeout;
+    state.hold_timeout = hold_timeout;
+    state.min_distance = (3. * slop).max(48. * ui.state.density);
+    state.min_velocity = 4. * fling;
+    state.threshold = threshold;
+    state.letters_enabled = letters;
+    Ok(())
+}
+
+pub(super) fn attach(ui: &mut Ui, view: &Obj, slot: Option<usize>) -> Result {
+    if let Some(number) = slot {
+        ui.on_click(view, move |ui| edit::tap(ui, number))?;
+        ui.on_long(view, move |ui| edit::long(ui, number))?;
+    } else {
+        ui.set_id(view, BACKGROUND)?;
+        ui.on_long(view, home_menu)?;
+    }
+    super::accessibility::attach(ui, view)?;
+    ui.on_touch(view, move |ui, event| {
+        dispatch(ui, event, slot)?;
+        Ok(true)
+    })
+}
+
+fn pressed(ui: &mut Ui, slot: Option<usize>, value: bool) -> Result {
+    if let Some(n) = slot {
+        let view = ui.find(1100 + n as i32)?;
+        if !view.is_null() {
+            ui.env
+                .call_method(view, "setPressed", "(Z)V", &[value.into()])?;
+        }
+    }
+    Ok(())
+}
+
+fn feedback(ui: &mut Ui, kind: i32) -> Result {
+    let screen = ui.find(BACKGROUND)?;
+    if !screen.is_null() {
+        let kind = if ui.state.sdk < 30 && kind >= 16 {
+            3
+        } else {
+            kind
+        };
+        ui.env
+            .call_method(screen, "performHapticFeedback", "(I)Z", &[kind.into()])?;
+    }
+    Ok(())
+}
+
+fn track(ui: &mut Ui, down: bool) -> Result {
+    if ui.motion.is_null() {
+        return Ok(());
+    }
+    if down {
+        let velocity = ui
+            .env
+            .call_static_method(
+                "android/view/VelocityTracker",
+                "obtain",
+                "()Landroid/view/VelocityTracker;",
+                &[],
+            )?
+            .l()?;
+        ui.state.home.touch.velocity = Some(ui.env.new_global_ref(velocity)?);
+    }
+    if let Some(velocity) = &ui.state.home.touch.velocity {
+        ui.env.call_method(
+            velocity,
+            "addMovement",
+            "(Landroid/view/MotionEvent;)V",
+            &[(&ui.motion).into()],
+        )?;
+    }
+    Ok(())
+}
+
+fn release_velocity(ui: &mut Ui, sample: bool) -> Result<Point> {
+    let Some(velocity) = ui.state.home.touch.velocity.take() else {
+        return Ok([0., 0.]);
+    };
+    let mut xy = [0., 0.];
+    if sample {
+        ui.env
+            .call_method(&velocity, "computeCurrentVelocity", "(I)V", &[1000.into()])?;
+        xy = [
+            ui.env
+                .call_method(&velocity, "getXVelocity", "()F", &[])?
+                .f()?,
+            ui.env
+                .call_method(&velocity, "getYVelocity", "()F", &[])?
+                .f()?,
+        ];
+    }
+    ui.env.call_method(velocity, "recycle", "()V", &[])?;
+    Ok(xy)
+}
+
+fn dispatch(ui: &mut Ui, e: Touch, slot: Option<usize>) -> Result {
+    let point = [e.raw_x, e.raw_y];
+    if e.action == 0 {
+        if ui.state.home.touch.ink.is_some() {
+            trail::clear(ui)?;
+        }
+        if ui.state.home.touch.down(point, e.time, slot.is_none()) {
+            return execute(ui, DOUBLE, ui.int(DOUBLE, 3));
+        }
+        track(ui, true)?;
+        pressed(ui, slot, true)?;
+        let serial = ui.state.home.touch.serial;
+        // Count from delivery, not the hardware's timestamp. Give Android a
+        // frame for coalesced moves so a slow main thread cannot steal swipes.
+        return ui.after(ui.state.home.touch.hold_timeout + 16, move |ui| {
+            if !ui.state.home.touch.held(serial)
+                || ui.state.page != Page::Home
+                || !ui.state.dialogs.is_empty()
+                || !ui.state.resumed
+            {
+                return Ok(());
+            }
+            release_velocity(ui, false)?;
+            ui.state.home.touch.reset();
+            pressed(ui, slot, false)?;
+            feedback(ui, 0)?;
+            match slot {
+                Some(number) => edit::long(ui, number),
+                None => home_menu(ui),
+            }
+        });
+    }
+    if !ui.state.home.touch.active {
+        return Ok(());
+    }
+    match e.action {
+        2 => {
+            track(ui, false)?;
+            if ui.state.home.touch.move_to(point) {
+                pressed(ui, slot, false)?;
+            }
+            let state = &mut ui.state.home.touch;
+            if state.letters_enabled {
+                let offset = [e.raw_x - e.x, e.raw_y - e.y];
+                for &(x, y) in &e.history {
+                    state.letter.add([x + offset[0], y + offset[1]]);
+                }
+                state.letter.advance(state.start, point, state.threshold);
+                if state.letter.started {
+                    // Draw only the new segments after the threshold crossing.
+                    let points = &state.letter.points;
+                    let first = if state.ink.is_some() {
+                        points.len().saturating_sub((e.history.len() + 2) * 2)
+                    } else {
+                        0
+                    };
+                    let segment = points[first..].to_vec();
+                    if trail::extend(ui, &segment).is_err() {
+                        ui.env.exception_clear()?;
+                    }
+                }
+            }
+        }
+        1 => {
+            track(ui, false)?;
+            pressed(ui, slot, false)?;
+            let velocity = release_velocity(ui, true)?;
+            let state = &mut ui.state.home.touch;
+            state.active = false;
+            state.move_to(point);
+            let tap = !state.moved;
+            let direction = state.swipe(point, velocity);
+            let captured = state.letter.captured;
+            let letter = state.letter.finish(point);
+            if let Some(letter) = letter {
+                if let Some(target) = mapped(&ui.string("GESTURE_LETTER_MAPPINGS"), letter) {
+                    trail::clear(ui)?;
+                    feedback(ui, 16)?;
+                    return target.launch(ui);
+                }
+                let text = ui.s("no_app_for_letter").replace("%s", &letter.to_string());
+                ui.toast(&text)?;
+            }
+            if captured {
+                feedback(ui, 17)?;
+                return trail::reject(ui);
+            }
+            if ui.state.home.touch.ink.is_some() {
+                trail::clear(ui)?;
+            }
+            if tap {
+                if let Some(number) = slot {
+                    return edit::tap(ui, number);
+                }
+                ui.state.home.touch.previous_tap = Some((e.time, point));
+            } else {
+                return match direction {
+                    0 => swipe_app(ui, true),
+                    1 => swipe_app(ui, false),
+                    2 => drawer(ui),
+                    3 if ui.int("SWIPE_DOWN_ACTION", 2) == 1 => ui.web_search(""),
+                    3 => ui.notifications(),
+                    _ => Ok(()),
+                };
+            }
+        }
+        3 | 5 => {
+            pressed(ui, slot, false)?;
+            release_velocity(ui, false)?;
+            if ui.state.home.touch.ink.is_some() {
+                trail::clear(ui)?;
+            }
+            ui.state.home.touch.reset();
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
+fn mapped(text: &str, letter: char) -> Option<Link> {
+    let raw = text.encode_utf16().collect::<Vec<_>>();
+    stored::letters(&raw).chunks_exact(5).rev().find_map(|row| {
+        let [start, a, b, c, end] = <[i32; 5]>::try_from(row).ok()?.map(|n| n as usize);
+        let ch = char::from_u32(u32::from(raw[start]))?;
+        ch.eq_ignore_ascii_case(&letter).then(|| Link {
+            package: String::from_utf16_lossy(&raw[a + 1..b]),
+            activity: String::from_utf16_lossy(&raw[b + 1..c]),
+            user: String::from_utf16_lossy(&raw[c + 1..end]),
+            ..Link::default()
+        })
+    })
+}
+
+fn swipe_link(ui: &Ui, left: bool) -> Link {
+    let direction = if left { "LEFT" } else { "RIGHT" };
+    let field = |key| ui.string(&format!("APP_{key}_SWIPE_{direction}"));
+    Link {
+        name: field("NAME"),
+        package: field("PACKAGE"),
+        activity: field("ACTIVITY_CLASS_NAME"),
+        user: field("USER"),
+        ..Link::default()
+    }
+}
+
+fn swipe_action(ui: &Ui, left: bool) -> Option<(&'static str, i32)> {
+    let (enable, key) = if left {
+        ("SWIPE_LEFT_ENABLED", LEFT)
+    } else {
+        ("SWIPE_RIGHT_ENABLED", RIGHT)
+    };
+    let action = ui.int(key, -1);
+    ui.boolean(enable, true)
+        .then_some((key, if action == -1 { 0 } else { action }))
+}
+
+pub(super) fn swipe_name(ui: &Ui, left: bool) -> Option<String> {
+    let (_, 0) = swipe_action(ui, left)? else {
+        return None;
+    };
+    let app = swipe_link(ui, left);
+    (!app.name.is_empty() && !app.package.is_empty()).then_some(app.name)
+}
+
+pub(super) fn swipe_app(ui: &mut Ui, left: bool) -> Result {
+    if let Some((key, action)) = swipe_action(ui, left) {
+        execute(ui, key, action)
+    } else {
+        Ok(())
+    }
+}
+
+fn execute(ui: &mut Ui, key: &'static str, action: i32) -> Result {
+    match action {
+        0 if key == DOUBLE => {
+            let app = Link {
+                package: ui.string("DOUBLE_TAP_APP_PACKAGE"),
+                activity: ui.string("DOUBLE_TAP_APP_ACTIVITY"),
+                user: ui.string("DOUBLE_TAP_APP_USER"),
+                ..Link::default()
+            };
+            if app.package.is_empty() {
+                Ok(())
+            } else {
+                app.launch(ui)
+            }
+        }
+        0 => {
+            let app = swipe_link(ui, key == LEFT);
+            if !app.package.is_empty() {
+                app.launch(ui)
+            } else if key == LEFT {
+                ui.start_action("android.media.action.STILL_IMAGE_CAMERA", None)
+            } else {
+                ui.start_action("android.intent.action.DIAL", None)
+            }
+        }
+        1 => ui.notifications(),
+        2 => ui.web_search(""),
+        3 if key == DOUBLE => ui.lock(),
+        3 => ui.lock_for(key),
+        4 => ui.start_action("android.media.action.STILL_IMAGE_CAMERA", None),
+        5 => torch::toggle(ui),
+        7 => ui.quiet(),
+        8 => ui.quick_focus(),
+        9 => ui.grayscale(),
+        _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn tap_requires_two_nearby_background_touches_and_lift_between_them() {
+        let mut t = Tracker {
+            double_slop: 16.,
+            double_timeout: 300,
+            ..Tracker::default()
+        };
+        t.previous_tap = Some((10, [0., 0.]));
+        assert!(!t.down([1., 1.], 80, false));
+        t.previous_tap = Some((10, [0., 0.]));
+        assert!(!t.down([17., 0.], 80, true));
+        t.previous_tap = Some((10, [0., 0.]));
+        assert!(!t.down([1., 1.], 311, true));
+        t.previous_tap = Some((10, [0., 0.]));
+        assert!(t.down([1., 1.], 310, true));
+        assert!(!t.active);
+    }
+    #[test]
+    fn movement_or_new_stream_permanently_cancels_the_old_hold() {
+        let mut t = Tracker {
+            slop: 8.,
+            min_distance: 48.,
+            min_velocity: 200.,
+            ..Tracker::default()
+        };
+        t.down([10., 60.], 0, true);
+        let token = t.serial;
+        assert!(t.held(token));
+        assert!(t.move_to([10., 51.]));
+        assert!(!t.move_to([10., 60.]));
+        assert!(!t.held(token));
+        assert_eq!(t.swipe([10., 49.], [0., -210.]), 2);
+        assert_eq!(t.swipe([10., 49.], [0., -15.]), -1);
+        t.down([10., 60.], 100, true);
+        assert!(!t.held(token));
+        assert!(t.held(t.serial));
+    }
+    #[test]
+    fn letter_capture_and_decimation_keep_endpoints() {
+        let mut path = Stroke::default();
+        path.add([0., 0.]);
+        for i in 1..=1025 {
+            path.advance([0., 0.], [0., i as f32], 30.);
+        }
+        assert!(path.started && !path.captured && path.points.len() <= 1024);
+        for i in 1..=1025 {
+            path.advance([0., 0.], [i as f32, 1025.], 30.);
+        }
+        assert!(path.captured);
+        assert_eq!(path.finish([1026., 1025.]), Some('L'));
+        assert_eq!(path.points[0..2], [0., 0.]);
+    }
+    #[test]
+    fn last_well_formed_mapping_wins_including_profile() {
+        let app = mapped(
+            "A:one::,a:two:Two:UserHandle{10},A:not:valid:four:separators",
+            'A',
+        )
+        .unwrap();
+        assert_eq!(
+            (
+                app.package.as_str(),
+                app.activity.as_str(),
+                app.user.as_str()
+            ),
+            ("two", "Two", "UserHandle{10}")
+        );
+        assert!(mapped("broken", 'A').is_none());
+    }
+}

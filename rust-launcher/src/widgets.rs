@@ -1,25 +1,408 @@
-//! API scaffold for the parallel Android port.
-#![allow(unused_imports)]
-use crate::{App, Obj, Result, Ui};
+//! Android AppWidgetHost lifecycle, binding, configuration and saved-ID reconciliation.
+//! The host belongs to the activity so provider updates continue across screen changes.
+mod picker;
+mod store;
+mod touch;
+mod views;
+
+use crate::{Obj, Page, Result, Ui, home, home_rules};
+use jni::objects::{GlobalRef, JIntArray, JObject, JValue};
+use std::collections::HashMap;
+use store::{ADD, BIND, CONFIGURE, Pending, RESULT, Store};
+
+const HOST_ID: i32 = 1024;
+const REQUEST_BIND: i32 = 3101;
+const REQUEST_CONFIGURE: i32 = 3102;
+
 #[derive(Default)]
-pub(crate) struct State {}
-pub(crate) fn start(_ui: &mut Ui) -> Result {
+pub(crate) struct State {
+    host: Option<GlobalRef>,
+    manager: Option<GlobalRef>,
+    listening: bool,
+    swept: bool,
+    loading: bool,
+    width_dp: i32,
+    views: HashMap<i32, views::Cached>,
+    picker_generation: u64,
+}
+
+pub(crate) fn pick(ui: &mut Ui) -> Result {
+    picker::open(ui, ADD)
+}
+
+pub(crate) fn height(ui: &Ui) -> i32 {
+    let store = Store::read(ui);
+    store.ids.iter().map(|&id| store.height(id)).sum()
+}
+
+pub(crate) use views::render;
+
+fn host(ui: &mut Ui) -> Result<GlobalRef> {
+    if let Some(host) = &ui.state.widgets.host {
+        return Ok(host.clone());
+    }
+    let raw = ui.env.new_object(
+        "android/appwidget/AppWidgetHost",
+        "(Landroid/content/Context;I)V",
+        &[JValue::Object(ui.activity), JValue::Int(HOST_ID)],
+    )?;
+    let host = ui.env.new_global_ref(raw)?;
+    ui.state.widgets.host = Some(host.clone());
+    Ok(host)
+}
+
+fn manager(ui: &mut Ui) -> Result<GlobalRef> {
+    if let Some(manager) = &ui.state.widgets.manager {
+        return Ok(manager.clone());
+    }
+    let raw = ui
+        .env
+        .call_static_method(
+            "android/appwidget/AppWidgetManager",
+            "getInstance",
+            "(Landroid/content/Context;)Landroid/appwidget/AppWidgetManager;",
+            &[JValue::Object(ui.activity)],
+        )?
+        .l()?;
+    if raw.is_null() {
+        return Err(jni::errors::Error::NullPtr("AppWidgetManager"));
+    }
+    let manager = ui.env.new_global_ref(raw)?;
+    ui.state.widgets.manager = Some(manager.clone());
+    Ok(manager)
+}
+
+fn info<'j>(ui: &mut Ui<'_, 'j>, id: i32) -> Result<Obj<'j>> {
+    let manager = manager(ui)?;
+    ui.env
+        .call_method(
+            &manager,
+            "getAppWidgetInfo",
+            "(I)Landroid/appwidget/AppWidgetProviderInfo;",
+            &[JValue::Int(id)],
+        )?
+        .l()
+}
+
+fn provider_name(ui: &mut Ui, info: &Obj) -> Result<String> {
+    let provider = ui
+        .env
+        .get_field(info, "provider", "Landroid/content/ComponentName;")?
+        .l()?;
+    let name = ui
+        .env
+        .call_method(provider, "flattenToString", "()Ljava/lang/String;", &[])?
+        .l()?;
+    ui.str(&name)
+}
+
+fn profile<'j>(ui: &mut Ui<'_, 'j>, info: &Obj) -> Result<Obj<'j>> {
+    ui.env
+        .call_method(info, "getProfile", "()Landroid/os/UserHandle;", &[])?
+        .l()
+}
+
+fn delete(ui: &mut Ui, id: i32) -> Result {
+    if id <= 0 || Store::read(ui).ids.contains(&id) {
+        return Ok(());
+    }
+    ui.state.widgets.views.remove(&id);
+    let host = host(ui)?;
+    ui.env
+        .call_method(host, "deleteAppWidgetId", "(I)V", &[JValue::Int(id)])?;
     Ok(())
 }
-pub(crate) fn stop(_ui: &mut Ui) -> Result {
+
+fn sweep(ui: &mut Ui) -> Result {
+    let host = host(ui)?;
+    let array = JIntArray::from(
+        ui.env
+            .call_method(host, "getAppWidgetIds", "()[I", &[])?
+            .l()?,
+    );
+    let mut ids = vec![0; ui.env.get_array_length(&array)? as usize];
+    ui.env.get_int_array_region(array, 0, &mut ids)?;
+    let saved = Store::read(ui);
+    home_rules::orphan_ids(&mut ids, &saved.ids, Pending::read(ui).map(|p| p.id));
+    for id in ids {
+        delete(ui, id)?;
+    }
+    ui.state.widgets.swept = true;
     Ok(())
 }
-pub(crate) fn destroy(_ui: &mut Ui) -> Result {
+
+pub(crate) fn start(ui: &mut Ui) -> Result {
+    views::refresh(ui)?;
+    if !ui.state.widgets.listening {
+        if host(ui)
+            .and_then(|host| ui.env.call_method(host, "startListening", "()V", &[])?.v())
+            .is_ok()
+        {
+            ui.state.widgets.listening = true;
+        } else {
+            // Some profiles disallow widget hosting. Home must still launch.
+            ui.env.exception_clear()?;
+            return Ok(());
+        }
+    }
+    // Separate preference updates can be interrupted between storing the new
+    // slot and clearing the operation. Forget a completed operation, never its
+    // saved allocation. Also discard orphan results so the next add can start.
+    if ui.has(store::PENDING) || ui.has(RESULT) {
+        match Pending::read(ui) {
+            Some(op) if !op.live(&Store::read(ui).ids) => {
+                Pending::clear(ui)?;
+                ui.state.widgets.swept = false;
+            }
+            None => Pending::clear(ui)?,
+            _ => {}
+        }
+    }
+    if !ui.state.widgets.swept && sweep(ui).is_err() {
+        ui.env.exception_clear()?;
+    }
+    if let Some(op) = Pending::read(ui)
+        && ui.has(RESULT)
+    {
+        settle(ui, op, ui.boolean(RESULT, false))?;
+    }
     Ok(())
 }
-pub(crate) fn pick(_ui: &mut Ui) -> Result {
+
+pub(crate) fn stop(ui: &mut Ui) -> Result {
+    if let Some(host) = &ui.state.widgets.host
+        && ui.state.widgets.listening
+    {
+        ui.state.widgets.listening = false;
+        if ui
+            .env
+            .call_method(host, "stopListening", "()V", &[])
+            .is_err()
+        {
+            ui.env.exception_clear()?;
+        }
+    }
     Ok(())
 }
-pub(crate) fn activity_result(
-    _ui: &mut Ui,
-    _request: i32,
-    _result: i32,
-    _data: &Obj,
-) -> Result<bool> {
-    Ok(Default::default())
+
+pub(crate) fn destroy(ui: &mut Ui) -> Result {
+    stop(ui)?;
+    // deleteHost would erase every allocation on rotation.
+    ui.state.widgets = State::default();
+    Ok(())
+}
+
+fn abandon(ui: &mut Ui, id: i32) -> Result {
+    Pending::clear(ui)?;
+    if delete(ui, id).is_err() {
+        ui.env.exception_clear()?;
+        ui.state.widgets.swept = false;
+    }
+    Ok(())
+}
+
+fn bind(ui: &mut Ui, provider: &Obj, replace: i32) -> Result {
+    if !home_rules::widget_start(Pending::read(ui).is_some(), ui.has(RESULT)) {
+        return home::message(ui, "widget_setup_in_progress");
+    }
+    let store = Store::read(ui);
+    if replace == ADD {
+        if !home_rules::widget_fits(store.ids.len() as i32, None, 0) {
+            return home::message(ui, "max_widgets_reached");
+        }
+        let needed = store::DEFAULT_HEIGHT + if store.ids.is_empty() { 8 } else { 0 };
+        if !home_rules::widget_fits(store.ids.len() as i32, home::widget_room(ui), needed) {
+            let text = ui
+                .s("widget_doesnt_fit")
+                .replace("%1$d", &ui.int("HOME_APPS_NUM", 4).to_string());
+            return ui.toast(&text);
+        }
+    } else if !store.ids.contains(&replace) {
+        return Ok(());
+    }
+    let id = match host(ui).and_then(|host| {
+        ui.env
+            .call_method(host, "allocateAppWidgetId", "()I", &[])?
+            .i()
+    }) {
+        Ok(id) if id > 0 => id,
+        _ => {
+            ui.env.exception_clear()?;
+            return home::message(ui, "widget_add_failed");
+        }
+    };
+    let op = Pending {
+        stage: BIND,
+        id,
+        replace,
+    };
+    if request_bind(ui, provider, op).is_err() {
+        ui.env.exception_clear()?;
+        abandon(ui, id)?;
+        home::message(ui, "widget_add_failed")?;
+    }
+    Ok(())
+}
+
+fn request_bind(ui: &mut Ui, provider: &Obj, op: Pending) -> Result {
+    let manager = manager(ui)?;
+    let component = ui
+        .env
+        .get_field(provider, "provider", "Landroid/content/ComponentName;")?
+        .l()?;
+    let user = profile(ui, provider)?;
+    op.save(ui)?;
+    let bound = ui
+        .env
+        .call_method(
+            manager,
+            "bindAppWidgetIdIfAllowed",
+            "(ILandroid/os/UserHandle;Landroid/content/ComponentName;Landroid/os/Bundle;)Z",
+            &[
+                JValue::Int(op.id),
+                JValue::Object(&user),
+                JValue::Object(&component),
+                JValue::Object(&JObject::null()),
+            ],
+        )?
+        .z()?;
+    if bound {
+        return configure(ui, op, provider);
+    }
+    let intent = ui.intent("android.appwidget.action.APPWIDGET_BIND")?;
+    let key = ui.js("appWidgetId")?;
+    ui.env.call_method(
+        &intent,
+        "putExtra",
+        "(Ljava/lang/String;I)Landroid/content/Intent;",
+        &[JValue::Object(&key), JValue::Int(op.id)],
+    )?;
+    for (name, value) in [
+        ("appWidgetProvider", &component),
+        ("appWidgetProviderProfile", &user),
+    ] {
+        let key = ui.js(name)?;
+        ui.env.call_method(
+            &intent,
+            "putExtra",
+            "(Ljava/lang/String;Landroid/os/Parcelable;)Landroid/content/Intent;",
+            &[JValue::Object(&key), JValue::Object(value)],
+        )?;
+    }
+    ui.start_for_result(&intent, REQUEST_BIND)
+}
+
+fn configure(ui: &mut Ui, op: Pending, provider: &Obj) -> Result {
+    if op.replace != ADD && !Store::read(ui).ids.contains(&op.replace) {
+        return abandon(ui, op.id);
+    }
+    let component = ui
+        .env
+        .get_field(provider, "configure", "Landroid/content/ComponentName;")?
+        .l()?;
+    if component.is_null() {
+        return finish(ui, op, provider);
+    }
+    Pending {
+        stage: CONFIGURE,
+        ..op
+    }
+    .save(ui)?;
+    // The host can configure a provider in another profile without exporting
+    // a cross-profile intent or guessing which user owns its package.
+    let host = host(ui)?;
+    ui.env.call_method(
+        host,
+        "startAppWidgetConfigureActivityForResult",
+        "(Landroid/app/Activity;IIILandroid/os/Bundle;)V",
+        &[
+            JValue::Object(ui.activity),
+            JValue::Int(op.id),
+            JValue::Int(0),
+            JValue::Int(REQUEST_CONFIGURE),
+            JValue::Object(&JObject::null()),
+        ],
+    )?;
+    Ok(())
+}
+
+fn finish(ui: &mut Ui, op: Pending, provider: &Obj) -> Result {
+    let mut store = Store::read(ui);
+    if !store.install(op, provider_name(ui, provider)?) {
+        return abandon(ui, op.id);
+    }
+    store.save(ui)?;
+    Pending::clear(ui)?;
+    if op.replace != ADD && delete(ui, op.replace).is_err() {
+        ui.env.exception_clear()?;
+        ui.state.widgets.swept = false;
+    }
+    ui.go(Page::Home)
+}
+
+fn complete(ui: &mut Ui, op: Pending, success: bool) -> Result {
+    if home_rules::widget_result(op.stage, success, None) == 1 {
+        return abandon(ui, op.id);
+    }
+    let provider = match info(ui, op.id) {
+        Ok(info) => info,
+        Err(_) => {
+            // A failed lookup is not evidence that the binding disappeared.
+            ui.env.exception_clear()?;
+            ui.set_boolean(RESULT, success)?;
+            return Ok(());
+        }
+    };
+    match home_rules::widget_result(op.stage, success, Some(!provider.is_null())) {
+        2 => {
+            abandon(ui, op.id)?;
+            home::message(ui, "widget_bind_permission_denied")
+        }
+        3 => configure(ui, op, &provider),
+        4 => finish(ui, op, &provider),
+        _ => abandon(ui, op.id),
+    }
+}
+
+fn settle(ui: &mut Ui, op: Pending, success: bool) -> Result {
+    if !op.live(&Store::read(ui).ids) {
+        return abandon(ui, op.id);
+    }
+    if complete(ui, op, success).is_err() {
+        ui.env.exception_clear()?;
+        abandon(ui, op.id)?;
+        home::message(ui, "widget_add_failed")?;
+    }
+    Ok(())
+}
+
+pub(crate) fn activity_result(ui: &mut Ui, request: i32, result: i32, data: &Obj) -> Result<bool> {
+    let stage = match request {
+        REQUEST_BIND => BIND,
+        REQUEST_CONFIGURE => CONFIGURE,
+        _ => return Ok(false),
+    };
+    let Some(op) = Pending::read(ui) else {
+        return Ok(true);
+    };
+    if op.stage != stage {
+        return Ok(true);
+    }
+    if !data.is_null() {
+        let key = ui.js("appWidgetId")?;
+        let id = ui
+            .env
+            .call_method(
+                data,
+                "getIntExtra",
+                "(Ljava/lang/String;I)I",
+                &[JValue::Object(&key), JValue::Int(op.id)],
+            )?
+            .i()?;
+        if id > 0 && id != op.id {
+            return Ok(true);
+        }
+    }
+    settle(ui, op, result == -1)?;
+    Ok(true)
 }

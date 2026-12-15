@@ -1,6 +1,9 @@
 //! Build the standalone Rust launcher with Cargo, Android SDK 36 and JDK 17.
 //! From rust-launcher: cargo run --locked --manifest-path tools/Cargo.toml -- [--abi x86_64] [--isolated]
 mod adapters;
+mod exports;
+#[cfg(test)]
+mod tests;
 
 use std::env;
 use std::error::Error;
@@ -51,10 +54,13 @@ impl Build {
         self.sdk.join("platforms/android-36/android.jar")
     }
 
+    fn ndk_bin(&self) -> PathBuf {
+        self.sdk
+            .join("ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin")
+    }
+
     fn libraries(&self, stage: &Path) -> Result {
-        let bin = self
-            .sdk
-            .join("ndk/29.0.14206865/toolchains/llvm/prebuilt/linux-x86_64/bin");
+        let bin = self.ndk_bin();
         let target = self.root.join("target");
         let mut cargo = Command::new("cargo");
         cargo
@@ -111,6 +117,9 @@ impl Build {
             (adapters::BACKUP, adapters::backup()),
             (adapters::ACTIVITY, adapters::activity()),
             (adapters::CHANGES, adapters::changes()),
+            (adapters::TORCH, adapters::torch()),
+            (adapters::HOME_ACTIONS, adapters::home_actions()),
+            (adapters::LOCK_TARGET, adapters::lock_target()),
             (adapters::LISTENER, adapters::listener()),
             (adapters::ADAPTER, adapters::adapter()),
         ];
@@ -292,6 +301,7 @@ impl Build {
     fn package(&self, stage: &Path, out: &Path) -> Result {
         self.libraries(stage)?;
         self.dex(stage)?;
+        self.verify_exports(stage)?;
         self.resources(stage)?;
         self.sign(stage, out)
     }
@@ -319,6 +329,8 @@ fn isolated_manifest(source: &str) -> Result<String> {
     if result.contains("<uses-permission")
         || result.contains("<service")
         || result.contains("<receiver")
+        || result.contains("<provider")
+        || result.matches("<activity").count() != 1
         || result.contains("android.intent.category.HOME")
         || result.contains("android.intent.category.DEFAULT")
         || result.matches("<intent-filter").count() != 1

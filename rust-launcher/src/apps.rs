@@ -1,6 +1,13 @@
-//! API scaffold for the parallel Android port.
-#![allow(unused_imports)]
-use crate::{Obj, Result, Ui};
+//! Profile-aware app discovery and launch. The worker snapshot contains raw
+//! labels. User aliases, hidden rows and search policy are applied at display.
+mod icons;
+mod intents;
+mod list;
+
+use crate::{Obj, Page, Result, Ui, bridge, drawer};
+pub(crate) use icons::Icons;
+use jni::JNIEnv;
+
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct App {
     pub label: String,
@@ -18,77 +25,221 @@ impl App {
         format!("{}|{}", self.package, self.user_string())
     }
 }
-pub(crate) fn dialer(_ui: &mut Ui) -> Result<String> {
-    Ok(Default::default())
+
+pub(crate) fn dialer(ui: &mut Ui) -> Result<String> {
+    let manager = ui.service("telecom")?;
+    if manager.is_null() {
+        return Ok(String::new());
+    }
+    let s = ui
+        .env
+        .call_method(
+            &manager,
+            "getDefaultDialerPackage",
+            "()Ljava/lang/String;",
+            &[],
+        )?
+        .l()?;
+    ui.str(&s)
 }
+
+fn service<'j>(env: &mut JNIEnv<'j>, ctx: &Obj, name: &str) -> Result<Obj<'j>> {
+    let key = env.new_string(name)?;
+    env.call_method(
+        ctx,
+        "getSystemService",
+        "(Ljava/lang/String;)Ljava/lang/Object;",
+        &[(&key).into()],
+    )?
+    .l()
+}
+
+fn find_app<'a>(apps: &'a [App], user: i32, key: &str) -> Option<&'a App> {
+    let (package, profile) = key
+        .split_once('|')
+        .map_or((key, None), |(p, u)| (p, Some(u)));
+    let matches = || apps.iter().filter(|a| !a.private && a.package == package);
+    if let Some(profile) = profile {
+        return matches().find(|a| a.user_string() == profile);
+    }
+    matches()
+        .find(|a| a.user == user)
+        .or_else(|| matches().next())
+}
+
 impl<'j> Ui<'_, 'j> {
-    pub(crate) fn icon(&mut self, _v: &Obj, _app: &App) -> Result {
+    pub fn service(&mut self, name: &str) -> Result<Obj<'j>> {
+        service(self.env, self.activity, name)
+    }
+    pub fn app(&self, key: &str) -> Option<App> {
+        find_app(&self.state.apps, self.state.user, key).cloned()
+    }
+    pub fn label(&self, app: &App) -> String {
+        if app.user == self.state.user && !app.private {
+            let alias = self.string(&format!("RENAME_{}", app.package));
+            if !alias.is_empty() {
+                return alias;
+            }
+        }
+        app.label.clone()
+    }
+    pub fn user_handle(&mut self, id: i32) -> Result<Obj<'j>> {
+        let uid = id
+            .checked_mul(100_000)
+            .filter(|n| *n >= 0)
+            .ok_or(jni::errors::Error::NullPtr("invalid user"))?;
+        self.env
+            .call_static_method(
+                "android/os/UserHandle",
+                "getUserHandleForUid",
+                "(I)Landroid/os/UserHandle;",
+                &[uid.into()],
+            )?
+            .l()
+    }
+    fn component(&mut self, app: &App) -> Result<Obj<'j>> {
+        let package = self.js(&app.package)?;
+        let name = self.js(&app.activity)?;
+        self.env.new_object(
+            "android/content/ComponentName",
+            "(Ljava/lang/String;Ljava/lang/String;)V",
+            &[(&package).into(), (&name).into()],
+        )
+    }
+    fn register_monitor(&mut self) -> Result {
+        let launcher = self.service("launcherapps")?;
+        let callback = self.env.new_object(
+            "com/parem/launcher/rust/AppChanges",
+            "(Landroid/app/Activity;)V",
+            &[self.activity.into()],
+        )?;
+        self.env.call_method(
+            &launcher,
+            "registerCallback",
+            "(Landroid/content/pm/LauncherApps$Callback;)V",
+            &[(&callback).into()],
+        )?;
+        self.state.monitor = Some(self.env.new_global_ref(callback)?);
         Ok(())
     }
-    pub(crate) fn label(&self, _app: &App) -> String {
-        Default::default()
-    }
-    pub(crate) fn app(&self, _key: &str) -> Option<App> {
-        Default::default()
-    }
-    pub(crate) fn launch(&mut self, _app: &App) -> Result {
+    pub fn monitor_apps(&mut self) -> Result {
+        if let Err(e) = self.register_monitor() {
+            bridge::report(self.env, "listen for app changes", Some(&e));
+        }
         Ok(())
     }
-    pub(crate) fn launch_direct(&mut self, _app: &App) -> Result {
+    pub fn unmonitor_apps(&mut self) -> Result {
+        if let Some(callback) = self.state.monitor.take() {
+            let launcher = self.service("launcherapps")?;
+            self.env.call_method(
+                &launcher,
+                "unregisterCallback",
+                "(Landroid/content/pm/LauncherApps$Callback;)V",
+                &[callback.as_obj().into()],
+            )?;
+        }
         Ok(())
     }
-    pub(crate) fn launch_shortcut(&mut self, _app: &App, _id: &str) -> Result {
+    pub fn invalidate_apps(&mut self) -> Result {
+        crate::services::apps_changed();
+        self.state.icons = Icons::default();
+        self.state.apps_ready = false;
+        self.state.stale = true;
+        self.state.app_generation = self.state.app_generation.wrapping_add(1);
+        let epoch = self.state.app_generation;
+        if self.state.resumed {
+            self.hide_private_apps()?;
+            self.persistent(|ui| {
+                ui.after(70, move |ui| {
+                    if ui.state.app_generation == epoch && ui.state.stale && ui.state.resumed {
+                        ui.reload_apps()?;
+                    }
+                    Ok(())
+                })
+            })?;
+        }
         Ok(())
     }
-    pub(crate) fn open_url(&mut self, _url: &str) -> Result {
+    pub fn hide_private_apps(&mut self) -> Result {
+        if self.state.apps.iter().any(|a| a.private) {
+            self.state.apps.retain(|a| !a.private);
+            self.state.icons = Icons::default();
+            self.state.apps_ready = false;
+            if self.state.page == Page::Drawer {
+                drawer::apps_ready(self)?;
+            }
+        }
         Ok(())
     }
-    pub(crate) fn start_action(&mut self, _action: &str, _data: Option<&str>) -> Result {
-        Ok(())
+
+    pub fn reload_apps(&mut self) -> Result {
+        self.state.app_generation = self.state.app_generation.wrapping_add(1);
+        let epoch = self.state.app_generation;
+        let sdk = self.state.sdk;
+        let owner = self.state.user;
+        let package = self.state.package.clone();
+        self.state.apps_ready = false;
+        self.state.stale = false;
+        self.persistent(|ui| {
+            ui.background_work(
+                move |env, ctx| {
+                    let mut snapshot = list::Snapshot::default();
+                    if let Err(err) = snapshot.read(env, ctx, sdk, owner, &package) {
+                        bridge::report(env, "app list", Some(&err));
+                        snapshot.complete = false;
+                    }
+                    Ok(snapshot)
+                },
+                move |ui, mut snapshot| {
+                    if epoch != ui.state.app_generation {
+                        return Ok(());
+                    }
+                    let previous = ui.state.apps_ready;
+                    ui.state.profiles = snapshot.profiles;
+                    ui.state.private_users = snapshot.private;
+                    if !ui.state.resumed {
+                        snapshot.apps.retain(|a| !a.private);
+                    }
+                    let changed = ui.state.apps != snapshot.apps;
+                    ui.state.apps = snapshot.apps;
+                    ui.state.apps_ready = snapshot.complete;
+                    ui.state.stale = !snapshot.complete;
+                    match ui.state.page {
+                        Page::Home if changed || (!previous && snapshot.complete) => {
+                            if ui.state.dialogs.is_empty() {
+                                ui.refresh()?;
+                            } else {
+                                ui.state.refresh_pending = true;
+                            }
+                        }
+                        Page::Drawer | Page::Hidden | Page::Picker => drawer::apps_ready(ui)?,
+                        _ => {}
+                    }
+                    Ok(())
+                },
+            )
+        })
     }
-    pub(crate) fn start_intent(&mut self, _i: &Obj) -> Result {
-        Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    fn app(user: i32, private: bool) -> App {
+        App {
+            package: "org.app".into(),
+            user,
+            private,
+            ..Default::default()
+        }
     }
-    pub(crate) fn start_for_result(&mut self, _i: &Obj, _code: i32) -> Result {
-        Ok(())
-    }
-    pub(crate) fn intent(&mut self, _action: &str) -> Result<Obj<'j>> {
-        Ok(Obj::null())
-    }
-    pub(crate) fn service(&mut self, _name: &str) -> Result<Obj<'j>> {
-        Ok(Obj::null())
-    }
-    pub(crate) fn user_handle(&mut self, _user: i32) -> Result<Obj<'j>> {
-        Ok(Obj::null())
-    }
-    pub(crate) fn set_default_home(&mut self) -> Result {
-        Ok(())
-    }
-    pub(crate) fn is_default_home(&mut self) -> bool {
-        Default::default()
-    }
-    pub(crate) fn web_search(&mut self, _query: &str) -> Result {
-        Ok(())
-    }
-    pub(crate) fn reload_apps(&mut self) -> Result {
-        Ok(())
-    }
-    pub(crate) fn hide_private_apps(&mut self) -> Result {
-        Ok(())
-    }
-    pub(crate) fn unmonitor_apps(&mut self) -> Result {
-        Ok(())
-    }
-    pub(crate) fn invalidate_apps(&mut self) -> Result {
-        Ok(())
-    }
-    pub(crate) fn can_be_home(&mut self) -> bool {
-        false
-    }
-    pub(crate) fn start_gated(&mut self, _i: &Obj) -> Result {
-        Ok(())
-    }
-    pub(crate) fn monitor_apps(&mut self) -> Result {
-        Ok(())
+    #[test]
+    fn keeps_user_identity_and_never_resolves_private_rows_as_a_public_shortcut() {
+        let apps = [app(10, false), app(15, true), app(0, false)];
+        assert_eq!(find_app(&apps, 0, "org.app"), Some(&apps[2]));
+        assert_eq!(apps[0].key(), "org.app|UserHandle{10}");
+        assert_eq!(find_app(&apps, 0, &apps[0].key()), Some(&apps[0]));
+        assert_eq!(find_app(&apps, 0, &apps[1].key()), None);
+        assert_eq!(find_app(&apps, 0, "org.app|UserHandle{7}"), None);
     }
 }

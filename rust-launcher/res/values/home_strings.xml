@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="home_rust_previous">Previous home page</string>
+    <string name="home_rust_next">Next home page</string>
+    <string name="home_rust_page">Page %1$d of %2$d</string>
+    <string name="home_rust_clock">Clock app</string>
+    <string name="home_rust_calendar">Calendar app</string>
+    <string name="home_rust_system">Use system default</string>
+    <string name="home_rust_empty">Empty</string>
+    <string name="home_rust_bad_torch">Flashlight unavailable</string>
+</resources>

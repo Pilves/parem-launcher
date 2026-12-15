@@ -11,6 +11,7 @@ mod events;
 mod home;
 mod network;
 mod omnibox;
+mod onboarding;
 mod prefs;
 mod services;
 mod settings;
@@ -87,6 +88,7 @@ enum Page {
     Hidden,
     Picker,
     Settings,
+    Onboarding,
 }
 
 type Dismiss = Rc<dyn Fn(&mut Ui) -> Result>;
@@ -100,6 +102,8 @@ struct State {
     widgets: widgets::State,
     drawer: drawer::State,
     settings: settings::State,
+    onboarding: onboarding::State,
+    services: services::State,
     calm: calm::State,
     network: network::State,
     documents: documents::State,
@@ -115,6 +119,7 @@ struct State {
     picker_include_hidden: bool,
     picker_current: Option<App>,
     apps: Vec<App>,
+    icons: apps::Icons,
     apps_ready: bool,
     profiles: Vec<i32>,
     private_users: Vec<i32>,
@@ -143,6 +148,7 @@ struct State {
 struct Ui<'a, 'j> {
     env: &'a mut JNIEnv<'j>,
     activity: &'a Obj<'j>,
+    motion: Obj<'j>,
     state: &'a mut State,
 }
 
@@ -183,6 +189,7 @@ impl Ui<'_, '_> {
                 self.set_boolean(key, first_open)?;
             }
         }
+        onboarding::initialize(self)?;
         self.monitor_apps()?;
         self.configure_window()?;
         self.refresh()?;
@@ -201,8 +208,12 @@ impl Ui<'_, '_> {
     }
     fn resume(&mut self) -> Result {
         self.state.resumed = true;
+        drawer::resume(self)?;
+        settings::resume(self)?;
+        onboarding::resume(self)?;
         if self.state.page == Page::Home {
             home::update_clock(self)?;
+            self.refresh_usage(home::update_clock)?;
         }
         if !self.state.initialized {
             crash::show_pending(self)?;
@@ -222,11 +233,15 @@ impl Ui<'_, '_> {
 
     fn pause(&mut self) -> Result {
         self.state.resumed = false;
+        self.pause_calm();
         self.hide_private_apps()?;
         Ok(())
     }
 
     fn new_intent(&mut self) -> Result {
+        if self.state.page == Page::Onboarding {
+            return onboarding::resume(self);
+        }
         self.dismiss_all()?;
         self.state.picker = None;
         self.state.stack.clear();
@@ -239,10 +254,12 @@ impl Ui<'_, '_> {
         self.state.refresh_pending = false;
         self.state.bindings.new_screen();
         self.update_style()?;
+        self.prepare_icons()?;
         match self.state.page {
             Page::Home => home::render(self),
             Page::Drawer | Page::Hidden | Page::Picker => drawer::render(self),
             Page::Settings => settings::render(self),
+            Page::Onboarding => onboarding::render(self),
         }
     }
 
@@ -263,6 +280,10 @@ impl Ui<'_, '_> {
             self.state.drawer = drawer::State::default();
             self.hide_keyboard()?;
         }
+        if page != Page::Picker {
+            self.state.picker_include_hidden = false;
+            self.state.picker_current = None;
+        }
         self.state.page = page;
         if matches!(page, Page::Drawer | Page::Hidden | Page::Picker) {
             drawer::reset(self)?;
@@ -282,6 +303,7 @@ impl Ui<'_, '_> {
             }
             Page::Drawer | Page::Hidden | Page::Picker if drawer::back(self)? => return Ok(()),
             Page::Picker => self.state.picker = None,
+            Page::Onboarding => return onboarding::back(self),
             _ => {}
         }
         let previous = self.state.stack.pop().unwrap_or(Page::Home);

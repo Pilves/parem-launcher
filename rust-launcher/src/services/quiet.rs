@@ -1,0 +1,418 @@
+//! Notification access is a system grant. The disabled-by-default component
+//! is enabled only after a fresh, affirmative disclosure. Importing settings
+//! never enables it, even when notification access was granted in the past.
+use super::{component, keys, listener};
+use crate::{
+    App, Obj, Page, Result, Ui, bridge,
+    sheet::{Checklist, Row},
+};
+use jni::JNIEnv;
+use std::collections::HashSet;
+
+const CLASS: &str = "com.parem.launcher.helper.notifications.QuietNotificationListener";
+
+fn manager<'j>(env: &mut JNIEnv<'j>, context: &Obj) -> Result<Obj<'j>> {
+    env.call_method(
+        context,
+        "getPackageManager",
+        "()Landroid/content/pm/PackageManager;",
+        &[],
+    )?
+    .l()
+}
+
+pub(super) fn listener_enabled(env: &mut JNIEnv, context: &Obj) -> Result<bool> {
+    let manager = manager(env, context)?;
+    let target = component(env, context, CLASS)?;
+    Ok(env
+        .call_method(
+            manager,
+            "getComponentEnabledSetting",
+            "(Landroid/content/ComponentName;)I",
+            &[(&target).into()],
+        )?
+        .i()?
+        == 1)
+}
+
+fn enabled(ui: &mut Ui) -> Result<bool> {
+    listener_enabled(ui.env, ui.activity)
+}
+
+fn set_enabled(ui: &mut Ui, on: bool) -> Result {
+    let manager = manager(ui.env, ui.activity)?;
+    let target = component(ui.env, ui.activity, CLASS)?;
+    // PackageManager.COMPONENT_ENABLED_STATE_{ENABLED, DISABLED}, DONT_KILL_APP
+    let state: i32 = if on { 1 } else { 2 };
+    ui.env
+        .call_method(
+            manager,
+            "setComponentEnabledSetting",
+            "(Landroid/content/ComponentName;II)V",
+            &[(&target).into(), state.into(), 1.into()],
+        )?
+        .v()
+}
+
+fn has_access(ui: &mut Ui) -> Result<bool> {
+    let manager = ui.service("notification")?;
+    let target = component(ui.env, ui.activity, CLASS)?;
+    ui.env
+        .call_method(
+            manager,
+            "isNotificationListenerAccessGranted",
+            "(Landroid/content/ComponentName;)Z",
+            &[(&target).into()],
+        )?
+        .z()
+}
+
+fn rebind(ui: &mut Ui) -> Result {
+    if listener::connected().is_some() || !enabled(ui)? || !has_access(ui)? {
+        return Ok(());
+    }
+    let target = component(ui.env, ui.activity, CLASS)?;
+    ui.env
+        .call_static_method(
+            "android/service/notification/NotificationListenerService",
+            "requestRebind",
+            "(Landroid/content/ComponentName;)V",
+            &[(&target).into()],
+        )?
+        .v()
+}
+
+fn settings(ui: &mut Ui, action: &str, extra: &str, value: &str) -> Result {
+    let intent = ui.intent(action)?;
+    let key = ui.js(extra)?;
+    let text = ui.js(value)?;
+    ui.env.call_method(
+        &intent,
+        "putExtra",
+        "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;",
+        &[(&key).into(), (&text).into()],
+    )?;
+    // start_intent consumes ActivityNotFoundException. Let this propagate so
+    // notification access can fall back to the generic page on OEM builds.
+    ui.env
+        .call_method(
+            ui.activity,
+            "startActivity",
+            "(Landroid/content/Intent;)V",
+            &[(&intent).into()],
+        )?
+        .v()
+}
+
+fn access_settings(ui: &mut Ui) -> Result {
+    if ui.state.sdk >= 30 {
+        let target = format!("{}/{CLASS}", ui.state.package);
+        match settings(
+            ui,
+            "android.settings.NOTIFICATION_LISTENER_DETAIL_SETTINGS",
+            "android.provider.extra.NOTIFICATION_LISTENER_COMPONENT_NAME",
+            &target,
+        ) {
+            Ok(()) => return Ok(()),
+            Err(error) => bridge::report(ui.env, "quiet.detail", Some(&error)),
+        }
+    }
+    ui.start_action(
+        "android.settings.ACTION_NOTIFICATION_LISTENER_SETTINGS",
+        None,
+    )
+}
+
+fn refresh_status(ui: &mut Ui) -> Result {
+    if matches!(ui.state.page, Page::Settings | Page::Onboarding) {
+        if ui.state.dialogs.is_empty() {
+            return ui.refresh();
+        }
+        ui.state.refresh_pending = true;
+    }
+    Ok(())
+}
+
+fn turn_off(ui: &mut Ui) -> Result {
+    // Don't let a failed release strand a user in the enabled state.
+    if let Some(active) = listener::connected() {
+        if let Err(error) = listener::release(ui.env, active.as_obj(), None) {
+            bridge::report(ui.env, "quiet.release", Some(&error));
+        }
+        if let Err(error) = ui.env.call_method(&active, "requestUnbind", "()V", &[]) {
+            bridge::report(ui.env, "quiet.unbind", Some(&error));
+        }
+        listener::disconnected(ui.env, active.as_obj())?;
+    }
+    set_enabled(ui, false)?;
+    if !keys::read(ui.env, ui.activity)?.snoozed.is_empty() {
+        let message = ui.s("quiet_keep_info");
+        ui.toast(&message)?;
+    }
+    refresh_status(ui)
+}
+
+fn needs_access(ui: &mut Ui, starting: bool) -> Result {
+    let title = ui.s("quiet_notif");
+    let message = ui.s(if starting {
+        "quiet_starting"
+    } else {
+        "quiet_needs_access_body"
+    });
+    let settings = ui.s("quiet_open_settings");
+    let off = ui.s("quiet_turn_off");
+    ui.sheet(|ui, sheet| {
+        sheet.title(ui, &title)?;
+        sheet.message(ui, &message)?;
+        sheet.row(ui, Row::new(&settings), access_settings)?;
+        sheet.row(ui, Row::new(&off).dimmed(), turn_off)?;
+        Ok(())
+    })
+}
+
+fn disclosure(ui: &mut Ui) -> Result {
+    let title = ui.s("quiet_disclosure_title");
+    let message = ui.s("quiet_disclosure_body");
+    let granted = has_access(ui)?;
+    let agree = ui.s(if granted {
+        "agree"
+    } else {
+        "lock_consent_accept"
+    });
+    let later = ui.s("quiet_not_now");
+    ui.sheet(|ui, sheet| {
+        sheet.title(ui, &title)?;
+        sheet.message(ui, &message)?;
+        sheet.row(ui, Row::new(&agree), move |ui| {
+            set_enabled(ui, true)?;
+            ui.resume_services()?;
+            if !granted {
+                access_settings(ui)?;
+            }
+            refresh_status(ui)
+        })?;
+        sheet.row(ui, Row::new(&later).dimmed(), |_| Ok(()))?;
+        Ok(())
+    })
+}
+
+// Hidden apps may post too. Across profiles the allowlist stores one entry
+// per package. A private profile must never leak its packages into exports.
+fn choices(ui: &Ui) -> Vec<(String, String)> {
+    let mut seen = HashSet::new();
+    ui.state
+        .apps
+        .iter()
+        .filter(|app| !app.private && !app.package.is_empty() && seen.insert(&app.package))
+        .map(|app| (app.package.clone(), ui.label(app)))
+        .collect()
+}
+
+fn pick_allowed(ui: &mut Ui, starting: bool) -> Result {
+    let title = ui.s("quiet_pick_title");
+    let mut saved = listener::allowed(ui.env, ui.activity)?;
+    if starting {
+        match listener::defaults(ui.env, ui.activity) {
+            Ok(defaults) => saved.extend(defaults),
+            Err(err) => bridge::report(ui.env, "quiet.defaults", Some(&err)),
+        }
+    }
+    let entries = choices(ui);
+    if entries.is_empty() {
+        let message = ui.s("no_apps_found");
+        return ui.toast(&message);
+    }
+    let initial = entries
+        .iter()
+        .filter(|(pkg, _)| saved.contains(pkg))
+        .map(|(pkg, _)| pkg.clone())
+        .collect();
+    ui.app_checklist(
+        Checklist::new(&title, entries).selected(initial),
+        move |ui, selected| {
+            let before = listener::allowed(ui.env, ui.activity)?;
+            ui.set_string(listener::ALLOWED, &selected.join(","))?;
+            let added = selected
+                .into_iter()
+                .filter(|pkg| !before.contains(pkg))
+                .collect();
+            release_allowed(ui, &added);
+            if starting {
+                disclosure(ui)?;
+            }
+            Ok(())
+        },
+    )
+}
+
+fn release_allowed(ui: &mut Ui, apps: &HashSet<String>) {
+    if !apps.is_empty()
+        && let Some(active) = listener::connected()
+        && let Err(error) = listener::release(ui.env, active.as_obj(), Some(apps))
+    {
+        bridge::report(ui.env, "quiet.allowed", Some(&error));
+    }
+}
+
+pub(crate) fn sync_import(ui: &mut Ui) -> Result {
+    let allowed = listener::allowed(ui.env, ui.activity)?;
+    release_allowed(ui, &allowed);
+    Ok(())
+}
+
+fn open_item(ui: &mut Ui, app: &App, key: &str) -> Result {
+    let pkg = app.package.clone();
+    let profile = app.user;
+    let key = key.to_owned();
+    // Work-profile launches get Focus and pause, but never a personal
+    // profile's time limit or exported open count.
+    ui.gate_app(app, move |ui| {
+        let Some(active) = listener::connected() else {
+            return Ok(());
+        };
+        let items = listener::waiting(ui.env, active.as_obj())?;
+        if let Some(item) = items
+            .iter()
+            .find(|item| item.key == key && item.package == pkg && item.profile == profile)
+        {
+            item.open(ui)?;
+        }
+        Ok(())
+    })
+}
+
+fn dismiss_all(ui: &mut Ui) -> Result {
+    let Some(active) = listener::connected() else {
+        return Ok(());
+    };
+    let items = listener::waiting(ui.env, active.as_obj())?;
+    keys::dismiss(
+        ui.env,
+        active.as_obj(),
+        items.iter().map(|item| (item.key.as_str(), item.when)),
+    )
+}
+
+fn show_list(ui: &mut Ui) -> Result {
+    let Some(active) = listener::connected() else {
+        return needs_access(ui, true);
+    };
+    let items = match listener::waiting(ui.env, active.as_obj()) {
+        Ok(items) => items,
+        Err(error) => {
+            bridge::report(ui.env, "quiet.list", Some(&error));
+            return needs_access(ui, true);
+        }
+    };
+    let title = ui.s("quiet_list");
+    ui.sheet(|ui, sheet| {
+        sheet.title(ui, &title)?;
+        if items.is_empty() {
+            let empty = ui.s("quiet_list_empty");
+            return sheet.message(ui, &empty);
+        }
+        for item in items {
+            let title = item.title(ui.env).unwrap_or_else(|error| {
+                bridge::report(ui.env, "quiet.title", Some(&error));
+                String::new()
+            });
+            let label = ui
+                .state
+                .apps
+                .iter()
+                .find(|app| !app.private && app.user == item.profile && app.package == item.package)
+                .map_or_else(|| item.package.clone(), |app| app.label.clone());
+            let text = if title.is_empty() {
+                label.clone()
+            } else {
+                format!("{label}: {title}")
+            };
+            let app = App {
+                package: item.package,
+                user: item.profile,
+                label,
+                ..App::default()
+            };
+            let key = item.key;
+            sheet.row(ui, Row::new(&text), move |ui| open_item(ui, &app, &key))?;
+        }
+        let dismiss = ui.s("quiet_list_dismiss_all");
+        sheet.row(ui, Row::new(&dismiss).dimmed(), dismiss_all)?;
+        Ok(())
+    })
+}
+
+impl Ui<'_, '_> {
+    pub(crate) fn quiet_enabled(&mut self) -> bool {
+        enabled(self).unwrap_or_else(|error| {
+            bridge::report(self.env, "quiet.enabled", Some(&error));
+            false
+        })
+    }
+
+    pub(crate) fn quiet_access(&mut self) -> bool {
+        has_access(self).unwrap_or_else(|error| {
+            bridge::report(self.env, "quiet.access", Some(&error));
+            false
+        })
+    }
+
+    pub(crate) fn resume_services(&mut self) -> Result {
+        if let Err(error) = rebind(self) {
+            bridge::report(self.env, "quiet.rebind", Some(&error));
+        }
+        Ok(())
+    }
+
+    pub(crate) fn quiet(&mut self) -> Result {
+        if !enabled(self)? {
+            return pick_allowed(self, true);
+        }
+        if !has_access(self)? {
+            return needs_access(self, false);
+        }
+        show_list(self)
+    }
+
+    pub(crate) fn quiet_allowed(&mut self) -> Result {
+        pick_allowed(self, false)
+    }
+
+    pub(crate) fn quiet_settings(&mut self) -> Result {
+        if !enabled(self)? {
+            return pick_allowed(self, true);
+        }
+        if !has_access(self)? {
+            return needs_access(self, false);
+        }
+        if self.state.page == Page::Onboarding {
+            return self.quiet_allowed();
+        }
+        let title = self.s("settings_quiet_notifications");
+        let body = self.s("quiet_card_hint");
+        let list = self.s("quiet_list");
+        let allowed = self.s("quiet_allowed_apps");
+        let silent = self.s("quiet_make_silent");
+        let off = self.s("quiet_turn_off");
+        self.sheet(|ui, sheet| {
+            sheet.title(ui, &title)?;
+            sheet.message(ui, &body)?;
+            sheet.row(ui, Row::new(&list), show_list)?;
+            sheet.row(ui, Row::new(&allowed).keep_open(), |ui| ui.quiet_allowed())?;
+            sheet.row(ui, Row::new(&silent), move |ui| {
+                ui.state.picker_include_hidden = true;
+                let title = ui.s("quiet_make_silent");
+                ui.pick_app(title, |ui, app| {
+                    settings(
+                        ui,
+                        "android.settings.APP_NOTIFICATION_SETTINGS",
+                        "android.provider.extra.APP_PACKAGE",
+                        &app.package,
+                    )
+                })
+            })?;
+            sheet.row(ui, Row::new(&off).dimmed(), turn_off)?;
+            Ok(())
+        })
+    }
+}

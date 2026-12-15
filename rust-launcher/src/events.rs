@@ -126,6 +126,9 @@ impl<'j> Ui<'_, 'j> {
         self.state.on_dismiss.insert(depth, Rc::new(f));
         Ok(())
     }
+    pub(crate) fn screen<R>(&mut self, f: impl FnOnce(&mut Self) -> Result<R>) -> Result<R> {
+        self.scoped(Group::Screen, f)
+    }
     pub fn persistent<R>(&mut self, f: impl FnOnce(&mut Self) -> Result<R>) -> Result<R> {
         self.scoped(Group::Activity, f)
     }
@@ -154,6 +157,16 @@ impl<'j> Ui<'_, 'j> {
         } else {
             Ok(view)
         }
+    }
+    pub fn update_adapter(&mut self, list: &Obj, count: i32) -> Result {
+        let adapter = self
+            .env
+            .call_method(list, "getAdapter", "()Landroid/widget/ListAdapter;", &[])?
+            .l()?;
+        self.env.set_field(&adapter, "count", "I", count.into())?;
+        self.env
+            .call_method(&adapter, "notifyDataSetChanged", "()V", &[])?
+            .v()
     }
     pub fn adapter(
         &mut self,

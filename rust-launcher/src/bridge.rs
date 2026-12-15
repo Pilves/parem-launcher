@@ -101,6 +101,7 @@ fn with_owner<'j, R: Default>(
         let result = action(&mut Ui {
             env,
             activity: owner,
+            motion: Obj::null(),
             state,
         });
         if method == "destroy" {
@@ -120,10 +121,10 @@ macro_rules! activity{
     }
 }
 activity!(create(ui,_state:Obj<'j>)->(){ui.create()});
-activity!(start(ui)->(){ui.state.started=true; widgets::start(ui)});
+activity!(start(ui)->(){ui.state.started=true; ui.start_calm()?; crate::home::start(ui)?; widgets::start(ui)});
 activity!(resume(ui)->(){ui.resume()});
 activity!(pause(ui)->(){ui.pause()});
-activity!(stop(ui)->(){ui.state.started=false; widgets::stop(ui)});
+activity!(stop(ui)->(){ui.state.started=false; ui.stop_calm()?; crate::home::stop(ui)?; services::stop(ui)?; widgets::stop(ui)});
 activity!(destroy(ui)->(){ui.unmonitor_apps()?;ui.dismiss_all()?;widgets::destroy(ui)});
 activity!(configurationChanged(ui,_config:Obj<'j>)->(){ui.configuration_changed()});
 activity!(newIntent(ui,_intent:Obj<'j>)->(){ui.new_intent()});
@@ -179,6 +180,7 @@ listener!(onClick(ui,t,_view:Obj<'j>)->(){ui.run_event(t,Event::Action,false)?;O
 listener!(onLongClick(ui,t,_view:Obj<'j>)->jboolean{Ok(ui.run_event(t,Event::Action,false)?.into())});
 listener!(onTouch(ui,t,_view:Obj<'j>,motion:Obj<'j>)->jboolean{
     let event=Touch::read(ui.env,&motion)?;
+    ui.motion=motion;
     Ok(ui.run_event(t,Event::Touch(event),false)?.into())
 });
 listener!(onItemClick(ui,t,_list:Obj<'j>,_child:Obj<'j>,pos:i32,_id:i64)->(){
@@ -266,4 +268,64 @@ pub extern "system" fn app_create<'j>(env: JNIEnv<'j>, application: Obj<'j>) {
     guard(env, "application", |env| {
         crate::crash::install(env, &application)
     });
+}
+fn torch<'j>(env: JNIEnv<'j>, callback: Obj<'j>, camera: Obj<'j>, enabled: bool) {
+    guard(env, "torch", |env| {
+        let owner = env
+            .get_field(&callback, "owner", "Landroid/app/Activity;")?
+            .l()?;
+        with_owner(env, &owner, "torch", |ui| {
+            let id = ui.str(&camera)?;
+            crate::home::torch_changed(ui, &id, enabled)
+        })
+    })
+}
+#[unsafe(export_name = "Java_com_parem_launcher_rust_Torch_onTorchModeChanged")]
+pub extern "system" fn torch_changed<'j>(
+    env: JNIEnv<'j>,
+    callback: Obj<'j>,
+    camera: Obj<'j>,
+    enabled: jboolean,
+) {
+    torch(env, callback, camera, enabled != 0)
+}
+#[unsafe(export_name = "Java_com_parem_launcher_rust_Torch_onTorchModeUnavailable")]
+pub extern "system" fn torch_unavailable<'j>(env: JNIEnv<'j>, callback: Obj<'j>, camera: Obj<'j>) {
+    torch(env, callback, camera, false)
+}
+
+fn accessibility<'j, R: Default>(
+    env: JNIEnv<'j>,
+    receiver: Obj<'j>,
+    name: &str,
+    call: impl FnOnce(&mut Ui<'_, 'j>) -> Result<R>,
+) -> R {
+    guard(env, name, |env| {
+        let owner = env
+            .get_field(&receiver, "owner", "Landroid/app/Activity;")?
+            .l()?;
+        with_owner(env, &owner, name, call)
+    })
+}
+#[unsafe(export_name = "Java_com_parem_launcher_rust_HomeActions_initInfo")]
+pub extern "system" fn home_info<'j>(env: JNIEnv<'j>, receiver: Obj<'j>, info: Obj<'j>) {
+    accessibility(env, receiver, "home accessibility", |ui| {
+        crate::home::accessibility_info(ui, &info)
+    })
+}
+#[unsafe(export_name = "Java_com_parem_launcher_rust_HomeActions_action")]
+pub extern "system" fn home_action<'j>(
+    env: JNIEnv<'j>,
+    receiver: Obj<'j>,
+    action: i32,
+) -> jboolean {
+    accessibility(env, receiver, "home action", |ui| {
+        Ok(crate::home::accessibility_action(ui, action)?.into())
+    })
+}
+#[unsafe(export_name = "Java_com_parem_launcher_rust_HomeActions_onTouchExplorationStateChanged")]
+pub extern "system" fn exploration<'j>(env: JNIEnv<'j>, receiver: Obj<'j>, enabled: jboolean) {
+    accessibility(env, receiver, "touch exploration", |ui| {
+        crate::home::exploration_changed(ui, enabled != 0)
+    })
 }

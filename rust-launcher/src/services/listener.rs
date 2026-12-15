@@ -1,0 +1,573 @@
+//! Android owns snoozed notifications. Rust keeps a reference to the
+//! connected listener only until Android disconnects it. Notifications and
+//! their text are never serialized or sent off the device.
+use super::{keys, package_name, quiet, service};
+use crate::{Obj, Result, Ui, bridge, policy, prefs};
+use jni::{
+    JNIEnv,
+    objects::{GlobalRef, JObjectArray},
+};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+};
+
+pub(super) const ALLOWED: &str = "QUIET_NOTIF_ALLOWED";
+const PASS_MS: i64 = 60_000;
+const DEFAULTS_MS: i64 = 5_000;
+const LAUNCHABLE_MS: i64 = 10 * 60_000;
+
+// NotificationListenerService callbacks run on the main thread on API 24+.
+#[derive(Default)]
+struct Connection {
+    listener: Option<GlobalRef>,
+    apps: AppFacts,
+    passes: HashMap<String, i64>,
+}
+thread_local! {
+    static CONNECTION: RefCell<Connection> = RefCell::default();
+}
+
+// Notifications arrive on the UI thread, sometimes in bursts. Reuse
+// successful binder lookups briefly and invalidate on package changes.
+// No notification content or titles are part of either cache.
+#[derive(Default)]
+struct AppFacts {
+    defaults: Option<(i64, [String; 2])>,
+    entries: HashMap<(String, i32), bool>,
+    expires: i64,
+}
+
+impl AppFacts {
+    fn is_default(&self, package: &str, now: i64) -> Option<bool> {
+        self.defaults
+            .as_ref()
+            .and_then(|(until, apps)| (now < *until).then(|| apps.iter().any(|app| app == package)))
+    }
+
+    fn launchable(&mut self, key: &(String, i32), now: i64) -> Option<bool> {
+        if now >= self.expires {
+            self.expires = now.saturating_add(LAUNCHABLE_MS);
+            self.entries.clear();
+        }
+        self.entries.get(key).copied()
+    }
+}
+
+pub(crate) fn apps_changed() {
+    CONNECTION.with_borrow_mut(|connection| connection.apps = AppFacts::default());
+}
+
+pub(super) fn connected() -> Option<GlobalRef> {
+    CONNECTION.with_borrow(|c| c.listener.clone())
+}
+
+fn elapsed(env: &mut JNIEnv) -> Result<i64> {
+    env.call_static_method("android/os/SystemClock", "elapsedRealtime", "()J", &[])?
+        .j()
+}
+
+pub(super) fn allowed(env: &mut JNIEnv, context: &Obj) -> Result<HashSet<String>> {
+    let store = prefs::open(env, context, prefs::NAME)?;
+    let name = env.new_string(ALLOWED)?;
+    let value = env
+        .call_method(
+            store,
+            "getString",
+            "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+            &[(&name).into(), (&Obj::null()).into()],
+        )?
+        .l()?;
+    Ok(bridge::to_string(env, &value)?
+        .split(',')
+        .map(str::trim)
+        .filter(|s| !s.is_empty())
+        .map(str::to_owned)
+        .collect())
+}
+
+pub(super) fn defaults(env: &mut JNIEnv, context: &Obj) -> Result<[String; 2]> {
+    let telecom = service(env, context, "telecom")?;
+    let dialer = if telecom.is_null() {
+        String::new()
+    } else {
+        let pkg = env
+            .call_method(
+                &telecom,
+                "getDefaultDialerPackage",
+                "()Ljava/lang/String;",
+                &[],
+            )?
+            .l()?;
+        bridge::to_string(env, &pkg)?
+    };
+    let sms = env
+        .call_static_method(
+            "android/provider/Telephony$Sms",
+            "getDefaultSmsPackage",
+            "(Landroid/content/Context;)Ljava/lang/String;",
+            &[context.into()],
+        )?
+        .l()?;
+    Ok([dialer, bridge::to_string(env, &sms)?])
+}
+
+fn exempt(own: &str, package: &str) -> bool {
+    package == own
+        || matches!(
+            package,
+            "android"
+                | "com.android.systemui"
+                | "com.android.phone"
+                | "com.android.settings"
+                | "com.android.cellbroadcastreceiver"
+                | "com.google.android.cellbroadcastreceiver"
+                | "com.android.cellbroadcastreceiver.module"
+        )
+}
+
+fn string(env: &mut JNIEnv, object: &Obj, method: &str) -> Result<String> {
+    let value = env
+        .call_method(object, method, "()Ljava/lang/String;", &[])?
+        .l()?;
+    bridge::to_string(env, &value)
+}
+
+fn is_default(env: &mut JNIEnv, listener: &Obj, package: &str, now: i64) -> Result<bool> {
+    if let Some(found) = CONNECTION.with_borrow(|c| c.apps.is_default(package, now)) {
+        return Ok(found);
+    }
+    let apps = defaults(env, listener)?;
+    let found = apps.iter().any(|app| app == package);
+    CONNECTION.with_borrow_mut(|c| c.apps.defaults = Some((now.saturating_add(DEFAULTS_MS), apps)));
+    Ok(found)
+}
+
+fn eligible(
+    env: &mut JNIEnv,
+    listener: &Obj,
+    sbn: &Obj,
+    notification: &Obj,
+    now: i64,
+) -> Result<bool> {
+    let category = env
+        .get_field(notification, "category", "Ljava/lang/String;")?
+        .l()?;
+    let category = bridge::to_string(env, &category)?;
+    let flags = env.get_field(notification, "flags", "I")?.i()?;
+    let ongoing = flags & 0x40 != 0 || env.call_method(sbn, "isOngoing", "()Z", &[])?.z()?;
+    let clearable = env.call_method(sbn, "isClearable", "()Z", &[])?.z()?;
+    let extras = env
+        .get_field(notification, "extras", "Landroid/os/Bundle;")?
+        .l()?;
+    let media_key = env.new_string("android.mediaSession")?;
+    let media = !extras.is_null()
+        && env
+            .call_method(
+                extras,
+                "containsKey",
+                "(Ljava/lang/String;)Z",
+                &[(&media_key).into()],
+            )?
+            .z()?;
+    if policy::quiet(&category, ongoing, clearable, flags & 0x200 != 0, media) {
+        return Ok(false);
+    }
+    let package = string(env, sbn, "getPackageName")?;
+    if exempt(&package_name(env, listener)?, &package)
+        || allowed(env, listener)?.contains(&package)
+        || is_default(env, listener, &package, now)?
+    {
+        return Ok(false);
+    }
+
+    // Recheck the posting profile. A failed or restricted lookup leaves the
+    // notification untouched, as does a package without a launcher entry.
+    let profile = env.call_method(sbn, "getUserId", "()I", &[])?.i()?;
+    let key = (package, profile);
+    if let Some(found) = CONNECTION.with_borrow_mut(|c| c.apps.launchable(&key, now)) {
+        return Ok(found);
+    }
+    let launcher = service(env, listener, "launcherapps")?;
+    let user = env
+        .call_method(sbn, "getUser", "()Landroid/os/UserHandle;", &[])?
+        .l()?;
+    let package = env.new_string(&key.0)?;
+    let apps = env
+        .call_method(
+            launcher,
+            "getActivityList",
+            "(Ljava/lang/String;Landroid/os/UserHandle;)Ljava/util/List;",
+            &[(&package).into(), (&user).into()],
+        )?
+        .l()?;
+    let found = !env.call_method(apps, "isEmpty", "()Z", &[])?.z()?;
+    CONNECTION.with_borrow_mut(|c| c.apps.entries.insert(key, found));
+    Ok(found)
+}
+
+// Android 12+ handles silent channels via the manifest metadata.
+fn silent_channel(env: &mut JNIEnv, ranking: &Obj, key: &Obj) -> Result<bool> {
+    if ranking.is_null()
+        || env
+            .get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?
+            .i()?
+            >= 31
+    {
+        return Ok(false);
+    }
+    let rank = env.new_object(
+        "android/service/notification/NotificationListenerService$Ranking",
+        "()V",
+        &[],
+    )?;
+    let found = env.call_method(ranking, "getRanking",
+        "(Ljava/lang/String;Landroid/service/notification/NotificationListenerService$Ranking;)Z",
+        &[key.into(), (&rank).into()])?.z()?;
+    Ok(found && env.call_method(rank, "getImportance", "()I", &[])?.i()? < 3)
+}
+
+#[unsafe(export_name = "Java_com_parem_launcher_helper_notifications_QuietNotificationListener_onNotificationPosted")]
+pub extern "system" fn posted<'j>(
+    env: JNIEnv<'j>,
+    listener: Obj<'j>,
+    sbn: Obj<'j>,
+    ranking: Obj<'j>,
+) {
+    bridge::guard(env, "quiet.posted", |env| {
+        let Some(active) = connected() else {
+            return Ok(());
+        };
+        if !env.is_same_object(&active, &listener)? || sbn.is_null() {
+            return Ok(());
+        }
+        let id = env
+            .call_method(&sbn, "getKey", "()Ljava/lang/String;", &[])?
+            .l()?;
+        let key = bridge::to_string(env, &id)?;
+        let notification = env
+            .call_method(&sbn, "getNotification", "()Landroid/app/Notification;", &[])?
+            .l()?;
+        let when = env.get_field(&notification, "when", "J")?.j()?;
+        let pass = CONNECTION.with_borrow_mut(|c| c.passes.remove(&key));
+        let now = elapsed(env)?;
+        let mark = keys::take_mark(env, &listener, &key)?;
+        match policy::posted(
+            pass.is_some(),
+            pass.unwrap_or_default(),
+            now,
+            mark.is_some(),
+            mark.unwrap_or_default(),
+            when,
+        ) {
+            0 => return Ok(()),
+            1 => {
+                // A dismissed snooze can be cancelled only once Android reposts it.
+                if let Err(e) = env.call_method(
+                    &listener,
+                    "cancelNotification",
+                    "(Ljava/lang/String;)V",
+                    &[(&id).into()],
+                ) {
+                    bridge::report(env, "quiet.cancel", Some(&e));
+                }
+                return keys::forget(env, &listener, std::iter::once(key.as_str()));
+            }
+            _ => {}
+        }
+        if silent_channel(env, &ranking, &id)?
+            || !eligible(env, &listener, &sbn, &notification, now)?
+        {
+            return Ok(());
+        }
+        env.call_method(
+            &listener,
+            "snoozeNotification",
+            "(Ljava/lang/String;J)V",
+            &[(&id).into(), keys::SNOOZE_MS.into()],
+        )?;
+        keys::snoozed(env, &listener, &key)
+    });
+}
+
+#[unsafe(export_name = "Java_com_parem_launcher_helper_notifications_QuietNotificationListener_onListenerConnected")]
+pub extern "system" fn connect<'j>(env: JNIEnv<'j>, listener: Obj<'j>) {
+    bridge::guard(env, "quiet.connected", |env| {
+        // An in-flight bind can arrive after the user just disabled filtering.
+        if !quiet::listener_enabled(env, &listener)? {
+            return Ok(());
+        }
+        let active = env.new_global_ref(&listener)?;
+        CONNECTION.with_borrow_mut(|c| {
+            c.apps = AppFacts::default();
+            c.listener = Some(active);
+        });
+        // Reconcile restored records and release apps allowed while disconnected.
+        let apps = allowed(env, &listener)?;
+        release(env, &listener, Some(&apps))
+    });
+}
+
+pub(super) fn disconnected(env: &mut JNIEnv, listener: &Obj) -> Result {
+    if let Some(active) = connected()
+        && env.is_same_object(&active, listener)?
+    {
+        CONNECTION.with_borrow_mut(|c| *c = Connection::default());
+    }
+    Ok(())
+}
+
+#[unsafe(export_name = "Java_com_parem_launcher_helper_notifications_QuietNotificationListener_onListenerDisconnected")]
+pub extern "system" fn disconnect<'j>(env: JNIEnv<'j>, listener: Obj<'j>) {
+    bridge::guard(env, "quiet.disconnected", |env| {
+        disconnected(env, &listener)
+    });
+}
+
+#[unsafe(export_name = "Java_com_parem_launcher_helper_notifications_QuietNotificationListener_destroy")]
+pub extern "system" fn destroy<'j>(env: JNIEnv<'j>, listener: Obj<'j>) {
+    disconnect(env, listener)
+}
+
+/// These references live only for a single list read. Click handlers retain a
+/// key and package, then query the system again before opening anything.
+pub(super) struct Item {
+    pub key: String,
+    pub package: String,
+    pub profile: i32,
+    pub when: i64,
+    post_time: i64,
+    sbn: GlobalRef,
+}
+
+fn ours(env: &mut JNIEnv, listener: &Obj) -> Result<(keys::Tracked, Vec<Item>)> {
+    let mut tracked = keys::read(env, listener)?;
+    let events = JObjectArray::from(
+        env.call_method(
+            listener,
+            "getSnoozedNotifications",
+            "()[Landroid/service/notification/StatusBarNotification;",
+            &[],
+        )?
+        .l()?,
+    );
+    let mut items = Vec::new();
+    for index in 0..env.get_array_length(&events)? {
+        env.with_local_frame(12, |env| -> Result {
+            let sbn = env.get_object_array_element(&events, index)?;
+            let key = string(env, &sbn, "getKey")?;
+            if !tracked.snoozed.contains_key(&key) {
+                return Ok(());
+            }
+            let package = string(env, &sbn, "getPackageName")?;
+            let notification = env
+                .call_method(&sbn, "getNotification", "()Landroid/app/Notification;", &[])?
+                .l()?;
+            items.push(Item {
+                key,
+                package,
+                profile: env.call_method(&sbn, "getUserId", "()I", &[])?.i()?,
+                when: env.get_field(&notification, "when", "J")?.j()?,
+                post_time: env.call_method(&sbn, "getPostTime", "()J", &[])?.j()?,
+                sbn: env.new_global_ref(&sbn)?,
+            });
+            Ok(())
+        })?;
+    }
+    tracked.reconcile(
+        env,
+        listener,
+        &items.iter().map(|item| item.key.as_str()).collect(),
+    )?;
+    Ok((tracked, items))
+}
+
+pub(super) fn waiting(env: &mut JNIEnv, listener: &Obj) -> Result<Vec<Item>> {
+    let (tracked, items) = ours(env, listener)?;
+    let mut rows = Vec::with_capacity(4 * items.len());
+    for item in &items {
+        let mark = tracked.dismissed.get(&item.key);
+        rows.extend([
+            if mark.is_some() { 2 } else { 1 },
+            mark.copied().unwrap_or_default(),
+            item.when,
+            item.post_time,
+        ]);
+    }
+    let mut items: Vec<_> = items.into_iter().map(Some).collect();
+    Ok(policy::waiting(&rows)
+        .unwrap_or_default()
+        .into_iter()
+        .filter_map(|i| items[i as usize].take())
+        .collect())
+}
+
+pub(super) fn release(env: &mut JNIEnv, listener: &Obj, apps: Option<&HashSet<String>>) -> Result {
+    let (_, items) = ours(env, listener)?;
+    let now = elapsed(env)?;
+    CONNECTION.with_borrow_mut(|c| c.passes.retain(|_, until| *until >= now));
+    let mut released = Vec::new();
+    for item in items {
+        if apps.is_some_and(|set| !set.contains(&item.package)) {
+            continue;
+        }
+        let key = env.new_string(&item.key)?;
+        let key = env.auto_local(key);
+        CONNECTION.with_borrow_mut(|c| c.passes.insert(item.key.clone(), now + PASS_MS));
+        // Re-snoozing for one millisecond asks Android to release the item.
+        match env.call_method(
+            listener,
+            "snoozeNotification",
+            "(Ljava/lang/String;J)V",
+            &[(&*key).into(), 1_i64.into()],
+        ) {
+            Ok(_) => released.push(item.key),
+            Err(err) => {
+                CONNECTION.with_borrow_mut(|c| c.passes.remove(&item.key));
+                bridge::report(env, "quiet.release", Some(&err));
+            }
+        }
+    }
+    keys::forget(env, listener, released.iter().map(String::as_str))
+}
+
+impl Item {
+    pub(super) fn title(&self, env: &mut JNIEnv) -> Result<String> {
+        env.with_local_frame(8, |env| -> Result<String> {
+            let n = env
+                .call_method(
+                    &self.sbn,
+                    "getNotification",
+                    "()Landroid/app/Notification;",
+                    &[],
+                )?
+                .l()?;
+            let extras = env.get_field(n, "extras", "Landroid/os/Bundle;")?.l()?;
+            if extras.is_null() {
+                return Ok(String::new());
+            }
+            let key = env.new_string("android.title")?;
+            let text = env
+                .call_method(
+                    extras,
+                    "getCharSequence",
+                    "(Ljava/lang/String;)Ljava/lang/CharSequence;",
+                    &[(&key).into()],
+                )?
+                .l()?;
+            Ok(bridge::to_string(env, &text)?.trim().to_owned())
+        })
+    }
+
+    pub(super) fn open(&self, ui: &mut Ui) -> Result {
+        let Some(active) = connected() else {
+            return Ok(());
+        };
+        let notification = ui
+            .env
+            .call_method(
+                &self.sbn,
+                "getNotification",
+                "()Landroid/app/Notification;",
+                &[],
+            )?
+            .l()?;
+        let pending = ui
+            .env
+            .get_field(notification, "contentIntent", "Landroid/app/PendingIntent;")?
+            .l()?;
+        if !pending.is_null() {
+            let options = if ui.state.sdk >= 34 {
+                let opts = ui
+                    .env
+                    .call_static_method(
+                        "android/app/ActivityOptions",
+                        "makeBasic",
+                        "()Landroid/app/ActivityOptions;",
+                        &[],
+                    )?
+                    .l()?;
+                // API 36 can restrict the launch to this visible user tap.
+                let mode = if ui.state.sdk >= 36 { 4 } else { 1 };
+                ui.env.call_method(
+                    &opts,
+                    "setPendingIntentBackgroundActivityStartMode",
+                    "(I)Landroid/app/ActivityOptions;",
+                    &[mode.into()],
+                )?;
+                ui.env
+                    .call_method(&opts, "toBundle", "()Landroid/os/Bundle;", &[])?
+                    .l()?
+            } else {
+                Obj::null()
+            };
+            let null = Obj::null();
+            ui.env.call_method(pending, "send",
+                "(Landroid/content/Context;ILandroid/content/Intent;Landroid/app/PendingIntent$OnFinished;Landroid/os/Handler;Ljava/lang/String;Landroid/os/Bundle;)V",
+                &[ui.activity.into(), 0.into(), (&null).into(), (&null).into(), (&null).into(), (&null).into(), (&options).into()])?;
+        }
+        if self.profile == ui.state.user {
+            ui.record_open(&self.package)?;
+        }
+        keys::dismiss(
+            ui.env,
+            active.as_obj(),
+            std::iter::once((self.key.as_str(), self.when)),
+        )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn short_default_cache_and_profile_specific_launcher_entries_expire() {
+        let mut apps = AppFacts::default();
+        assert_eq!(apps.is_default("dialer", 0), None);
+        apps.defaults = Some((DEFAULTS_MS, ["dialer".into(), "sms".into()]));
+        assert_eq!(apps.is_default("dialer", DEFAULTS_MS - 1), Some(true));
+        assert_eq!(apps.is_default("other", DEFAULTS_MS - 1), Some(false));
+        assert_eq!(apps.is_default("sms", DEFAULTS_MS), None);
+        let personal = ("same.package".into(), 0);
+        let work = ("same.package".into(), 10);
+        assert_eq!(apps.launchable(&personal, 10), None);
+        apps.entries.insert(personal.clone(), true);
+        assert_eq!(apps.launchable(&work, 11), None);
+        apps.entries.insert(work.clone(), false);
+        assert_eq!(apps.launchable(&work, LAUNCHABLE_MS + 9), Some(false));
+        assert_eq!(apps.launchable(&personal, LAUNCHABLE_MS + 9), Some(true));
+        assert_eq!(apps.launchable(&personal, LAUNCHABLE_MS + 10), None);
+        assert_eq!(apps.launchable(&work, LAUNCHABLE_MS + 10), None);
+    }
+
+    #[test]
+    fn invalidation_keeps_released_notification_passes() {
+        CONNECTION.with_borrow_mut(|c| {
+            c.apps.defaults = Some((DEFAULTS_MS, ["dialer".into(), "sms".into()]));
+            c.passes.insert("item".into(), 42);
+        });
+        apps_changed();
+        CONNECTION.with_borrow_mut(|c| {
+            assert!(c.apps.defaults.is_none());
+            assert_eq!(c.passes.remove("item"), Some(42));
+        });
+    }
+
+    #[test]
+    fn emergency_and_system_packages_are_never_filtered() {
+        let own = "com.parem.launcher.rust";
+        for name in [
+            own,
+            "android",
+            "com.android.settings",
+            "com.android.systemui",
+            "com.android.phone",
+            "com.google.android.cellbroadcastreceiver",
+            "com.android.cellbroadcastreceiver",
+            "com.android.cellbroadcastreceiver.module",
+        ] {
+            assert!(exempt(own, name));
+        }
+        assert!(!exempt(own, "com.android.settings.other"));
+    }
+}

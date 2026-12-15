@@ -1,35 +1,393 @@
-//! API scaffold for the parallel Android port.
-#![allow(unused_imports)]
-use crate::{App, Obj, Result, Ui};
+//! Launcher, Hidden apps and app selection share one search field and row
+//! binder. A picker never runs an omnibox command or records a launch.
+mod history;
+mod index;
+mod input;
+mod menu;
+mod private;
+mod providers;
+mod results;
+mod views;
+
+pub(crate) use history::{clear_history, record_launch};
+pub(crate) use menu::{activity_result, app_rows};
+pub(crate) use providers::{contact_search, permission_result};
+pub(crate) use results::implicit_allowed;
+
+use crate::{
+    App, Page, Result, Ui,
+    omnibox::{Mode, Rates},
+};
+use history::Entry;
+use index::{Index, Settings, Term};
+use jni::objects::JValue;
+use providers::{People, Shortcuts};
+
+const MAX_QUERY: i32 = 200;
+const FIELD: i32 = 2000;
+const TIP: i32 = 2001;
+const LIST: i32 = 2002;
+const CLEAR: i32 = 2003;
+const RENAME: i32 = 2004;
+
 #[derive(Default)]
-pub(crate) struct State {}
-pub(crate) fn render(_ui: &mut Ui) -> Result {
+pub(crate) struct State {
+    generation: u64,
+    query: String,
+    edit: u64,
+    pending_submit: bool,
+    auto_launch: bool,
+    reveal_space: bool,
+    private_menu: Option<i32>,
+    pull: input::Pull,
+    open: i32,
+    guidance: bool,
+    mode: Mode,
+    settings: Settings,
+    apps: Vec<Item>,
+    labels: Index,
+    hidden_labels: Index,
+    hidden_keys: std::collections::BTreeSet<String>,
+    hidden_generation: Option<u64>,
+    rows: Vec<Row>,
+    recent: Vec<Entry>,
+    people: People,
+    contacts_started: bool,
+    usage_allowed: bool,
+    dirty: bool,
+    shortcuts: Shortcuts,
+    pub(crate) rates: Rates,
+    usage: std::collections::BTreeMap<String, i64>,
+    by_usage: bool,
+    show_icons: bool,
+    align: i32,
+}
+
+struct Item {
+    app: App,
+    title: String,
+    recent_install: bool,
+    detail: Option<String>,
+    weight: i64,
+    opens: i32,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+enum Row {
+    Recent,
+    Query(String),
+    App(usize),
+    Space {
+        user: i32,
+        locked: bool,
+    },
+    Shortcut {
+        app: usize,
+        id: String,
+        label: String,
+    },
+}
+
+fn hidden(ui: &Ui, app: &App) -> bool {
+    let hidden = ui.strings("HIDDEN_APPS");
+    !app.private
+        && (hidden.contains(&app.key())
+            || (app.user == ui.state.user && hidden.contains(&app.package)))
+}
+
+pub(crate) fn reset(ui: &mut Ui) -> Result {
+    let mut drawer = State {
+        generation: ui.state.drawer.generation.wrapping_add(1),
+        ..Default::default()
+    };
+    if ui.state.page == Page::Drawer {
+        let open = ui.int("SEARCH_HINT_OPENS", 0).max(0);
+        if open < 20 {
+            ui.set_int("SEARCH_HINT_OPENS", open + 1)?;
+        }
+        drawer.open = open;
+        drawer.guidance = crate::home_rules::search_hint(
+            ui.boolean("HOME_GUIDANCE_NEW_INSTALL", false),
+            open,
+            20,
+        ) == 1;
+    }
+    ui.state.drawer = drawer;
     Ok(())
 }
-pub(crate) fn reset(_ui: &mut Ui) -> Result {
+
+pub(crate) fn render(ui: &mut Ui) -> Result {
+    ui.state.drawer.align = ui.int("APP_LABEL_ALIGNMENT", 0x800003);
+    ui.state.drawer.show_icons = ui.boolean("SHOW_ICONS", false);
+    if ui.state.page == Page::Drawer {
+        let usage = ui.usage_granted();
+        ui.state.drawer.settings = Settings::load(ui, usage)?;
+        ui.state.drawer.recent = history::read(ui)?;
+        ui.state.drawer.rates = Rates::load(ui);
+    }
+    ui.state.drawer.people = People::default();
+    ui.state.drawer.contacts_started = false;
+    views::build(ui)?;
+    apps_ready(ui)?;
+    results::load_usage(ui)
+}
+
+/// A system settings trip can change grants without changing packages.
+/// The profile refresh itself is owned by the activity's app monitor.
+pub(crate) fn resume(ui: &mut Ui) -> Result {
+    if !matches!(ui.state.page, Page::Drawer | Page::Hidden | Page::Picker) {
+        return Ok(());
+    }
+    let usage = ui.usage_granted();
+    let contacts = ui.state.page == Page::Drawer && providers::active(ui)?;
+    if usage != ui.state.drawer.usage_allowed || contacts != ui.state.drawer.contacts_started {
+        ui.state.drawer.auto_launch = false;
+        ui.state.drawer.pending_submit = false;
+        if !contacts {
+            ui.state.drawer.people = People::default();
+            ui.state.drawer.contacts_started = false;
+        }
+        if ui.state.page == Page::Drawer {
+            ui.state.drawer.settings = Settings::load(ui, usage)?;
+        }
+        apps_ready(ui)?;
+    }
+    results::load_usage(ui)
+}
+
+/// An asynchronous app/profile reload refreshes only the list. Replacing
+/// the EditText here would discard IME composition and cursor position.
+pub(crate) fn apps_ready(ui: &mut Ui) -> Result {
+    // App enumeration lives as long as the activity. Its follow-up providers,
+    // keyboard posts and query callbacks belong only to the current screen.
+    ui.screen(rebuild)
+}
+
+fn rebuild(ui: &mut Ui) -> Result {
+    if !matches!(ui.state.page, Page::Drawer | Page::Hidden | Page::Picker) {
+        return Ok(());
+    }
+    ui.state.drawer.generation = ui.state.drawer.generation.wrapping_add(1);
+    ui.state.drawer.shortcuts = Shortcuts::default();
+    ui.state.drawer.dirty = true;
+    ui.state.drawer.hidden_generation = None;
+    results::snapshot(ui)?;
+    if let Some(user) = ui.state.drawer.private_menu
+        && !ui
+            .state
+            .drawer
+            .apps
+            .iter()
+            .any(|row| row.app.private && row.app.user == user)
+    {
+        // The menu title itself contains a private label. A profile lock
+        // or pause must remove it at the same time as the underlying rows.
+        ui.state.drawer.private_menu = None;
+        ui.dismiss()?;
+    }
+    // A redraw (for example a newly loaded icon pack) is not a failed
+    // enumeration while the actual app snapshot is still in flight.
+    if ui.state.drawer.pending_submit && !ui.state.apps_ready && ui.state.stale {
+        ui.state.drawer.pending_submit = false;
+        let message = ui.s("hidden_apps_check_failed");
+        ui.toast(&message)?;
+    }
+    update(ui)?;
+    providers::start(ui)
+}
+
+/// Completed worker results are informational. They never turn into a
+/// second automatic launch or a submission of the preceding query.
+pub(crate) fn rerun(ui: &mut Ui) -> Result {
+    if !ui.state.drawer.query.trim().is_empty() {
+        update(ui)?;
+    }
     Ok(())
 }
-pub(crate) fn back(_ui: &mut Ui) -> Result<bool> {
-    Ok(Default::default())
+
+pub(crate) fn seed(ui: &mut Ui, text: &str) -> Result {
+    if ui.state.page != Page::Drawer {
+        ui.go(Page::Drawer)?;
+    }
+    set_query(ui, text, true)
 }
-pub(crate) fn apps_ready(_ui: &mut Ui) -> Result {
+
+pub(crate) fn back(ui: &mut Ui) -> Result<bool> {
+    if !ui.state.drawer.query.is_empty() {
+        set_query(ui, "", false)?;
+        Ok(true)
+    } else {
+        Ok(false)
+    }
+}
+
+fn set_query(ui: &mut Ui, text: &str, launch: bool) -> Result {
+    let edit = ui.find(FIELD)?;
+    if edit.is_null() {
+        return Ok(());
+    }
+    ui.set_text(&edit, text)?;
+    // The LengthFilter may shorten imported history at a surrogate boundary.
+    let actual = ui
+        .env
+        .call_method(&edit, "getText", "()Landroid/text/Editable;", &[])?
+        .l()?;
+    let actual = ui.str(&actual)?;
+    ui.env.call_method(
+        &edit,
+        "setSelection",
+        "(I)V",
+        &[JValue::Int(actual.encode_utf16().count() as i32)],
+    )?;
+    change(ui, actual, launch)
+}
+
+fn change(ui: &mut Ui, text: String, launch: bool) -> Result {
+    let drawer = &mut ui.state.drawer;
+    if text == drawer.query {
+        return Ok(());
+    }
+    drawer.dirty |= drawer.query.trim().is_empty() != text.trim().is_empty();
+    drawer.query = text;
+    drawer.edit = drawer.edit.wrapping_add(1);
+    drawer.pending_submit = false;
+    drawer.auto_launch = launch && !drawer.query.trim().is_empty();
+    if drawer.auto_launch {
+        drawer.reveal_space = false;
+    }
+    let scroll_to_start = !drawer.reveal_space;
+    update(ui)?;
+    if scroll_to_start {
+        let list = ui.find(LIST)?;
+        if !list.is_null() {
+            ui.env.call_method(
+                &list,
+                "setSelectionFromTop",
+                "(II)V",
+                &[JValue::Int(0), JValue::Int(0)],
+            )?;
+        }
+    }
     Ok(())
 }
-pub(crate) fn permission_result(_ui: &mut Ui, _request: i32, _granted: bool) -> Result<bool> {
-    Ok(Default::default())
-}
-pub(crate) fn seed(_ui: &mut Ui, _s: &str) -> Result {
+
+fn update(ui: &mut Ui) -> Result {
+    let text = ui.state.drawer.query.clone();
+    let term = Term::new(ui.env, text.trim())?;
+    let result = results::filter(ui, &text, &term);
+    let (tip, mode) = results::hint(ui, &text, &term, result.empty)?;
+    ui.state.drawer.mode = mode;
+    views::publish(ui, &tip)?;
+    if ui.state.drawer.pending_submit && ui.state.apps_ready {
+        ui.state.drawer.pending_submit = false;
+        if ui.state.resumed
+            && ui.state.dialogs.is_empty()
+            && matches!(
+                ui.state.drawer.mode,
+                Mode::Apps | Mode::Setting(_) | Mode::Search | Mode::Duck
+            )
+        {
+            return submit(ui, false);
+        }
+    }
+    if ui.state.drawer.auto_launch && ui.state.apps_ready {
+        ui.state.drawer.auto_launch = false;
+        if let Some(index) = result.automatic {
+            input::post_launch(ui, index)?;
+        }
+    }
     Ok(())
 }
-pub(crate) fn clear_history(_ui: &mut Ui) -> Result {
-    Ok(())
+
+fn submit(ui: &mut Ui, tip: bool) -> Result {
+    let text = ui.state.drawer.query.clone();
+    if text.trim().is_empty() {
+        return Ok(());
+    }
+    let mode = ui.state.drawer.mode.clone();
+    ui.state.drawer.auto_launch = false;
+    ui.state.drawer.edit = ui.state.drawer.edit.wrapping_add(1);
+    // Tapping a setting is explicit. Enter alone lets a matching app win.
+    if tip && matches!(mode, Mode::Setting(_)) {
+        return mode.run(ui, &text);
+    }
+    let first = ui.state.drawer.rows.first().cloned();
+    // Never use pending/partial rows to authorize a web query or choose a
+    // target. A leading space is an explicit web command, independent of rows.
+    if !ui.state.apps_ready
+        && matches!(
+            mode,
+            Mode::Apps | Mode::Duck | Mode::Search | Mode::Setting(_)
+        )
+    {
+        if ui.state.drawer.pending_submit && !ui.state.stale {
+            return Ok(());
+        }
+        ui.state.drawer.pending_submit = true;
+        let message = ui.s("checking_hidden_apps");
+        ui.toast(&message)?;
+        return ui.reload_apps();
+    }
+    if matches!(mode, Mode::Apps) || (!tip && matches!(mode, Mode::Setting(_)) && first.is_some()) {
+        if let Some(row) = first {
+            return choose(ui, row, false);
+        }
+        return Ok(());
+    }
+    if matches!(mode, Mode::Contact(_)) && !providers::active(ui)? {
+        ui.state.drawer.people = People::default();
+        return rerun(ui);
+    }
+    if matches!(mode, Mode::Hidden) {
+        if !tip {
+            return Ok(());
+        }
+        let profile = ui.state.private_users.first().copied();
+        if !ui.state.apps_ready || profile.is_some_and(|user| private::locked(ui, user)) {
+            return rerun(ui);
+        }
+    }
+    if matches!(mode, Mode::Search | Mode::Duck) && !implicit_allowed(ui, &text)? {
+        let message = ui.s("hidden_apps_check_failed");
+        return ui.toast(&message);
+    }
+    if matches!(mode, Mode::Search | Mode::Web | Mode::Duck)
+        || (!tip && matches!(mode, Mode::Copy(_)))
+    {
+        history::record(ui, Entry::Query(text.clone()))?;
+    }
+    mode.run(ui, &text)
 }
-pub(crate) fn record_launch(_ui: &mut Ui, _app: &App) -> Result {
-    Ok(())
-}
-pub(crate) fn contact_search(_ui: &mut Ui, _enabled: bool) -> Result {
-    Ok(())
-}
-pub(crate) fn activity_result(_ui: &mut Ui, _request: i32, _result: i32) -> Result<bool> {
-    Ok(false)
+
+fn choose(ui: &mut Ui, row: Row, long: bool) -> Result {
+    ui.state.drawer.edit = ui.state.drawer.edit.wrapping_add(1);
+    ui.state.drawer.auto_launch = false;
+    ui.state.drawer.pending_submit = false;
+    let index = match &row {
+        Row::Recent => return Ok(()),
+        Row::Query(text) => return set_query(ui, text, true),
+        Row::Space { user, .. } => return private::toggle(ui, *user),
+        Row::App(index) | Row::Shortcut { app: index, .. } => *index,
+    };
+    let Some(item) = ui.state.drawer.apps.get(index) else {
+        return Ok(());
+    };
+    let app = item.app.clone();
+    if app.private && (ui.state.page != Page::Drawer || private::locked(ui, app.user)) {
+        return apps_ready(ui);
+    }
+    if long || ui.state.page == Page::Hidden {
+        if matches!(row, Row::App(_)) {
+            return menu::show(ui, &app);
+        }
+        return Ok(());
+    }
+    if ui.state.page == Page::Picker {
+        return ui.picked(app);
+    }
+    if let Row::Shortcut { id, .. } = row {
+        ui.launch_shortcut(&app, &id)
+    } else {
+        ui.launch(&app)
+    }
 }
