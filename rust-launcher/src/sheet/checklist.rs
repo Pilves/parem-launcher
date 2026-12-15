@@ -207,11 +207,18 @@ fn line<'j>(
         return caption(ui, picker, position);
     };
     if single {
-        if !reused.is_null() {
+        // The empty-search caption is also a TextView, but takes focus
+        // itself. Reusing it as an app would swallow the ListView click.
+        if !reused.is_null()
+            && !ui
+                .env
+                .call_method(&reused, "isFocusable", "()Z", &[])?
+                .z()?
+        {
             ui.set_text(&reused, &label)?;
             return Ok(reused);
         }
-        let size = body(ui)?;
+        let size = body(ui);
         let view = widget(ui, "android/widget/TextView", &label, size)?;
         ui.pad(&view, SIDE, 14, SIDE, 14)?;
         return Ok(view);
@@ -275,12 +282,7 @@ fn show(ui: &mut Ui, list: &Obj, picker: &Shared) -> Result {
     } else {
         ui.env.call_method(&child, "getTop", "()I", &[])?.i()?
     };
-    let shared = Rc::clone(picker);
-    ui.rows(|ui| {
-        ui.adapter(list, count, move |ui, position, reused| {
-            line(ui, &shared, position, reused)
-        })
-    })?;
+    ui.update_adapter(list, count)?;
     let place = [first.min(count - 1).into(), top.into()];
     call(ui, list, "setSelectionFromTop", "(II)V", &place)
 }
@@ -289,7 +291,7 @@ fn search_row<'j>(ui: &mut Ui<'_, 'j>, picker: &Shared) -> Result<Obj<'j>> {
     let row = ui.row()?;
     ui.gravity(&row, 16)?;
     let hint = ui.s("search_apps");
-    let size = body(ui)?;
+    let size = body(ui);
     let edit = ui.edit(&hint, "")?;
     ui.apply_type(&edit, size)?;
     ui.set_id(&edit, SEARCH)?;
@@ -374,7 +376,12 @@ fn list<'j>(ui: &mut Ui<'_, 'j>, picker: &Shared, done: &Done) -> Result<Obj<'j>
         "(Z)V",
         &[true.into()],
     )?;
-    show(ui, &list, picker)?;
+    // Keep the adapter and its recycled views for the lifetime of the sheet.
+    let count = picker.borrow().lines.len() as i32;
+    let shared = Rc::clone(picker);
+    ui.adapter(&list, count, move |ui, position, reused| {
+        line(ui, &shared, position, reused)
+    })?;
     let picker = Rc::clone(picker);
     let done = Rc::clone(done);
     ui.on_item_click(&list, move |ui, position| {
@@ -411,7 +418,7 @@ fn list<'j>(ui: &mut Ui<'_, 'j>, picker: &Shared, done: &Done) -> Result<Obj<'j>
 fn actions<'j>(ui: &mut Ui<'_, 'j>, picker: &Shared, done: Done) -> Result<Obj<'j>> {
     let row = ui.row()?;
     ui.pad(&row, SIDE, 0, SIDE, 0)?;
-    let size = body(ui)?;
+    let size = body(ui);
     for (key, primary) in [("cancel", false), ("quiet_continue", true)] {
         let text = ui.s(key);
         let button = ui.button(&text, size)?;

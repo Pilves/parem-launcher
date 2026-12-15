@@ -51,14 +51,18 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
     } else {
         ui.env.call_method(&old, "getScrollY", "()I", &[])?.i()?
     };
-    let page = page(ui)?;
+    let layout = Layout::read(ui)?;
+    let page = page(ui, &layout)?;
     ui.show(&page)?;
-    sync(ui)?;
-    // Focus and limit sheets rank apps by today's usage
-    if ui.usage_granted() {
+    // Focus and limit sheets rank apps by today's usage. The worker and
+    // its delivery both recheck access if it changes during this render.
+    if layout.facts.usage {
         ui.read_usage(|_, _| Ok(()))?;
     }
     let anchor = ui.state.settings.anchor.take();
+    if scroll <= 0 && anchor.is_none() {
+        return Ok(());
+    }
     after_layout(ui, 0, move |ui| match anchor {
         Some(target) => reveal(ui, target),
         None => scroll_to(ui, scroll),
@@ -96,6 +100,11 @@ fn facts(ui: &mut Ui) -> Result<Facts> {
         None
     };
     let admin = !ui.state.settings.admin_removed && system::admin(ui)?;
+    let contacts = system::permission(ui, "android.permission.READ_CONTACTS")?;
+    // A permission revoked in system settings turns the switch off for real.
+    if !contacts && ui.boolean("CONTACT_SEARCH_ENABLED", false) {
+        ui.set_boolean("CONTACT_SEARCH_ENABLED", false)?;
+    }
     Ok(Facts {
         usage: ui.usage_granted(),
         default_home: ui.is_default_home(),
@@ -103,7 +112,7 @@ fn facts(ui: &mut Ui) -> Result<Facts> {
         lock_service: system::lock_service(ui)?,
         admin,
         quiet: system::quiet(ui)?,
-        contacts: system::permission(ui, "android.permission.READ_CONTACTS")?,
+        contacts,
         hidden_apps: table::hidden_count(
             &ui.state.apps,
             &ui.strings("HIDDEN_APPS"),
@@ -142,38 +151,52 @@ fn owned_value(ui: &mut Ui, row: Row) -> Result<Option<Shown>> {
     }))
 }
 
-/// The value a row shows now, as text.
-fn shown_text(ui: &mut Ui, row: Row) -> Result<String> {
-    let facts = facts(ui)?;
-    let shown = match owned_value(ui, row)? {
-        Some(shown) => Some(shown),
-        None => table::value(row, Prefs(&ui.state.prefs.values), &facts),
-    };
-    Ok(shown.map(|s| resolve(ui, &s.text)).unwrap_or_default())
+/// The same values drive new rows and later changes. A new page can bind
+/// its views directly, without searching the hierarchy again after show().
+struct Binding {
+    visible: bool,
+    text: Option<String>,
+    accent: bool,
+    checked: Option<bool>,
+}
+
+impl Binding {
+    fn read(ui: &mut Ui, row: Row, facts: &Facts) -> Result<Self> {
+        let owned = owned_value(ui, row)?;
+        let p = Prefs(&ui.state.prefs.values);
+        let shown = owned.or_else(|| table::value(row, p, facts));
+        Ok(Self {
+            visible: table::visible(row, p, facts),
+            checked: table::switch_on(row, p, facts),
+            accent: shown.as_ref().is_some_and(|s| s.accent),
+            text: shown.map(|s| resolve(ui, &s.text)),
+        })
+    }
+}
+
+fn quiet_hint(ui: &mut Ui, quiet: table::Quiet) -> Option<String> {
+    match quiet {
+        table::Quiet::Off => None,
+        table::Quiet::NeedsAccess => Some(crate::services::access_text(
+            ui,
+            "quiet_card_needs_access",
+            " ",
+        )),
+        table::Quiet::On => Some(ui.s("quiet_card_hint")),
+    }
 }
 
 /// Re-reads every row from preferences and the system (the cards' populate functions).
 fn sync(ui: &mut Ui) -> Result {
     let facts = facts(ui)?;
-    // A permission revoked in system settings turns the switch off for real
-    if ui.boolean("CONTACT_SEARCH_ENABLED", false) && !facts.contacts {
-        ui.set_boolean("CONTACT_SEARCH_ENABLED", false)?;
-    }
     for (i, spec) in ROWS.iter().enumerate() {
         let view = ui.find(ROW + i as i32)?;
         if view.is_null() {
             continue;
         }
-        let owned = owned_value(ui, spec.row)?;
-        let p = Prefs(&ui.state.prefs.values);
-        let (visible, shown, on) = (
-            table::visible(spec.row, p, &facts),
-            owned.or_else(|| table::value(spec.row, p, &facts)),
-            table::switch_on(spec.row, p, &facts),
-        );
-        set_visible(ui, &view, visible)?;
-        if let Some(shown) = shown {
-            let text = resolve(ui, &shown.text);
+        let binding = Binding::read(ui, spec.row, &facts)?;
+        set_visible(ui, &view, binding.visible)?;
+        if let Some(text) = binding.text {
             if spec.kind == Kind::Link {
                 ui.set_text(&view, &text)?;
             } else {
@@ -182,7 +205,7 @@ fn sync(ui: &mut Ui) -> Result {
                     ui.set_text(&label, &text)?;
                     ui.color(
                         &label,
-                        if shown.accent {
+                        if binding.accent {
                             ui.state.accent
                         } else {
                             ui.state.fg
@@ -190,23 +213,14 @@ fn sync(ui: &mut Ui) -> Result {
                     )?;
                 }
                 ui.env.delete_local_ref(label)?;
-                let title = ui.s(spec.title);
-                state_description(ui, &view, &title, &text, on)?;
+                state_description(ui, &view, spec.title, &text, binding.checked)?;
             }
         }
         ui.env.delete_local_ref(view)?;
     }
     let hint = ui.find(QUIET_HINT)?;
     if !hint.is_null() {
-        let text = match facts.quiet {
-            table::Quiet::Off => None,
-            table::Quiet::NeedsAccess => Some(crate::services::access_text(
-                ui,
-                "quiet_card_needs_access",
-                " ",
-            )),
-            table::Quiet::On => Some(ui.s("quiet_card_hint")),
-        };
+        let text = quiet_hint(ui, facts.quiet);
         set_visible(ui, &hint, text.is_some())?;
         ui.set_text(&hint, text.as_deref().unwrap_or_default())?;
     }
@@ -245,7 +259,7 @@ pub extern "system" fn switch_info<'j>(
 fn state_description(
     ui: &mut Ui,
     view: &Obj,
-    title: &str,
+    title_key: &str,
     text: &str,
     switch: Option<bool>,
 ) -> Result {
@@ -263,6 +277,7 @@ fn state_description(
         )?;
         ui.env.delete_local_ref(text)
     } else {
+        let title = ui.s(title_key);
         ui.describe(view, &format!("{title}, {text}"))
     }
 }
@@ -400,64 +415,79 @@ fn reveal(ui: &mut Ui, target: Target) -> Result {
 
 // --- Building the page (fragment_settings.xml) ---
 
-fn page<'j>(ui: &mut Ui<'_, 'j>) -> Result<Obj<'j>> {
-    let density = ui.state.density.max(0.1);
-    let (width, height) = (
-        (ui.state.width as f32 / density) as i32,
-        (ui.state.height as f32 / density) as i32,
-    );
-    let sizes = table::sizes(width, height);
-    let side = table::side_padding(width, height);
+struct Layout {
+    sizes: Sizes,
+    side: i32,
+    facts: Facts,
+}
 
+impl Layout {
+    fn read(ui: &mut Ui) -> Result<Self> {
+        let density = ui.state.density.max(0.1);
+        let width = (ui.state.width as f32 / density) as i32;
+        let height = (ui.state.height as f32 / density) as i32;
+        Ok(Self {
+            sizes: table::sizes(width, height),
+            side: table::side_padding(width, height),
+            facts: facts(ui)?,
+        })
+    }
+}
+
+fn page<'j>(ui: &mut Ui<'_, 'j>, layout: &Layout) -> Result<Obj<'j>> {
+    let sizes = &layout.sizes;
     let column = ui.column()?;
     ui.pad(&column, 0, 32, 0, 32)?;
     link(
         ui,
         &column,
         Row::SetDefaultTop,
-        &sizes,
+        layout,
         [8, 20, 0, 8],
         CENTER_VERTICAL,
         false,
     )?;
     for (heading, rows) in table::CARDS {
         let card = ui.column()?;
-        title(ui, &card, heading, &sizes)?;
+        title(ui, &card, heading, sizes)?;
         for &row in *rows {
             match row {
                 Row::LockMethod => {
-                    link(ui, &card, row, &sizes, [8, 12, 0, 0], CENTER_VERTICAL, true)?
+                    link(ui, &card, row, layout, [8, 12, 0, 0], CENTER_VERTICAL, true)?
                 }
                 Row::Quiet => {
                     let group = ui.column()?;
                     ui.set_id(&group, QUIET_GROUP)?;
-                    value_row(ui, &group, row, &sizes)?;
-                    let hint = ui.text("", sizes.small)?;
+                    value_row(ui, &group, row, layout)?;
+                    let text = quiet_hint(ui, layout.facts.quiet);
+                    let hint = ui.text(text.as_deref().unwrap_or_default(), sizes.small)?;
                     ui.set_id(&hint, QUIET_HINT)?;
                     ui.color(&hint, ui.state.muted)?;
                     ui.pad(&hint, 0, 4, 0, 4)?;
-                    set_visible(ui, &hint, false)?;
+                    if text.is_none() {
+                        set_visible(ui, &hint, false)?;
+                    }
                     place(ui, &group, &hint, MATCH, WRAP, 0.0, [8, 0, 24, 0])?;
                     place(ui, &card, &group, MATCH, WRAP, 0.0, [0; 4])?;
                 }
                 Row::AutoKeyboard => {
-                    value_row(ui, &card, row, &sizes)?;
+                    value_row(ui, &card, row, layout)?;
                     let text = ui.s("keyboard_caption");
                     let caption = ui.text(&text, sizes.caption)?;
                     ui.color(&caption, ui.state.muted)?;
                     place(ui, &card, &caption, MATCH, WRAP, 0.0, [8, 0, 0, 0])?;
                 }
-                _ => value_row(ui, &card, row, &sizes)?,
+                _ => value_row(ui, &card, row, layout)?,
             }
         }
         place(ui, &column, &card, MATCH, WRAP, 0.0, [12, sizes.gap, 12, 0])?;
         ui.env.delete_local_ref(card)?;
     }
-    backup(ui, &column, &sizes)?;
+    backup(ui, &column, layout)?;
 
     let scroll = ui.scroll(&column)?;
     ui.set_id(&scroll, SCROLL)?;
-    ui.pad(&scroll, side, 0, side, 0)?;
+    ui.pad(&scroll, layout.side, 0, layout.side, 0)?;
     let fade = ui.dp(48);
     for (method, value) in [
         ("setClipToPadding", false),
@@ -480,11 +510,11 @@ fn page<'j>(ui: &mut Ui<'_, 'j>) -> Result<Obj<'j>> {
 }
 
 /// The backup and about section, which is not a card.
-fn backup(ui: &mut Ui, parent: &Obj, sizes: &Sizes) -> Result {
+fn backup(ui: &mut Ui, parent: &Obj, layout: &Layout) -> Result {
     let section = ui.column()?;
     let header = ui.view("android/widget/FrameLayout")?;
     let text = ui.s("settings_backup_section");
-    let heading = ui.text(&text, sizes.large)?;
+    let heading = ui.text(&text, layout.sizes.large)?;
     ui.env
         .call_method(&heading, "setAccessibilityHeading", "(Z)V", &[true.into()])?;
     frame_place(ui, &header, &heading, WRAP, WRAP, table::START, 8)?;
@@ -504,7 +534,7 @@ fn backup(ui: &mut Ui, parent: &Obj, sizes: &Sizes) -> Result {
         ui,
         &section,
         Row::SetDefault,
-        sizes,
+        layout,
         [8, 20, 0, 8],
         CENTER_VERTICAL,
         false,
@@ -513,7 +543,7 @@ fn backup(ui: &mut Ui, parent: &Obj, sizes: &Sizes) -> Result {
         ui,
         &section,
         Row::About,
-        sizes,
+        layout,
         [8, 12, 0, 8],
         table::CENTER,
         false,
@@ -524,7 +554,7 @@ fn backup(ui: &mut Ui, parent: &Obj, sizes: &Sizes) -> Result {
         ui,
         &transfer,
         Row::Export,
-        sizes,
+        layout,
         [0, 0, 24, 0],
         CENTER_VERTICAL,
         false,
@@ -533,18 +563,18 @@ fn backup(ui: &mut Ui, parent: &Obj, sizes: &Sizes) -> Result {
         ui,
         &transfer,
         Row::Import,
-        sizes,
+        layout,
         [0; 4],
         CENTER_VERTICAL,
         false,
     )?;
     place(ui, &section, &transfer, MATCH, WRAP, 0.0, [8, 4, 0, 8])?;
-    value_row(ui, &section, Row::CrashReports, sizes)?;
+    value_row(ui, &section, Row::CrashReports, layout)?;
     let links = ui.row()?;
     ui.set_id(&links, LINKS)?;
     ui.gravity(&links, CENTER_HORIZONTAL)?;
     for row in [Row::Github, Row::Privacy] {
-        link(ui, &links, row, sizes, [0; 4], CENTER_VERTICAL, false)?;
+        link(ui, &links, row, layout, [0; 4], CENTER_VERTICAL, false)?;
         let view = ui.find_in(&links, ROW + table::index(row) as i32)?;
         ui.pad(&view, 10, 10, 10, 10)?;
         ui.env
@@ -570,13 +600,24 @@ fn backup(ui: &mut Ui, parent: &Obj, sizes: &Sizes) -> Result {
 
 /// A settings row: title on the left, the value in bold on the right, the
 /// whole row one tap target and one TalkBack stop (SettingsRow style).
-fn value_row(ui: &mut Ui, parent: &Obj, row: Row, sizes: &Sizes) -> Result {
+fn value_row(ui: &mut Ui, parent: &Obj, row: Row, layout: &Layout) -> Result {
     let i = table::index(row) as i32;
-    let title = ui.s(table::spec_of(row).title);
+    let spec = &ROWS[i as usize];
+    let sizes = &layout.sizes;
+    let binding = Binding::read(ui, row, &layout.facts)?;
+    let title = ui.s(spec.title);
     let view = ui.row()?;
     ui.set_id(&view, ROW + i)?;
-    ui.describe(&view, &title)?;
-    if table::spec_of(row).kind == Kind::Switch {
+    if !binding.visible {
+        set_visible(ui, &view, false)?;
+    }
+    if ui.state.sdk >= 30 || binding.text.is_none() {
+        ui.describe(&view, &title)?;
+    }
+    if let Some(text) = &binding.text {
+        state_description(ui, &view, spec.title, text, binding.checked)?;
+    }
+    if spec.kind == Kind::Switch {
         let delegate = ui
             .env
             .new_object("com/parem/launcher/rust/SwitchRow", "()V", &[])?;
@@ -625,8 +666,11 @@ fn value_row(ui: &mut Ui, parent: &Obj, row: Row, sizes: &Sizes) -> Result {
     };
     place(ui, &view, &label, 0, WRAP, 1.0, [8, 0, gap, 0])?;
 
-    let value = ui.text("", sizes.small)?;
+    let value = ui.text(binding.text.as_deref().unwrap_or_default(), sizes.small)?;
     ui.set_id(&value, VALUE + i)?;
+    if binding.accent {
+        ui.color(&value, ui.state.accent)?;
+    }
     bold(ui, &value)?;
     silent(ui, &value)?;
     ui.gravity(&value, END_CENTER)?;
@@ -637,7 +681,9 @@ fn value_row(ui: &mut Ui, parent: &Obj, row: Row, sizes: &Sizes) -> Result {
         ui.set_id(&clear, HISTORY_CLEAR)?;
         ui.gravity(&clear, END_CENTER)?;
         ui.pad(&clear, 8, 8, 8, 8)?;
-        set_visible(ui, &clear, false)?;
+        if !ui.boolean("OMNIBOX_HISTORY_ENABLED", false) {
+            set_visible(ui, &clear, false)?;
+        }
         ui.on_click(&clear, actions::clear_history)?;
         ui.add(&column, &clear, MATCH, WRAP)?;
         ui.pad(&value, 8, 8, 8, 8)?;
@@ -678,13 +724,19 @@ fn link(
     ui: &mut Ui,
     parent: &Obj,
     row: Row,
-    sizes: &Sizes,
+    layout: &Layout,
     margins: [i32; 4],
     gravity: i32,
     full_width: bool,
 ) -> Result {
-    let text = ui.s(table::spec_of(row).title);
-    let view = ui.button(&text, sizes.small)?;
+    let binding = Binding::read(ui, row, &layout.facts)?;
+    let text = binding
+        .text
+        .unwrap_or_else(|| ui.s(table::spec_of(row).title));
+    let view = ui.button(&text, layout.sizes.small)?;
+    if !binding.visible {
+        set_visible(ui, &view, false)?;
+    }
     ui.set_id(&view, ROW + table::index(row) as i32)?;
     ui.gravity(&view, gravity)?;
     if row == Row::LockMethod {
@@ -776,19 +828,36 @@ fn place(
     weight: f32,
     margins: [i32; 4],
 ) -> Result {
+    if margins == [0; 4] {
+        return if weight == 0. {
+            ui.add(parent, child, w, h)
+        } else {
+            ui.weight(parent, child, w, h, weight)
+        };
+    }
     let params = ui.env.new_object(
         "android/widget/LinearLayout$LayoutParams",
         "(IIF)V",
         &[w.into(), h.into(), weight.into()],
     )?;
     let [start, top, end, bottom] = margins.map(|m| ui.dp(m));
-    ui.env
-        .call_method(&params, "setMarginStart", "(I)V", &[start.into()])?;
-    ui.env
-        .call_method(&params, "setMarginEnd", "(I)V", &[end.into()])?;
-    ui.env.set_field(&params, "topMargin", "I", top.into())?;
-    ui.env
-        .set_field(&params, "bottomMargin", "I", bottom.into())?;
+    // Fresh layout params default to zero on every side. Keep nonzero
+    // horizontal margins relative so Android still resolves them for RTL.
+    if start != 0 {
+        ui.env
+            .call_method(&params, "setMarginStart", "(I)V", &[start.into()])?;
+    }
+    if end != 0 {
+        ui.env
+            .call_method(&params, "setMarginEnd", "(I)V", &[end.into()])?;
+    }
+    if top != 0 {
+        ui.env.set_field(&params, "topMargin", "I", top.into())?;
+    }
+    if bottom != 0 {
+        ui.env
+            .set_field(&params, "bottomMargin", "I", bottom.into())?;
+    }
     ui.env
         .call_method(
             parent,

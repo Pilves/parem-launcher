@@ -33,6 +33,14 @@ pub(super) enum Pull {
 }
 
 impl Drag {
+    // Once a pull is in progress, moving it needs no more layout queries.
+    pub(super) fn needs_top(&self, touch: &Touch) -> bool {
+        touch.action == MOVE && self.base.is_none()
+    }
+    pub(super) fn needs_height(&self, touch: &Touch) -> bool {
+        touch.action == UP && self.base.is_some()
+    }
+
     pub(super) fn step(&mut self, touch: &Touch, at_top: bool, slop: f32, height: f32) -> Pull {
         let (x, y) = (touch.raw_x, touch.raw_y);
         match (touch.action, self.base) {
@@ -97,8 +105,31 @@ mod tests {
     fn play(drag: &mut Drag, at_top: bool, steps: &[(i32, f32, f32, i64)]) -> Vec<Pull> {
         steps
             .iter()
-            .map(|&(action, x, y, time)| drag.step(&touch(action, x, y, time), at_top, 8., 400.))
+            .map(|&(action, x, y, time)| {
+                let t = touch(action, x, y, time);
+                let top = drag.needs_top(&t) && at_top;
+                let height = if drag.needs_height(&t) { 400. } else { 0. };
+                drag.step(&t, top, 8., height)
+            })
             .collect()
+    }
+
+    #[test]
+    fn only_scroll_handoff_and_releasing_a_pull_query_the_view() {
+        let mut drag = Drag::default();
+        for (action, y, top, height) in [
+            (DOWN, 0., false, false),
+            (UP, 0., false, false),
+            (DOWN, 0., false, false),
+            (MOVE, 10., true, false),
+            (MOVE, 20., false, false),
+            (UP, 20., false, true),
+        ] {
+            let t = touch(action, 0., y, 0);
+            assert_eq!(drag.needs_top(&t), top);
+            assert_eq!(drag.needs_height(&t), height);
+            drag.step(&t, top, 8., 400.);
+        }
     }
 
     #[test]

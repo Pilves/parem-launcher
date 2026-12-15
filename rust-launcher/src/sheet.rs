@@ -19,6 +19,7 @@ const COLUMN: i32 = 9002;
 const TIME: i32 = 9003;
 
 const SIDE: i32 = 24;
+const ANIMATED_ROWS: usize = 6;
 const CHECKED: i32 = 0x0101_00a0;
 const PRESSED: i32 = 0x0101_00a7;
 const FOCUSED: i32 = 0x0101_009c;
@@ -108,6 +109,7 @@ pub(crate) struct Sheet<'j> {
     rows: Vec<Obj<'j>>,
     on_dismiss: Option<Action>,
     drag: Rc<RefCell<Drag>>,
+    slop: f32,
 }
 
 fn call(ui: &mut Ui, v: &Obj, name: &str, sig: &str, args: &[JValue]) -> Result {
@@ -197,8 +199,10 @@ fn shape<'j>(ui: &mut Ui<'_, 'j>, fill: i32, radius: i32) -> Result<Obj<'j>> {
         .env
         .new_object("android/graphics/drawable/GradientDrawable", "()V", &[])?;
     call(ui, &shape, "setColor", "(I)V", &[fill.into()])?;
-    let radius = ui.dp(radius) as f32;
-    call(ui, &shape, "setCornerRadius", "(F)V", &[radius.into()])?;
+    if radius > 0 {
+        let radius = ui.dp(radius) as f32;
+        call(ui, &shape, "setCornerRadius", "(F)V", &[radius.into()])?;
+    }
     Ok(shape)
 }
 
@@ -233,7 +237,15 @@ fn feedback<'j>(ui: &mut Ui<'_, 'j>, fill: Option<i32>) -> Result<Obj<'j>> {
             let ripple = (tints.on_accent & 0x00ff_ffff) | 0x3300_0000;
             (ripple, shape(ui, fill, 8)?, Obj::null())
         }
-        None => (tints.ripple, Obj::null(), shape(ui, -1, 0)?),
+        None => {
+            // A plain ripple needs only an opaque rectangular mask.
+            let mask = ui.env.new_object(
+                "android/graphics/drawable/ColorDrawable",
+                "(I)V",
+                &[(-1).into()],
+            )?;
+            (tints.ripple, Obj::null(), mask)
+        }
     };
     let ripple = ui
         .env
@@ -287,7 +299,7 @@ fn check_widget<'j>(ui: &mut Ui<'_, 'j>, check: Check, text: &str) -> Result<Obj
         Check::Box(on) => ("android/widget/CheckBox", on),
         Check::Choice(on) => ("android/widget/RadioButton", on),
     };
-    let size = body(ui)?;
+    let size = body(ui);
     let view = widget(ui, class, text, size)?;
     let id = resource(ui, "sheet_rust_check", "drawable")?;
     let tick = get(
@@ -348,11 +360,8 @@ fn speak_state(ui: &mut Ui, view: &Obj, on: bool) -> Result {
     )
 }
 
-fn tablet(ui: &mut Ui) -> Result<bool> {
-    Ok(configuration(ui.env, ui.activity, "smallestScreenWidthDp")? >= 600)
-}
-fn body(ui: &mut Ui) -> Result<f32> {
-    Ok(if tablet(ui)? { 20. } else { 18. })
+fn body(ui: &Ui) -> f32 {
+    if ui.state.tablet { 20. } else { 18. }
 }
 
 fn span(ui: &mut Ui, text: &Obj, span: &Obj, from: usize, to: usize) -> Result {
@@ -370,7 +379,7 @@ fn set_summary(ui: &mut Ui, view: &Obj, label: &str, summary: &str) -> Result {
     let units = |text: &str| text.encode_utf16().count();
     let gap = units(label) + 1;
     let (start, end) = (gap + 1, gap + 1 + units(summary));
-    let body = body(ui)?;
+    let body = body(ui);
     let size = ui.env.call_method(view, "getTextSize", "()F", &[])?.f()?;
     let joined = ui.js(&format!("{label}\n\n{summary}"))?;
     let text = ui.env.new_object(
@@ -481,11 +490,25 @@ impl<'j> Sheet<'j> {
         let params = margins(ui, size, [0, 0, 0, 16])?;
         ui.env.set_field(&params, "gravity", "I", 1.into())?;
         add_with(ui, &column, &handle, &params)?;
+        let config = ui
+            .env
+            .call_static_method(
+                "android/view/ViewConfiguration",
+                "get",
+                "(Landroid/content/Context;)Landroid/view/ViewConfiguration;",
+                &[ui.activity.into()],
+            )?
+            .l()?;
+        let slop = ui
+            .env
+            .call_method(&config, "getScaledTouchSlop", "()I", &[])?
+            .i()? as f32;
         Ok(Self {
             column,
             rows: Vec::new(),
             on_dismiss: None,
             drag: Rc::default(),
+            slop,
         })
     }
 
@@ -494,14 +517,14 @@ impl<'j> Sheet<'j> {
         ui.weight(&self.column, list, MATCH, ui.dp(48), 1.)
     }
     pub(crate) fn title(&mut self, ui: &mut Ui<'_, 'j>, text: &str) -> Result {
-        let size = if tablet(ui)? { 32. } else { 28. };
+        let size = if ui.state.tablet { 32. } else { 28. };
         let title = ui.text(text, size)?;
         heading(ui, &title)?;
         ui.pad(&title, SIDE, 8, SIDE, 8)?;
         self.view(ui, &title)
     }
     pub(crate) fn message(&mut self, ui: &mut Ui<'_, 'j>, text: &str) -> Result {
-        let size = body(ui)?;
+        let size = body(ui);
         let message = ui.text(text, size)?;
         ui.pad(&message, SIDE, 8, SIDE, 16)?;
         self.view(ui, &message)
@@ -518,7 +541,7 @@ impl<'j> Sheet<'j> {
     pub(crate) fn gap(&mut self, ui: &mut Ui<'_, 'j>) -> Result {
         let gap = ui.view("android/view/View")?;
         unspoken(ui, &gap)?;
-        let height = if tablet(ui)? { 32 } else { 24 };
+        let height = if ui.state.tablet { 32 } else { 24 };
         let height = ui.dp(height);
         ui.add(&self.column, &gap, MATCH, height)
     }
@@ -532,7 +555,7 @@ impl<'j> Sheet<'j> {
         row: Row,
         action: impl Fn(&mut Ui) -> Result + 'static,
     ) -> Result<Obj<'j>> {
-        let body = body(ui)?;
+        let body = body(ui);
         let view = match row.check {
             Some(check) => check_widget(ui, check, &row.text)?,
             None => {
@@ -540,20 +563,15 @@ impl<'j> Sheet<'j> {
                 widget(ui, "android/widget/Button", &row.text, size)?
             }
         };
-        let tints = tints(ui);
         let filled = row.primary && !ui.state.eink;
-        ui.color(
-            &view,
-            if filled {
-                tints.on_accent
-            } else if row.destructive {
-                tints.destructive
-            } else if row.dimmed {
-                ui.state.muted
-            } else {
-                ui.state.fg
-            },
-        )?;
+        // widget already applied the standard foreground.
+        if filled {
+            ui.color(&view, tints(ui).on_accent)?;
+        } else if row.destructive {
+            ui.color(&view, tints(ui).destructive)?;
+        } else if row.dimmed {
+            ui.color(&view, ui.state.muted)?;
+        }
         match &row.summary {
             Some(summary) => set_summary(ui, &view, &row.text, summary)?,
             None if !row.primary => {
@@ -569,14 +587,15 @@ impl<'j> Sheet<'j> {
         set_drawable(ui, &view, "setBackground", &effect)?;
         self.bind(ui, &view, &row, Rc::new(action))?;
         self.draggable(ui, &view)?;
-        let edges = if row.primary {
-            [SIDE, 16, SIDE, 0]
+        if row.primary {
+            let params = margins(ui, (MATCH, WRAP), [SIDE, 16, SIDE, 0])?;
+            add_with(ui, &self.column, &view, &params)?;
         } else {
-            [0; 4]
-        };
-        let params = margins(ui, (MATCH, WRAP), edges)?;
-        add_with(ui, &self.column, &view, &params)?;
-        self.rows.push(ui.env.new_local_ref(&view)?);
+            ui.add(&self.column, &view, MATCH, WRAP)?;
+        }
+        if self.rows.len() < ANIMATED_ROWS && !ui.state.eink {
+            self.rows.push(ui.env.new_local_ref(&view)?);
+        }
         Ok(view)
     }
 
@@ -614,30 +633,23 @@ impl<'j> Sheet<'j> {
     }
 
     fn draggable(&self, ui: &mut Ui<'_, 'j>, view: &Obj) -> Result {
-        let config = ui
-            .env
-            .call_static_method(
-                "android/view/ViewConfiguration",
-                "get",
-                "(Landroid/content/Context;)Landroid/view/ViewConfiguration;",
-                &[ui.activity.into()],
-            )?
-            .l()?;
-        let slop = ui
-            .env
-            .call_method(&config, "getScaledTouchSlop", "()I", &[])?
-            .i()? as f32;
+        let slop = self.slop;
         let drag = Rc::clone(&self.drag);
         ui.on_touch(view, move |ui, touch| {
             let scroll = ui.find(SCROLL)?;
             if scroll.is_null() {
                 return Ok(false);
             }
-            let at_top = !ui
-                .env
-                .call_method(&scroll, "canScrollVertically", "(I)Z", &[(-1).into()])?
-                .z()?;
-            let height = ui.env.call_method(&scroll, "getHeight", "()I", &[])?.i()? as f32;
+            let at_top = drag.borrow().needs_top(&touch)
+                && !ui
+                    .env
+                    .call_method(&scroll, "canScrollVertically", "(I)Z", &[(-1).into()])?
+                    .z()?;
+            let height = if drag.borrow().needs_height(&touch) {
+                ui.env.call_method(&scroll, "getHeight", "()I", &[])?.i()? as f32
+            } else {
+                0.
+            };
             let pull = drag.borrow_mut().step(&touch, at_top, slop, height);
             match pull {
                 Pull::Pass => return Ok(false),
@@ -838,7 +850,7 @@ impl<'j> Ui<'_, 'j> {
         }
         self.present(&dialog)?;
         if !still {
-            for (i, row) in sheet.rows.iter().take(6).enumerate() {
+            for (i, row) in sheet.rows.iter().enumerate() {
                 call(self, row, "setAlpha", "(F)V", &[0f32.into()])?;
                 let motion = get(
                     self,
@@ -1025,25 +1037,24 @@ pub(crate) fn insets(env: &mut JNIEnv, root: &Obj, insets: &Obj) -> Result {
         .i()?;
     let (left, top, right, navigation, keyboard);
     if sdk >= 30 {
-        let mut edges = |kinds: i32| -> Result<[i32; 4]> {
-            let edges = env
-                .call_method(
-                    insets,
-                    "getInsets",
-                    "(I)Landroid/graphics/Insets;",
-                    &[kinds.into()],
-                )?
-                .l()?;
-            let mut result = [0; 4];
-            for (slot, edge) in result.iter_mut().zip(["left", "top", "right", "bottom"]) {
-                *slot = env.get_field(&edges, edge, "I")?.i()?;
-            }
-            Ok(result)
+        let mut edges = |kinds: i32| {
+            env.call_method(
+                insets,
+                "getInsets",
+                "(I)Landroid/graphics/Insets;",
+                &[kinds.into()],
+            )?
+            .l()
         };
         // System bars and cutout, then navigation bars, then the keyboard.
-        [left, top, right, _] = edges(0x87)?;
-        [_, _, _, navigation] = edges(0x02)?;
-        [_, _, _, keyboard] = edges(0x08)?;
+        let system = edges(0x87)?;
+        let bars = edges(0x02)?;
+        let ime = edges(0x08)?;
+        left = env.get_field(&system, "left", "I")?.i()?;
+        top = env.get_field(&system, "top", "I")?.i()?;
+        right = env.get_field(&system, "right", "I")?.i()?;
+        navigation = env.get_field(&bars, "bottom", "I")?.i()?;
+        keyboard = env.get_field(&ime, "bottom", "I")?.i()?;
     } else {
         let mut edge = |name: &str| env.call_method(insets, name, "()I", &[])?.i();
         left = edge("getSystemWindowInsetLeft")?;
@@ -1105,18 +1116,18 @@ pub(crate) fn insets(env: &mut JNIEnv, root: &Obj, insets: &Obj) -> Result {
                 &[],
             )?
             .l()?;
-        env.set_field(
-            &params,
-            "width",
-            "I",
-            if wide { dp(640) } else { MATCH }.into(),
-        )?;
-        env.call_method(
-            &scroll,
-            "setLayoutParams",
-            "(Landroid/view/ViewGroup$LayoutParams;)V",
-            &[(&params).into()],
-        )?;
+        // IME and system-bar insets can change on every frame. Reapplying
+        // identical layout params would request a layout every time.
+        let width = if wide { dp(640) } else { MATCH };
+        if env.get_field(&params, "width", "I")?.i()? != width {
+            env.set_field(&params, "width", "I", width.into())?;
+            env.call_method(
+                &scroll,
+                "setLayoutParams",
+                "(Landroid/view/ViewGroup$LayoutParams;)V",
+                &[(&params).into()],
+            )?;
+        }
     }
     Ok(())
 }

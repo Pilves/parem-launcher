@@ -354,12 +354,6 @@ fn swipe(ui: &mut Ui, side: &'static str) -> Result {
     } else {
         table::NONE
     };
-    let row = if side == "SWIPE_LEFT" {
-        Row::SwipeLeft
-    } else {
-        Row::SwipeRight
-    };
-    let current = super::shown_text(ui, row)?;
     let choices = table::gesture_choices(system::quiet_off(ui)?, system::grayscale_granted(ui)?);
     let title = ui.s("select_action");
     let labels: Vec<(String, i32)> = choices
@@ -371,7 +365,8 @@ fn swipe(ui: &mut Ui, side: &'static str) -> Result {
         for (label, value) in labels {
             let mut item = Item::new(&label).choice(value == selected);
             if value == table::OPEN_APP && selected == value {
-                item = item.summary(&current);
+                let prefs = Prefs(&ui.state.prefs.values);
+                item = item.summary(table::swipe_app_name(prefs, side));
             }
             sheet.row(ui, item, move |ui| {
                 // Open app is stored by the pick, so backing out keeps the old action

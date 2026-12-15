@@ -435,8 +435,8 @@ pub(crate) fn value(row: Row, p: Prefs, f: &Facts) -> Option<Shown> {
         }
         Row::WidgetPlacement => res(placement_label(p.int("WIDGET_PLACEMENT", 0))),
         Row::HiddenApps => plain(f.hidden_apps.to_string()),
-        Row::SwipeLeft => Some(swipe(p, f, "SWIPE_LEFT", "Camera")),
-        Row::SwipeRight => Some(swipe(p, f, "SWIPE_RIGHT", "Phone")),
+        Row::SwipeLeft => Some(swipe(p, f, "SWIPE_LEFT")),
+        Row::SwipeRight => Some(swipe(p, f, "SWIPE_RIGHT")),
         Row::SwipeDown => res(swipe_down_label(p.int("SWIPE_DOWN_ACTION", 2))),
         Row::DoubleTap => Some(double_tap(p, f)),
         Row::LockMethod => res(lock_method(p, f)?),
@@ -536,9 +536,19 @@ fn lock_needs_access(action: i32, f: &Facts) -> bool {
     action == LOCK_SCREEN && !f.lock_service && !f.admin
 }
 
+/// The Open app summary comes from the same preference as the row. It
+/// doesn't need to query settings permissions or enumerate hidden apps.
+pub(super) fn swipe_app_name<'a>(p: Prefs<'a>, side: &str) -> &'a str {
+    match p.0.get(&format!("APP_NAME_{side}")) {
+        Some(Value::String(name)) => name,
+        _ if side == "SWIPE_LEFT" => "Camera",
+        _ => "Phone",
+    }
+}
+
 /// side is "SWIPE_LEFT" or "SWIPE_RIGHT". A swipe turned off by an older
 /// version does nothing, so it reads None until a new pick.
-fn swipe(p: Prefs, f: &Facts, side: &str, default_name: &str) -> Shown {
+fn swipe(p: Prefs, f: &Facts, side: &str) -> Shown {
     if !p.boolean(&format!("{side}_ENABLED"), true) {
         return Shown {
             text: Text::Res("none"),
@@ -546,16 +556,12 @@ fn swipe(p: Prefs, f: &Facts, side: &str, default_name: &str) -> Shown {
         };
     }
     let action = effective(p.int(&format!("{side}_ACTION"), -1));
-    let name = match p.0.get(&format!("APP_NAME_{side}")) {
-        Some(Value::String(name)) => name.clone(),
-        _ => default_name.to_owned(),
-    };
     let text = if lock_needs_access(action, f) {
         Text::Res("lock_needs_access")
-    } else if action == OPEN_APP {
-        Text::Plain(name)
+    } else if let Some(key) = action_label(action).filter(|_| action != OPEN_APP) {
+        Text::Res(key)
     } else {
-        action_label(action).map_or(Text::Plain(name), Text::Res)
+        Text::Plain(swipe_app_name(p, side).to_owned())
     };
     Shown {
         text,
@@ -646,13 +652,13 @@ pub(crate) fn hidden_count(
     user: i32,
     ready: bool,
 ) -> usize {
-    if !ready {
+    if hidden.is_empty() || !ready {
         return hidden.len();
     }
     apps.iter()
         .filter(|a| {
             !a.private
-                && (hidden.contains(&a.key()) || (a.user == user && hidden.contains(&a.package)))
+                && ((a.user == user && hidden.contains(&a.package)) || hidden.contains(&a.key()))
         })
         .count()
 }
@@ -1002,6 +1008,28 @@ mod tests {
             shown(Row::SwipeLeft, &unknown, &f),
             Some(Text::Plain("Camera".into()))
         );
+    }
+
+    #[test]
+    fn swipe_picker_uses_the_same_profile_label_and_legacy_defaults_as_its_row() {
+        for (row, side, default) in [
+            (Row::SwipeLeft, "SWIPE_LEFT", "Camera"),
+            (Row::SwipeRight, "SWIPE_RIGHT", "Phone"),
+        ] {
+            let key = format!("APP_NAME_{side}");
+            for (stored, expected) in [
+                (Value::Int(7), default),
+                (Value::String("Ülikool".into()), "Ülikool"),
+            ] {
+                let prefs = map(&[(&key, stored)]);
+                let label = swipe_app_name(Prefs(&prefs), side);
+                assert_eq!(label, expected);
+                assert_eq!(
+                    value(row, Prefs(&prefs), &Facts::default()),
+                    plain(label.into())
+                );
+            }
+        }
     }
 
     #[test]
