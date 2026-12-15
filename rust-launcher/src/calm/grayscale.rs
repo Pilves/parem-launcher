@@ -829,29 +829,29 @@ fn share(ui: &mut Ui, text: &str) -> Result {
     ui.start_intent(&chooser)
 }
 
+/// Keep the hosted setup page restricted to the same two IDs as web/grant/grant.js.
+/// A side-by-side Cargo build cannot use that page.
+fn computer_page(package: &str, host: String) -> Option<String> {
+    match package {
+        RELEASE_PACKAGE => Some(host),
+        "com.parem.launcher.debug" => Some(format!("{host}?pkg={package}")),
+        _ => None,
+    }
+}
+
 /// The one-time grant. Polls while shown and resumed: the computer page and the adb
 /// command land with Parem in front, so resume alone would miss them.
 fn grant(ui: &mut Ui, recovery: bool) -> Result {
-    let package = {
-        let p = ui
-            .env
-            .call_method(ui.activity, "getPackageName", "()Ljava/lang/String;", &[])?
-            .l()?;
-        crate::bridge::to_string(ui.env, &p)?
-    };
+    if ui.state.package == "com.parem.launcher.rust.isolated" {
+        let message = ui.s("grayscale_isolated");
+        return ui.toast(&message);
+    }
     let base = ui.s("grayscale_grant_url");
-    let short_url = if package == RELEASE_PACKAGE {
-        base
-    } else {
-        format!("{base}?pkg={package}")
-    };
-    let link = format!("https://{short_url}");
+    let package = &ui.state.package;
+    let page = computer_page(package, base);
     let command = format!("adb shell pm grant {package} android.permission.WRITE_SECURE_SETTINGS");
     let title = ui.s("grayscale_grant_title");
     let body = ui.s("grayscale_grant_body");
-    let computer = ui.s("grayscale_grant_computer");
-    let share_text = ui.s("grayscale_share_link");
-    let copy_link = ui.s("grayscale_copy_link");
     let copy_command = ui.s("grayscale_copy_command");
     let again = ui.s("grayscale_check_again");
     ui.state.calm.serial += 1;
@@ -868,37 +868,46 @@ fn grant(ui: &mut Ui, recovery: bool) -> Result {
                 crate::pairing::start(ui, !recovery)
             })?;
         }
-        let column = ui.column()?;
-        let intro = line(ui, &computer, false)?;
-        ui.pad(&intro, 24, 16, 24, 8)?;
-        ui.add(&column, &intro, crate::MATCH, crate::WRAP)?;
-        let url = line(ui, &short_url, false)?;
-        ui.set_id(&url, ID_GRAY_URL)?;
-        let mono = ui
-            .env
-            .get_static_field(
-                "android/graphics/Typeface",
-                "MONOSPACE",
-                "Landroid/graphics/Typeface;",
-            )?
-            .l()?;
-        ui.env.call_method(
-            &url,
-            "setTypeface",
-            "(Landroid/graphics/Typeface;)V",
-            &[(&mono).into()],
-        )?;
-        super::call_bool(ui, &url, "setTextIsSelectable", true)?;
-        ui.pad(&url, 24, 4, 24, 8)?;
-        ui.add(&column, &url, crate::MATCH, crate::WRAP)?;
-        sheet.view(ui, &column)?;
-        let l = link.clone();
-        sheet.row(ui, Row::new(&share_text).keep_open(), move |ui| {
-            share(ui, &l)
-        })?;
-        sheet.row(ui, Row::new(&copy_link).keep_open(), move |ui| {
-            copy(ui, &link)
-        })?;
+        if let Some(short_url) = page {
+            let computer = ui.s("grayscale_grant_computer");
+            let share_text = ui.s("grayscale_share_link");
+            let copy_link = ui.s("grayscale_copy_link");
+            let link = format!("https://{short_url}");
+            let column = ui.column()?;
+            let intro = line(ui, &computer, false)?;
+            ui.pad(&intro, 24, 16, 24, 8)?;
+            ui.add(&column, &intro, crate::MATCH, crate::WRAP)?;
+            let url = line(ui, &short_url, false)?;
+            ui.set_id(&url, ID_GRAY_URL)?;
+            let mono = ui
+                .env
+                .get_static_field(
+                    "android/graphics/Typeface",
+                    "MONOSPACE",
+                    "Landroid/graphics/Typeface;",
+                )?
+                .l()?;
+            ui.env.call_method(
+                &url,
+                "setTypeface",
+                "(Landroid/graphics/Typeface;)V",
+                &[(&mono).into()],
+            )?;
+            super::call_bool(ui, &url, "setTextIsSelectable", true)?;
+            ui.pad(&url, 24, 4, 24, 8)?;
+            ui.add(&column, &url, crate::MATCH, crate::WRAP)?;
+            sheet.view(ui, &column)?;
+            let l = link.clone();
+            sheet.row(ui, Row::new(&share_text).keep_open(), move |ui| {
+                share(ui, &l)
+            })?;
+            sheet.row(ui, Row::new(&copy_link).keep_open(), move |ui| {
+                copy(ui, &link)
+            })?;
+        } else {
+            let text = ui.s("grayscale_test_computer");
+            sheet.message(ui, &text)?;
+        }
         sheet.row(ui, Row::new(&copy_command).keep_open(), move |ui| {
             copy(ui, &command)
         })?;
@@ -959,6 +968,18 @@ fn poll(ui: &mut Ui) -> Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn hosted_setup_is_only_for_installs_the_website_accepts() {
+        let url = |package| computer_page(package, "example.test/".into());
+        assert_eq!(url(RELEASE_PACKAGE).as_deref(), Some("example.test/"));
+        assert_eq!(
+            url("com.parem.launcher.debug").as_deref(),
+            Some("example.test/?pkg=com.parem.launcher.debug")
+        );
+        assert_eq!(url("com.parem.launcher.rust"), None);
+        assert_eq!(url("com.parem.launcher.rust.isolated"), None);
+    }
 
     #[test]
     fn a_rejected_secure_write_stops_the_update_and_reports_failure() {
