@@ -2,6 +2,8 @@
 //! From rust-launcher: cargo run --locked --manifest-path tools/Cargo.toml -- [--abi x86_64] [--full | --isolated] [--release]
 mod adapters;
 mod exports;
+#[path = "../../src/drawer/routes.rs"]
+mod routes;
 #[cfg(test)]
 mod tests;
 
@@ -234,6 +236,7 @@ impl Build {
         ] {
             copy_resource(&source, &res, file)?;
         }
+        fs::write(res.join("values/drawer_labels.xml"), drawer_labels())?;
         Ok(res)
     }
 
@@ -409,6 +412,18 @@ impl Build {
         self.resources(stage)?;
         self.sign(stage, out)
     }
+}
+
+fn drawer_labels() -> String {
+    let mut xml = format!(
+        "<resources><string-array name=\"{}\" translatable=\"false\">",
+        routes::ARRAY
+    );
+    for key in routes::keys() {
+        xml.push_str(&format!("<item>@string/{key}</item>"));
+    }
+    xml.push_str("</string-array></resources>");
+    xml
 }
 
 fn copy_resource(source: &Path, res: &Path, name: &str) -> Result {

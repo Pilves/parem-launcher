@@ -4,7 +4,39 @@ mod dialog;
 mod style;
 
 use crate::{MATCH, Obj, Page, Result, Ui, WRAP, bridge};
-use jni::{JNIEnv, objects::JValue};
+use jni::{
+    JNIEnv,
+    objects::{JObjectArray, JString, JValue},
+};
+
+fn resource_id<'j>(
+    env: &mut JNIEnv<'j>,
+    activity: &Obj,
+    package: &str,
+    key: &str,
+    kind: &str,
+) -> Result<(Obj<'j>, i32)> {
+    let res = env
+        .call_method(
+            activity,
+            "getResources",
+            "()Landroid/content/res/Resources;",
+            &[],
+        )?
+        .l()?;
+    let k = env.new_string(key)?;
+    let t = env.new_string(kind)?;
+    let p = env.new_string(package)?;
+    let id = env
+        .call_method(
+            &res,
+            "getIdentifier",
+            "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)I",
+            &[(&k).into(), (&t).into(), (&p).into()],
+        )?
+        .i()?;
+    Ok((res, id))
+}
 
 impl<'j> Ui<'_, 'j> {
     pub fn js(&self, s: &str) -> Result<Obj<'j>> {
@@ -36,33 +68,59 @@ impl<'j> Ui<'_, 'j> {
         let package = &self.state.package;
         let activity = self.activity;
         self.env.with_local_frame(12, |env| {
-            let res = env
-                .call_method(
-                    activity,
-                    "getResources",
-                    "()Landroid/content/res/Resources;",
-                    &[],
-                )?
-                .l()?;
-            let k = env.new_string(key)?;
-            let t = env.new_string("string")?;
-            let p = env.new_string(package)?;
-            let id = env
-                .call_method(
-                    &res,
-                    "getIdentifier",
-                    "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)I",
-                    &[(&k).into(), (&t).into(), (&p).into()],
-                )?
-                .i()?;
+            let (res, id) = resource_id(env, activity, package, key, "string")?;
             if id == 0 {
                 return Ok(None);
             }
             let s = env
                 .call_method(&res, "getString", "(I)Ljava/lang/String;", &[id.into()])?
                 .l()?;
-            Ok(Some(bridge::to_string(env, &s)?))
+            let text = JString::from(s);
+            Ok(Some(env.get_string(&text)?.into()))
         })
+    }
+
+    /// Android resolves a whole set of localized resource references in
+    /// one call. Missing entries fall through to the usual single-key path.
+    pub(crate) fn cache_strings<I: Iterator<Item = &'static str>>(
+        &mut self,
+        array: &str,
+        keys: fn() -> I,
+    ) -> Result {
+        if keys().all(|key| self.state.strings.contains_key(key)) {
+            return Ok(());
+        }
+        let (resources, id) =
+            resource_id(self.env, self.activity, &self.state.package, array, "array")?;
+        if id == 0 {
+            return Ok(());
+        }
+        let values = JObjectArray::from(
+            self.env
+                .call_method(
+                    resources,
+                    "getStringArray",
+                    "(I)[Ljava/lang/String;",
+                    &[id.into()],
+                )?
+                .l()?,
+        );
+        if self.env.get_array_length(&values)? as usize != keys().count() {
+            return Ok(());
+        }
+        for (i, key) in keys().enumerate() {
+            if self.state.strings.contains_key(key) {
+                continue;
+            }
+            let value = self.env.get_object_array_element(&values, i as i32)?;
+            if !value.is_null() {
+                let value = self.env.auto_local(JString::from(value));
+                self.state
+                    .strings
+                    .insert(key.to_owned(), self.env.get_string(&value)?.into());
+            }
+        }
+        Ok(())
     }
 
     pub fn view(&mut self, class: &str) -> Result<Obj<'j>> {

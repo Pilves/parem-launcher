@@ -7,6 +7,28 @@ const ACCESSIBILITY: &str = include_str!("../../res/xml/accessibility_service_co
 const EDITIONS: [Edition; 3] = [Edition::Play, Edition::Full, Edition::Isolated];
 
 #[test]
+fn drawer_labels_reference_every_setting_and_alias_in_order() {
+    let labels = drawer_labels();
+    let names = labels
+        .split("<item>@string/")
+        .skip(1)
+        .map(|s| s.split_once("</item>").unwrap().0)
+        .collect::<Vec<_>>();
+    let mut expected = Vec::new();
+    for &(key, aliases) in routes::SETTINGS {
+        expected.push(key);
+        expected.extend(aliases);
+    }
+    assert_eq!(names, expected);
+    assert!(labels.contains(routes::ARRAY));
+    assert!(
+        names
+            .iter()
+            .all(|key| key.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_'))
+    );
+}
+
+#[test]
 fn editions_keep_their_own_outputs_and_reject_a_full_isolated_build() -> Result {
     assert_eq!(Edition::select(false, false)?, Edition::Play);
     assert_eq!(Edition::select(true, false)?, Edition::Full);

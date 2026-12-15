@@ -9,6 +9,9 @@ use jni::{
 
 use std::rc::Rc;
 
+#[path = "routes.rs"]
+mod routes;
+
 /// Cache at most one public set of labels and one localized settings index
 /// per Activity. Ordered labels are the complete input, so an alias, reorder
 /// or visibility change cannot silently bind a match to another entry.
@@ -261,7 +264,10 @@ impl Settings {
 
     fn load(ui: &mut Ui, usage: bool) -> Result<Self> {
         let mut list = Self::default();
-        for (name, aliases) in SETTINGS {
+        if let Err(error) = ui.cache_strings(routes::ARRAY, routes::keys) {
+            crate::bridge::report(ui.env, "drawer labels", Some(&error));
+        }
+        for (name, aliases) in routes::SETTINGS {
             let title = ui.s(name);
             let mut labels = vec![title.clone()];
             labels.extend(aliases.iter().map(|key| ui.s(key)));
@@ -295,57 +301,6 @@ impl Settings {
         self.titles.get(*self.owners.get(pos as usize)?).cloned()
     }
 }
-
-// Title resource names double as settings routes. Aliases share their
-// destination, and row order breaks ties between equal prefix matches.
-const SETTINGS: &[(&str, &[&str])] = &[
-    ("hidden_apps", &[]),
-    (
-        "settings_default_home",
-        &[
-            "settings_set_default_home",
-            "set_as_default_launcher",
-            "change_default_launcher",
-        ],
-    ),
-    ("about_parem", &[]),
-    ("export_settings", &[]),
-    ("import_settings", &[]),
-    ("crash_reports", &[]),
-    ("apps_on_home_screen", &[]),
-    ("settings_clock_date", &["show_date_time"]),
-    ("home_layout_alignment", &[]),
-    ("lock_home_layout", &[]),
-    ("show_icons", &[]),
-    ("sort_apps_by_usage", &[]),
-    ("contact_search", &[]),
-    ("search_history", &[]),
-    ("auto_launch_single_match", &[]),
-    ("widget_placement", &[]),
-    ("theme_mode", &[]),
-    ("text_size", &[]),
-    ("font", &[]),
-    ("daily_wallpaper_update", &[]),
-    ("dim_wallpaper", &[]),
-    ("settings_status_bar", &["notification_bar"]),
-    ("weather", &[]),
-    ("swipe_left_action", &[]),
-    ("swipe_right_action", &[]),
-    ("swipe_down_for", &[]),
-    ("double_tap_action", &[]),
-    ("auto_show_keyboard", &[]),
-    ("gesture_letters", &[]),
-    ("settings_calm_section", &["wellbeing"]),
-    ("settings_screen_time_access", &["usage_access"]),
-    ("app_limits", &[]),
-    ("focus_mode", &[]),
-    ("grayscale", &[]),
-    ("settings_quiet_notifications", &["quiet_notif"]),
-    ("quiet_allowed_apps", &[]),
-    ("quiet_make_silent", &[]),
-    ("github", &[]),
-    ("privacy", &[]),
-];
 
 #[cfg(test)]
 impl Term {
