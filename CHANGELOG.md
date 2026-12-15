@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Home now switches to the scheduled light or dark theme when you return, even if Android delayed the background update.
+
+## v7.0.0 — 2026-12-15
+
 - Both the Full and Play editions now run the Rust launcher. You can update directly from v6.3.1 through the same distribution channel. Home keeps its single screen and shows the original notice when shortcuts don’t fit.
 - New optional crash reports include the app version, time and a technical trace. They omit the phone model, Android version and error message. You still decide whether to share a report.
 - In the Rust build, searching for a widget keeps the full Home layout available. The setup guide keeps your scroll position when a topic expands. Typing on a hardware keyboard opens search with the first letter in place, and a second finger cancels a pull to close the drawer.
@@ -13,7 +17,6 @@
 - Settings in the Rust launcher updates only the rows that changed. Turning off icons frees cached images, and leaving the drawer stops pending shortcut reads.
 - Hidden apps are no longer offered when you choose an app for a home slot, a swipe, double tap or a gesture letter. An app you hide where it already sits stays there.
 - The drawer calculator can handle deeply nested expressions without overflowing the stack. Rust now handles gestures, search, home and widget layout, focus, screen-time calculations and settings validation.
-- Home now switches to the scheduled light or dark theme when you return, even if Android delayed the background update.
 
 ## v6.3.1 — 2026-12-10
 
