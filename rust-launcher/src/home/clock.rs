@@ -24,9 +24,9 @@ pub(crate) fn pick_clock(ui: &mut Ui, clock: bool) -> Result {
     });
     let choose = move |ui: &mut Ui| {
         ui.state.picker_current = Link::from_prefs(ui, prefix).selection();
-        ui.pick_app(title.clone(), move |ui, app| {
+        ui.pick_app(title.clone(), move |ui, app, previous| {
             ui.save_app_link(prefix, Some(app))?;
-            ui.refresh()
+            ui.enter(previous)
         })
     };
     if Link::from_prefs(ui, prefix).package.is_empty() {

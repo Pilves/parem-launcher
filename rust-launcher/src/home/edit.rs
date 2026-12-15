@@ -77,9 +77,14 @@ pub(super) fn long(ui: &mut Ui, number: usize) -> Result {
         option(ui, sheet, choose, move |ui| {
             let title = ui.s(choose);
             ui.state.picker_current = Slot::read(ui, number).link.selection();
-            ui.pick_app(title, move |ui, app| {
+            ui.pick_app(title, move |ui, app, previous| {
+                if locked(ui) {
+                    ui.enter(previous)?;
+                    return unlock(ui);
+                }
                 let link = Link::from_app(&app, ui.label(&app));
-                replace(ui, number, Slot { link, folder: None })
+                save_slot(ui, number, Slot { link, folder: None })?;
+                ui.enter(previous)
             })
         })?;
         option(ui, sheet, "add_website", move |ui| {
@@ -112,12 +117,16 @@ fn replace(ui: &mut Ui, number: usize, value: Slot) -> Result {
     if locked(ui) {
         return unlock(ui);
     }
-    if !(1..=slots::count(ui)).contains(&number) {
-        return ui.refresh();
-    }
-    value.save(ui, number)?;
-    ui.state.home.undo = None;
+    save_slot(ui, number, value)?;
     ui.go(Page::Home)
+}
+
+fn save_slot(ui: &mut Ui, number: usize, value: Slot) -> Result {
+    if (1..=slots::count(ui)).contains(&number) {
+        value.save(ui, number)?;
+        ui.state.home.undo = None;
+    }
+    Ok(())
 }
 
 fn remove(ui: &mut Ui, number: usize) -> Result {

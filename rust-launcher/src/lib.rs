@@ -96,7 +96,9 @@ enum Page {
 
 type Dismiss = Rc<dyn Fn(&mut Ui) -> Result>;
 type PendingLaunch = Box<dyn FnOnce(&mut Ui) -> Result>;
-type Pick = Rc<dyn Fn(&mut Ui, App) -> Result>;
+// Selections normally save first and return to the previous page. A system
+// settings action instead returns first so Back lands on the right page.
+type Pick = Box<dyn FnOnce(&mut Ui, App, Page) -> Result>;
 
 #[derive(Default)]
 struct State {
@@ -387,10 +389,10 @@ impl Ui<'_, '_> {
     fn pick_app(
         &mut self,
         title: String,
-        callback: impl Fn(&mut Ui, App) -> Result + 'static,
+        callback: impl FnOnce(&mut Ui, App, Page) -> Result + 'static,
     ) -> Result {
         self.state.picker_title = title;
-        self.state.picker = Some(Rc::new(callback));
+        self.state.picker = Some(Box::new(callback));
         self.go(Page::Picker)
     }
 
@@ -398,13 +400,18 @@ impl Ui<'_, '_> {
         if self.state.page != Page::Picker || app.private {
             return Ok(());
         }
-        let pick = self.state.picker.take();
         let previous = self.state.stack.pop().unwrap_or(Page::Home);
-        self.enter(previous)?;
-        if let Some(callback) = pick {
-            callback(self, app)?;
+        let Some(callback) = self.state.picker.take() else {
+            return self.enter(previous);
+        };
+        match callback(self, app, previous) {
+            // A failed preference write must not leave a picker with no owner.
+            Err(error) if self.state.page == Page::Picker => {
+                bridge::report(self.env, "save selection", Some(&error));
+                self.enter(previous)
+            }
+            result => result,
         }
-        Ok(())
     }
 }
 

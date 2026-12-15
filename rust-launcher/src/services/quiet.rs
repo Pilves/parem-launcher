@@ -411,7 +411,8 @@ impl Ui<'_, '_> {
             sheet.row(ui, Row::new(&silent), move |ui| {
                 ui.state.picker_include_hidden = true;
                 let title = ui.s("quiet_make_silent");
-                ui.pick_app(title, |ui, app| {
+                ui.pick_app(title, |ui, app, previous| {
+                    ui.enter(previous)?;
                     settings(
                         ui,
                         "android.settings.APP_NOTIFICATION_SETTINGS",

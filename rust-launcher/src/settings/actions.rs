@@ -3,7 +3,7 @@ use super::{
     sync, system,
     table::{self, Prefs, Row, Target},
 };
-use crate::{App, Page, Result, Ui, apps::Selection, drawer, sheet::Row as Item};
+use crate::{App, Page, Result, Ui, apps::Selection, drawer, prefs::Value, sheet::Row as Item};
 use std::rc::Rc;
 
 type Pick = Rc<dyn Fn(&mut Ui, i32) -> Result>;
@@ -198,7 +198,8 @@ pub(super) fn quiet_control(ui: &mut Ui, target: Target) -> Result {
             // Hidden apps post notifications too; render() turns this off again
             ui.state.picker_include_hidden = true;
             let title = ui.s("select_app");
-            ui.pick_app(title, |ui, app: App| {
+            ui.pick_app(title, |ui, app: App, previous| {
+                ui.enter(previous)?;
                 system::notification_settings(ui, &app.package)
             })
         }
@@ -377,15 +378,19 @@ fn swipe(ui: &mut Ui, side: &'static str) -> Result {
                         ui.string(&format!("APP_ACTIVITY_CLASS_NAME_{side}")),
                         ui.string(&format!("APP_USER_{side}")),
                     );
-                    return ui.pick_app(title, move |ui, app| {
-                        let name = ui.label(&app);
-                        ui.set_string(&format!("APP_NAME_{side}"), &name)?;
-                        ui.set_string(&format!("APP_PACKAGE_{side}"), &app.package)?;
-                        ui.set_string(&format!("APP_USER_{side}"), &app.user_string())?;
-                        ui.set_string(&format!("APP_ACTIVITY_CLASS_NAME_{side}"), &app.activity)?;
-                        ui.set_int(&format!("{side}_ACTION"), table::OPEN_APP)?;
-                        ui.set_boolean(&format!("{side}_ENABLED"), true)?;
-                        sync(ui)
+                    return ui.pick_app(title, move |ui, app, previous| {
+                        ui.set_group([
+                            (format!("APP_NAME_{side}"), Value::String(ui.label(&app))),
+                            (format!("APP_USER_{side}"), Value::String(app.user_string())),
+                            (format!("APP_PACKAGE_{side}"), Value::String(app.package)),
+                            (
+                                format!("APP_ACTIVITY_CLASS_NAME_{side}"),
+                                Value::String(app.activity),
+                            ),
+                            (format!("{side}_ACTION"), Value::Int(table::OPEN_APP)),
+                            (format!("{side}_ENABLED"), Value::Boolean(true)),
+                        ])?;
+                        ui.enter(previous)
                     });
                 }
                 let action = format!("{side}_ACTION");
@@ -428,12 +433,14 @@ fn double_tap(ui: &mut Ui) -> Result {
                         ui.string("DOUBLE_TAP_APP_ACTIVITY"),
                         ui.string("DOUBLE_TAP_APP_USER"),
                     );
-                    return ui.pick_app(title, |ui, app| {
-                        ui.set_string("DOUBLE_TAP_APP_PACKAGE", &app.package)?;
-                        ui.set_string("DOUBLE_TAP_APP_ACTIVITY", &app.activity)?;
-                        ui.set_string("DOUBLE_TAP_APP_USER", &app.user_string())?;
-                        ui.set_int("DOUBLE_TAP_ACTION", table::OPEN_APP)?;
-                        sync(ui)
+                    return ui.pick_app(title, |ui, app, previous| {
+                        ui.set_group([
+                            ("DOUBLE_TAP_APP_USER", Value::String(app.user_string())),
+                            ("DOUBLE_TAP_APP_PACKAGE", Value::String(app.package)),
+                            ("DOUBLE_TAP_APP_ACTIVITY", Value::String(app.activity)),
+                            ("DOUBLE_TAP_ACTION", Value::Int(table::OPEN_APP)),
+                        ])?;
+                        ui.enter(previous)
                     });
                 }
                 let previous = ui.int("DOUBLE_TAP_ACTION", table::LOCK_SCREEN);
@@ -498,14 +505,15 @@ fn letters(ui: &mut Ui) -> Result {
                 ui.dismiss()?;
                 let title = ui.s("select_app");
                 ui.state.picker_current = saved.clone();
-                ui.pick_app(title, move |ui, app| {
+                ui.pick_app(title, move |ui, app, previous| {
                     let raw = ui.string("GESTURE_LETTER_MAPPINGS");
-                    let target = (app.package.clone(), app.activity.clone(), app.user_string());
+                    let user = app.user_string();
+                    let target = (app.package, app.activity, user);
                     ui.set_string(
                         "GESTURE_LETTER_MAPPINGS",
                         &table::with_letter(&raw, letter, Some(target)),
                     )?;
-                    sync(ui)
+                    ui.enter(previous)
                 })
             })?;
             if let Some(button) = &row.1 {
