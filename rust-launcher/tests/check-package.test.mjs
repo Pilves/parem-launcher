@@ -1,0 +1,122 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { options, contents, elf, bundleConfig, manifest, classes, pairing } from './check-package.mjs';
+
+test('require an explicit edition and default to all four ABIs', () => {
+  const { abis } = options(['play', 'app.apk']);
+  assert.deepEqual(abis, ['arm64-v8a', 'armeabi-v7a', 'x86', 'x86_64']);
+  assert.deepEqual(options(['isolated', '--abi', 'x86', 'app.apk']).abis, ['x86']);
+  for (const args of [['other', 'bad.apk'], ['play'], ['full', 'a.jar'], ['isolated', 'a.aab'],
+    ['isolated', '--gradle', 'a.apk'], ['play', '--abi', 'mips', 'app.apk']]) {
+    assert.throws(() => options(args), args.join(' '));
+  }
+});
+
+test('reject missing, duplicate, extra and nested libraries or DEX files', () => {
+  const lib = 'lib/x86/libparem_launcher.so';
+  const names = ['classes.dex', lib];
+  assert.equal(contents(names, ['x86'], false).libs[0], lib);
+  assert.throws(() => contents(names, ['x86', 'x86_64'], false));
+  assert.deepEqual(contents(['base/dex/classes.dex', 'base/' + lib], ['x86'], true).dex, ['base/dex/classes.dex']);
+  assert.deepEqual(contents([...names, 'classes2.dex'], ['x86'], false, true).dex, ['classes.dex', 'classes2.dex']);
+  assert.throws(() => contents([...names, 'classes3.dex'], ['x86'], false, true));
+  for (const file of [lib, 'lib/x86/libparem_core.so', 'assets/other.so', 'classes2.dex',
+    'feature/dex/classes.dex', 'assets/lib.jar', 'META-INF/app.kotlin_module']) {
+    assert.throws(() => contents([...names, file], ['x86'], false), file);
+  }
+});
+
+test('check the ABI and every LOAD segment, including address congruence', () => {
+  const header = 'Class: ELF64\nData: little endian\nMachine: AArch64\nType: DYN (Shared object file)\n';
+  const first = ' LOAD 0x0000 0x0000 0x0 0x1000 0x1000 R 0x4000\n';
+  const next = ' LOAD 0x1010 0x5010 0x0 0x1000 0x1000 R E 0x4000\n';
+  elf(header + first + next, 'arm64-v8a');
+  assert.throws(() => elf(header, 'arm64-v8a'), /no LOAD/);
+  assert.throws(() => elf(header.replace('little', 'big') + first, 'arm64-v8a'), /AArch64/);
+  assert.throws(() => elf(header + first, 'x86_64'), /X86-64/);
+  assert.throws(() => elf(header + first + next.replace('0x4000', '0x1000'), 'arm64-v8a'), /16 KiB/);
+  assert.throws(() => elf(header + first + next.replace('0x5010', '0x6010'), 'arm64-v8a'), /16 KiB/);
+});
+
+test('require a bundle to request 16 KiB alignment in the generated splits', () => {
+  // BundleConfig.optimizations.uncompress_native_libraries from an AGP 8.9 bundle.
+  const config = (enabled, page) => Buffer.from([18, 8, 10, 0, 18, 4, 8, enabled, 16, page]);
+  bundleConfig(config(1, 2));
+  bundleConfig(config(1, 3));
+  for (const bytes of [config(0, 2), config(1, 1), Buffer.alloc(0), config(1, 2).subarray(0, 9),
+    Buffer.concat([config(1, 2), config(1, 1)]), Buffer.from([128])]) {
+    assert.throws(() => bundleConfig(bytes));
+  }
+});
+
+const pkg = 'com.parem.launcher';
+const launcher = [
+  'E: manifest',
+  '  A: package="com.parem.launcher.rust"',
+  '  E: application',
+  '    A: android:extractNativeLibs(0x010104ea)=false',
+  '    E: activity',
+  '      A: android:name(0x01010003)="com.parem.launcher.MainActivity"',
+  '      A: android:exported(0x01010010)=true',
+  '      E: intent-filter',
+  '        E: category',
+  '          A: android:name="android.intent.category.LAUNCHER"',
+].join('\n');
+const home = '\n        E: category\n          A: android:name="android.intent.category.HOME"';
+const post = '\n  E: uses-permission\n    A: android:name="android.permission.POST_NOTIFICATIONS"';
+const receiver = '\n    E: receiver\n      A: android:name="com.parem.launcher.helper.GrayscalePairing$Receiver"\n      A: android:exported=false';
+
+test('match application identity and real Home filters, excluding queries', () => {
+  const play = launcher + home;
+  manifest(play, 'play', false);
+  assert.throws(() => manifest(play, 'play', true), /application ID/);
+  const release = play.replace('.rust"', '"');
+  assert.equal(manifest(release, 'play', true), pkg);
+  const debug = play.replace('.rust"', '.debug"').replace('E: application', 'E: application\n    A: android:debuggable=true');
+  assert.equal(manifest(debug, 'play', true), pkg + '.debug');
+  assert.throws(() => manifest(launcher + '\n  E: queries\n    E: intent' + home, 'play', false), /Home/);
+  const isolated = launcher.replace('.rust"', '.rust.isolated"');
+  manifest(isolated, 'isolated', false);
+  for (const extra of [home, post, '\n    E: service', '\n    E: receiver', '\n  E: uses-permission-sdk-23']) {
+    assert.throws(() => manifest(isolated + extra, 'isolated', false));
+  }
+});
+
+test('only Full declares the permission and private receiver together', () => {
+  const play = launcher + home;
+  manifest(play + receiver + post, 'full');
+  for (const extra of [post, receiver]) {
+    assert.throws(() => manifest(play + extra, 'play'));
+    assert.throws(() => manifest(play + extra, 'full'));
+  }
+  assert.throws(() => manifest(play + receiver.replace('=false', '=true') + post, 'full'), /private/);
+});
+
+test('DEX is limited to Rust-generated adapters and Gradle resource classes', () => {
+  const describe = name => "Class descriptor  : 'L" + name + ";'\n";
+  const core = ['MainActivity', 'ParemApp', 'rust/Listener', 'rust/Adapter']
+    .map(name => describe('com/parem/launcher/' + name)).join('');
+  const full = core + describe('com/parem/launcher/rust/LocalServices') +
+    describe('com/parem/launcher/helper/GrayscalePairing$Receiver');
+  classes(core, 'play');
+  classes(full, 'full');
+  assert.throws(() => classes(core + core, 'play'), /Duplicate DEX/);
+  classes(core + describe('com/parem/launcher/R$string'), 'play', true);
+  assert.throws(() => classes(full, 'play'), /pairing/);
+  assert.throws(() => classes(core, 'full'), /pairing/);
+  assert.throws(() => classes(core + describe('com/parem/launcher/rust/Jobs'), 'isolated'), /Isolated/);
+  for (const bad of ['androidx/core/Text', 'kotlin/Unit', 'com/parem/launcher/HomeKt']) {
+    assert.throws(() => classes(core + describe(bad), 'play'), /Unexpected DEX/);
+  }
+});
+
+test('check the native pairing graph separately from DEX and resources', () => {
+  const tokens = ['GrayscalePairing', 'android.permission.POST_NOTIFICATIONS', '_adb-tls-pairing._tcp',
+    '_adb-tls-connect._tcp', 'adb pairing_auth'];
+  pairing(Buffer.from(tokens.join('\0')), 'full', 'x86');
+  pairing(Buffer.alloc(0), 'play', 'x86');
+  for (const token of tokens) {
+    assert.throws(() => pairing(Buffer.from(token), 'play', 'x86'));
+    assert.throws(() => pairing(Buffer.from(tokens.filter(t => t !== token).join('\0')), 'full', 'x86'));
+  }
+});
