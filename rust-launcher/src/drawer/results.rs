@@ -54,16 +54,6 @@ fn visibility(page: Page, include_hidden: bool, locked: bool) -> home_rules::Vis
     }
 }
 
-fn cached_usage(ui: &Ui) -> BTreeMap<String, i64> {
-    ui.string("CACHED_USAGE_STATS")
-        .split(',')
-        .filter_map(|row| {
-            let (package, time) = row.split_once('=')?;
-            Some((package.to_owned(), time.parse::<i64>().ok()?))
-        })
-        .collect()
-}
-
 /// Keep apps, metadata and label keys in the same order. Resolve aliases only
 /// for the owner's profile. The original, localized sort comes from apps.rs.
 pub(super) fn snapshot(ui: &mut Ui, access: bool) -> Result {
@@ -103,7 +93,7 @@ pub(super) fn snapshot(ui: &mut Ui, access: bool) -> Result {
     ui.state.drawer.usage_allowed = access;
     ui.state.drawer.by_usage = access && ui.boolean("APP_DRAWER_SORT_BY_USAGE", false);
     let cached = if access {
-        cached_usage(ui)
+        crate::calm::usage::last_reading(ui)
     } else {
         BTreeMap::new()
     };
@@ -144,14 +134,9 @@ pub(super) fn snapshot(ui: &mut Ui, access: bool) -> Result {
 /// Usage can arrive after the labels and shortcuts. Update only the numbers
 /// and displayed order, keeping the parent indices and search keys valid.
 pub(super) fn load_usage(ui: &mut Ui) -> Result {
-    // The opening/resume snapshot just checked AppOps. Keep the independent
-    // check inside refresh_usage and on delivery before exposing any data.
-    if !ui.state.drawer.usage_allowed {
-        return Ok(());
-    }
-    // Share Home's minute/day cache. A fresh reading updates the preference
-    // before notifying us. Opening the drawer again needn't start a worker.
-    ui.refresh_usage(|ui| {
+    // Opening or resuming just checked AppOps. Recheck on delivery before
+    // exposing any data and share Home's minute/day cache.
+    ui.refresh_usage_if_granted(ui.state.drawer.usage_allowed, |ui| {
         if !matches!(ui.state.page, Page::Drawer | Page::Hidden | Page::Picker) {
             return Ok(());
         }
@@ -161,7 +146,7 @@ pub(super) fn load_usage(ui: &mut Ui) -> Result {
             }
             return Ok(());
         }
-        let usage = cached_usage(ui);
+        let usage = crate::calm::usage::last_reading(ui);
         if usage == ui.state.drawer.usage {
             return Ok(());
         }

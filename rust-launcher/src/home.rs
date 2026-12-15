@@ -12,7 +12,7 @@ pub(crate) use torch::torch_changed;
 
 use crate::sheet::{Row, Sheet};
 use crate::{MATCH, Obj, Page, Result, Ui, WRAP, home_rules, widgets};
-pub(crate) use clock::{pick_clock, update_clock};
+pub(crate) use clock::{pick_clock, refresh_clock, update_clock};
 use jni::objects::JValue;
 use slots::Slot;
 use std::{cell::Cell, rc::Rc};
@@ -689,8 +689,7 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
     // onCreate is followed by onResume before the first frame. Avoid
     // starting two usage queries and formatting the same day twice.
     if ui.state.resumed {
-        update_clock(ui)?;
-        ui.refresh_usage(update_clock)?;
+        refresh_clock(ui)?;
     }
     Ok(())
 }

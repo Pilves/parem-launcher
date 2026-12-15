@@ -242,10 +242,25 @@ fn date(ui: &mut Ui) -> Result<String> {
     Ok(date)
 }
 
+/// Read AppOps once for both the visible labels and the background request.
+pub(crate) fn refresh_clock(ui: &mut Ui) -> Result {
+    if ui.state.page != Page::Home {
+        return Ok(());
+    }
+    let granted = ui.usage_granted();
+    update(ui, granted)?;
+    ui.refresh_usage_if_granted(granted, update_clock)
+}
+
 pub(crate) fn update_clock(ui: &mut Ui) -> Result {
     if ui.state.page != Page::Home {
         return Ok(());
     }
+    let granted = ui.usage_granted();
+    update(ui, granted)
+}
+
+fn update(ui: &mut Ui, granted: bool) -> Result {
     let role = ui.find(ROLE)?;
     if !role.is_null() && ui.state.default_home == Some(true) {
         ui.env
@@ -274,7 +289,6 @@ pub(crate) fn update_clock(ui: &mut Ui) -> Result {
     }
     let usage = ui.find(USAGE)?;
     if !usage.is_null() {
-        let granted = ui.usage_granted();
         let visibility = if granted { 0 } else { 8 };
         ui.env
             .call_method(&usage, "setVisibility", "(I)V", &[visibility.into()])?;
@@ -294,8 +308,7 @@ pub(crate) fn update_clock(ui: &mut Ui) -> Result {
         ui.after(MINUTE - now_ms().rem_euclid(MINUTE) + 50, |ui| {
             ui.state.home.clock_scheduled = false;
             if ui.state.resumed {
-                update_clock(ui)?;
-                ui.refresh_usage(update_clock)?;
+                refresh_clock(ui)?;
             }
             Ok(())
         })?;

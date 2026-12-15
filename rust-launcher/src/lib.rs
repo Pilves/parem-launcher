@@ -229,6 +229,7 @@ impl Ui<'_, '_> {
     }
     fn resume(&mut self) -> Result {
         self.state.resumed = true;
+        self.check_screen_time_access()?;
         let default = self.is_default_home();
         let role_changed = self
             .state
@@ -254,8 +255,7 @@ impl Ui<'_, '_> {
         settings::resume(self)?;
         onboarding::resume(self)?;
         if self.state.page == Page::Home && !redraw {
-            home::update_clock(self)?;
-            self.refresh_usage(home::update_clock)?;
+            home::refresh_clock(self)?;
         }
         if !self.state.initialized {
             crash::show_pending(self)?;

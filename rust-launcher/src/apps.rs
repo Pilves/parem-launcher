@@ -8,6 +8,16 @@ use crate::{Obj, Page, Result, Ui, bridge, drawer};
 pub(crate) use icons::Icons;
 use jni::JNIEnv;
 pub(crate) use list::{collator, sort_key};
+use std::sync::atomic::{AtomicI64, Ordering};
+
+// The usage lookback lives across activities. A display change or a freshly
+// unlocked profile requires new drawer rows, but no replay of yesterday's
+// events. Package changes and gaps in monitoring invalidate the lookback.
+static PACKAGE_STAMP: AtomicI64 = AtomicI64::new(0);
+
+pub(crate) fn package_stamp() -> i64 {
+    PACKAGE_STAMP.load(Ordering::Relaxed)
+}
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub(crate) struct App {
@@ -211,6 +221,7 @@ impl<'j> Ui<'_, 'j> {
         Ok(())
     }
     pub fn monitor_apps(&mut self) -> Result {
+        PACKAGE_STAMP.fetch_add(1, Ordering::Relaxed);
         if let Err(e) = self.register_monitor() {
             bridge::report(self.env, "listen for app changes", Some(&e));
         }
@@ -245,6 +256,7 @@ impl<'j> Ui<'_, 'j> {
     }
 
     pub fn invalidate_apps(&mut self) -> Result {
+        PACKAGE_STAMP.fetch_add(1, Ordering::Relaxed);
         crate::services::apps_changed();
         self.state.icons = Icons::default();
         self.state.apps_ready = false;

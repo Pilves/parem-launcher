@@ -1,3 +1,4 @@
 <resources>
     <string name="rust_app_name">Parem Rust</string>
+    <string name="screen_time_unavailable">Couldn’t load screen time. Try again.</string>
 </resources>
