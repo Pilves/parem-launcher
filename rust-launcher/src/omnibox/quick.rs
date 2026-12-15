@@ -244,34 +244,15 @@ pub(super) fn parse(ui: &mut Ui, text: &str) -> Result<Option<(String, Quick)>> 
 }
 
 fn put(ui: &mut Ui, intent: &Obj, name: &str, value: JValue) -> Result {
+    let sig = match value {
+        JValue::Long(_) => "(Ljava/lang/String;J)Landroid/content/Intent;",
+        JValue::Int(_) => "(Ljava/lang/String;I)Landroid/content/Intent;",
+        JValue::Bool(_) => "(Ljava/lang/String;Z)Landroid/content/Intent;",
+        _ => "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;",
+    };
     let key = ui.js(name)?;
-    let args = [JValue::Object(&key), value];
-    match args[1] {
-        JValue::Long(_) => ui.env.call_method(
-            intent,
-            "putExtra",
-            "(Ljava/lang/String;J)Landroid/content/Intent;",
-            &args,
-        ),
-        JValue::Int(_) => ui.env.call_method(
-            intent,
-            "putExtra",
-            "(Ljava/lang/String;I)Landroid/content/Intent;",
-            &args,
-        ),
-        JValue::Bool(_) => ui.env.call_method(
-            intent,
-            "putExtra",
-            "(Ljava/lang/String;Z)Landroid/content/Intent;",
-            &args,
-        ),
-        _ => ui.env.call_method(
-            intent,
-            "putExtra",
-            "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;",
-            &args,
-        ),
-    }?;
+    ui.env
+        .call_method(intent, "putExtra", sig, &[JValue::Object(&key), value])?;
     Ok(())
 }
 

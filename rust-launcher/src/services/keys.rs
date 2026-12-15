@@ -111,21 +111,19 @@ pub(super) fn read(env: &mut JNIEnv, ctx: &Obj) -> Result<Tracked> {
 
 impl Tracked {
     fn prune(&mut self, listed: &HashSet<&str>, now: i64) -> HashSet<String> {
-        let mut expired = HashSet::new();
-        self.snoozed.retain(|key, at| {
-            let keep = listed.contains(key.as_str()) || policy::snooze_live(*at, now, LIFETIME_MS);
-            if !keep {
-                expired.insert(key.clone());
-            }
-            keep
-        });
-        self.dismissed.retain(|key, _| {
-            let keep = self.snoozed.contains_key(key);
-            if !keep {
-                expired.insert(key.clone());
-            }
-            keep
-        });
+        let mut expired: HashSet<String> = self
+            .snoozed
+            .extract_if(|key, at| {
+                !(listed.contains(key.as_str()) || policy::snooze_live(*at, now, LIFETIME_MS))
+            })
+            .map(|(key, _)| key)
+            .collect();
+        let snoozed = &self.snoozed;
+        expired.extend(
+            self.dismissed
+                .extract_if(|key, _| !snoozed.contains_key(key))
+                .map(|(key, _)| key),
+        );
         expired
     }
 
