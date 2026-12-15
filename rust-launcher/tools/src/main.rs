@@ -1,5 +1,5 @@
 //! Build the standalone Rust launcher with Cargo, Android SDK 36 and JDK 17.
-//! From rust-launcher: cargo run --locked --manifest-path tools/Cargo.toml -- [--abi x86_64] [--isolated]
+//! From rust-launcher: cargo run --locked --manifest-path tools/Cargo.toml -- [--abi x86_64] [--isolated] [--release]
 mod adapters;
 mod exports;
 #[cfg(test)]
@@ -12,8 +12,9 @@ use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
-const HELP: &str = "parem-apk [--abi arm64-v8a|armeabi-v7a|x86|x86_64] [--isolated]\n\
-    Default: build all four ABIs. --isolated removes the Home role and all permissions.";
+const HELP: &str = "parem-apk [--abi arm64-v8a|armeabi-v7a|x86|x86_64] [--isolated] [--release]\n\
+    Default: build all four ABIs. --isolated removes the Home role and all permissions.\n\
+    --release disables Android debugging. All APKs use a local test key.";
 const ABIS: [(&str, &str); 4] = [
     ("arm64-v8a", "aarch64-linux-android"),
     ("armeabi-v7a", "armv7-linux-androideabi"),
@@ -43,6 +44,7 @@ struct Build {
     sdk: PathBuf,
     abis: Vec<(&'static str, &'static str)>,
     isolated: bool,
+    release: bool,
 }
 
 impl Build {
@@ -189,29 +191,29 @@ impl Build {
             manifest
         };
         fs::write(stage.join("AndroidManifest.xml"), text)?;
-        run(self
-            .tool("aapt2")
-            .current_dir(stage)
-            .args([
-                "link",
-                "--manifest",
-                "AndroidManifest.xml",
-                "--debug-mode",
-                "-I",
-            ])
-            .arg(self.platform())
-            .args([
-                "--rename-manifest-package",
-                "com.parem.launcher.rust",
-                "--rename-resources-package",
-                "com.parem.launcher.rust",
-                "--auto-add-overlay",
-                "-o",
-                "unsigned.apk",
-                "shared.zip",
-                "-R",
-                "launcher.zip",
-            ]))
+        let package = if self.isolated {
+            "com.parem.launcher.rust.isolated"
+        } else {
+            "com.parem.launcher.rust"
+        };
+        let mut link = self.tool("aapt2");
+        link.current_dir(stage)
+            .args(["link", "--manifest", "AndroidManifest.xml"]);
+        if !self.release {
+            link.arg("--debug-mode");
+        }
+        run(link.arg("-I").arg(self.platform()).args([
+            "--rename-manifest-package",
+            package,
+            "--rename-resources-package",
+            package,
+            "--auto-add-overlay",
+            "-o",
+            "unsigned.apk",
+            "shared.zip",
+            "-R",
+            "launcher.zip",
+        ]))
     }
 
     fn sign(&self, stage: &Path, out: &Path) -> Result {
@@ -288,11 +290,9 @@ impl Build {
             .tool("zipalign")
             .current_dir(stage)
             .args(["-c", "-P", "16", "4", "signed.apk"]))?;
-        let apk = out.join(if self.isolated {
-            "parem-rust-isolated-debug.apk"
-        } else {
-            "parem-rust-debug.apk"
-        });
+        let kind = if self.release { "release" } else { "debug" };
+        let suffix = if self.isolated { "-isolated" } else { "" };
+        let apk = out.join(format!("parem-rust{suffix}-{kind}.apk"));
         fs::rename(stage.join("signed.apk"), &apk)?;
         println!("{}", apk.display());
         Ok(())
@@ -349,6 +349,7 @@ fn isolated_manifest(source: &str) -> Result<String> {
 fn main() -> Result {
     let mut args = env::args().skip(1);
     let mut isolated = false;
+    let mut release = false;
     let mut abis = ABIS.to_vec();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -360,6 +361,7 @@ fn main() -> Result {
                 }
             }
             "--isolated" => isolated = true,
+            "--release" => release = true,
             "-h" | "--help" => {
                 println!("{HELP}");
                 return Ok(());
@@ -378,6 +380,7 @@ fn main() -> Result {
         sdk: fs::canonicalize(sdk)?,
         abis,
         isolated,
+        release,
     };
     let out = build.root.join("target/apk");
     let stage = out.join(format!("work-{}", process::id()));

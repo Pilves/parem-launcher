@@ -34,17 +34,72 @@ fn isolated_has_one_activity_and_no_permissions_or_background_components() {
     }
 }
 
+fn android_dump(
+    part: &str,
+    isolated: bool,
+    release: bool,
+    dump: impl FnOnce(&Build, &Path) -> Result<process::Output>,
+) -> Result<String> {
+    let sdk = env::var_os("ANDROID_HOME")
+        .or_else(|| env::var_os("ANDROID_SDK_ROOT"))
+        .ok_or("set ANDROID_HOME to run the Android SDK tests")?;
+    let build = Build {
+        root: Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .to_owned(),
+        sdk: sdk.into(),
+        abis: vec![],
+        isolated,
+        release,
+    };
+    let stage = build.root.join(format!(
+        "tools/target/{part}-test-{}-{isolated}",
+        process::id()
+    ));
+    fs::create_dir_all(&stage)?;
+    let result = dump(&build, &stage);
+    fs::remove_dir_all(&stage)?;
+    let output = result?;
+    assert!(
+        output.status.success(),
+        "{}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    Ok(String::from_utf8(output.stdout)?)
+}
+
 #[test]
-fn only_the_launcher_requests_permissions_for_wallpaper_jobs() {
-    // Network-constrained JobScheduler requests require network state access
-    // for apps targeting Android 14 or newer.
-    let isolated = isolated_manifest(MANIFEST).unwrap();
-    for permission in ["INTERNET", "ACCESS_NETWORK_STATE", "SET_WALLPAPER"] {
-        let declaration =
-            format!(r#"<uses-permission android:name="android.permission.{permission}""#);
-        assert!(MANIFEST.contains(&declaration), "{permission}");
-        assert!(!isolated.contains(&declaration), "{permission}");
+fn linked_manifests_use_the_test_id_and_only_home_has_wallpaper_permissions() -> Result {
+    for (isolated, release) in [(false, false), (true, false), (false, true), (true, true)] {
+        let xml = android_dump("manifest", isolated, release, |build, stage| {
+            build.resources(stage)?;
+            Ok(build
+                .tool("aapt2")
+                .args(["dump", "xmltree"])
+                .arg(stage.join("unsigned.apk"))
+                .args(["--file", "AndroidManifest.xml"])
+                .output()?)
+        })?;
+        let package = if isolated {
+            "com.parem.launcher.rust.isolated"
+        } else {
+            "com.parem.launcher.rust"
+        };
+        assert!(xml.contains(&format!(r#"package="{package}""#)));
+        assert_eq!(xml.contains("android:debuggable("), !release);
+        assert!(xml.contains("com.parem.launcher.MainActivity"));
+        assert!(xml.contains("android.intent.category.LAUNCHER"));
+        assert_eq!(xml.contains("android.intent.category.HOME"), !isolated);
+        assert_eq!(xml.contains("E: uses-permission"), !isolated);
+        // Network-constrained JobScheduler requests require network state
+        // access for apps targeting Android 14 or newer.
+        for permission in ["INTERNET", "ACCESS_NETWORK_STATE", "SET_WALLPAPER"] {
+            let name = format!("android.permission.{permission}");
+            assert_eq!(xml.contains(&name), !isolated, "{permission}");
+        }
     }
+    Ok(())
 }
 
 #[test]
@@ -102,32 +157,14 @@ fn system_component_names_and_accessibility_scope_match_the_launcher() {
 // the actual result, including the mutable fields used by the Rust side.
 #[test]
 fn android_accepts_both_callback_sets() -> Result {
-    let sdk = env::var_os("ANDROID_HOME")
-        .or_else(|| env::var_os("ANDROID_SDK_ROOT"))
-        .ok_or("set ANDROID_HOME to run the D8 test")?;
-    let root = Path::new(env!("CARGO_MANIFEST_DIR")).parent().unwrap();
     for isolated in [false, true] {
-        let build = Build {
-            root: root.to_owned(),
-            sdk: sdk.clone().into(),
-            abis: vec![],
-            isolated,
-        };
-        let stage = root.join(format!(
-            "tools/target/dex-test-{}-{isolated}",
-            process::id()
-        ));
-        fs::create_dir_all(&stage)?;
-        let result = build.dex(&stage).and_then(|_| {
+        let dump = android_dump("dex", isolated, false, |build, stage| {
+            build.dex(stage)?;
             Ok(build
                 .tool("dexdump")
                 .arg(stage.join("classes.dex"))
                 .output()?)
-        });
-        fs::remove_dir_all(&stage)?;
-        let dump = result?;
-        assert!(dump.status.success());
-        let dump = String::from_utf8(dump.stdout)?;
+        })?;
         let required = exports::declarations(&dump)?;
         assert_eq!(required.len(), dump.matches("NATIVE)").count());
         assert!(required.contains("Java_com_parem_launcher_MainActivity_create"));
