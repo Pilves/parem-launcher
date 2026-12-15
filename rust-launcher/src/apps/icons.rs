@@ -35,7 +35,7 @@ impl Icons {
             && self.pack.as_ref().map_or("", |pack| &pack.package) == requested
     }
 
-    fn cancel(&mut self) {
+    pub(super) fn cancel(&mut self) {
         self.active = None;
         self.pending.clear();
     }
@@ -769,11 +769,17 @@ mod tests {
     #[test]
     fn cancelling_a_screen_or_changing_packages_rejects_late_batches() {
         let stamp = super::super::package_stamp();
-        let mut icons = Icons::default();
+        let mut icons = Icons {
+            stamp: Some(stamp),
+            worker: Some(Arc::default()),
+            ..Default::default()
+        };
         let old = Arc::downgrade(icons.active.insert(Arc::new(())));
         assert!(valid(&old, stamp));
         assert!(!valid(&old, stamp.wrapping_sub(1)));
         icons.cancel();
+        assert!(icons.accepts("", stamp));
+        assert!(icons.worker.is_some());
         let new = Arc::downgrade(icons.active.insert(Arc::new(())));
         assert!(!valid(&old, stamp));
         assert!(valid(&new, stamp));

@@ -279,7 +279,9 @@ impl<'j> Ui<'_, 'j> {
     pub fn hide_private_apps(&mut self) -> Result {
         if self.state.apps.iter().any(|a| a.private) {
             self.state.apps.retain(|a| !a.private);
-            self.state.icons = Icons::default();
+            // Private drawables never enter the cache. Invalidate their
+            // pending deliveries without rereading the personal icon pack.
+            self.state.icons.cancel();
             self.state.apps_ready = false;
             if self.state.page == Page::Drawer {
                 drawer::apps_ready(self)?;
