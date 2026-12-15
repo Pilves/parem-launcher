@@ -119,6 +119,7 @@ struct State {
     strings: HashMap<String, String>,
     bindings: Bindings,
     main_handler: Option<GlobalRef>,
+    application_context: Option<GlobalRef>,
     pending_keyboard: Option<GlobalRef>,
     dialogs: Vec<GlobalRef>,
     on_dismiss: HashMap<usize, Dismiss>,
@@ -154,7 +155,9 @@ struct State {
     muted: i32,
     accent: i32,
     surface: i32,
+    system_scale: f32,
     scale: f32,
+    platform_font: Option<i32>,
     font: Option<GlobalRef>,
     body_font: Option<GlobalRef>,
     started: bool,
@@ -186,7 +189,7 @@ impl Ui<'_, '_> {
             .env
             .call_method(self.activity, "getPackageName", "()Ljava/lang/String;", &[])?
             .l()?;
-        self.state.package = self.str(&package)?;
+        self.state.package = apps::java_string(self.env, package)?;
         self.read_prefs()?;
         self.initialize_prefs()?;
         onboarding::initialize(self, saved)?;
@@ -299,7 +302,7 @@ impl Ui<'_, '_> {
         self.dismiss_all()?;
         self.state.refresh_pending = false;
         self.state.pending_keyboard = None;
-        self.state.bindings.new_screen();
+        self.new_screen();
         self.update_style()?;
         self.prepare_icons()?;
         match self.state.page {

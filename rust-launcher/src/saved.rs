@@ -1,7 +1,7 @@
 //! Only restore the page and its content after Android reclaims the process.
 //! The system owns this instance state. Never write a search to preferences,
 //! persist a private result, or replay a picker, permission dialog or launch.
-use crate::{Obj, Page, Result, Ui, drawer, onboarding, settings};
+use crate::{Obj, Page, Result, Ui, apps, drawer, onboarding, settings};
 
 const PAGE: &str = "com.parem.launcher.page";
 const OFFSET: &str = "com.parem.launcher.offset";
@@ -87,11 +87,7 @@ pub(super) fn restore(ui: &mut Ui, bundle: &Obj) -> Result {
                     &[(&name).into()],
                 )?
                 .l()?;
-            let query = if value.is_null() {
-                String::new()
-            } else {
-                ui.str(&value)?
-            };
+            let query = apps::java_string(ui.env, value)?;
             ui.state.page = Page::Drawer;
             ui.state.stack.push(Page::Home);
             drawer::restore_search(ui, index, safe_query(&query));

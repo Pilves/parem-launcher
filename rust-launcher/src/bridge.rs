@@ -1,8 +1,8 @@
 //! The generated Android classes have no state or decision-making beyond
 //! lifecycle forwarding. These are their native implementations.
 use crate::{
-    Obj, Page, Result, State, Touch, Ui, documents, drawer, events::Event, home_rules, services,
-    widgets,
+    Obj, Page, Result, State, Touch, Ui, apps, documents, drawer, events::Event, home_rules,
+    services, widgets,
 };
 use jni::{
     JNIEnv,
@@ -11,12 +11,13 @@ use jni::{
 };
 use std::{
     cell::RefCell,
-    collections::HashMap,
     panic::{AssertUnwindSafe, catch_unwind},
 };
 
 thread_local! {
-    static ACTIVITIES:RefCell<HashMap<i32,State>>=RefCell::new(HashMap::new());
+    // singleTask normally means one entry. Keep overlapping owners distinct
+    // without hashing every input event or reserving several large States.
+    static ACTIVITIES: RefCell<Vec<(i32, State)>> = const { RefCell::new(Vec::new()) };
 }
 
 pub(super) fn guard<'j, R: Default>(
@@ -44,7 +45,7 @@ pub(super) fn report(env: &mut JNIEnv, method: &str, error: Option<&jni::errors:
                 let name = env
                     .call_method(class, "getName", "()Ljava/lang/String;", &[])?
                     .l()?;
-                to_string(env, &name)
+                apps::java_string(env, name)
             })
             .unwrap_or_else(|_| {
                 let _ = env.exception_clear();
@@ -98,28 +99,39 @@ fn with_owner<'j, R: Default>(
     } else {
         env.get_field(owner, "nativeHandle", "I")?.i()?
     };
-    ACTIVITIES.with(|activities| {
-        // Android can synchronously call TextWatcher during setText or dismiss
-        // a dialog during a screen switch. The caller owns those state changes.
-        let Ok(mut map) = activities.try_borrow_mut() else {
-            return Ok(R::default());
-        };
-        if method == "create" {
-            map.insert(id, State::default());
-        }
-        let Some(state) = map.get_mut(&id) else {
-            return Ok(R::default());
-        };
-        let result = action(&mut Ui {
+    with_state(id, method, |state| {
+        action(&mut Ui {
             env,
             activity: owner,
             motion: Obj::null(),
             state,
-        });
-        if method == "destroy" {
-            map.remove(&id);
+        })
+    })
+}
+
+fn with_state<R: Default>(
+    id: i32,
+    method: &str,
+    action: impl FnOnce(&mut State) -> Result<R>,
+) -> Result<R> {
+    ACTIVITIES.with(|activities| {
+        // Android can synchronously call TextWatcher during setText or dismiss
+        // a dialog during a screen switch. The caller owns those state changes.
+        let Ok(mut owners) = activities.try_borrow_mut() else {
+            return Ok(R::default());
+        };
+        if method == "create" {
+            owners.push((id, State::default()));
         }
-        result
+        let Some(index) = owners.iter().position(|(handle, _)| *handle == id) else {
+            return Ok(R::default());
+        };
+        if method == "destroy" {
+            // Remove first so even a failed cleanup releases the state.
+            let (_, mut state) = owners.swap_remove(index);
+            return action(&mut state);
+        }
+        action(&mut owners[index].1)
     })
 }
 
@@ -362,7 +374,7 @@ fn torch<'j>(env: JNIEnv<'j>, callback: Obj<'j>, camera: Obj<'j>, enabled: bool)
             .get_field(&callback, "owner", "Landroid/app/Activity;")?
             .l()?;
         with_owner(env, &owner, "torch", |ui| {
-            let id = ui.str(&camera)?;
+            let id = apps::java_string(ui.env, camera)?;
             crate::home::torch_changed(ui, &id, enabled)
         })
     })
@@ -415,4 +427,30 @@ pub extern "system" fn exploration<'j>(env: JNIEnv<'j>, receiver: Obj<'j>, enabl
     accessibility(env, receiver, "touch exploration", |ui| {
         crate::home::exploration_changed(ui, enabled != 0)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn callbacks_only_reach_their_live_owner_outside_nested_dispatch() -> Result {
+        with_state(1, "create", |state| {
+            state.visit = 4;
+            let nested = with_state(1, "afterTextChanged", |_| Ok(true))?;
+            assert!(!nested);
+            Ok(())
+        })?;
+        with_state(2, "create", |state| {
+            state.visit = 9;
+            Ok(())
+        })?;
+        assert_eq!(with_state(1, "destroy", |state| Ok(state.visit))?, 4);
+        assert!(!with_state(1, "run", |_| Ok(true))?);
+        assert_eq!(with_state(2, "run", |state| Ok(state.visit))?, 9);
+        let failed: Result = with_state(2, "destroy", |_| Err(jni::errors::Error::JavaException));
+        assert!(failed.is_err());
+        assert!(!with_state(2, "run", |_| Ok(true))?);
+        Ok(())
+    }
 }

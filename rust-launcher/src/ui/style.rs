@@ -1,4 +1,4 @@
-use crate::{Obj, Result, Ui, documents, home_rules, network};
+use crate::{Obj, Result, Ui, apps, documents, home_rules, network};
 use jni::objects::{GlobalRef, JObjectArray};
 
 fn hisense(model: &str) -> bool {
@@ -20,6 +20,24 @@ fn scale(system: f32, choice: f32) -> f32 {
     home_rules::effective_scale(system, step, 0.85) / system
 }
 
+// A missing custom file and unknown legacy choices both use Light.
+// The body font follows explicit choices, but Light only affects titles.
+fn platform_faces(
+    choice: i32,
+    loaded: Option<i32>,
+) -> Option<(&'static str, Option<&'static str>)> {
+    if loaded == Some(choice) {
+        return None;
+    }
+    Some(match choice {
+        1 => ("sans-serif", None),
+        2 => ("sans-serif-condensed", None),
+        3 => ("serif", None),
+        4 => ("monospace", None),
+        _ => ("sans-serif-light", Some("sans-serif")),
+    })
+}
+
 impl<'j> Ui<'_, 'j> {
     fn window(&mut self) -> Result<Obj<'j>> {
         self.env
@@ -31,7 +49,7 @@ impl<'j> Ui<'_, 'j> {
             .env
             .get_static_field("android/os/Build", field, "Ljava/lang/String;")?
             .l()?;
-        self.str(&v)
+        apps::java_string(self.env, v)
     }
     fn eink(&mut self) -> Result<bool> {
         let brand = self.build_info("BRAND")?.to_lowercase();
@@ -121,6 +139,8 @@ impl<'j> Ui<'_, 'j> {
             )?
             .l()?;
         self.state.night_mode = self.env.get_field(&config, "uiMode", "I")?.i()? & 0x30;
+        self.state.system_scale = self.env.get_field(&config, "fontScale", "F")?.f()?;
+        self.state.platform_font = None;
         let smallest = self
             .env
             .get_field(&config, "smallestScreenWidthDp", "I")?
@@ -185,26 +205,7 @@ impl<'j> Ui<'_, 'j> {
         Ok(())
     }
     pub(crate) fn update_style(&mut self) -> Result {
-        let res = self
-            .env
-            .call_method(
-                self.activity,
-                "getResources",
-                "()Landroid/content/res/Resources;",
-                &[],
-            )?
-            .l()?;
-        let config = self
-            .env
-            .call_method(
-                &res,
-                "getConfiguration",
-                "()Landroid/content/res/Configuration;",
-                &[],
-            )?
-            .l()?;
-        let system = self.env.get_field(&config, "fontScale", "F")?.f()?;
-        self.state.scale = scale(system, self.float("TEXT_SIZE_SCALE", 1.0));
+        self.state.scale = scale(self.state.system_scale, self.float("TEXT_SIZE_SCALE", 1.0));
         let dark = network::theme(self)?.unwrap_or_else(|| {
             match self.int("APP_THEME", if self.state.eink { 1 } else { 2 }) {
                 1 => false,
@@ -230,35 +231,27 @@ impl<'j> Ui<'_, 'j> {
         self.state.surface = surface as i32;
         self.state.bg = scrim as i32;
         let choice = self.int("FONT_CHOICE", i32::from(self.boolean("BOLD_FONT", false)));
-        let custom = if choice == 5 {
-            documents::font(self)?
-        } else {
-            None
-        };
-        let custom_loaded = custom.is_some();
-        let face = match custom {
-            Some(font) => font,
-            None => self.typeface(choice)?,
-        };
-        // Light affects titles and sheets. Body copy keeps the platform's
-        // regular sans-serif weight. Explicit families apply throughout.
-        let regular = match choice {
-            1..=4 => face.clone(),
-            5 if custom_loaded => face.clone(),
-            _ => self.typeface(1)?,
-        };
-        self.state.font = Some(face);
-        self.state.body_font = Some(regular);
+        // Check the file stamp even when we drew the fallback last time.
+        if choice == 5
+            && let Some(font) = documents::font(self)?
+        {
+            self.state.platform_font = None;
+            self.state.body_font = Some(font.clone());
+            self.state.font = Some(font);
+        } else if let Some((title, body)) = platform_faces(choice, self.state.platform_font) {
+            let title = self.typeface(title)?;
+            let body = match body {
+                Some(family) => self.typeface(family)?,
+                None => title.clone(),
+            };
+            self.state.font = Some(title);
+            self.state.body_font = Some(body);
+            self.state.platform_font = Some(choice);
+        }
         Ok(())
     }
-    fn typeface(&mut self, choice: i32) -> Result<GlobalRef> {
-        let family = self.js(match choice {
-            1 => "sans-serif",
-            2 => "sans-serif-condensed",
-            3 => "serif",
-            4 => "monospace",
-            _ => "sans-serif-light",
-        })?;
+    fn typeface(&mut self, family: &str) -> Result<GlobalRef> {
+        let family = self.js(family)?;
         let face = self
             .env
             .call_static_method(
@@ -310,6 +303,18 @@ impl<'j> Ui<'_, 'j> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn reuse_only_the_matching_platform_faces_until_reconfiguration() {
+        let light = Some(("sans-serif-light", Some("sans-serif")));
+        assert_eq!(platform_faces(0, None), light);
+        assert_eq!(platform_faces(0, Some(0)), None);
+        assert_eq!(platform_faces(1, Some(0)), Some(("sans-serif", None)));
+        assert_eq!(platform_faces(3, Some(1)), Some(("serif", None)));
+        assert_eq!(platform_faces(3, Some(3)), None);
+        assert_eq!(platform_faces(3, None), Some(("serif", None)));
+        assert_eq!(platform_faces(5, None), light);
+        assert_eq!(platform_faces(-1, None), light);
+    }
     #[test]
     fn relative_scale_keeps_the_system_preference() {
         assert_eq!(scale(1.0, 1.15), 1.15);
