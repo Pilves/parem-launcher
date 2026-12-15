@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Home now switches to the scheduled light or dark theme when you return, even if Android delayed the background update.
+
 ## v7.0.0 — 2026-12-15
 
 - Both the Full and Play editions now run the Rust launcher. You can update directly from v6.3.1 through the same distribution channel. Home keeps its single screen and shows the original notice when shortcuts don’t fit.
