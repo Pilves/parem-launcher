@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { checkApk, exerciseUi, freshInstall, nodes, options, resized, searchPair } from './android-smoke.mjs';
+import { checkApk, exerciseUi, freshInstall, missingScreen, nodes, options, resized, searchPair } from './android-smoke.mjs';
 
 const pkg = 'com.parem.launcher.rust';
 const serial = 'emulator-5554';
@@ -138,6 +138,17 @@ test('optional display test restores the exact original override on failure', as
 const xml = (...children) => '<hierarchy>' + children.join('') + '</hierarchy>';
 const node = (text, type = 'TextView', desc = '', top = 100) =>
   `<node package="${pkg}" class="android.widget.${type}" text="${text}" content-desc="${desc}" enabled="true" clickable="true" focused="true" bounds="[10,${top}][210,${top + 80}]"/>`;
+
+test('empty-screen diagnostics distinguish system failures without exposing UI contents', () => {
+  assert.equal(missingScreen(''), 'incomplete UI dump');
+  assert.equal(missingScreen(xml()), 'empty UI dump');
+  assert.equal(missingScreen(xml(node('private').replace(pkg, 'other.app'))), 'another window in front');
+  assert.equal(missingScreen(xml(node('private').replace(pkg, 'com.android.systemui'))), 'System UI in front');
+  const alert = '<node package="android" resource-id="android:id/aerr_wait" text="Wait"/>';
+  assert.equal(missingScreen(xml(alert)), 'Android app error dialog');
+  assert.equal(missingScreen(xml(alert, node('System UI').replace(pkg, 'android'))), 'System UI error dialog');
+  assert.equal(missingScreen(xml(node('private').replace('enabled="true"', 'enabled="false"'))), 'no enabled launcher views');
+});
 
 test('selectors decode XML and exclude system, disabled, clipped and truncated nodes', () => {
   const item = node('A &amp; B&#10;C');

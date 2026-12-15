@@ -127,6 +127,18 @@ export function nodes(xml) {
   return found;
 }
 
+// Never print the hierarchy or interact with a window outside the preview.
+// An empty result can mean a failed dump, a system dialog or an app exit.
+export function missingScreen(xml) {
+  if (!xml.includes('</hierarchy>')) return 'incomplete UI dump';
+  if (xml.includes('resource-id="android:id/aerr_')) {
+    return xml.includes('System UI') ? 'System UI error dialog' : 'Android app error dialog';
+  }
+  if (xml.includes(`package="${PKG}"`)) return 'no enabled launcher views';
+  if (xml.includes('package="com.android.systemui"')) return 'System UI in front';
+  return xml.includes('<node ') ? 'another window in front' : 'empty UI dump';
+}
+
 const label = (tree, text) => tree.find(n => n.text === text || n.desc === text);
 const button = (tree, text) => tree.find(n => n.clickable && (n.text === text || n.desc === text));
 const edit = tree => tree.find(n => n.type === 'EditText' && n.desc === 'Search apps…');
@@ -181,7 +193,7 @@ export async function resized(shell, check) {
 
 export async function exerciseUi(shell, resize, stopped = () => false) {
   const temp = '/data/local/tmp/parem-smoke-' + randomUUID() + '.xml';
-  const inspect = () => nodes(shell(`uiautomator dump ${temp} >/dev/null && cat ${temp}; rm -f ${temp}`));
+  const inspect = () => shell(`uiautomator dump ${temp} >/dev/null && cat ${temp}; rm -f ${temp}`);
   const input = (...args) => shell('input', ...args);
   const tap = node => input('tap', ...point(node));
   const swipe = node => input('swipe', ...point(node, 0.78), ...point(node, 0.31), 360);
@@ -192,14 +204,18 @@ export async function exerciseUi(shell, resize, stopped = () => false) {
     let swipes = 0;
     do {
       requireThat(!stopped(), 'Interrupted while waiting for ' + step);
-      const tree = inspect();
+      const xml = inspect();
+      const tree = nodes(xml);
       if (matches(tree)) return tree;
       const container = tree.find(n => n.type === 'ScrollView' && n.scrollable);
       if (scroll && container && swipes++ < 3) swipe(container);
-      summary = `${tree.length} launcher nodes, ${titles(tree).length} list labels, search field ${edit(tree) ? 'present' : 'absent'}`;
+      summary = tree.length
+        ? `${tree.length} launcher nodes, ${titles(tree).length} list labels, search field ${edit(tree) ? 'present' : 'absent'}`
+        : missingScreen(xml);
       await delay(250);
     } while (performance.now() < until);
-    throw new Error(`Timed out waiting for ${step} (${summary}).`);
+    const state = shell(`pidof ${PKG} >/dev/null && echo running || echo stopped`);
+    throw new Error(`Timed out waiting for ${step} (${summary}, launcher process ${state}).`);
   }
 
   function launch() {
