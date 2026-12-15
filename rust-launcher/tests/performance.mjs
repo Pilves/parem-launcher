@@ -11,6 +11,7 @@ import { median, parseAmStart, parseGfxinfo } from '../../scripts/perf-budget.mj
 
 const A = 'com.parem.launcher.perfref', B = 'com.parem.launcher.rust';
 const component = pkg => pkg + '/com.parem.launcher.MainActivity';
+const KEY_SETTLE_MS = 2200;
 const HOME = '-a android.intent.action.MAIN -c android.intent.category.HOME';
 const RESOLVE = 'cmd package resolve-activity --brief ' + HOME;
 const USAGE = 'node tests/performance.mjs --serial emulator-5554 --disposable-emulator --out NEW_DIR [--phase launch|interaction|all] [--quick]';
@@ -88,12 +89,16 @@ export function frames(gfx, events) {
   const indices = ['Flags', 'IntendedVsync', 'InputEventId', 'HandleInputStart', 'FrameCompleted']
     .map(name => header.split(',').indexOf(name));
   check(indices.every(i => i >= 0), 'Unsupported framestats header.');
+  // dumpsys can itself take hundreds of milliseconds. Exclude redraws
+  // starting after the key observation window, even on a slow host.
+  const last = events.at(-1);
+  const cutoff = last.key === 'swipe' ? Infinity : last.ns + KEY_SETTLE_MS * 1e6;
   const rows = lines.map(line => {
     const cells = line.split(',');
     const [flags, intended, id, start, end] = indices.map(i => Number(cells[i]));
     check([flags, intended, id, start].every(Number.isSafeInteger), 'Invalid frame row.');
     return { flags, intended, id, start, end };
-  }).filter(f => f.start >= events[0].ns).sort((a, b) => a.start - b.start);
+  }).filter(f => f.start >= events[0].ns && f.start < cutoff).sort((a, b) => a.start - b.start);
   const complete = rows.filter(f => Number.isSafeInteger(f.end) && f.end >= f.start);
   const used = new Set();
   const inputs = events.map(({ ns, key }, i) => {
@@ -254,7 +259,7 @@ export async function benchmark(args, invoke, emit, wait = sleep, interrupted = 
       events.push({ ns: inputTime(text, key), key });
       if (events.length < keys.length) await wait(220);
     }
-    await wait(keys[0] === 'swipe' ? 700 : 2200);
+    await wait(keys[0] === 'swipe' ? 700 : KEY_SETTLE_MS);
     const gfx = capture(name + '-gfx', 'dumpsys gfxinfo ' + pkg + ' framestats');
     check(gfx.includes('[' + pkg + ']'), 'Wrong graphics process for ' + pkg);
     return frames(gfx, events);
@@ -289,7 +294,7 @@ export async function benchmark(args, invoke, emit, wait = sleep, interrupted = 
     b.probe = await trace(pkg, 'probe', [...'set']);
     verify('probe', 'set');
     shell('input keyevent KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL');
-    await wait(2200);
+    await wait(KEY_SETTLE_MS);
     verify('reset', field.text);
     b.type = await trace(pkg, 'type', [...'settings']);
     verify('type', 'settings');

@@ -70,6 +70,21 @@ test('uses the ordinary even-sample median and nearest-rank p95, retaining slow 
     [5, 1, 1, 2, 1]);
 });
 
+test('key redraw counts use a fixed device-time window and retain late completions', () => {
+  const events = [{ key: 's', ns: 100 }, { key: 'e', ns: 300_000_100 }];
+  const cutoff = events[1].ns + 2_200_000_000;
+  const rows = [
+    [0, 100, 1, 200, 201],
+    [0, 300_000_100, 2, 300_000_110, 301_000_110],
+    [0, cutoff - 10, 0, cutoff - 1, cutoff + 123_000_000],
+  ];
+  const sample = frames(profile(rows), events);
+  assert.deepEqual([sample.completed, sample.over100ms, sample.afterLastInput], [3, 1, 1]);
+  // One extra caret blink and an unfinished frame arrived during collection.
+  rows.push([0, cutoff, 0, cutoff, cutoff + 1], [0, cutoff + 1, 0, cutoff + 2, 0]);
+  assert.deepEqual(frames(profile(rows), events), sample);
+});
+
 test('each swipe uses the next unflagged frame and separately reports missing or later tags', () => {
   const swipe = [{ key: 'swipe', ns: 100 }];
   const first = [0, 100, 0, 102, 10_000_100];

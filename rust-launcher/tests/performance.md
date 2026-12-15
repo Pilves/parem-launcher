@@ -41,7 +41,7 @@ The full order is ABBA then BAAB, with Kotlin as A and Rust as B. The harness st
 | Typing | 64 | Key down to first input-associated app frame completion for `settings` and eight deletes |
 | Memory | 4 per screen | Home and drawer PSS in KiB, median of three reads following one discarded read per block |
 
-The separate `set` probe exposes delayed redraws after the result list narrows. Each typing, deletion and probe window includes a 2.2 second settling interval after its last key. The script waits 220 ms between injected keys in addition to command overhead. It checks the resulting text and focus after each capture. It records the keyboard setting and observed visibility. Check these for parity before interpreting differences.
+The separate `set` probe exposes delayed redraws after the result list narrows. Typing, deletion and probe counts include frames that start less than 2.2 seconds after the last key. This fixed window excludes cursor blinks during a slow data collection command. A frame that starts within the window and finishes later still counts. The script waits 220 ms between injected keys in addition to command overhead. It checks the resulting text and focus after each capture. It records the keyboard setting and observed visibility. Check these for parity before interpreting differences.
 
 ## Read the evidence
 
