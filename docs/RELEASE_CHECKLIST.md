@@ -103,7 +103,12 @@ device keys. Complete the physical restore and upgrade tests below.
 ### 5. Widgets — portrait and landscape
 
 - [ ] Add a widget (bind + configure screens complete and return home)
-- [ ] Resize it; reorder two widgets; remove one
+- [ ] Drag a widget taller and shorter with shortcuts above and below it.
+      Check the live preview while holding the handle. Shortcuts move as
+      each row fits or stops fitting. Releasing keeps that layout and shows
+      the usual notice for hidden apps. A cancelled drag restores the size.
+- [ ] Resize both widgets in a stack. Keep the handle visible when the
+      stack scrolls, then reorder the widgets and remove one.
 - [ ] Rotate: widgets survive, landscape widgets start just below the clock
 - [ ] Reboot or force-stop: widgets come back (no blank boxes)
 - [ ] Home apps that don't fit beside widgets are never silently hidden

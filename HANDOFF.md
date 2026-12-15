@@ -89,7 +89,7 @@ per package; the rest of each of those fragments is still in
   Home stays on one page and retains the original overflow notice. Check filtered widget selection with the keyboard open and short screens with long labels.
   See `rust-launcher/README.md` for the build, update checks, performance results and UI differences. Test installs use local keys.
   Production signing, live wireless setup, OEM behavior and physical battery measurements remain with the owner’s device pass.
-- **M7-WP20:** The next tag builds the Rust Full APK and Play bundle directly. The Kotlin comparison app still supplies the shared version and resources.
+- **M7-WP20 (PR #127):** The next tag builds the Rust Full APK and Play bundle directly. The Kotlin comparison app still supplies the shared version and resources.
   Keep the same signing identity per channel. Package checks run before and after signing, and the two keys stay outside Gradle and Cargo.
   On Android 14 the direct update from v6.3.1 kept Home, a slot, a working widget, icons and timed Focus. Both scheduled jobs survived reboot without duplicate WorkManager jobs.
   Check the default and WorkManager scheduler namespaces when changing the migration. See the Rust build guide and the owner checklist for tests and release steps.
