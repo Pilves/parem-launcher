@@ -22,6 +22,7 @@ pub(crate) fn pick_clock(ui: &mut Ui, clock: bool) -> Result {
     } else {
         "home_rust_calendar"
     });
+    let heading = title.clone();
     let choose = move |ui: &mut Ui| {
         ui.state.picker_current = Link::from_prefs(ui, prefix).selection();
         ui.pick_app(title.clone(), move |ui, app, previous| {
@@ -33,12 +34,7 @@ pub(crate) fn pick_clock(ui: &mut Ui, clock: bool) -> Result {
         return choose(ui);
     }
     ui.sheet(|ui, sheet| {
-        let title = ui.s(if clock {
-            "home_rust_clock"
-        } else {
-            "home_rust_calendar"
-        });
-        sheet.title(ui, &title)?;
+        sheet.title(ui, &heading)?;
         option(ui, sheet, "change_app", choose)?;
         option(ui, sheet, "home_rust_system", move |ui| {
             ui.save_app_link(prefix, None)?;

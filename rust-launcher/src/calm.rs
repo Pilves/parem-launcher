@@ -243,8 +243,7 @@ pub(crate) fn or_clear<T>(env: &mut JNIEnv, result: Result<T>, fallback: T) -> T
 /// An integer as getString(id, n) shows it: String.format in the current locale, so
 /// Arabic shows Arabic-Indic digits.
 pub(crate) fn number(ui: &mut Ui, n: i64) -> String {
-    let formatted = (|| -> Result<String> {
-        let env = &mut *ui.env;
+    let formatted = ui.env.with_local_frame(4, |env| -> Result<String> {
         let pattern = env.new_string("%d")?;
         let boxed = env
             .call_static_method(
@@ -264,7 +263,7 @@ pub(crate) fn number(ui: &mut Ui, n: i64) -> String {
             )?
             .l()?;
         crate::bridge::to_string(env, &s)
-    })();
+    });
     or_clear(ui.env, formatted, n.to_string())
 }
 
@@ -301,6 +300,7 @@ impl<'e, 'j> Raw<'e, 'j> {
         let result = self
             .env
             .call_method(&self.prefs, method, sig, &[(&k).into(), fallback]);
+        self.env.delete_local_ref(k)?;
         caught(self.env, result)
     }
     /// One editor, so the keys land together. `commit` where a crash between this
@@ -345,12 +345,14 @@ impl<'e, 'j> Raw<'e, 'j> {
                 )?,
                 Some(Value::String(s)) => {
                     let s = env.new_string(s)?;
-                    env.call_method(
+                    let put = env.call_method(
                         &editor,
                         "putString",
                         format!("(Ljava/lang/String;Ljava/lang/String;){ED}"),
                         &[(&k).into(), (&s).into()],
-                    )?
+                    )?;
+                    env.delete_local_ref(s)?;
+                    put
                 }
                 // Not a type any wellbeing key has.
                 Some(_) => continue,
@@ -712,87 +714,69 @@ fn format_one(env: &mut JNIEnv, format: &Obj, n: i64, unit: &str) -> Result<Stri
 pub(crate) fn duration(ui: &mut Ui, ms: i64) -> Result<String> {
     let parts = duration_parts(ms);
     let under = ui.s("time_spent_under");
-    let env = &mut *ui.env;
-    let resources = env
-        .call_method(
-            ui.activity,
-            "getResources",
-            "()Landroid/content/res/Resources;",
-            &[],
-        )?
-        .l()?;
-    let config = env
-        .call_method(
-            &resources,
-            "getConfiguration",
-            "()Landroid/content/res/Configuration;",
-            &[],
-        )?
-        .l()?;
-    let locales = env
-        .call_method(&config, "getLocales", "()Landroid/os/LocaleList;", &[])?
-        .l()?;
-    let locale = env
-        .call_method(&locales, "get", "(I)Ljava/util/Locale;", &[0.into()])?
-        .l()?;
-    let width = env
-        .get_static_field(
-            "android/icu/text/MeasureFormat$FormatWidth",
-            "NARROW",
-            "Landroid/icu/text/MeasureFormat$FormatWidth;",
-        )?
-        .l()?;
-    let format = env
-        .call_static_method(
-            "android/icu/text/MeasureFormat",
-            "getInstance",
-            "(Ljava/util/Locale;Landroid/icu/text/MeasureFormat$FormatWidth;)Landroid/icu/text/MeasureFormat;",
-            &[(&locale).into(), (&width).into()],
-        )?
-        .l()?;
-    match parts {
-        Duration::UnderMinute => Ok(fill(&under, &[&format_one(env, &format, 1, "MINUTE")?])),
-        Duration::Hours(h, m) => {
-            let hours = measure(env, h, "HOUR")?;
-            let minutes = measure(env, m, "MINUTE")?;
-            let array = env.new_object_array(2, "android/icu/util/Measure", &hours)?;
-            env.set_object_array_element(&array, 1, &minutes)?;
-            let s = env
-                .call_method(
-                    &format,
-                    "formatMeasures",
-                    "([Landroid/icu/util/Measure;)Ljava/lang/String;",
-                    &[(&array).into()],
-                )?
-                .l()?;
-            crate::bridge::to_string(env, &s)
+    let locale = ui.locale()?;
+    // Limit sheets format a duration per row: free each call's references.
+    ui.env.with_local_frame(16, |env| {
+        let width = env
+            .get_static_field(
+                "android/icu/text/MeasureFormat$FormatWidth",
+                "NARROW",
+                "Landroid/icu/text/MeasureFormat$FormatWidth;",
+            )?
+            .l()?;
+        let format = env
+            .call_static_method(
+                "android/icu/text/MeasureFormat",
+                "getInstance",
+                "(Ljava/util/Locale;Landroid/icu/text/MeasureFormat$FormatWidth;)Landroid/icu/text/MeasureFormat;",
+                &[(&locale).into(), (&width).into()],
+            )?
+            .l()?;
+        match parts {
+            Duration::UnderMinute => Ok(fill(&under, &[&format_one(env, &format, 1, "MINUTE")?])),
+            Duration::Hours(h, m) => {
+                let hours = measure(env, h, "HOUR")?;
+                let minutes = measure(env, m, "MINUTE")?;
+                let array = env.new_object_array(2, "android/icu/util/Measure", &hours)?;
+                env.set_object_array_element(&array, 1, &minutes)?;
+                let s = env
+                    .call_method(
+                        &format,
+                        "formatMeasures",
+                        "([Landroid/icu/util/Measure;)Ljava/lang/String;",
+                        &[(&array).into()],
+                    )?
+                    .l()?;
+                crate::bridge::to_string(env, &s)
+            }
+            Duration::Hour(h) => format_one(env, &format, h, "HOUR"),
+            Duration::Minutes(n) => format_one(env, &format, n, "MINUTE"),
         }
-        Duration::Hour(h) => format_one(env, &format, h, "HOUR"),
-        Duration::Minutes(n) => format_one(env, &format, n, "MINUTE"),
-    }
+    })
 }
 
 /// BidiFormatter.unicodeWrap, so an app name in another direction cannot reorder the sentence.
 pub(crate) fn bidi(ui: &mut Ui, text: &str) -> Result<String> {
-    let env = &mut *ui.env;
-    let formatter = env
-        .call_static_method(
-            "android/text/BidiFormatter",
-            "getInstance",
-            "()Landroid/text/BidiFormatter;",
-            &[],
-        )?
-        .l()?;
-    let s = env.new_string(text)?;
-    let wrapped = env
-        .call_method(
-            &formatter,
-            "unicodeWrap",
-            "(Ljava/lang/String;)Ljava/lang/String;",
-            &[(&s).into()],
-        )?
-        .l()?;
-    crate::bridge::to_string(env, &wrapped)
+    ui.env.with_local_frame(4, |env| {
+        let formatter = env
+            .call_static_method(
+                "android/text/BidiFormatter",
+                "getInstance",
+                "()Landroid/text/BidiFormatter;",
+                &[],
+            )?
+            .l()?;
+        let text = env.new_string(text)?;
+        let wrapped = env
+            .call_method(
+                &formatter,
+                "unicodeWrap",
+                "(Ljava/lang/String;)Ljava/lang/String;",
+                &[(&text).into()],
+            )?
+            .l()?;
+        Ok(usage::text(env, &wrapped)?.unwrap_or_default())
+    })
 }
 
 /// android.R.string.ok and cancel, which Kotlin uses for the schedule sheets.
