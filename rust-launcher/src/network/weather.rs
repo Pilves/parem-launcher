@@ -268,7 +268,7 @@ impl Ui<'_, '_> {
                         None => ui.set_long(FETCHED, now - HOUR_MS + RETRY_AFTER_MS)?,
                     }
                     if ui.state.page == crate::Page::Home {
-                        crate::home::update_clock(ui)?;
+                        crate::home::update_weather(ui)?;
                     }
                     Ok(())
                 },

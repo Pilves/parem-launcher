@@ -1,5 +1,5 @@
 //! TextClock owns system time/time-zone notifications. The companion labels
-//! refresh together on resume, fresh data, and visible minute boundaries.
+//! update independently when their inputs change.
 use super::{alignment, option, shadow, slots::Link};
 use crate::{MATCH, Obj, Page, Result, Ui, WRAP, network, now_ms};
 
@@ -120,6 +120,11 @@ pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
             .default_home
             .unwrap_or_else(|| ui.is_default_home())
         && ui.can_be_home();
+    ui.state.home.labels = Labels {
+        visible: matches!(mode, 1 | 2),
+        role_visible: role,
+        ..Labels::default()
+    };
     if !matches!(mode, 1 | 2) && !role {
         let gap = ui.dp(56);
         let spacer = ui.view("android/view/View")?;
@@ -214,11 +219,35 @@ fn battery(ui: &mut Ui) -> Result<i32> {
         .i()
 }
 
-fn date(ui: &mut Ui) -> Result<String> {
+// A new layout owns new labels. Reset even for a redraw on the same day:
+// the locale, theme, font and date visibility may all have changed.
+#[derive(Default)]
+pub(super) struct Labels {
+    visible: bool,
+    role_visible: bool,
+    date: Option<(i64, i32)>,
+    weather: Option<(String, bool)>,
+    usage: Option<i64>,
+}
+
+fn update_date(ui: &mut Ui) -> Result {
     let today = ui
         .env
         .call_static_method("java/time/LocalDate", "now", "()Ljava/time/LocalDate;", &[])?
         .l()?;
+    // Check the local day on every resume, including after a time-zone change.
+    let day = ui.env.call_method(&today, "toEpochDay", "()J", &[])?.j()?;
+    let level = if ui.boolean("STATUS_BAR", false) {
+        0
+    } else {
+        battery(ui).unwrap_or_else(|_| {
+            let _ = ui.env.exception_clear();
+            0
+        })
+    };
+    if ui.state.home.labels.date == Some((day, level)) {
+        return Ok(());
+    }
     let pattern = ui.js("EEE, d MMM")?;
     let formatter = ui
         .env
@@ -238,93 +267,107 @@ fn date(ui: &mut Ui) -> Result<String> {
             &[(&formatter).into()],
         )?
         .l()?;
-    let date = ui.str(&date)?.replace(".,", ",");
-    if !ui.boolean("STATUS_BAR", false) {
-        let level = battery(ui).unwrap_or_else(|_| {
-            let _ = ui.env.exception_clear();
-            0
-        });
-        if (1..=100).contains(&level) {
-            return Ok(ui
-                .s("day_battery")
-                .replace("%s", &date)
-                .replace("%d", &level.to_string())
-                .replace("%%", "%"));
-        }
+    let mut date = ui.str(&date)?.replace(".,", ",");
+    if (1..=100).contains(&level) {
+        date = ui
+            .s("day_battery")
+            .replace("%s", &date)
+            .replace("%d", &level.to_string())
+            .replace("%%", "%");
     }
-    Ok(date)
+    let view = ui.find(DATE)?;
+    ui.set_text(&view, &date)?;
+    ui.state.home.labels.date = Some((day, level));
+    Ok(())
 }
 
-/// Read AppOps once for both the visible labels and the background request.
+pub(crate) fn update_weather(ui: &mut Ui) -> Result {
+    if ui.state.page != Page::Home || !ui.state.home.labels.visible {
+        return Ok(());
+    }
+    let reading = network::weather_reading(ui);
+    if ui.state.home.labels.weather == reading {
+        return Ok(());
+    }
+    let weather = ui.find(WEATHER)?;
+    let (text, stale) = reading
+        .as_ref()
+        .map(|(temp, stale)| (format!("{temp}  "), *stale))
+        .unwrap_or_default();
+    ui.set_text(&weather, &text)?;
+    ui.color(
+        &weather,
+        if stale {
+            (ui.state.fg & 0x00ff_ffff) | i32::MIN
+        } else {
+            ui.state.fg
+        },
+    )?;
+    ui.state.home.labels.weather = reading;
+    Ok(())
+}
+
+fn update_usage(ui: &mut Ui, granted: bool) -> Result {
+    if !ui.state.home.labels.visible {
+        return Ok(());
+    }
+    let reading = granted.then(|| ui.usage_total().unwrap_or_default().max(0));
+    let before = ui.state.home.labels.usage;
+    if before == reading {
+        return Ok(());
+    }
+    let usage = ui.find(USAGE)?;
+    if before.is_some() != reading.is_some() {
+        let visibility = if granted { 0 } else { 8 };
+        ui.env
+            .call_method(&usage, "setVisibility", "(I)V", &[visibility.into()])?;
+    }
+    if let Some(millis) = reading {
+        let short = ui.time_spent(millis)?;
+        let spoken = ui.screen_time_description(millis)?;
+        ui.set_text(&usage, &short)?;
+        ui.describe(&usage, &spoken)?;
+    } else {
+        ui.set_text(&usage, "")?;
+        ui.describe(&usage, "")?;
+    }
+    ui.state.home.labels.usage = reading;
+    Ok(())
+}
+
+/// A resume still rechecks the Home role and usage permission. Only changed
+/// labels need view lookups, text shaping, layout and accessibility events.
 pub(crate) fn refresh_clock(ui: &mut Ui) -> Result {
     if ui.state.page != Page::Home {
         return Ok(());
     }
-    let granted = ui.usage_granted();
-    update(ui, granted)?;
-    ui.refresh_usage_if_granted(granted, update_clock)
-}
-
-pub(crate) fn update_clock(ui: &mut Ui) -> Result {
-    if ui.state.page != Page::Home {
-        return Ok(());
-    }
-    let granted = ui.usage_granted();
-    update(ui, granted)
-}
-
-fn update(ui: &mut Ui, granted: bool) -> Result {
-    let role = ui.find(ROLE)?;
-    if !role.is_null() && ui.state.default_home == Some(true) {
+    if ui.state.home.labels.role_visible && ui.state.default_home == Some(true) {
+        let role = ui.find(ROLE)?;
         ui.env
             .call_method(role, "setVisibility", "(I)V", &[8.into()])?;
+        ui.state.home.labels.role_visible = false;
     }
-    let view = ui.find(DATE)?;
-    if view.is_null() {
-        return Ok(());
-    }
-    let today = date(ui)?;
-    ui.set_text(&view, &today)?;
-    let weather = ui.find(WEATHER)?;
-    if !weather.is_null() {
-        let (text, stale) = network::weather_reading(ui)
-            .map(|(temp, stale)| (format!("{temp}  "), stale))
-            .unwrap_or_default();
-        ui.set_text(&weather, &text)?;
-        ui.color(
-            &weather,
-            if stale {
-                (ui.state.fg & 0x00ff_ffff) | i32::MIN
-            } else {
-                ui.state.fg
-            },
-        )?;
-    }
-    let usage = ui.find(USAGE)?;
-    if !usage.is_null() {
-        let visibility = if granted { 0 } else { 8 };
-        ui.env
-            .call_method(&usage, "setVisibility", "(I)V", &[visibility.into()])?;
-        if granted {
-            let millis = ui.usage_total().unwrap_or_default().max(0);
-            let short = ui.time_spent(millis)?;
-            let spoken = ui.screen_time_description(millis)?;
-            ui.set_text(&usage, &short)?;
-            ui.describe(&usage, &spoken)?;
-        } else {
-            ui.set_text(&usage, "")?;
-            ui.describe(&usage, "")?;
+    let granted = ui.usage_granted();
+    if ui.state.home.labels.visible {
+        update_date(ui)?;
+        update_weather(ui)?;
+        update_usage(ui, granted)?;
+        if ui.state.resumed && !ui.state.home.clock_scheduled {
+            ui.state.home.clock_scheduled = true;
+            ui.after(MINUTE - now_ms().rem_euclid(MINUTE) + 50, |ui| {
+                ui.state.home.clock_scheduled = false;
+                if ui.state.resumed {
+                    refresh_clock(ui)?;
+                }
+                Ok(())
+            })?;
         }
     }
-    if ui.state.resumed && !ui.state.home.clock_scheduled {
-        ui.state.home.clock_scheduled = true;
-        ui.after(MINUTE - now_ms().rem_euclid(MINUTE) + 50, |ui| {
-            ui.state.home.clock_scheduled = false;
-            if ui.state.resumed {
-                refresh_clock(ui)?;
-            }
-            Ok(())
-        })?;
-    }
-    Ok(())
+    ui.refresh_usage_if_granted(granted, |ui| {
+        if ui.state.page == Page::Home {
+            let granted = ui.usage_granted();
+            update_usage(ui, granted)?;
+        }
+        Ok(())
+    })
 }

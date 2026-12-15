@@ -12,7 +12,7 @@ pub(crate) use torch::torch_changed;
 
 use crate::sheet::{Row, Sheet};
 use crate::{MATCH, Obj, Page, Result, Ui, WRAP, home_rules, widgets};
-pub(crate) use clock::{pick_clock, refresh_clock, update_clock};
+pub(crate) use clock::{pick_clock, refresh_clock, update_weather};
 use jni::objects::JValue;
 pub(crate) use slots::HomeCandidate;
 use slots::Slot;
@@ -41,6 +41,7 @@ pub(crate) struct State {
     torch: torch::State,
     accessibility: accessibility::State,
     clock_scheduled: bool,
+    labels: clock::Labels,
 }
 
 pub(crate) fn reset(ui: &mut Ui) -> Result<bool> {
