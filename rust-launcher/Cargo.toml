@@ -1,0 +1,17 @@
+[package]
+name = "parem_launcher"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+jni = "=0.21.1"
+serde_json = "1"
+
+[profile.release]
+lto = "thin"
+strip = "symbols"
+codegen-units = 1

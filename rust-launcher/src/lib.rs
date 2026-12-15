@@ -1,0 +1,297 @@
+//! Parem's Android entry point. Framework objects are local to the current
+//! callback unless explicitly promoted with a GlobalRef. All UI state belongs
+//! to the activity on the Android main thread.
+mod apps;
+mod bridge;
+mod calm;
+mod documents;
+mod drawer;
+mod events;
+mod home;
+mod network;
+mod omnibox;
+mod prefs;
+mod services;
+mod settings;
+mod sheet;
+mod ui;
+mod widgets;
+
+// Share the algorithms directly. The hybrid APK's JNI wrapper and Android
+// app sources are deliberately outside the standalone launcher's build.
+#[path = "../../app/src/main/rust/src/action.rs"]
+#[allow(dead_code)]
+mod action;
+#[path = "../../app/src/main/rust/src/gesture.rs"]
+#[allow(dead_code)]
+mod gesture;
+#[path = "../../app/src/main/rust/src/home.rs"]
+#[allow(dead_code)]
+mod home_rules;
+#[path = "../../app/src/main/rust/src/import.rs"]
+#[allow(dead_code)]
+mod import;
+#[path = "../../app/src/main/rust/src/lookback.rs"]
+#[allow(dead_code)]
+mod lookback;
+#[path = "../../app/src/main/rust/src/math.rs"]
+#[allow(dead_code)]
+mod math;
+#[path = "../../app/src/main/rust/src/policy.rs"]
+#[allow(dead_code)]
+mod policy;
+#[path = "../../app/src/main/rust/src/preferences.rs"]
+#[allow(dead_code)]
+mod preferences;
+#[path = "../../app/src/main/rust/src/query.rs"]
+#[allow(dead_code)]
+mod query;
+#[path = "../../app/src/main/rust/src/schedule.rs"]
+#[allow(dead_code)]
+mod schedule;
+#[path = "../../app/src/main/rust/src/search.rs"]
+#[allow(dead_code)]
+mod search;
+#[path = "../../app/src/main/rust/src/stored.rs"]
+#[allow(dead_code)]
+mod stored;
+#[path = "../../app/src/main/rust/src/usage.rs"]
+#[allow(dead_code)]
+mod usage;
+#[path = "../../app/src/main/rust/src/wallpaper.rs"]
+#[allow(dead_code)]
+mod wallpaper;
+#[path = "../../app/src/main/rust/src/wellbeing.rs"]
+#[allow(dead_code)]
+mod wellbeing;
+
+use apps::App;
+use events::{Bindings, Group, Touch};
+use jni::{
+    JNIEnv,
+    objects::{GlobalRef, JObject},
+};
+use std::{collections::HashMap, rc::Rc};
+
+type Result<T = ()> = jni::errors::Result<T>;
+type Obj<'j> = JObject<'j>;
+const MATCH: i32 = -1;
+const WRAP: i32 = -2;
+const PACKAGE: &str = "com.parem.launcher.rust";
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+enum Page {
+    #[default]
+    Home,
+    Drawer,
+    Hidden,
+    Picker,
+    Settings,
+}
+
+type Pick = Rc<dyn Fn(&mut Ui, App) -> Result>;
+
+#[derive(Default)]
+struct State {
+    page: Page,
+    stack: Vec<Page>,
+    home: home::State,
+    widgets: widgets::State,
+    drawer: drawer::State,
+    settings: settings::State,
+    calm: calm::State,
+    network: network::State,
+    documents: documents::State,
+    prefs: prefs::Store,
+    strings: HashMap<String, String>,
+    bindings: Bindings,
+    dialog: Option<GlobalRef>,
+    picker: Option<Pick>,
+    picker_title: String,
+    picker_include_hidden: bool,
+    picker_current: Option<App>,
+    apps: Vec<App>,
+    apps_ready: bool,
+    profiles: Vec<i32>,
+    private_users: Vec<i32>,
+    app_generation: u64,
+    monitor: Option<GlobalRef>,
+    stale: bool,
+    user: i32,
+    sdk: i32,
+    width: i32,
+    height: i32,
+    density: f32,
+    dark: bool,
+    fg: i32,
+    bg: i32,
+    muted: i32,
+    accent: i32,
+    surface: i32,
+    scale: f32,
+    font: Option<GlobalRef>,
+    started: bool,
+    resumed: bool,
+    initialized: bool,
+}
+
+struct Ui<'a, 'j> {
+    env: &'a mut JNIEnv<'j>,
+    activity: &'a Obj<'j>,
+    state: &'a mut State,
+}
+
+impl Ui<'_, '_> {
+    fn create(&mut self) -> Result {
+        self.state.sdk = self
+            .env
+            .get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?
+            .i()?;
+        self.state.user = self
+            .env
+            .call_static_method("android/os/Process", "myUid", "()I", &[])?
+            .i()?
+            / 100_000;
+        self.read_prefs()?;
+        if !self.has("TEXT_SIZE_SCALE") {
+            let fresh = self
+                .state
+                .prefs
+                .values
+                .keys()
+                .all(|key| prefs::device_key(key));
+            self.set_float("TEXT_SIZE_SCALE", if fresh { 1.15 } else { 1.0 })?;
+        }
+        if !self.has("HOME_GUIDANCE_INITIALIZED") {
+            let first_open = self.boolean("FIRST_OPEN", true);
+            self.set_boolean("HOME_GUIDANCE_INITIALIZED", true)?;
+            for key in [
+                "HOME_GUIDANCE_NEW_INSTALL",
+                "HOME_GUIDANCE_SWIPE",
+                "HOME_GUIDANCE_LONG_PRESS",
+            ] {
+                self.set_boolean(key, first_open)?;
+            }
+        }
+        self.monitor_apps()?;
+        self.configure_window()?;
+        self.refresh()?;
+        self.reload_apps()
+    }
+
+    fn resume(&mut self) -> Result {
+        self.state.resumed = true;
+        if self.state.initialized
+            && (self.state.stale
+                || self.state.monitor.is_none()
+                || !self.state.private_users.is_empty())
+        {
+            self.reload_apps()?;
+        }
+        self.state.initialized = true;
+        self.resume_calm()?;
+        self.resume_services()?;
+        self.resume_network()
+    }
+
+    fn pause(&mut self) -> Result {
+        self.state.resumed = false;
+        self.hide_private_apps()?;
+        Ok(())
+    }
+
+    fn new_intent(&mut self) -> Result {
+        self.dismiss()?;
+        self.state.picker = None;
+        self.state.stack.clear();
+        home::reset(self)?;
+        self.go(Page::Home)
+    }
+
+    fn refresh(&mut self) -> Result {
+        self.dismiss()?;
+        self.state.bindings.new_screen();
+        self.update_style()?;
+        match self.state.page {
+            Page::Home => home::render(self),
+            Page::Drawer | Page::Hidden | Page::Picker => drawer::render(self),
+            Page::Settings => settings::render(self),
+        }
+    }
+
+    fn go(&mut self, page: Page) -> Result {
+        let old = self.state.page;
+        if page == Page::Home {
+            self.state.stack.clear();
+            self.state.picker = None;
+        } else if old != page {
+            self.state.stack.push(old);
+        }
+        self.enter(page)
+    }
+
+    fn enter(&mut self, page: Page) -> Result {
+        self.dismiss()?;
+        if !matches!(page, Page::Drawer | Page::Hidden | Page::Picker) {
+            self.state.drawer = drawer::State::default();
+            self.hide_keyboard()?;
+        }
+        self.state.page = page;
+        if matches!(page, Page::Drawer | Page::Hidden | Page::Picker) {
+            drawer::reset(self)?;
+        }
+        self.refresh()
+    }
+
+    fn back(&mut self) -> Result {
+        if self.state.dialog.is_some() {
+            return self.dismiss();
+        }
+        let page = self.state.page;
+        match page {
+            Page::Home => {
+                home::back(self)?;
+                return Ok(());
+            }
+            Page::Drawer | Page::Hidden | Page::Picker if drawer::back(self)? => return Ok(()),
+            Page::Picker => self.state.picker = None,
+            _ => {}
+        }
+        let previous = self.state.stack.pop().unwrap_or(Page::Home);
+        self.enter(previous)
+    }
+
+    fn open_settings(&mut self) -> Result {
+        self.go(Page::Settings)
+    }
+
+    fn pick_app(
+        &mut self,
+        title: String,
+        callback: impl Fn(&mut Ui, App) -> Result + 'static,
+    ) -> Result {
+        self.state.picker_title = title;
+        self.state.picker = Some(Rc::new(callback));
+        self.go(Page::Picker)
+    }
+
+    fn picked(&mut self, app: App) -> Result {
+        if self.state.page != Page::Picker || app.private {
+            return Ok(());
+        }
+        let pick = self.state.picker.take();
+        let previous = self.state.stack.pop().unwrap_or(Page::Home);
+        self.enter(previous)?;
+        if let Some(callback) = pick {
+            callback(self, app)?;
+        }
+        Ok(())
+    }
+}
+
+fn now_ms() -> i64 {
+    std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)
+        .unwrap_or_default()
+        .as_millis() as i64
+}

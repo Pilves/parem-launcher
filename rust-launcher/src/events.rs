@@ -1,0 +1,407 @@
+//! Listeners carry an owner and an opaque number. A binding can never outlive
+//! its screen, list update, or dialog. Late worker replies simply miss the map.
+use crate::{Obj, Result, Ui};
+use jni::{JNIEnv, objects::JValue};
+use std::{
+    collections::HashMap,
+    rc::Rc,
+    sync::{Arc, Mutex},
+};
+
+#[derive(Clone, Debug)]
+pub(crate) struct Touch {
+    pub action: i32,
+    pub x: f32,
+    pub y: f32,
+    pub raw_x: f32,
+    pub raw_y: f32,
+    pub time: i64,
+    pub down: i64,
+    pub history: Vec<(f32, f32)>,
+}
+impl Touch {
+    pub(super) fn read(env: &mut JNIEnv, motion: &Obj) -> Result<Self> {
+        let action = env
+            .call_method(motion, "getActionMasked", "()I", &[])?
+            .i()?;
+        let n = env.call_method(motion, "getHistorySize", "()I", &[])?.i()?;
+        let mut history = Vec::with_capacity(n as usize);
+        for i in 0..n {
+            let x = env
+                .call_method(motion, "getHistoricalX", "(I)F", &[i.into()])?
+                .f()?;
+            let y = env
+                .call_method(motion, "getHistoricalY", "(I)F", &[i.into()])?
+                .f()?;
+            history.push((x, y));
+        }
+        Ok(Self {
+            action,
+            x: env.call_method(motion, "getX", "()F", &[])?.f()?,
+            y: env.call_method(motion, "getY", "()F", &[])?.f()?,
+            raw_x: env.call_method(motion, "getRawX", "()F", &[])?.f()?,
+            raw_y: env.call_method(motion, "getRawY", "()F", &[])?.f()?,
+            time: env.call_method(motion, "getEventTime", "()J", &[])?.j()?,
+            down: env.call_method(motion, "getDownTime", "()J", &[])?.j()?,
+            history,
+        })
+    }
+}
+
+pub(super) enum Event {
+    Action,
+    Touch(Touch),
+    Text(String),
+    Item(i32),
+}
+type Handler = Rc<dyn Fn(&mut Ui, Event) -> Result<bool>>;
+type Binder = Rc<dyn for<'a, 'j> Fn(&mut Ui<'a, 'j>, i32, Obj<'j>) -> Result<Obj<'j>>>;
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub(super) enum Group {
+    Activity,
+    #[default]
+    Screen,
+    Rows,
+    Dialog,
+}
+#[derive(Default)]
+pub(super) struct Bindings {
+    next: i32,
+    current: Group,
+    actions: HashMap<i32, (Group, Handler)>,
+    adapters: HashMap<i32, (Group, Binder)>,
+}
+impl Bindings {
+    fn token(&mut self) -> i32 {
+        self.next = self.next.wrapping_add(1);
+        self.next
+    }
+    fn insert(&mut self, handler: Handler) -> i32 {
+        let token = self.token();
+        self.actions.insert(token, (self.current, handler));
+        token
+    }
+    pub fn clear(&mut self, group: Group) {
+        self.actions.retain(|_, (g, _)| *g != group);
+        self.adapters.retain(|_, (g, _)| *g != group);
+    }
+    pub fn new_screen(&mut self) {
+        self.clear(Group::Screen);
+        self.clear(Group::Rows);
+        self.clear(Group::Dialog);
+        self.current = Group::Screen;
+    }
+}
+
+impl<'j> Ui<'_, 'j> {
+    fn scoped<R>(&mut self, group: Group, f: impl FnOnce(&mut Self) -> Result<R>) -> Result<R> {
+        let old = std::mem::replace(&mut self.state.bindings.current, group);
+        let ret = f(self);
+        self.state.bindings.current = old;
+        ret
+    }
+    pub fn rows<R>(&mut self, f: impl FnOnce(&mut Self) -> Result<R>) -> Result<R> {
+        self.state.bindings.clear(Group::Rows);
+        self.scoped(Group::Rows, f)
+    }
+    pub fn modal<R>(&mut self, f: impl FnOnce(&mut Self) -> Result<R>) -> Result<R> {
+        self.dismiss()?;
+        self.scoped(Group::Dialog, f)
+    }
+    pub fn persistent<R>(&mut self, f: impl FnOnce(&mut Self) -> Result<R>) -> Result<R> {
+        self.scoped(Group::Activity, f)
+    }
+    pub(super) fn run_event(&mut self, token: i32, event: Event, once: bool) -> Result<bool> {
+        let actions = &mut self.state.bindings.actions;
+        let binding = if once {
+            actions.remove(&token)
+        } else {
+            actions.get(&token).cloned()
+        };
+        match binding {
+            Some((group, handler)) => self.scoped(group, |ui| handler(ui, event)),
+            None => Ok(false),
+        }
+    }
+    pub(super) fn bind_view(
+        &mut self,
+        token: i32,
+        position: i32,
+        view: Obj<'j>,
+    ) -> Result<Obj<'j>> {
+        if let Some((group, binder)) = self.state.bindings.adapters.get(&token).cloned() {
+            self.scoped(group, |ui| binder(ui, position, view))
+        } else if view.is_null() {
+            self.text("", 16.0)
+        } else {
+            Ok(view)
+        }
+    }
+    pub fn adapter(
+        &mut self,
+        list: &Obj,
+        count: i32,
+        bind: impl for<'b, 'k> Fn(&mut Ui<'b, 'k>, i32, Obj<'k>) -> Result<Obj<'k>> + 'static,
+    ) -> Result {
+        let bindings = &mut self.state.bindings;
+        let token = bindings.token();
+        bindings
+            .adapters
+            .insert(token, (bindings.current, Rc::new(bind)));
+        let adapter = self.env.new_object(
+            "com/parem/launcher/rust/Adapter",
+            "(Landroid/app/Activity;II)V",
+            &[self.activity.into(), token.into(), count.into()],
+        )?;
+        self.env
+            .call_method(
+                list,
+                "setAdapter",
+                "(Landroid/widget/ListAdapter;)V",
+                &[(&adapter).into()],
+            )?
+            .v()
+    }
+    pub(super) fn listener(&mut self, token: i32) -> Result<Obj<'j>> {
+        self.env.new_object(
+            "com/parem/launcher/rust/Listener",
+            "(Landroid/app/Activity;I)V",
+            &[self.activity.into(), token.into()],
+        )
+    }
+    fn listen(
+        &mut self,
+        v: &Obj,
+        method: &str,
+        interface: &str,
+        f: impl Fn(&mut Ui, Event) -> Result<bool> + 'static,
+    ) -> Result {
+        let token = self.state.bindings.insert(Rc::new(f));
+        let listener = self.listener(token)?;
+        self.env
+            .call_method(
+                v,
+                method,
+                format!("(L{interface};)V"),
+                &[(&listener).into()],
+            )?
+            .v()
+    }
+    pub fn on_click(&mut self, v: &Obj, f: impl Fn(&mut Ui) -> Result + 'static) -> Result {
+        self.listen(
+            v,
+            "setOnClickListener",
+            "android/view/View$OnClickListener",
+            move |ui, _| {
+                f(ui)?;
+                Ok(true)
+            },
+        )
+    }
+    pub fn on_long(&mut self, v: &Obj, f: impl Fn(&mut Ui) -> Result + 'static) -> Result {
+        self.listen(
+            v,
+            "setOnLongClickListener",
+            "android/view/View$OnLongClickListener",
+            move |ui, _| {
+                f(ui)?;
+                Ok(true)
+            },
+        )
+    }
+    pub fn on_touch(
+        &mut self,
+        v: &Obj,
+        f: impl Fn(&mut Ui, Touch) -> Result<bool> + 'static,
+    ) -> Result {
+        self.listen(
+            v,
+            "setOnTouchListener",
+            "android/view/View$OnTouchListener",
+            move |ui, e| {
+                if let Event::Touch(t) = e {
+                    f(ui, t)
+                } else {
+                    Ok(false)
+                }
+            },
+        )
+    }
+    pub fn on_change(
+        &mut self,
+        v: &Obj,
+        f: impl Fn(&mut Ui, String) -> Result + 'static,
+    ) -> Result {
+        self.listen(
+            v,
+            "addTextChangedListener",
+            "android/text/TextWatcher",
+            move |ui, e| {
+                if let Event::Text(s) = e {
+                    f(ui, s)?;
+                }
+                Ok(true)
+            },
+        )
+    }
+    pub fn on_edit(&mut self, v: &Obj, f: impl Fn(&mut Ui) -> Result + 'static) -> Result {
+        self.listen(
+            v,
+            "setOnEditorActionListener",
+            "android/widget/TextView$OnEditorActionListener",
+            move |ui, _| {
+                f(ui)?;
+                Ok(true)
+            },
+        )
+    }
+    pub fn on_item_click(
+        &mut self,
+        v: &Obj,
+        f: impl Fn(&mut Ui, i32) -> Result + 'static,
+    ) -> Result {
+        self.listen(
+            v,
+            "setOnItemClickListener",
+            "android/widget/AdapterView$OnItemClickListener",
+            move |ui, e| {
+                if let Event::Item(i) = e {
+                    f(ui, i)?;
+                }
+                Ok(true)
+            },
+        )
+    }
+    pub fn on_item_long(
+        &mut self,
+        v: &Obj,
+        f: impl Fn(&mut Ui, i32) -> Result + 'static,
+    ) -> Result {
+        self.listen(
+            v,
+            "setOnItemLongClickListener",
+            "android/widget/AdapterView$OnItemLongClickListener",
+            move |ui, e| {
+                if let Event::Item(i) = e {
+                    f(ui, i)?;
+                }
+                Ok(true)
+            },
+        )
+    }
+    fn handler(&mut self) -> Result<Obj<'j>> {
+        let looper = self
+            .env
+            .call_static_method(
+                "android/os/Looper",
+                "getMainLooper",
+                "()Landroid/os/Looper;",
+                &[],
+            )?
+            .l()?;
+        self.env.new_object(
+            "android/os/Handler",
+            "(Landroid/os/Looper;)V",
+            &[(&looper).into()],
+        )
+    }
+    pub fn after(&mut self, ms: i64, f: impl Fn(&mut Ui) -> Result + 'static) -> Result {
+        let token = self.state.bindings.insert(Rc::new(move |ui, _| {
+            f(ui)?;
+            Ok(true)
+        }));
+        let run = self.listener(token)?;
+        let handler = self.handler()?;
+        self.env.call_method(
+            &handler,
+            "postDelayed",
+            "(Ljava/lang/Runnable;J)Z",
+            &[(&run).into(), ms.into()],
+        )?;
+        Ok(())
+    }
+
+    /// The worker only receives the application Context. View and preference
+    /// updates run back on the owning main thread if its token is still live.
+    pub fn background_work<T: Send + 'static>(
+        &mut self,
+        work: impl FnOnce(&mut JNIEnv, &Obj) -> Result<T> + Send + 'static,
+        finish: impl Fn(&mut Ui, T) -> Result + 'static,
+    ) -> Result {
+        let vm = self.env.get_java_vm()?;
+        let context = self
+            .env
+            .call_method(
+                self.activity,
+                "getApplicationContext",
+                "()Landroid/content/Context;",
+                &[],
+            )?
+            .l()?;
+        let context = self.env.new_global_ref(context)?;
+        let handler = self.handler()?;
+        let handler = self.env.new_global_ref(handler)?;
+        let data = Arc::new(Mutex::new(None::<T>));
+        let output = Arc::clone(&data);
+        let token = self.state.bindings.insert(Rc::new(move |ui, _| {
+            let value = data.lock().ok().and_then(|mut slot| slot.take());
+            if let Some(value) = value {
+                finish(ui, value)?;
+            }
+            Ok(true)
+        }));
+        let listener = self.listener(token)?;
+        let listener = self.env.new_global_ref(listener)?;
+        std::thread::Builder::new()
+            .name("Parem work".into())
+            .spawn(move || {
+                let Ok(mut env) = vm.attach_current_thread() else {
+                    return;
+                };
+                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    work(&mut env, context.as_obj())
+                }));
+                match result {
+                    Ok(Ok(value)) => {
+                        if let Ok(mut slot) = output.lock() {
+                            *slot = Some(value);
+                        }
+                    }
+                    Ok(Err(err)) => crate::bridge::report(&mut env, "background", Some(&err)),
+                    Err(_) => crate::bridge::report(&mut env, "background", None),
+                }
+                if let Err(err) = env.call_method(
+                    &handler,
+                    "post",
+                    "(Ljava/lang/Runnable;)Z",
+                    &[JValue::Object(listener.as_obj())],
+                ) {
+                    crate::bridge::report(&mut env, "return to main thread", Some(&err));
+                }
+            })
+            .map_err(|_| jni::errors::Error::NullPtr("worker thread"))?;
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn new_screen_drops_handlers_and_preserves_pending_app_query() {
+        let mut b = Bindings::default();
+        let cb: Handler = Rc::new(|_, _| Ok(true));
+        b.current = Group::Activity;
+        let keep = b.insert(cb.clone());
+        for g in [Group::Dialog, Group::Screen, Group::Rows] {
+            b.current = g;
+            b.insert(cb.clone());
+        }
+        b.clear(Group::Rows);
+        assert_eq!(b.actions.len(), 3);
+        b.new_screen();
+        assert_eq!(b.actions.len(), 1);
+        assert!(b.actions.contains_key(&keep));
+        assert_ne!(b.insert(cb), keep);
+    }
+}

@@ -1,0 +1,246 @@
+//! The generated Android classes have no state or decision-making beyond
+//! lifecycle forwarding. These are their native implementations.
+use crate::{
+    Obj, Page, Result, State, Touch, Ui, documents, drawer, events::Event, home_rules, services,
+    widgets,
+};
+use jni::{
+    JNIEnv,
+    objects::{JIntArray, JString},
+    sys::{jboolean, jobject},
+};
+use std::{
+    cell::RefCell,
+    collections::HashMap,
+    panic::{AssertUnwindSafe, catch_unwind},
+};
+
+thread_local! {
+    static ACTIVITIES:RefCell<HashMap<i32,State>>=RefCell::new(HashMap::new());
+}
+
+pub(super) fn guard<'j, R: Default>(
+    mut env: JNIEnv<'j>,
+    method: &str,
+    call: impl FnOnce(&mut JNIEnv<'j>) -> Result<R>,
+) -> R {
+    match catch_unwind(AssertUnwindSafe(|| call(&mut env))) {
+        Ok(Ok(value)) => return value,
+        Ok(Err(err)) => report(&mut env, method, Some(&err)),
+        Err(_) => report(&mut env, method, None),
+    }
+    R::default()
+}
+
+/// Report only the error kind and method. Android exception messages can
+/// contain search terms, document names, contact data and app labels.
+pub(super) fn report(env: &mut JNIEnv, method: &str, error: Option<&jni::errors::Error>) {
+    let kind = if matches!(env.exception_check(), Ok(true)) {
+        let _ = env.exception_clear();
+        "Android exception".to_string()
+    } else {
+        error.map_or_else(
+            || "Rust panic".into(),
+            |e| format!("{:?}", std::mem::discriminant(e)),
+        )
+    };
+    if let (Ok(tag), Ok(message)) = (
+        env.new_string("ParemRust"),
+        env.new_string(format!("{method} failed ({kind})")),
+    ) {
+        let _ = env.call_static_method(
+            "android/util/Log",
+            "e",
+            "(Ljava/lang/String;Ljava/lang/String;)I",
+            &[(&tag).into(), (&message).into()],
+        );
+    }
+    if matches!(env.exception_check(), Ok(true)) {
+        let _ = env.exception_clear();
+    }
+}
+
+pub(super) fn to_string(env: &mut JNIEnv, value: &Obj) -> Result<String> {
+    if value.is_null() {
+        return Ok(String::new());
+    }
+    let s = env
+        .call_method(value, "toString", "()Ljava/lang/String;", &[])?
+        .l()?;
+    let s = env.auto_local(JString::from(s));
+    Ok(env.get_string(&s)?.into())
+}
+
+fn with_owner<'j, R: Default>(
+    env: &mut JNIEnv<'j>,
+    owner: &Obj<'j>,
+    method: &str,
+    action: impl FnOnce(&mut Ui<'_, 'j>) -> Result<R>,
+) -> Result<R> {
+    let id = env
+        .call_static_method(
+            "java/lang/System",
+            "identityHashCode",
+            "(Ljava/lang/Object;)I",
+            &[owner.into()],
+        )?
+        .i()?;
+    ACTIVITIES.with(|activities| {
+        // Android can synchronously call TextWatcher during setText or dismiss
+        // a dialog during a screen switch. The caller owns those state changes.
+        let Ok(mut map) = activities.try_borrow_mut() else {
+            return Ok(R::default());
+        };
+        if method == "create" {
+            map.insert(id, State::default());
+        }
+        let Some(state) = map.get_mut(&id) else {
+            return Ok(R::default());
+        };
+        let result = action(&mut Ui {
+            env,
+            activity: owner,
+            state,
+        });
+        if method == "destroy" {
+            map.remove(&id);
+        }
+        result
+    })
+}
+
+macro_rules! activity{
+    ($method:ident($ui:ident $(,$arg:ident:$ty:ty)*) -> $ret:ty $body:block) => {
+        #[allow(non_snake_case)]
+        #[unsafe(export_name=concat!("Java_com_parem_launcher_MainActivity_",stringify!($method)))]
+        pub extern "system" fn $method<'j>(env:JNIEnv<'j>,owner:Obj<'j>,$($arg:$ty),*)->$ret{
+            guard(env,stringify!($method),|env|with_owner(env,&owner,stringify!($method),|$ui|$body))
+        }
+    }
+}
+activity!(create(ui,_state:Obj<'j>)->(){ui.create()});
+activity!(start(ui)->(){ui.state.started=true; widgets::start(ui)});
+activity!(resume(ui)->(){ui.resume()});
+activity!(pause(ui)->(){ui.pause()});
+activity!(stop(ui)->(){ui.state.started=false; widgets::stop(ui)});
+activity!(destroy(ui)->(){ui.dismiss()?; widgets::destroy(ui)});
+activity!(newIntent(ui,_intent:Obj<'j>)->(){ui.new_intent()});
+activity!(onBackPressed(ui)->(){ui.back()});
+activity!(activityResult(ui,request:i32,result:i32,data:Obj<'j>)->(){
+    if !widgets::activity_result(ui,request,result,&data)? && !services::service_result(ui,request,result,&data)? {
+        documents::activity_result(ui,request,result,&data)?;
+    }
+    Ok(())
+});
+activity!(permissionResult(ui,request:i32,_names:Obj<'j>,results:JIntArray<'j>)->(){
+    let mut value=[-1];
+    if !results.is_null() && ui.env.get_array_length(&results)?>0{
+        ui.env.get_int_array_region(&results,0,&mut value)?;
+    }
+    drawer::permission_result(ui,request,value[0]==0)?;
+    Ok(())
+});
+activity!(keyDown(ui,key:i32,event:Obj<'j>)->jboolean{
+    if ui.state.page!=Page::Home||ui.state.dialog.is_some(){return Ok(0);}
+    let meta=ui.env.call_method(&event,"getMetaState","()I",&[])?.i()?;
+    let ch=ui.env.call_method(&event,"getUnicodeChar","()I",&[])?.i()? as u32;
+    let ch=char::from_u32(ch).unwrap_or_default();
+    match home_rules::home_key(key==82,ch.is_alphanumeric(),meta & (0x1000|0x2|0x10000)!=0){
+        1=>ui.go(Page::Drawer)?,
+        2=>{ui.go(Page::Drawer)?;drawer::seed(ui,&ch.to_string())?;},
+        _=>return Ok(0),
+    }
+    Ok(1)
+});
+
+fn target<'j>(env: &mut JNIEnv<'j>, listener: &Obj) -> Result<(Obj<'j>, i32)> {
+    let owner = env
+        .get_field(listener, "owner", "Landroid/app/Activity;")?
+        .l()?;
+    let token = env.get_field(listener, "token", "I")?.i()?;
+    Ok((owner, token))
+}
+
+macro_rules! listener{
+    ($method:ident($ui:ident,$token:ident $(,$arg:ident:$ty:ty)*) -> $ret:ty $body:block) => {
+        #[allow(non_snake_case)]
+        #[unsafe(export_name=concat!("Java_com_parem_launcher_rust_Listener_",stringify!($method)))]
+        pub extern "system" fn $method<'j>(env:JNIEnv<'j>,receiver:Obj<'j>,$($arg:$ty),*)->$ret{
+            guard(env,stringify!($method),|env|{
+                let (owner,$token)=target(env,&receiver)?;
+                with_owner(env,&owner,stringify!($method),|$ui|$body)
+            })
+        }
+    }
+}
+listener!(onClick(ui,t,_view:Obj<'j>)->(){ui.run_event(t,Event::Action,false)?;Ok(())});
+listener!(onLongClick(ui,t,_view:Obj<'j>)->jboolean{Ok(ui.run_event(t,Event::Action,false)?.into())});
+listener!(onTouch(ui,t,_view:Obj<'j>,motion:Obj<'j>)->jboolean{
+    let event=Touch::read(ui.env,&motion)?;
+    Ok(ui.run_event(t,Event::Touch(event),false)?.into())
+});
+listener!(onItemClick(ui,t,_list:Obj<'j>,_child:Obj<'j>,pos:i32,_id:i64)->(){
+    ui.run_event(t,Event::Item(pos),false)?;Ok(())
+});
+listener!(onItemLongClick(ui,t,_list:Obj<'j>,_child:Obj<'j>,pos:i32,_id:i64)->jboolean{
+    Ok(ui.run_event(t,Event::Item(pos),false)?.into())
+});
+listener!(afterTextChanged(ui,t,editable:Obj<'j>)->(){
+    let text=ui.str(&editable)?;
+    ui.run_event(t,Event::Text(text),false)?;Ok(())
+});
+listener!(onEditorAction(ui,t,_text:Obj<'j>,_id:i32,key:Obj<'j>)->jboolean{
+    if !key.is_null() && ui.env.call_method(&key,"getAction","()I",&[])?.i()?!=0 {return Ok(1);}
+    Ok(ui.run_event(t,Event::Action,false)?.into())
+});
+listener!(run(ui,t)->(){ui.run_event(t,Event::Action,true)?;Ok(())});
+listener!(onDismiss(ui,_t,dialog:Obj<'j>)->(){
+    if let Some(current)=&ui.state.dialog && ui.env.is_same_object(current.as_obj(),&dialog)?{
+        ui.state.dialog=None;
+        ui.state.bindings.clear(crate::Group::Dialog);
+    }
+    Ok(())
+});
+
+#[unsafe(export_name = "Java_com_parem_launcher_rust_Listener_onApplyWindowInsets")]
+pub extern "system" fn insets<'j>(
+    env: JNIEnv<'j>,
+    _listener: Obj<'j>,
+    view: Obj<'j>,
+    insets: Obj<'j>,
+) -> jobject {
+    // Insets can arrive synchronously during setContentView.
+    guard(env, "insets", |env| crate::ui::insets(env, &view, &insets));
+    insets.into_raw()
+}
+
+#[unsafe(export_name = "Java_com_parem_launcher_rust_Adapter_getView")]
+pub extern "system" fn get_view<'j>(
+    env: JNIEnv<'j>,
+    adapter: Obj<'j>,
+    position: i32,
+    reused: Obj<'j>,
+    _parent: Obj<'j>,
+) -> jobject {
+    guard(env, "getView", |env| {
+        let (owner, token) = target(env, &adapter)?;
+        let result = with_owner(env, &owner, "getView", |ui| {
+            Ok(ui.bind_view(token, position, reused)?.into_raw())
+        });
+        match result {
+            Ok(raw) if !raw.is_null() => Ok(raw),
+            fallback => {
+                if let Err(e) = fallback {
+                    report(env, "bind row", Some(&e));
+                }
+                Ok(env
+                    .new_object(
+                        "android/widget/TextView",
+                        "(Landroid/content/Context;)V",
+                        &[(&owner).into()],
+                    )?
+                    .into_raw())
+            }
+        }
+    })
+}
