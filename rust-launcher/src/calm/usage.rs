@@ -966,36 +966,36 @@ impl<'j> Ui<'_, 'j> {
     }
 
     pub(super) fn locale(&mut self) -> Result<Obj<'j>> {
-        let resources = self
-            .env
-            .call_method(
-                self.activity,
-                "getResources",
-                "()Landroid/content/res/Resources;",
-                &[],
-            )?
-            .l()?;
-        let configuration = self
-            .env
-            .call_method(
-                &resources,
-                "getConfiguration",
-                "()Landroid/content/res/Configuration;",
-                &[],
-            )?
-            .l()?;
-        let locales = self
-            .env
-            .call_method(
-                &configuration,
-                "getLocales",
-                "()Landroid/os/LocaleList;",
-                &[],
-            )?
-            .l()?;
-        self.env
-            .call_method(&locales, "get", "(I)Ljava/util/Locale;", &[0.into()])?
-            .l()
+        let activity = self.activity;
+        // Callers format in loops: keep only the Locale, not the objects on the way.
+        self.env.with_local_frame_returning_local(4, |env| {
+            let resources = env
+                .call_method(
+                    activity,
+                    "getResources",
+                    "()Landroid/content/res/Resources;",
+                    &[],
+                )?
+                .l()?;
+            let configuration = env
+                .call_method(
+                    &resources,
+                    "getConfiguration",
+                    "()Landroid/content/res/Configuration;",
+                    &[],
+                )?
+                .l()?;
+            let locales = env
+                .call_method(
+                    &configuration,
+                    "getLocales",
+                    "()Landroid/os/LocaleList;",
+                    &[],
+                )?
+                .l()?;
+            env.call_method(&locales, "get", "(I)Ljava/util/Locale;", &[0.into()])?
+                .l()
+        })
     }
 
     /// getString(id, args...): Java's formatter in the resources' locale, digits included.
@@ -1064,17 +1064,7 @@ impl<'j> Ui<'_, 'j> {
                 JObject::null(),
             )?;
             for (i, (value, unit)) in present.into_iter().enumerate() {
-                let unit = env
-                    .get_static_field("android/icu/util/MeasureUnit", unit, "Landroid/icu/util/TimeUnit;")?
-                    .l()?;
-                let number = env
-                    .call_static_method("java/lang/Long", "valueOf", "(J)Ljava/lang/Long;", &[value.into()])?
-                    .l()?;
-                let measure = env.new_object(
-                    "android/icu/util/Measure",
-                    "(Ljava/lang/Number;Landroid/icu/util/MeasureUnit;)V",
-                    &[(&number).into(), (&unit).into()],
-                )?;
+                let measure = super::measure(env, value, unit)?;
                 env.set_object_array_element(&measures, i as i32, measure)?;
             }
             let result = env
