@@ -1,8 +1,8 @@
 # F-Droid
 
-The [draft recipe](com.parem.launcher.yml) targets v6.3.0 (112), before
-the Rust port. A submission using a Rust tag needs an updated offline
-recipe. For a reproducible build, F-Droid would build the selected tag
+The [draft recipe](com.parem.launcher.yml) still targets the Kotlin v6.3.0
+(112). Submitting v7.0.0 or later needs an updated offline recipe for the
+Rust launcher. For a reproducible build, F-Droid would build the selected tag
 from source, verify it against the GitHub release APK and distribute that
 signed APK if accepted.
 
@@ -12,9 +12,8 @@ between differently signed builds with the same application ID, export
 settings, uninstall, install the other build and import settings.
 
 IzzyOnDroid’s [inclusion policy](https://izzyondroid.org/docs/general/AppInclusionPolicy/#ai-policy)
-says applications created fully or partly with generative AI will most likely be
-rejected and that vibe-coded apps will be rejected (checked 2026-11-13); verify
-the current policy before submission. This is separate from F-Droid’s policy.
+restricts apps made with generative AI (checked 2026-11-13). Read the current
+policy before submitting there. It is separate from F-Droid’s.
 
 ## What to check in a Rust release
 
@@ -25,7 +24,7 @@ the current policy before submission. This is separate from F-Droid’s policy.
   dependencies. No Play Services, Firebase, analytics or crash SDKs.
 - **Dependency information.** `dependenciesInfo { includeInApk = false }`
   in `rust-launcher/build.gradle` keeps the dependency block out of the
-  Full APK. The old recipe builds the Kotlin `app/build.gradle` at its pinned tag.
+  Full APK. The current draft recipe still builds the Kotlin `app/build.gradle`.
 - **Fastlane metadata** in `fastlane/metadata/android/` (title, summary,
   description, icon, feature graphic, screenshots, per-versionCode
   changelogs). F-Droid reads it from the tag, so a release must add
@@ -38,12 +37,11 @@ the current policy before submission. This is separate from F-Droid’s policy.
 
 `NonFreeNet`: daily wallpapers are downloaded from third-party hosts picked
 from the project's GitHub Pages list, and currency rates come from the ECB.
-The tracked wallpaper list at 2026-11-13 names Unsplash and Pexels; the live list
-was not checked and can change. Both run only after the user opts in (daily
-wallpapers toggle, typing a currency conversion). Weather also uses Open-Meteo.
-This is a proposed classification, not a determination by F-Droid; review its
-current guidance and all network flows before submission. Web search and the
-GitHub link open in the browser.
+The tracked list names Unsplash and Pexels, and it can change between
+releases. Both run only after the user opts in (daily wallpapers toggle,
+typing a currency conversion). Weather uses Open-Meteo, which is open source.
+F-Droid makes the final classification; [data flows](../play/data-flows.md)
+lists every request. Web search and the GitHub link open in the browser.
 
 ## Reproducibility check
 
@@ -72,7 +70,7 @@ check passes but F-Droid's fails, compare the JDK, SDK, NDK, Rust toolchain,
 crate sources and ZIP layout. CI builds with Temurin 17. The script keeps
 the build directories on a mismatch for inspection with `diffoscope`.
 
-## Submitting (Patric)
+## Submitting
 
 1. Select the published release tag to submit. Verify the chosen tag and APK
    before filling the draft recipe.
@@ -121,13 +119,15 @@ the build directories on a mismatch for inspection with `diffoscope`.
 >   device itself, a WebUSB page or a plain adb command; `ACCESS_HIDDEN_PROFILES` is for Private Space support;
 >   `PACKAGE_USAGE_STATS` powers screen time and app limits, read on the
 >   device only; the notification listener is disabled until the user turns
->   on quiet notifications; device admin is an optional fallback for screen
->   lock when the accessibility service is off; `POST_NOTIFICATIONS` is asked
+>   on quiet notifications; `READ_CONTACTS` is asked for only when the user
+>   turns on contact search, and contacts stay on the device; device admin is
+>   an optional fallback for screen lock when the accessibility service is
+>   off; `POST_NOTIFICATIONS` is asked
 >   for only when grayscale pairing starts, because the pairing code is typed
 >   into a notification.
 > - Fastlane metadata, screenshots and changelogs are in the repo.
 >
 > I am the developer and agree to the app being published in F-Droid.
 
-Use the draft text only after verifying each statement against the submitted
-tag, APK and actual check results; amend it if a check did not pass.
+Check each statement against the submitted tag, APK and check results before
+sending.
