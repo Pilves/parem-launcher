@@ -70,6 +70,19 @@ test('uses the ordinary even-sample median and nearest-rank p95, retaining slow 
     [5, 1, 1, 2, 1]);
 });
 
+test('each swipe uses the next unflagged frame and separately reports missing or later tags', () => {
+  const swipe = [{ key: 'swipe', ns: 100 }];
+  const first = [0, 100, 0, 102, 10_000_100];
+  const later = [0, 100, 77, 201, 60_000_100];
+  const ignored = [1, 100, 33, 101, 2_000_100];
+  const missing = frames(profile([ignored, first]), swipe).inputs[0];
+  assert.deepEqual([missing.id, missing.delayMs, missing.taggedMs, missing.extraInputFrames], [0, 10, null, 0]);
+  const tagged = frames(profile([ignored, first, later]), swipe).inputs[0];
+  assert.deepEqual([tagged.delayMs, tagged.taggedMs], [10, 60]);
+  assert.throws(() => frames(profile([ignored]), swipe));
+  assert.throws(() => frames(profile([first]), [{ key: 's', ns: 100 }]));
+});
+
 test('missing, flagged, reused and ambiguously timed inputs cannot disappear from the report', () => {
   const events = [{ key: 's', ns: 100 }, { key: 'e', ns: 200 }];
   for (const row of [[0, 200, 0, 205, 210], [1, 200, 8, 205, 210], [0, 200, -7, 205, 210]]) {
@@ -169,7 +182,9 @@ test('both balanced schedules reset the middle process, discard warmups and rest
   assert.equal(dev.current(), fixture(B));
   assert.equal(dev.calls.filter(c => c.startsWith('am force-stop')).length, 8 * 7);
   for (const summary of Object.values(result.summary)) {
-    assert.deepEqual([summary.coldMs.count, summary.hotMs.count, summary.swipeMs.count, summary.keyMs.count], [20, 60, 20, 64]);
+    assert.deepEqual([summary.coldMs.count, summary.hotMs.count, summary.swipeNextFrameMs.count, summary.keyMs.count], [20, 60, 20, 64]);
+    assert.equal(summary.swipeUntagged, 0);
+    assert.deepEqual(summary.swipeTaggedMs, summary.swipeNextFrameMs);
     assert.equal(summary.setTailFrames.median, 1);
     assert.equal(summary.homePssKiB.median, 32000);
   }

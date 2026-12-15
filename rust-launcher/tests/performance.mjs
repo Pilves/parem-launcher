@@ -101,12 +101,20 @@ export function frames(gfx, events) {
     check(ns < until, 'Repeated or out-of-order input clock at ' + key);
     const group = complete.filter(f => f.start >= ns && f.start < until);
     const tagged = group.filter(f => !f.flags && f.id !== 0);
-    const first = tagged[0];
+    // A fragment transaction can draw in a later frame without the gesture's
+    // input ID. Use the same next-frame proxy for every swipe on both sides
+    // and retain the independent, stricter tagged time wherever available.
+    const swipe = key === 'swipe';
+    const first = swipe ? group.find(f => !f.flags) : tagged[0];
     check(first, 'No completed input frame for event ' + (i + 1) + ' (' + key + ')');
-    check(!used.has(first.id), 'Duplicate frame input ID ' + first.id);
-    used.add(first.id);
-    return { key, ns, id: first.id, delayMs: (first.end - ns) / 1e6,
-      extraInputFrames: tagged.length - 1, nonInputFrames: group.filter(f => !f.id).length };
+    if (tagged.length) {
+      check(!used.has(tagged[0].id), 'Duplicate frame input ID ' + tagged[0].id);
+      used.add(tagged[0].id);
+    }
+    const result = { key, ns, id: first.id, delayMs: (first.end - ns) / 1e6,
+      extraInputFrames: Math.max(0, tagged.length - 1), nonInputFrames: group.filter(f => !f.id).length };
+    if (swipe) result.taggedMs = tagged.length ? (tagged[0].end - ns) / 1e6 : null;
+    return result;
   });
   return { inputs, completed: complete.length, incomplete: rows.length - complete.length,
     nonInput: complete.filter(f => !f.id).length, over100ms: complete.filter(f => f.end - f.intended > 1e8).length,
@@ -168,7 +176,11 @@ export function summarize(blocks) {
     if (own[0].swipes) {
       metrics.homePssKiB = distribution(own.map(b => b.homePss));
       metrics.drawerPssKiB = distribution(own.map(b => b.drawerPss));
-      metrics.swipeMs = distribution(own.flatMap(b => b.swipes.map(s => s.inputs[0].delayMs)));
+      const swipes = own.flatMap(b => b.swipes.map(s => s.inputs[0]));
+      metrics.swipeNextFrameMs = distribution(swipes.map(f => f.delayMs));
+      const tagged = swipes.map(f => f.taggedMs).filter(Number.isFinite);
+      metrics.swipeUntagged = swipes.length - tagged.length;
+      metrics.swipeTaggedMs = tagged.length ? distribution(tagged) : null;
       const typing = own.flatMap(b => [b.type, b.erase]);
       metrics.keyMs = distribution(typing.flatMap(t => t.inputs.map(f => f.delayMs)));
       metrics.typingFrames = typing.reduce((n, t) => n + t.completed, 0);

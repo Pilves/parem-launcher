@@ -37,7 +37,7 @@ The full order is ABBA then BAAB, with Kotlin as A and Rust as B. The harness st
 | --- | ---: | --- |
 | Cold | 20 | Android `am start -W` TotalTime after force-stop, explicit Home component and COLD state |
 | Hot | 60 | TotalTime returning from Android Settings via implicit Home with HOT state |
-| Drawer | 20 | Swipe release to first input-associated app frame completion |
+| Drawer | 20 | Swipe release to next app frame completion, with tagged times also reported |
 | Typing | 64 | Key down to first input-associated app frame completion for `settings` and eight deletes |
 | Memory | 4 per screen | Home and drawer PSS in KiB, median of three reads following one discarded read per block |
 
@@ -47,6 +47,8 @@ The separate `set` probe exposes delayed redraws after the result list narrows. 
 
 `evidence.ndjson` preserves timestamped device responses, including transition outputs, field checks, filtered input events, frame data, memory samples and the restored Home. Treat it as private because UI dumps contain visible text. Successful runs also write `result.json` with per-block samples and pooled distributions. Report sample counts, median, mean and the slow tail together. The p95 uses nearest rank. Check both orders for drift and repeat on an idle host before drawing conclusions.
 
-Frame intervals start at the device event timestamp. The first unflagged frame with a nonzero input ID and a handling start before the next injected event supplies `FrameCompleted`. A late completion remains eligible. Missing input frames, repeated selected IDs, unsupported windows and unexpected launch states fail the run. Extra input-associated frames, incomplete rows and non-input redraws are recorded separately. `typingOver100ms` counts long frames from intended vsync to completion throughout the typing and delete windows. The tail counts include non-input frames after the final key of the probe or deletion.
+Frame intervals start at the device event timestamp. Only unflagged completed frames whose input handling starts before the next injected event qualify. A late completion remains eligible. Each key must have a frame with a nonzero input ID. Missing key frames, repeated selected IDs, unsupported windows and unexpected launch states fail the run.
+
+Drawer transitions can redraw after Android drops the swipe's input ID. Both apps use the same next-frame proxy for every swipe, recorded as `swipeNextFrameMs`. This may include unrelated redraws. Every swipe must produce a frame and an open drawer. The report also counts untagged swipes and gives the first tagged time separately where available. Always show the missing count alongside the timing. Extra input-associated frames, incomplete rows and non-input redraws are recorded separately. `typingOver100ms` counts long frames from intended vsync to completion throughout the typing and delete windows. The tail counts include non-input frames after the final key of the probe or deletion.
 
 These timing proxies cannot establish screen presentation, search completion, CPU time or battery consumption. PSS apportions shared pages. Record the device image, renderer, APK revisions and configuration alongside the report. The repository's debug performance gate uses a different input sequence and workload. Keep its thresholds separate from these release comparisons.
