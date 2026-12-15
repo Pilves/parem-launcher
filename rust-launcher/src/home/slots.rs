@@ -220,6 +220,13 @@ impl Slot {
         self.folder.is_some() || self.link.present()
     }
 
+    pub(super) fn icon<'a>(&self, apps: &'a [App], owner: i32) -> Option<&'a App> {
+        if self.folder.is_some() || self.link.package.is_empty() {
+            return None;
+        }
+        self.link.current(apps, owner)
+    }
+
     pub fn save(&self, ui: &mut Ui, slot: usize) -> Result {
         if !(1..=MAX_SLOTS).contains(&slot) {
             return Ok(());
@@ -454,6 +461,28 @@ mod tests {
             user,
             ..App::default()
         }
+    }
+
+    #[test]
+    fn home_icons_wait_for_the_matching_public_profile_and_skip_folders() {
+        let mut slot = Slot {
+            link: Link::from_app(&app(10, "Old"), "Office".into()),
+            folder: None,
+        };
+        let apps = [
+            app(0, "Old"),
+            App {
+                private: true,
+                ..app(10, "Old")
+            },
+            app(10, "Replacement"),
+        ];
+        assert_eq!(slot.icon(&[], 0), None);
+        assert_eq!(slot.icon(&apps[..2], 0), None);
+        assert_eq!(slot.icon(&apps, 0), Some(&apps[2]));
+        slot.folder = Some(Folder::default());
+        assert_eq!(slot.icon(&apps, 0), None);
+        assert_eq!(Slot::default().icon(&apps, 0), None);
     }
 
     #[test]

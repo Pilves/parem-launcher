@@ -359,7 +359,9 @@ impl<'j> Ui<'_, 'j> {
                     if !ui.state.resumed {
                         snapshot.apps.retain(|a| !a.private);
                     }
-                    let changed = ui.state.apps != snapshot.apps;
+                    let icons_changed = ui.state.page == Page::Home
+                        && ui.boolean("SHOW_ICONS", false)
+                        && (!ui.state.icons.is_current() || ui.state.apps != snapshot.apps);
                     ui.state.apps = snapshot.apps;
                     if snapshot.complete
                         && std::mem::take(&mut ui.state.choose_clock)
@@ -387,20 +389,8 @@ impl<'j> Ui<'_, 'j> {
                         Vec::new()
                     };
                     match ui.state.page {
-                        // Text changes need a new Home even when app icons are off.
-                        Page::Home
-                            if cleared
-                                || ((changed || !ui.state.icons.is_current())
-                                    && ui.boolean("SHOW_ICONS", false)) =>
-                        {
-                            if ui.state.dialogs.is_empty() {
-                                ui.refresh()?;
-                            } else {
-                                ui.state.refresh_pending = true;
-                            }
-                        }
+                        Page::Home => ui.home_apps_ready(cleared, icons_changed)?,
                         Page::Drawer | Page::Hidden | Page::Picker => drawer::apps_ready(ui)?,
-                        Page::Home => crate::widgets::profiles_ready(ui)?,
                         Page::Settings => ui.screen(crate::settings::resume)?,
                         Page::Onboarding => {}
                     }
@@ -415,6 +405,25 @@ impl<'j> Ui<'_, 'j> {
                 },
             )
         })
+    }
+
+    fn home_apps_ready(&mut self, cleared: bool, icons_changed: bool) -> Result {
+        if cleared || icons_changed {
+            if !self.state.dialogs.is_empty() {
+                self.state.refresh_pending = true;
+                return Ok(());
+            }
+            // Text changes and wrapped labels still need a new fit and notice.
+            if cleared
+                || !crate::home::refresh_icons(self).unwrap_or_else(|e| {
+                    bridge::report(self.env, "Home icons", Some(&e));
+                    false
+                })
+            {
+                return self.refresh();
+            }
+        }
+        crate::widgets::profiles_ready(self)
     }
 }
 

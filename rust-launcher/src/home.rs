@@ -35,6 +35,7 @@ const FIRST_SLOT: i32 = 1101;
 #[derive(Default)]
 pub(crate) struct State {
     capacity: Option<i32>,
+    icons: IconLayout,
     hidden: Vec<String>,
     notice_until: i64,
     widget_room: Option<i32>,
@@ -159,12 +160,14 @@ fn shortcut<'j>(
     ui.gravity(&text, alignment(ui) | CENTER_VERTICAL)?;
     if empty {
         ui.color(&text, ui.state.muted)?;
-    } else if item.folder.is_none()
-        && ui.boolean("SHOW_ICONS", false)
-        && let Some(app) = item.link.resolve(ui)
-        && ui.text_icon(&text, &app).is_err()
+    } else if ui.boolean("SHOW_ICONS", false)
+        && let Some(app) = item.icon(&ui.state.apps, ui.state.user).cloned()
     {
-        ui.env.exception_clear()?;
+        if ui.text_icon(&text, &app).is_ok() {
+            ui.state.home.icons.reserved[slot - 1] = true;
+        } else {
+            ui.env.exception_clear()?;
+        }
     }
     shadow(ui, &text)?;
     ui.touchable(&text)?;
@@ -182,6 +185,54 @@ fn shortcut<'j>(
     )?;
     input::attach(ui, &text, Some(slot))?;
     Ok(text)
+}
+
+// The fitter keeps the measured heights, even for rows hidden by overflow.
+// App discovery can finish before Android has laid out any of the views.
+#[derive(Default)]
+struct IconLayout {
+    width: i32,
+    row: i32,
+    heights: [i32; slots::MAX_SLOTS],
+    reserved: [bool; slots::MAX_SLOTS],
+}
+
+impl IconLayout {
+    fn reserve(&mut self, index: usize, measured: i32) -> bool {
+        if measured.max(self.row) != self.heights[index] {
+            return false;
+        }
+        self.reserved[index] = true;
+        true
+    }
+}
+
+pub(crate) fn refresh_icons(ui: &mut Ui) -> Result<bool> {
+    // Cancel late batches before reusing a Home TextView with a new target.
+    ui.prepare_icons()?;
+    for (index, slot) in Slot::all(ui).iter().enumerate() {
+        let reserved = ui.state.home.icons.reserved[index];
+        let Some(app) = slot.icon(&ui.state.apps, ui.state.user).cloned() else {
+            if reserved {
+                // Removing an icon can unwrap a label.
+                return Ok(false);
+            }
+            continue;
+        };
+        let view = ui.find(FIRST_SLOT + index as i32)?;
+        if view.is_null() {
+            return Ok(false);
+        }
+        ui.text_icon(&view, &app)?;
+        // The placeholder and final drawable always take the same width.
+        if !reserved {
+            let height = measured_in(ui, &view, ui.state.home.icons.width)?;
+            if !ui.state.home.icons.reserve(index, height) {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
 }
 
 fn measured_height(ui: &mut Ui, child: &Obj) -> Result<i32> {
@@ -644,6 +695,11 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
     };
     let sample = ui.title("Ag", sp)?;
     let row_height = (measured_in(ui, &sample, width)? + 2 * ui.dp(padding)).max(ui.dp(48));
+    ui.state.home.icons = IconLayout {
+        width,
+        row: row_height,
+        ..Default::default()
+    };
     let mut shortcuts = Vec::with_capacity(visible);
     let mut extra = [0; slots::MAX_SLOTS];
     let mut filled = 0;
@@ -664,6 +720,7 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
         }
         let view = shortcut(ui, index + 1, &slots[index], sp, &end)?;
         let height = measured_in(ui, &view, width)?.max(row_height);
+        ui.state.home.icons.heights[index] = height;
         let rank = if kind == 0 {
             filled += 1;
             filled - 1
@@ -774,6 +831,24 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn late_icons_keep_the_fit_only_when_the_same_shortcut_height_is_preserved() {
+        let mut layout = IconLayout {
+            row: 72,
+            heights: [72, 0, 72, 110, 0, 0, 0, 0],
+            ..Default::default()
+        };
+        assert!(layout.reserve(0, 68)); // The minimum row height still wins.
+        assert!(!layout.reserve(1, 72)); // No view was built for this slot.
+        assert!(!layout.reserve(2, 110)); // The icon wrapped the label.
+        assert!(layout.reserve(3, 110)); // Already wrapped, even if hidden.
+        assert_eq!(
+            layout.reserved,
+            [true, false, false, true, false, false, false, false]
+        );
+    }
+
     fn column() -> Space {
         Space {
             rows: 4,
