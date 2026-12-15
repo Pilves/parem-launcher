@@ -1,8 +1,1018 @@
 //! The screen-time sheet: the graph, the week's review and the top apps.
-use crate::{Result, Ui};
+//!
+//! The graph is drawn into a Bitmap shown by an ImageView. Over it lies a row of
+//! plain views, one per day, which take the taps and give TalkBack and the
+//! keyboard each day's value, as the Kotlin view's virtual nodes did.
+use super::usage::{self, Arg, EventLog, Reading, Usage};
+use crate::{MATCH, Obj, Result, Ui, now_ms, wellbeing};
+use jni::{JNIEnv, objects::JObject};
+use std::{collections::HashMap, rc::Rc};
+
+const DAYS: usize = 7;
+const MIN_HISTORY_DAYS: usize = 3;
+const TOP_APPS: usize = 7;
+
+// View ids for this sheet.
+const IMAGE: i32 = 7701;
+const COLUMNS: i32 = 7702;
+const AVERAGE: i32 = 7703;
+const REVIEW: i32 = 7704;
+const TOP: i32 = 7705;
+const COLUMN: i32 = 7710;
+
+const WELLBEING: &str = "com.google.android.apps.wellbeing";
+const WELLBEING_ACTIVITY: &str =
+    "com.google.android.apps.wellbeing.settings.TopLevelSettingsActivity";
+
+#[derive(Default)]
+pub(crate) struct State {
+    generation: u64,
+    week: Option<Rc<Week>>,
+    selected: Option<usize>,
+    drawn_width: i32,
+}
+
+#[derive(Debug, PartialEq)]
+struct Top {
+    package: String,
+    label: String,
+    ms: i64,
+}
+
+struct Week {
+    /// (weekday, total ms), oldest first, today last.
+    days: Vec<(String, i64)>,
+    top: Vec<Top>,
+    per_day: Vec<Vec<Top>>,
+    total: i64,
+    review: Option<Review>,
+    riser: Option<(String, i64)>,
+    faller: Option<(String, i64)>,
+}
+
+#[derive(Debug, PartialEq)]
+struct Review {
+    this_avg: i64,
+    last_avg: i64,
+    /// Days of last week actually on record.
+    last_days: i64,
+    percent: i64,
+    /// Apps used more per day, biggest rise first; then less, biggest drop first.
+    risers: Vec<(String, i64)>,
+    fallers: Vec<(String, i64)>,
+}
+
+/// WeeklyReview.compare: this week against last as daily averages. Android prunes
+/// its log after about ten days, so only last week's recorded days count, and
+/// today counts as the elapsed fraction of a day.
+fn compare(this_week: &[Usage], last_week: &[Usage], today_fraction: f64) -> Option<Review> {
+    if last_week.len() < MIN_HISTORY_DAYS {
+        return None;
+    }
+    // An empty day among the last three already rules out a comparison.
+    if last_week
+        .iter()
+        .rev()
+        .take(MIN_HISTORY_DAYS)
+        .any(Usage::is_empty)
+    {
+        return None;
+    }
+    let mut ids = HashMap::new();
+    let mut names = Vec::new();
+    let current = pack(this_week, &mut ids, &mut names);
+    let previous = pack(last_week, &mut ids, &mut names);
+    let result = wellbeing::weekly_days(&current, &previous, names.len() as i32, today_fraction)?;
+    let (head, changes) = result.split_at_checked(4)?;
+    let (mut risers, mut fallers) = (Vec::new(), Vec::new());
+    for pair in changes.chunks_exact(2) {
+        let name = names.get(usize::try_from(pair[0]).ok()?)?.to_string();
+        if pair[1] > 0 {
+            risers.push((name, pair[1]));
+        } else {
+            fallers.push((name, pair[1]));
+        }
+    }
+    // Rust ranks by size; tied changes go by package name.
+    risers.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    fallers.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
+    Some(Review {
+        this_avg: head[0],
+        last_avg: head[1],
+        percent: head[2],
+        last_days: head[3],
+        risers,
+        fallers,
+    })
+}
+
+/// Days as [entry count, (package id, ms)...], keeping empty days as gaps.
+fn pack<'a>(
+    days: &'a [Usage],
+    ids: &mut HashMap<&'a str, i64>,
+    names: &mut Vec<&'a str>,
+) -> Vec<i64> {
+    let mut records = Vec::new();
+    for day in days {
+        records.push(day.len() as i64);
+        for (package, &ms) in day {
+            let id = *ids.entry(package).or_insert_with(|| {
+                names.push(package);
+                names.len() as i64 - 1
+            });
+            records.extend([id, ms]);
+        }
+    }
+    records
+}
+
+/// Most used first; equal times keep the map's order.
+fn ranked(usage: &Usage) -> Vec<(&String, i64)> {
+    let mut entries: Vec<_> = usage.iter().map(|(p, &ms)| (p, ms)).collect();
+    entries.sort_by(|a, b| b.1.cmp(&a.1));
+    entries
+}
+
+fn sum(usage: &Usage) -> i64 {
+    usage.values().fold(0, |total, &ms| total.wrapping_add(ms))
+}
+
+/// The resource and numbers TalkBack reads for one day's total.
+fn spoken(ms: i64) -> (&'static str, Vec<i64>) {
+    let [hours, minutes] = wellbeing::spoken_time(ms, false);
+    if hours > 0 && minutes > 0 {
+        ("screen_time_a11y_hours_minutes", vec![hours, minutes])
+    } else if hours > 0 {
+        ("screen_time_a11y_hours", vec![hours])
+    } else {
+        ("screen_time_a11y_minutes", vec![minutes])
+    }
+}
+
+fn label_of(env: &mut JNIEnv, context: &Obj, package: &str) -> Option<String> {
+    let label = env.with_local_frame(8, |env| {
+        let manager = env
+            .call_method(
+                context,
+                "getPackageManager",
+                "()Landroid/content/pm/PackageManager;",
+                &[],
+            )?
+            .l()?;
+        let name = env.new_string(package)?;
+        let info = env
+            .call_method(
+                &manager,
+                "getApplicationInfo",
+                "(Ljava/lang/String;I)Landroid/content/pm/ApplicationInfo;",
+                &[(&name).into(), 0.into()],
+            )?
+            .l()?;
+        let label = env
+            .call_method(
+                &manager,
+                "getApplicationLabel",
+                "(Landroid/content/pm/ApplicationInfo;)Ljava/lang/CharSequence;",
+                &[(&info).into()],
+            )?
+            .l()?;
+        let label = crate::bridge::to_string(env, &label)?;
+        Ok::<_, jni::errors::Error>(label)
+    });
+    // An uninstalled app has no label and drops out of the lists.
+    label.inspect_err(|_| usage::clear(env)).ok()
+}
+
+/// The week behind the sheet. Runs on a worker: up to 14 day scans and label lookups.
+fn load_week(env: &mut JNIEnv, context: &Obj, packages: i64) -> Result<Week> {
+    let now = now_ms();
+    let today_start = usage::day(env, now, 0, false)?.start;
+    let mut log = EventLog::new(false);
+    let mut days = Vec::new();
+    let mut day_maps = Vec::new();
+    let mut last_week = Vec::new();
+    let mut weekly = Usage::new();
+    let mut today_fraction = 1.0;
+    for back in (0..DAYS as i32 * 2).rev() {
+        // Scan by explicit day bounds so the cache key and the range agree across midnight.
+        let day = usage::day(env, now, back, true)?;
+        let per_app = if back == 0 {
+            today_fraction = (now - day.start) as f64 / (day.end - day.start) as f64;
+            // Today rides the shared one-minute cache.
+            match usage::read_today(env, context, packages) {
+                Reading::Available(usage) => usage,
+                _ => Usage::new(),
+            }
+        } else {
+            usage::completed_day(day.start, today_start, || {
+                log.usage(env, context, day.start, day.end)
+            })?
+        };
+        if back >= DAYS as i32 {
+            last_week.push(per_app);
+            continue;
+        }
+        days.push((day.label, sum(&per_app)));
+        for (package, &ms) in &per_app {
+            let total = weekly.entry(package.clone()).or_default();
+            *total = total.wrapping_add(ms);
+        }
+        day_maps.push(per_app);
+    }
+
+    let mut labels: HashMap<String, Option<String>> = HashMap::new();
+    let mut label = |env: &mut JNIEnv, package: &str| {
+        labels
+            .entry(package.to_owned())
+            .or_insert_with(|| label_of(env, context, package))
+            .clone()
+    };
+    // Lists are resolved here so a day tap swaps them without PackageManager calls.
+    let mut top = |env: &mut JNIEnv, usage: &Usage| {
+        let mut list = Vec::new();
+        for (package, ms) in ranked(usage) {
+            if list.len() == TOP_APPS {
+                break;
+            }
+            if let Some(label) = label(env, package) {
+                list.push(Top {
+                    package: package.clone(),
+                    label,
+                    ms,
+                });
+            }
+        }
+        list
+    };
+    let week_top = top(env, &weekly);
+    let per_day = day_maps.iter().map(|day| top(env, day)).collect();
+    let review = compare(&day_maps, &last_week, today_fraction);
+    // The first change with a label wins, so an uninstalled app never shows as a package.
+    let mut first_named = |env: &mut JNIEnv, changes: Option<&Vec<(String, i64)>>| {
+        changes?
+            .iter()
+            .find_map(|(package, delta)| Some((label(env, package)?, delta.wrapping_abs())))
+    };
+    let riser = first_named(env, review.as_ref().map(|r| &r.risers));
+    let faller = first_named(env, review.as_ref().map(|r| &r.fallers));
+    Ok(Week {
+        total: days
+            .iter()
+            .fold(0, |total: i64, day| total.wrapping_add(day.1)),
+        days,
+        top: week_top,
+        per_day,
+        review,
+        riser,
+        faller,
+    })
+}
+
+/// ScreenTimeGraphText.barLabel: "2.3h" through Java's default-locale formatter, or "35m".
+fn bar_label(ui: &mut Ui, ms: i64) -> Result<String> {
+    if ms < 3_600_000 {
+        return Ok(format!("{}m", ms / 60_000));
+    }
+    ui.env.with_local_frame(4, |env| {
+        let pattern = env.new_string("%.1fh")?;
+        let hours = env
+            .call_static_method(
+                "java/lang/Double",
+                "valueOf",
+                "(D)Ljava/lang/Double;",
+                &[(ms as f64 / 3_600_000.0).into()],
+            )?
+            .l()?;
+        let values = env.new_object_array(1, "java/lang/Object", &hours)?;
+        let text = env
+            .call_static_method(
+                "java/lang/String",
+                "format",
+                "(Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;",
+                &[(&pattern).into(), (&values).into()],
+            )?
+            .l()?;
+        Ok(usage::text(env, &text)?.unwrap_or_default())
+    })
+}
 
 impl<'j> Ui<'_, 'j> {
+    /// Parem's own screen-time sheet, with Digital Wellbeing as the fallback.
     pub(crate) fn screen_time(&mut self) -> Result {
-        Ok(())
+        if self.screen_time_sheet().is_ok() {
+            return Ok(());
+        }
+        usage::clear(self.env);
+        self.gate_package(WELLBEING, |ui| {
+            let opened = ui.env.with_local_frame(4, |env| {
+                let intent = env.new_object("android/content/Intent", "()V", &[])?;
+                let package = env.new_string(WELLBEING)?;
+                let class = env.new_string(WELLBEING_ACTIVITY)?;
+                env.call_method(
+                    &intent,
+                    "setClassName",
+                    "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;",
+                    &[(&package).into(), (&class).into()],
+                )?;
+                env.call_method(
+                    ui.activity,
+                    "startActivity",
+                    "(Landroid/content/Intent;)V",
+                    &[(&intent).into()],
+                )?;
+                Ok::<_, jni::errors::Error>(())
+            });
+            // No Digital Wellbeing on this phone: nothing opens, as in Kotlin.
+            if opened.is_err() {
+                usage::clear(ui.env);
+            }
+            Ok(())
+        })
+    }
+
+    fn screen_time_sheet(&mut self) -> Result {
+        let title = self.s("screen_time_week_title");
+        let generation = self.state.calm.usage.graph.generation.wrapping_add(1);
+        self.state.calm.usage.graph = State {
+            generation,
+            ..State::default()
+        };
+        let muted = self.state.muted;
+        self.sheet(|ui, sheet| {
+            sheet.title(ui, &title)?;
+            let graph = ui.column()?;
+            ui.pad(&graph, 12, 0, 12, 0)?;
+            let frame = ui.view("android/widget/FrameLayout")?;
+            let image = ui.view("android/widget/ImageView")?;
+            ui.set_id(&image, IMAGE)?;
+            // The day views below speak for the picture.
+            ui.env
+                .call_method(&image, "setImportantForAccessibility", "(I)V", &[2.into()])?;
+            ui.add(&frame, &image, MATCH, MATCH)?;
+            let columns = ui.row()?;
+            ui.set_id(&columns, COLUMNS)?;
+            ui.pad(&columns, 12, 0, 12, 0)?;
+            ui.add(&frame, &columns, MATCH, MATCH)?;
+            let height = ui.dp(200);
+            ui.add(&graph, &frame, MATCH, height)?;
+            sheet.view(ui, &graph)?;
+
+            let average = ui.text("", 14.0)?;
+            ui.set_id(&average, AVERAGE)?;
+            ui.color(&average, muted)?;
+            ui.gravity(&average, 0x0080_0005)?; // END
+            ui.pad(&average, 24, 2, 24, 4)?;
+            sheet.view(ui, &average)?;
+            // Filled only once data lands, so no access shows a plain sheet.
+            let review = ui.column()?;
+            ui.set_id(&review, REVIEW)?;
+            sheet.view(ui, &review)?;
+            let top = ui.column()?;
+            ui.set_id(&top, TOP)?;
+            sheet.view(ui, &top)?;
+            sheet.on_dismiss(move |ui| {
+                let graph = &mut ui.state.calm.usage.graph;
+                if graph.generation == generation {
+                    *graph = State {
+                        generation,
+                        ..State::default()
+                    };
+                }
+                Ok(())
+            });
+
+            if !ui.usage_granted() {
+                return Ok(());
+            }
+            let packages = ui.state.app_generation as i64;
+            ui.background_work(
+                move |env, context| load_week(env, context, packages),
+                move |ui, week| show_week(ui, generation, week),
+            )
+        })
+    }
+}
+
+fn show_week(ui: &mut Ui, generation: u64, week: Week) -> Result {
+    if ui.state.calm.usage.graph.generation != generation || ui.find(IMAGE)?.is_null() {
+        return Ok(());
+    }
+    let week = Rc::new(week);
+    let graph = &mut ui.state.calm.usage.graph;
+    graph.week = Some(Rc::clone(&week));
+    graph.selected = None;
+    graph.drawn_width = 0;
+    poll_width(ui)?;
+
+    let average = ui.time_spent(week.total / DAYS as i64)?;
+    let average = ui.format("daily_average", &[Arg::Text(&average)])?;
+    let view = ui.find(AVERAGE)?;
+    ui.set_text(&view, &average)?;
+    show_review(ui, &week)?;
+    show_top(ui, &week, None)?;
+    show_columns(ui, &week)
+}
+
+/// Draws once the view has a width, and again whenever the width changes.
+fn poll_width(ui: &mut Ui) -> Result {
+    let image = ui.find(IMAGE)?;
+    if image.is_null() {
+        return Ok(());
+    }
+    let width = ui.env.call_method(&image, "getWidth", "()I", &[])?.i()?;
+    if width > 0 && width != ui.state.calm.usage.graph.drawn_width {
+        draw(ui, &image, width)?;
+    }
+    ui.after(if width > 0 { 500 } else { 16 }, poll_width)
+}
+
+fn redraw(ui: &mut Ui) -> Result {
+    let image = ui.find(IMAGE)?;
+    if image.is_null() {
+        return Ok(());
+    }
+    let width = ui.env.call_method(&image, "getWidth", "()I", &[])?.i()?;
+    if width > 0 {
+        draw(ui, &image, width)?;
+    }
+    Ok(())
+}
+
+fn header<'j>(ui: &mut Ui<'_, 'j>, text: &str, bottom: i32) -> Result<Obj<'j>> {
+    let view = ui.text(text, 14.0)?;
+    let muted = ui.state.muted;
+    ui.color(&view, muted)?;
+    let typeface = ui
+        .env
+        .call_method(&view, "getTypeface", "()Landroid/graphics/Typeface;", &[])?
+        .l()?;
+    ui.env.call_method(
+        &view,
+        "setTypeface",
+        "(Landroid/graphics/Typeface;I)V",
+        &[(&typeface).into(), 1.into()],
+    )?;
+    ui.pad(&view, 24, 12, 24, bottom)?;
+    Ok(view)
+}
+
+fn show_review(ui: &mut Ui, week: &Week) -> Result {
+    let column = ui.find(REVIEW)?;
+    if column.is_null() {
+        return Ok(());
+    }
+    let title = ui.s("weekly_review_title");
+    let title = header(ui, &title, 4)?;
+    ui.add(&column, &title, MATCH, crate::WRAP)?;
+
+    let mut lines = Vec::new();
+    match &week.review {
+        None => lines.push(ui.s("weekly_review_no_history")),
+        Some(review) => {
+            let last = ui.time_spent(review.last_avg)?;
+            let line = match review.percent {
+                p if p > 0 => ui.format("weekly_review_up", &[Arg::Number(p), Arg::Text(&last)])?,
+                p if p < 0 => {
+                    ui.format("weekly_review_down", &[Arg::Number(-p), Arg::Text(&last)])?
+                }
+                _ => ui.format("weekly_review_same", &[Arg::Text(&last)])?,
+            };
+            lines.push(line);
+            if review.last_days < DAYS as i64 {
+                lines.push(ui.format("weekly_review_partial", &[Arg::Number(review.last_days)])?);
+            }
+        }
+    }
+    for (key, change) in [
+        ("weekly_review_riser", &week.riser),
+        ("weekly_review_faller", &week.faller),
+    ] {
+        if let Some((label, delta)) = change {
+            let label = bidi_wrap(ui, label)?;
+            let delta = ui.time_spent(*delta)?;
+            lines.push(ui.format(key, &[Arg::Text(&label), Arg::Text(&delta)])?);
+        }
+    }
+    let fg = ui.state.fg;
+    for line in lines {
+        let view = ui.text(&line, 14.0)?;
+        ui.color(&view, fg)?;
+        ui.pad(&view, 24, 4, 24, 4)?;
+        ui.add(&column, &view, MATCH, crate::WRAP)?;
+    }
+    Ok(())
+}
+
+/// Keeps a right-to-left app name from reordering the sentence around it.
+fn bidi_wrap(ui: &mut Ui, text: &str) -> Result<String> {
+    ui.env.with_local_frame(4, |env| {
+        let formatter = env
+            .call_static_method(
+                "android/text/BidiFormatter",
+                "getInstance",
+                "()Landroid/text/BidiFormatter;",
+                &[],
+            )?
+            .l()?;
+        let text = env.new_string(text)?;
+        let wrapped = env
+            .call_method(
+                &formatter,
+                "unicodeWrap",
+                "(Ljava/lang/String;)Ljava/lang/String;",
+                &[(&text).into()],
+            )?
+            .l()?;
+        Ok(usage::text(env, &wrapped)?.unwrap_or_default())
+    })
+}
+
+fn show_top(ui: &mut Ui, week: &Week, selected: Option<usize>) -> Result {
+    let column = ui.find(TOP)?;
+    if column.is_null() {
+        return Ok(());
+    }
+    ui.clear(&column)?;
+    let (title, apps) = match selected.and_then(|i| Some((week.days.get(i)?, week.per_day.get(i)?)))
+    {
+        Some(((day, _), apps)) => (ui.format("top_apps_day", &[Arg::Text(day)])?, apps),
+        None => (ui.s("top_apps_week"), &week.top),
+    };
+    // The header stays even for an empty day, so a tap visibly lands.
+    let title = header(ui, &title, 8)?;
+    ui.add(&column, &title, MATCH, crate::WRAP)?;
+    let (fg, muted, icon_size) = (ui.state.fg, ui.state.muted, ui.dp(20));
+    for app in apps {
+        let row = ui.row()?;
+        ui.gravity(&row, 16)?; // CENTER_VERTICAL
+        ui.pad(&row, 24, 8, 24, 8)?;
+        let name = ui.text(&app.label, 16.0)?;
+        if let Some(installed) = ui.app(&app.package) {
+            let icon = ui.view("android/widget/ImageView")?;
+            ui.icon(&icon, &installed)?;
+            ui.add(&row, &icon, icon_size, icon_size)?;
+            ui.pad(&name, 12, 0, 0, 0)?;
+        }
+        ui.color(&name, fg)?;
+        ui.env
+            .call_method(&name, "setSingleLine", "(Z)V", &[true.into()])?;
+        ui.weight(&row, &name, 0, crate::WRAP, 1.0)?;
+        let time = ui.time_spent(app.ms)?;
+        let time = ui.text(&time, 14.0)?;
+        ui.color(&time, muted)?;
+        ui.add(&row, &time, crate::WRAP, crate::WRAP)?;
+        ui.add(&column, &row, MATCH, crate::WRAP)?;
+    }
+    Ok(())
+}
+
+/// One plain view per day over the picture: a tap target, and the day's value for
+/// TalkBack and the keyboard, as the Kotlin view's virtual nodes were.
+fn show_columns(ui: &mut Ui, week: &Week) -> Result {
+    let columns = ui.find(COLUMNS)?;
+    if columns.is_null() {
+        return Ok(());
+    }
+    ui.clear(&columns)?;
+    let today = week.days.len().saturating_sub(1);
+    for (i, (label, ms)) in week.days.iter().enumerate() {
+        let (key, numbers) = spoken(*ms);
+        let numbers: Vec<_> = numbers.into_iter().map(Arg::Number).collect();
+        let duration = ui.format(key, &numbers)?;
+        let key = if i == today {
+            "screen_time_a11y_day_today"
+        } else {
+            "screen_time_a11y_day"
+        };
+        let description = ui.format(key, &[Arg::Text(label), Arg::Text(&duration)])?;
+        let column = ui.view("android/view/View")?;
+        ui.set_id(&column, COLUMN + i as i32)?;
+        ui.describe(&column, &description)?;
+        ui.on_click(&column, move |ui| toggle(ui, i))?;
+        ui.weight(&columns, &column, 0, MATCH, 1.0)?;
+    }
+    Ok(())
+}
+
+/// Tapping a day selects it; tapping it again goes back to the week.
+fn toggle(ui: &mut Ui, index: usize) -> Result {
+    let graph = &mut ui.state.calm.usage.graph;
+    let Some(week) = graph.week.clone() else {
+        return Ok(());
+    };
+    graph.selected = if graph.selected == Some(index) {
+        None
+    } else {
+        Some(index)
+    };
+    let selected = graph.selected;
+    for i in 0..week.days.len() {
+        let column = ui.find(COLUMN + i as i32)?;
+        if !column.is_null() {
+            ui.env.call_method(
+                &column,
+                "setSelected",
+                "(Z)V",
+                &[(selected == Some(i)).into()],
+            )?;
+        }
+    }
+    show_top(ui, &week, selected)?;
+    redraw(ui)
+}
+
+/// The Font setting's face, which ui.text gives every text view.
+fn typeface<'j>(ui: &mut Ui<'_, 'j>) -> Result<Obj<'j>> {
+    match &ui.state.font {
+        Some(font) => ui.env.new_local_ref(font.as_obj()),
+        None => ui
+            .env
+            .get_static_field(
+                "android/graphics/Typeface",
+                "DEFAULT",
+                "Landroid/graphics/Typeface;",
+            )?
+            .l(),
+    }
+}
+
+/// The theme's outlineColor, which ui.state does not carry.
+fn outline(dark: bool) -> i32 {
+    if dark {
+        0xFF7D_786E_u32 as i32
+    } else {
+        0xFF85_7F74_u32 as i32
+    }
+}
+
+fn paint<'j>(env: &mut JNIEnv<'j>, color: i32) -> Result<JObject<'j>> {
+    let paint = env.new_object("android/graphics/Paint", "(I)V", &[1.into()])?; // ANTI_ALIAS_FLAG
+    env.call_method(&paint, "setColor", "(I)V", &[color.into()])?;
+    Ok(paint)
+}
+
+fn draw(ui: &mut Ui, image: &Obj, width: i32) -> Result {
+    let Some(week) = ui.state.calm.usage.graph.week.clone() else {
+        return Ok(());
+    };
+    if week.days.is_empty() {
+        return Ok(());
+    }
+    let selected = ui.state.calm.usage.graph.selected;
+    let height = match ui.env.call_method(image, "getHeight", "()I", &[])?.i()? {
+        h if h > 0 => h,
+        _ => ui.dp(200),
+    };
+    let dp = ui.state.density;
+    let (primary, secondary, outline) = (ui.state.fg, ui.state.muted, outline(ui.state.dark));
+    // Text sizes as the app's text views get them, so the text scale applies.
+    let small = ui.text("", 10.0)?;
+    let small = ui.env.call_method(&small, "getTextSize", "()F", &[])?.f()?;
+    let large = ui.text("", 12.0)?;
+    let large = ui.env.call_method(&large, "getTextSize", "()F", &[])?.f()?;
+    let regular = typeface(ui)?;
+    let mut labels = Vec::with_capacity(week.days.len());
+    for (_, ms) in &week.days {
+        labels.push(bar_label(ui, *ms)?);
+    }
+
+    let env = &mut *ui.env;
+    let bold = env
+        .call_static_method(
+            "android/graphics/Typeface",
+            "create",
+            "(Landroid/graphics/Typeface;I)Landroid/graphics/Typeface;",
+            &[(&regular).into(), 1.into()],
+        )?
+        .l()?;
+    let config = env
+        .get_static_field(
+            "android/graphics/Bitmap$Config",
+            "ARGB_8888",
+            "Landroid/graphics/Bitmap$Config;",
+        )?
+        .l()?;
+    let bitmap = env
+        .call_static_method(
+            "android/graphics/Bitmap",
+            "createBitmap",
+            "(IILandroid/graphics/Bitmap$Config;)Landroid/graphics/Bitmap;",
+            &[width.into(), height.into(), (&config).into()],
+        )?
+        .l()?;
+    let canvas = env.new_object(
+        "android/graphics/Canvas",
+        "(Landroid/graphics/Bitmap;)V",
+        &[(&bitmap).into()],
+    )?;
+    let center = env
+        .get_static_field(
+            "android/graphics/Paint$Align",
+            "CENTER",
+            "Landroid/graphics/Paint$Align;",
+        )?
+        .l()?;
+    let bar_paint = paint(env, primary)?;
+    let text_paint = paint(env, primary)?;
+    let label_paint = paint(env, primary)?;
+    for (p, size) in [(&text_paint, small), (&label_paint, large)] {
+        env.call_method(p, "setTextSize", "(F)V", &[size.into()])?;
+        env.call_method(
+            p,
+            "setTextAlign",
+            "(Landroid/graphics/Paint$Align;)V",
+            &[(&center).into()],
+        )?;
+    }
+    let baseline_paint = paint(env, primary)?;
+    env.call_method(&baseline_paint, "setAlpha", "(I)V", &[50.into()])?;
+    let stroke = env
+        .get_static_field(
+            "android/graphics/Paint$Style",
+            "STROKE",
+            "Landroid/graphics/Paint$Style;",
+        )?
+        .l()?;
+    env.call_method(
+        &baseline_paint,
+        "setStyle",
+        "(Landroid/graphics/Paint$Style;)V",
+        &[(&stroke).into()],
+    )?;
+    env.call_method(
+        &baseline_paint,
+        "setStrokeWidth",
+        "(F)V",
+        &[(1.0 * dp).trunc().into()],
+    )?;
+
+    // Kotlin's dpToPx truncates.
+    let px = |v: f32| (v * dp).trunc();
+    let (top, bottom, side) = (px(24.0), px(20.0), px(12.0));
+    let (w, h) = (width as f32, height as f32);
+    let available_width = w - side * 2.0;
+    let available_height = h - top - bottom;
+    let count = week.days.len();
+    let slot = available_width / count as f32;
+    let bar_width = (slot * 0.5).min(px(32.0));
+    let radius = bar_width / 2.0;
+    let max = week.days.iter().map(|d| d.1).max().unwrap_or(0).max(1);
+    let baseline = top + available_height;
+    env.call_method(
+        &canvas,
+        "drawLine",
+        "(FFFFLandroid/graphics/Paint;)V",
+        &[
+            side.into(),
+            baseline.into(),
+            (w - side).into(),
+            baseline.into(),
+            (&baseline_paint).into(),
+        ],
+    )?;
+
+    // Emphasis follows the selection; with nothing selected it sits on today.
+    let emphasized = selected.unwrap_or(count - 1);
+    for (i, ((day, ms), label)) in week.days.iter().zip(&labels).enumerate() {
+        env.with_local_frame(8, |env| {
+            let strong = i == emphasized;
+            env.call_method(
+                &bar_paint,
+                "setColor",
+                "(I)V",
+                &[(if strong { primary } else { outline }).into()],
+            )?;
+            for p in [&text_paint, &label_paint] {
+                env.call_method(
+                    p,
+                    "setColor",
+                    "(I)V",
+                    &[(if strong { primary } else { secondary }).into()],
+                )?;
+                env.call_method(
+                    p,
+                    "setTypeface",
+                    "(Landroid/graphics/Typeface;)Landroid/graphics/Typeface;",
+                    &[(if strong { &bold } else { &regular }).into()],
+                )?;
+            }
+            let center_x = side + slot * i as f32 + slot / 2.0;
+            // A stub keeps zero-use days visible on the axis.
+            let bar_height = (*ms as f32 / max as f32 * available_height).max(px(2.0));
+            let bar_top = baseline - bar_height;
+            let rect = env.new_object(
+                "android/graphics/RectF",
+                "(FFFF)V",
+                &[
+                    (center_x - bar_width / 2.0).into(),
+                    bar_top.into(),
+                    (center_x + bar_width / 2.0).into(),
+                    baseline.into(),
+                ],
+            )?;
+            env.call_method(
+                &canvas,
+                "drawRoundRect",
+                "(Landroid/graphics/RectF;FFLandroid/graphics/Paint;)V",
+                &[
+                    (&rect).into(),
+                    radius.into(),
+                    radius.into(),
+                    (&bar_paint).into(),
+                ],
+            )?;
+            for (text, y, p) in [
+                (label, bar_top - px(6.0), &text_paint),
+                (day, h - px(2.0), &label_paint),
+            ] {
+                let text = env.new_string(text)?;
+                env.call_method(
+                    &canvas,
+                    "drawText",
+                    "(Ljava/lang/String;FFLandroid/graphics/Paint;)V",
+                    &[(&text).into(), center_x.into(), y.into(), p.into()],
+                )?;
+            }
+            Ok::<_, jni::errors::Error>(())
+        })?;
+    }
+    env.call_method(
+        image,
+        "setImageBitmap",
+        "(Landroid/graphics/Bitmap;)V",
+        &[(&bitmap).into()],
+    )?;
+    ui.state.calm.usage.graph.drawn_width = width;
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MIN: i64 = 60_000;
+    const HOUR: i64 = 60 * MIN;
+
+    fn day(entries: &[(&str, i64)]) -> Usage {
+        entries.iter().map(|&(k, v)| (k.to_owned(), v)).collect()
+    }
+    fn same(entries: &[(&str, i64)]) -> Vec<Usage> {
+        vec![day(entries); 7]
+    }
+    fn changes(list: &[(&str, i64)]) -> Vec<(String, i64)> {
+        list.iter().map(|&(k, v)| (k.to_owned(), v)).collect()
+    }
+
+    #[test]
+    fn partial_today_counts_as_its_elapsed_fraction() {
+        let full = [("a", 3 * HOUR)];
+        let mut this_week = vec![day(&full); 6];
+        this_week.push(day(&[("a", HOUR)]));
+        let review = compare(&this_week, &same(&full), 1.0 / 3.0).unwrap();
+        assert_eq!((review.percent, review.this_avg), (0, 3 * HOUR));
+        assert!(review.risers.is_empty() && review.fallers.is_empty());
+        let mut midnight = vec![day(&full); 6];
+        midnight.push(Usage::new());
+        assert_eq!(compare(&midnight, &same(&full), 0.0).unwrap().percent, 0);
+    }
+
+    #[test]
+    fn full_weeks_compare_averages_and_round_percent() {
+        let review = compare(&same(&[("a", 90 * MIN)]), &same(&[("a", 2 * HOUR)]), 1.0).unwrap();
+        assert_eq!(
+            (
+                review.this_avg,
+                review.last_avg,
+                review.last_days,
+                review.percent
+            ),
+            (90 * MIN, 2 * HOUR, 7, -25)
+        );
+        assert_eq!(
+            compare(&same(&[("a", 100 * MIN)]), &same(&[("a", 3 * HOUR)]), 1.0)
+                .unwrap()
+                .percent,
+            -44
+        );
+        assert_eq!(
+            compare(&same(&[("a", 2 * HOUR)]), &same(&[("a", 90 * MIN)]), 1.0)
+                .unwrap()
+                .percent,
+            33
+        );
+    }
+
+    #[test]
+    fn pruned_and_missing_history() {
+        let mut last = vec![Usage::new(); 4];
+        last.extend(vec![day(&[("a", 2 * HOUR)]); 3]);
+        let review = compare(&same(&[("a", 2 * HOUR)]), &last, 1.0).unwrap();
+        assert_eq!(
+            (review.last_days, review.last_avg, review.percent),
+            (3, 2 * HOUR, 0)
+        );
+        let mut short = vec![Usage::new(); 5];
+        short.extend(vec![day(&[("a", HOUR)]); 2]);
+        assert_eq!(compare(&same(&[("a", HOUR)]), &short, 1.0), None);
+        assert_eq!(
+            compare(&same(&[("a", HOUR)]), &vec![Usage::new(); 7], 1.0),
+            None
+        );
+        assert_eq!(
+            compare(&same(&[("a", HOUR)]), &same(&[("a", 0)]), 1.0),
+            None
+        );
+        let a = day(&[("a", HOUR)]);
+        let gap = vec![
+            a.clone(),
+            a.clone(),
+            a.clone(),
+            Usage::new(),
+            a.clone(),
+            a.clone(),
+            a,
+        ];
+        assert_eq!(
+            compare(&same(&[("a", HOUR)]), &gap, 1.0).unwrap().last_days,
+            3
+        );
+    }
+
+    #[test]
+    fn signed_entries_on_recorded_days_still_count() {
+        let recorded = day(&[("a", 2 * HOUR), ("adjustment", -HOUR)]);
+        let previous = vec![
+            day(&[("discard", 300 * HOUR)]),
+            day(&[("zero", 0)]),
+            recorded.clone(),
+            recorded.clone(),
+            recorded,
+        ];
+        let review = compare(&same(&[("a", HOUR)]), &previous, 1.0).unwrap();
+        assert_eq!((review.last_days, review.last_avg), (3, HOUR));
+        assert_eq!(review.risers, changes(&[("adjustment", HOUR)]));
+        assert_eq!(review.fallers, changes(&[("a", -HOUR)]));
+    }
+
+    #[test]
+    fn risers_and_fallers_rank_by_change_then_name() {
+        let review = compare(
+            &same(&[
+                ("social", 2 * HOUR),
+                ("video", 30 * MIN),
+                ("maps", 20 * MIN),
+                ("new", 10 * MIN),
+            ]),
+            &same(&[
+                ("social", HOUR),
+                ("video", 2 * HOUR),
+                ("maps", 20 * MIN),
+                ("gone", 15 * MIN),
+            ]),
+            1.0,
+        )
+        .unwrap();
+        assert_eq!(
+            review.risers,
+            changes(&[("social", HOUR), ("new", 10 * MIN)])
+        );
+        assert_eq!(
+            review.fallers,
+            changes(&[("video", -90 * MIN), ("gone", -15 * MIN)])
+        );
+        let ties = compare(
+            &same(&[("b", HOUR), ("a", HOUR)]),
+            &same(&[("z", MIN)]),
+            1.0,
+        )
+        .unwrap();
+        assert_eq!(
+            ties.risers.iter().map(|r| r.0.as_str()).collect::<Vec<_>>(),
+            ["a", "b"]
+        );
+        let small = compare(
+            &same(&[("a", HOUR + 59_000), ("b", HOUR)]),
+            &same(&[("a", HOUR), ("b", HOUR + 59_000)]),
+            1.0,
+        )
+        .unwrap();
+        assert!(small.risers.is_empty() && small.fallers.is_empty());
+    }
+
+    #[test]
+    fn ranking_and_spoken_days() {
+        let usage = day(&[("a", 5), ("b", 9), ("c", 5)]);
+        let order: Vec<_> = ranked(&usage)
+            .into_iter()
+            .map(|(p, _)| p.as_str())
+            .collect();
+        assert_eq!(order, ["b", "a", "c"]);
+        assert_eq!(spoken(30_000), ("screen_time_a11y_minutes", vec![0]));
+        assert_eq!(spoken(35 * MIN), ("screen_time_a11y_minutes", vec![35]));
+        assert_eq!(
+            spoken(2 * HOUR + 18 * MIN),
+            ("screen_time_a11y_hours_minutes", vec![2, 18])
+        );
+        assert_eq!(spoken(2 * HOUR), ("screen_time_a11y_hours", vec![2]));
     }
 }
