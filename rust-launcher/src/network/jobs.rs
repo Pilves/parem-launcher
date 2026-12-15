@@ -264,6 +264,24 @@ fn pending(env: &mut JNIEnv, context: &Obj) -> Result<Pending> {
             })?;
         }
         if pending.upgraded {
+            // WorkManager 2.10 also schedules outside the default namespace on
+            // Android 14+. Cancel only its namespace, before removing the
+            // upgrade marker, so a failed Binder call is retried on resume.
+            let sdk = env
+                .get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?
+                .i()?;
+            if sdk >= 34 {
+                let name = env.new_string("androidx.work.systemjobscheduler")?;
+                let legacy = env
+                    .call_method(
+                        &scheduler,
+                        "forNamespace",
+                        "(Ljava/lang/String;)Landroid/app/job/JobScheduler;",
+                        &[(&name).into()],
+                    )?
+                    .l()?;
+                env.call_method(&legacy, "cancelAll", "()V", &[])?;
+            }
             env.call_method(&database, "delete", "()Z", &[])?;
             for name in WORK_SIDECARS {
                 let file = work_file(env, &dir, name)?;
