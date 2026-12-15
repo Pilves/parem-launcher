@@ -46,9 +46,16 @@ fn hardware(ui: &mut Ui) -> Result<bool> {
         && ui.env.get_field(&config, "hardKeyboardHidden", "I")?.i()? != 2)
 }
 
-pub(super) fn focus(ui: &mut Ui, root: &Obj) -> Result {
+pub(super) fn show(ui: &mut Ui, root: &Obj, field: &Obj) -> Result {
     let auto = ui.boolean("AUTO_SHOW_KEYBOARD", true);
     let picker = ui.state.page != Page::Drawer;
+    // A hardware key can open the drawer with more keys already queued.
+    // Focus the attached editor before returning to Android's input loop.
+    // The IME still waits for window focus, and cold restore keeps its post.
+    if !picker && ui.state.resumed && !ui.state.drawer.query.is_empty() {
+        ui.show(root)?;
+        return ui.focus(field, auto);
+    }
     let mode = if picker {
         let spoken = screen_reader(ui)?;
         home_rules::picker_keyboard(spoken, auto, !spoken && auto && hardware(ui)?)
@@ -70,7 +77,7 @@ pub(super) fn focus(ui: &mut Ui, root: &Obj) -> Result {
             &[JValue::Int(2)],
         )?;
         ui.env.call_method(root, "requestFocus", "()Z", &[])?;
-        return Ok(());
+        return ui.show(root);
     }
     ui.after(0, move |ui| {
         let field = ui.find(FIELD)?;
@@ -78,7 +85,8 @@ pub(super) fn focus(ui: &mut Ui, root: &Obj) -> Result {
             ui.focus(&field, mode == 2)?;
         }
         Ok(())
-    })
+    })?;
+    ui.show(root)
 }
 
 fn composing(ui: &mut Ui, text: &Obj) -> Result<bool> {

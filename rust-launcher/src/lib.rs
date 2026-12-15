@@ -314,6 +314,10 @@ impl Ui<'_, '_> {
     }
 
     fn go(&mut self, page: Page) -> Result {
+        self.go_with_key(page, None)
+    }
+
+    fn go_with_key(&mut self, page: Page, key: Option<char>) -> Result {
         let old = self.state.page;
         if page == Page::Home {
             self.state.stack.clear();
@@ -321,10 +325,14 @@ impl Ui<'_, '_> {
         } else if old != page {
             self.state.stack.push(old);
         }
-        self.enter(page)
+        self.enter_with_key(page, key)
     }
 
     fn enter(&mut self, page: Page) -> Result {
+        self.enter_with_key(page, None)
+    }
+
+    fn enter_with_key(&mut self, page: Page, key: Option<char>) -> Result {
         self.cancel_launch();
         self.dismiss_all()?;
         if !matches!(page, Page::Drawer | Page::Hidden | Page::Picker) {
@@ -342,7 +350,7 @@ impl Ui<'_, '_> {
             self.home_calm()?;
         }
         if matches!(page, Page::Drawer | Page::Hidden | Page::Picker) {
-            drawer::reset(self)?;
+            drawer::reset(self, key)?;
         }
         self.refresh()?;
         if returning_home {

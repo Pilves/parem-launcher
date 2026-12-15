@@ -194,23 +194,18 @@ pub(super) fn build(ui: &mut Ui) -> Result {
     )?;
     let title = hint(ui)?;
     let initial = ui.state.drawer.query.clone();
-    let edit = ui.edit(&title, &initial)?;
-    ui.set_id(&edit, FIELD)?;
-    // The Rust snapshot owns restoration. A second restore by Android after
-    // the TextWatcher is attached would count as fresh typing and can launch.
-    ui.env
-        .call_method(&edit, "setSaveEnabled", "(Z)V", &[false.into()])?;
     // Match AppSearchText. A keyboard should not replace a partial app name
     // or an expression with a learned suggestion when the user presses Enter.
     const TEXT: i32 = 1;
     const CAP_SENTENCES: i32 = 0x4000;
     const NO_SUGGESTIONS: i32 = 0x80000;
-    ui.env.call_method(
-        &edit,
-        "setInputType",
-        "(I)V",
-        &[JValue::Int(TEXT | CAP_SENTENCES | NO_SUGGESTIONS)],
-    )?;
+    let input = TEXT | CAP_SENTENCES | NO_SUGGESTIONS;
+    let edit = ui.edit_with_input(&title, &initial, large(ui), Some(input))?;
+    ui.set_id(&edit, FIELD)?;
+    // The Rust snapshot owns restoration. A second restore by Android after
+    // the TextWatcher is attached would count as fresh typing and can launch.
+    ui.env
+        .call_method(&edit, "setSaveEnabled", "(Z)V", &[false.into()])?;
     let filter = ui.env.new_object(
         "android/text/InputFilter$LengthFilter",
         "(I)V",
@@ -227,34 +222,12 @@ pub(super) fn build(ui: &mut Ui) -> Result {
     )?;
     ui.env.call_method(
         &edit,
-        "setTextSize",
-        "(F)V",
-        &[JValue::Float(large(ui) * ui.state.scale)],
-    )?;
-    ui.env.call_method(
-        &edit,
         "setBackground",
         "(Landroid/graphics/drawable/Drawable;)V",
         &[JValue::Object(&Obj::null())],
     )?;
     ui.env
-        .call_method(&edit, "setMinimumHeight", "(I)V", &[JValue::Int(ui.dp(48))])?;
-    ui.env
         .call_method(&edit, "setImeOptions", "(I)V", &[JValue::Int(3)])?;
-    ui.env.call_method(
-        &edit,
-        "setHintTextColor",
-        "(I)V",
-        &[JValue::Int(ui.state.muted)],
-    )?;
-    ui.env
-        .call_method(&edit, "setSingleLine", "(Z)V", &[JValue::Bool(1)])?;
-    ui.env.call_method(
-        &edit,
-        "setSelection",
-        "(I)V",
-        &[JValue::Int(initial.encode_utf16().count() as i32)],
-    )?;
     ui.pad(&edit, 14, 8, 6, 8)?;
     ui.gravity(&edit, ui.state.drawer.align | 16)?;
     let purpose = ui.s("search_apps");
@@ -348,8 +321,7 @@ pub(super) fn build(ui: &mut Ui) -> Result {
     ui.on_item_long(&list, |ui, pos| select(ui, pos, true))?;
     ui.on_touch(&list, input::touch)?;
     ui.weight(&root, &list, MATCH, 0, 1.)?;
-    input::focus(ui, &root)?;
-    ui.show(&root)
+    input::show(ui, &root, &edit)
 }
 
 fn select(ui: &mut Ui, pos: i32, long: bool) -> Result {

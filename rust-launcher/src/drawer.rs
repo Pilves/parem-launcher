@@ -117,6 +117,46 @@ impl State {
             ..Self::default()
         }
     }
+
+    // A Home key is a real edit. Apply it before constructing the field and
+    // projecting the list, while restoration always starts with launch disarmed.
+    fn opened(open: i32, fresh: bool, key: Option<char>) -> Self {
+        let mut drawer = Self::from_search(open, "", fresh);
+        if let Some(key) = key {
+            drawer.replace_query(key.to_string(), true);
+        }
+        drawer
+    }
+
+    fn replace_query(&mut self, text: String, launch: bool) -> bool {
+        if text == self.query {
+            return false;
+        }
+        // The unlocked Private Space header says "lock" on the unfiltered
+        // list and "open" during a search. Other unchanged rows need no rebind.
+        self.dirty |= self.query.trim().is_empty() != text.trim().is_empty()
+            && self
+                .rows
+                .iter()
+                .any(|r| matches!(r, Row::Space { locked: false, .. }));
+        self.query = text;
+        self.edit = self.edit.wrapping_add(1);
+        self.pending_submit = false;
+        self.auto_launch = launch && !self.query.trim().is_empty();
+        if self.auto_launch {
+            self.reveal_space = false;
+        }
+        true
+    }
+
+    fn take_auto_launch(&mut self, ready: bool, loading: bool) -> bool {
+        if !ready && loading {
+            return false;
+        }
+        // A failed profile read also consumes the edit. An unrelated later
+        // package update must never launch a result on its behalf.
+        std::mem::take(&mut self.auto_launch) && ready
+    }
 }
 
 pub(super) fn restore_search(ui: &mut Ui, open: i32, query: &str) {
@@ -124,21 +164,17 @@ pub(super) fn restore_search(ui: &mut Ui, open: i32, query: &str) {
         State::from_search(open, query, ui.boolean("HOME_GUIDANCE_NEW_INSTALL", false));
 }
 
-pub(crate) fn reset(ui: &mut Ui) -> Result {
-    let mut drawer = State {
-        generation: ui.state.drawer.generation.wrapping_add(1),
-        ..Default::default()
-    };
-    if ui.state.page == Page::Drawer {
+pub(crate) fn reset(ui: &mut Ui, key: Option<char>) -> Result {
+    let mut drawer = if ui.state.page == Page::Drawer {
         let open = ui.int("SEARCH_HINT_OPENS", 0).max(0);
         if open < 20 {
             ui.set_int("SEARCH_HINT_OPENS", open + 1)?;
         }
-        drawer = State {
-            generation: drawer.generation,
-            ..State::from_search(open, "", ui.boolean("HOME_GUIDANCE_NEW_INSTALL", false))
-        };
-    }
+        State::opened(open, ui.boolean("HOME_GUIDANCE_NEW_INSTALL", false), key)
+    } else {
+        State::default()
+    };
+    drawer.generation = ui.state.drawer.generation.wrapping_add(1);
     ui.state.drawer = drawer;
     Ok(())
 }
@@ -287,13 +323,6 @@ pub(crate) fn rerun(ui: &mut Ui) -> Result {
     Ok(())
 }
 
-pub(crate) fn seed(ui: &mut Ui, text: &str) -> Result {
-    if ui.state.page != Page::Drawer {
-        ui.go(Page::Drawer)?;
-    }
-    set_query(ui, text, true)
-}
-
 pub(crate) fn back(ui: &mut Ui) -> Result<bool> {
     if !ui.state.drawer.query.is_empty() {
         set_query(ui, "", false)?;
@@ -326,22 +355,8 @@ fn set_query(ui: &mut Ui, text: &str, launch: bool) -> Result {
 
 fn change(ui: &mut Ui, text: String, launch: bool) -> Result {
     let drawer = &mut ui.state.drawer;
-    if text == drawer.query {
+    if !drawer.replace_query(text, launch) {
         return Ok(());
-    }
-    // The unlocked Private Space header says "lock" on the unfiltered
-    // list and "open" during a search. Other unchanged rows need no rebind.
-    drawer.dirty |= drawer.query.trim().is_empty() != text.trim().is_empty()
-        && drawer
-            .rows
-            .iter()
-            .any(|r| matches!(r, Row::Space { locked: false, .. }));
-    drawer.query = text;
-    drawer.edit = drawer.edit.wrapping_add(1);
-    drawer.pending_submit = false;
-    drawer.auto_launch = launch && !drawer.query.trim().is_empty();
-    if drawer.auto_launch {
-        drawer.reveal_space = false;
     }
     let scroll_to_start = !drawer.reveal_space;
     update_query(ui, scroll_to_start)
@@ -374,16 +389,13 @@ fn update_query(ui: &mut Ui, scroll_to_start: bool) -> Result {
             return submit(ui, false);
         }
     }
-    // A failed profile read must not leave an automatic launch armed for
-    // an unrelated later package update.
-    if !ui.state.loading_apps && !ui.state.apps_ready {
-        ui.state.drawer.auto_launch = false;
-    }
-    if ui.state.drawer.auto_launch && ui.state.apps_ready {
-        ui.state.drawer.auto_launch = false;
-        if let Some(index) = result.automatic {
-            input::post_launch(ui, index)?;
-        }
+    if ui
+        .state
+        .drawer
+        .take_auto_launch(ui.state.apps_ready, ui.state.loading_apps)
+        && let Some(index) = result.automatic
+    {
+        input::post_launch(ui, index)?;
     }
     Ok(())
 }
@@ -501,6 +513,45 @@ fn choose(ui: &mut Ui, row: Row, long: bool) -> Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn opening_from_a_home_key_is_one_edit_and_restoring_it_cannot_launch() {
+        let mut blank = State::opened(3, true, None);
+        assert_eq!(blank.saved_search(), (3, ""));
+        assert!(!blank.take_auto_launch(true, false));
+        for key in ['a', '5', 'Ä', '𐐀'] {
+            let mut field = State::opened(3, true, Some(key));
+            let query = key.to_string();
+            assert_eq!(field.saved_search(), (3, query.as_str()));
+            assert_eq!(field.guidance, blank.guidance);
+            assert_eq!(field.edit, 1);
+            assert!(!field.replace_query(query.clone(), true));
+            assert!(!field.take_auto_launch(false, true));
+            assert!(field.take_auto_launch(true, false));
+            assert!(!field.take_auto_launch(true, false));
+            let mut restored = State::from_search(3, &query, true);
+            assert_eq!(restored.saved_search(), field.saved_search());
+            assert!(!restored.take_auto_launch(true, false));
+        }
+    }
+
+    #[test]
+    fn a_new_edit_clear_or_failed_lookup_cancels_the_home_key_launch() {
+        let mut field = State::opened(4, false, Some('c'));
+        let first = field.edit;
+        assert!(field.take_auto_launch(true, false));
+        field.pending_submit = true;
+        assert!(field.replace_query("ca".into(), true));
+        assert_ne!(field.edit, first);
+        assert!(!field.pending_submit);
+        assert!(!field.take_auto_launch(false, true));
+        assert!(field.replace_query(String::new(), false));
+        assert!(!field.take_auto_launch(true, false));
+
+        let mut failed = State::opened(4, false, Some('c'));
+        assert!(!failed.take_auto_launch(false, false));
+        assert!(!failed.take_auto_launch(true, false));
+    }
 
     #[test]
     fn partial_list_permits_explicit_local_results_only() {

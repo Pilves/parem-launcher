@@ -166,23 +166,41 @@ impl<'j> Ui<'_, 'j> {
         Ok(v)
     }
     pub fn edit(&mut self, hint: &str, initial: &str) -> Result<Obj<'j>> {
+        self.edit_with_input(hint, initial, 18., None)
+    }
+    pub(crate) fn edit_with_input(
+        &mut self,
+        hint: &str,
+        initial: &str,
+        sp: f32,
+        input_type: Option<i32>,
+    ) -> Result<Obj<'j>> {
         let v = self.view("android/widget/EditText")?;
-        self.apply_type(&v, 18.0)?;
+        if let Some(kind) = input_type {
+            self.env
+                .call_method(&v, "setInputType", "(I)V", &[kind.into()])?;
+        }
+        self.apply_type(&v, sp)?;
         self.env
             .call_method(&v, "setSingleLine", "(Z)V", &[true.into()])?;
-        let hint = self.js(hint)?;
-        self.env.call_method(
-            &v,
-            "setHint",
-            "(Ljava/lang/CharSequence;)V",
-            &[(&hint).into()],
-        )?;
+        if !hint.is_empty() {
+            let hint = self.js(hint)?;
+            self.env.call_method(
+                &v,
+                "setHint",
+                "(Ljava/lang/CharSequence;)V",
+                &[(&hint).into()],
+            )?;
+        }
         self.env
             .call_method(&v, "setHintTextColor", "(I)V", &[self.state.muted.into()])?;
         self.env
             .call_method(&v, "setMinimumHeight", "(I)V", &[self.dp(48).into()])?;
-        self.set_text(&v, initial)?;
         if !initial.is_empty() {
+            self.set_text(&v, initial)?;
+        }
+        // Search fields keep an explicit caret even for a blank query.
+        if !initial.is_empty() || input_type.is_some() {
             self.env.call_method(
                 &v,
                 "setSelection",

@@ -190,7 +190,7 @@ activity!(keyDown(ui,key:i32,event:Obj<'j>)->jboolean{
     let ch=char::from_u32(ch).unwrap_or_default();
     match home_rules::home_key(key==82,ch.is_alphanumeric(),meta & (0x1000|0x2|0x10000)!=0){
         1=>ui.go(Page::Drawer)?,
-        2=>{ui.go(Page::Drawer)?;drawer::seed(ui,&ch.to_string())?;},
+        2=>ui.go_with_key(Page::Drawer,Some(ch))?,
         _=>return Ok(0),
     }
     Ok(1)
