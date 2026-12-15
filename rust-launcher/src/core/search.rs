@@ -1,4 +1,4 @@
-// Kotlin owns normalization and the raw case-insensitive comparison. Each
+// drawer::index owns normalization and the raw case-insensitive comparison. Each
 // packed key is [UTF-16 length, word count, word lengths..., code units...].
 #[derive(Clone, Copy)]
 struct Key<'a> {

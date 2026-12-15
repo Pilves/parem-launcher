@@ -144,7 +144,7 @@ mod tests {
         std::array::from_fn(|i| u8::from_str_radix(&s[i * 2..i * 2 + 2], 16).unwrap())
     }
 
-    // Same deterministic BoringSSL oracle vectors as testFull/Spake2Test.kt.
+    // Same deterministic BoringSSL oracle vectors as Kotlin's testFull/Spake2Test.kt.
     #[test]
     fn matches_android_pairing_names_and_transcript() {
         let mut fixed = [0; 64];

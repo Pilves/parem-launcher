@@ -1,8 +1,8 @@
 //! Decisions over facts collected by Android. The return codes below match the
 //! corresponding Kotlin enum order and are never persisted.
 
-/// SwipeThresholds.Direction ordinals, with -1 for no swipe. Only release
-/// crosses JNI. Kotlin derives both thresholds from the device configuration.
+/// SwipeThresholds.Direction ordinals, with -1 for no swipe. home::input
+/// derives both thresholds from the device configuration.
 pub(crate) fn swipe(
     dx: f32,
     dy: f32,
@@ -144,7 +144,7 @@ pub(crate) fn snooze_live(at: i64, now: i64, lifetime: i64) -> bool {
 }
 
 /// Each pair is [snoozed at, listed by Android]. No notification keys or
-/// messages cross JNI. Missing and expired keys lose their marks together.
+/// messages are passed in. Missing and expired keys lose their marks together.
 pub(crate) fn kept_snoozes(records: &[i64], now: i64, lifetime: i64) -> Option<Vec<i32>> {
     let (pairs, rest) = records.as_chunks::<2>();
     if !rest.is_empty() {

@@ -291,7 +291,7 @@ fn locked_landscape(env: &mut JNIEnv, context: &Obj) -> Result<bool> {
             )?
             .l()?;
         let landscape = env.get_field(&config, "orientation", "I")?.i()? == 2;
-        // values-sw600dp turns lock_portrait off.
+        // Kotlin's values-sw600dp turned lock_portrait off.
         let phone = env.get_field(&config, "smallestScreenWidthDp", "I")?.i()? < 600;
         Ok(landscape && phone)
     })

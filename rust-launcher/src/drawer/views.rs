@@ -9,7 +9,7 @@ use jni::objects::{JObjectArray, JValue};
 
 const CURRENT: i32 = 2005;
 
-// These are the drawer's values-w600dp / sw600dp-* reading widths.
+// These are Kotlin's drawer values-w600dp / sw600dp-* reading widths.
 // The launcher APK shares the strings and colors, but not AndroidX layouts.
 fn side_padding(width: i32, height: i32) -> i32 {
     match width {
