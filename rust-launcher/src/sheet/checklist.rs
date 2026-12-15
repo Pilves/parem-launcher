@@ -122,9 +122,11 @@ impl Picker {
         picker.rebuild();
         picker
     }
-    fn search(&mut self, query: Option<&Term>) {
+    fn search(&mut self, query: Option<&Term>) -> u32 {
         self.ranks = query.map(|query| self.index.ranks(query));
         self.rebuild();
+        self.typed = self.typed.wrapping_add(1);
+        self.typed
     }
     /// Ticked apps stay in sight while the search narrows down the rest.
     fn rebuild(&mut self) {
@@ -305,58 +307,57 @@ fn search_row<'j>(ui: &mut Ui<'_, 'j>, picker: &Shared) -> Result<Obj<'j>> {
         call(ui, &clear, method, "(I)V", &[target.into()])?;
     }
     call(ui, &clear, "setVisibility", "(I)V", &[8.into()])?;
-    ui.on_click(&clear, |ui| {
+    let clear_picker = Rc::clone(picker);
+    ui.on_click(&clear, move |ui| {
         let edit = ui.find(SEARCH)?;
         if edit.is_null() {
-            Ok(())
-        } else {
-            ui.set_text(&edit, "")
+            return Ok(());
         }
+        // TextWatcher fires synchronously inside this click, while the UI is already borrowed.
+        ui.set_text(&edit, "")?;
+        search_changed(ui, &clear_picker, "")
     })?;
     ui.add(&row, &clear, WRAP, WRAP)?;
 
     let picker = Rc::clone(picker);
-    ui.on_change(&edit, move |ui, query| {
-        let term = if query.trim().is_empty() {
-            None
-        } else {
-            Some(Term::new(ui.env, &query)?)
-        };
-        let typed = {
-            let mut picker = picker.borrow_mut();
-            picker.search(term.as_ref());
-            picker.typed = picker.typed.wrapping_add(1);
-            picker.typed
-        };
-        let (list, edit, clear) = (ui.find(LIST)?, ui.find(SEARCH)?, ui.find(CLEAR)?);
-        if list.is_null() || edit.is_null() || clear.is_null() {
+    ui.on_change(&edit, move |ui, query| search_changed(ui, &picker, &query))?;
+    Ok(row)
+}
+
+fn search_changed(ui: &mut Ui, picker: &Shared, query: &str) -> Result {
+    let term = if query.trim().is_empty() {
+        None
+    } else {
+        Some(Term::new(ui.env, query)?)
+    };
+    let typed = picker.borrow_mut().search(term.as_ref());
+    let (list, edit, clear) = (ui.find(LIST)?, ui.find(SEARCH)?, ui.find(CLEAR)?);
+    if list.is_null() || edit.is_null() || clear.is_null() {
+        return Ok(());
+    }
+    show(ui, &list, picker)?;
+    let empty = query.is_empty();
+    let visibility = if empty { 8 } else { 0 };
+    call(ui, &clear, "setVisibility", "(I)V", &[visibility.into()])?;
+    ui.pad(&edit, SIDE, 4, if empty { SIDE } else { 0 }, 8)?;
+    let picker = Rc::clone(picker);
+    ui.after(400, move |ui| {
+        let picker = picker.borrow();
+        let edit = ui.find(SEARCH)?;
+        if picker.typed != typed || edit.is_null() {
             return Ok(());
         }
-        show(ui, &list, &picker)?;
-        let empty = query.is_empty();
-        let visibility = if empty { 8 } else { 0 };
-        call(ui, &clear, "setVisibility", "(I)V", &[visibility.into()])?;
-        ui.pad(&edit, SIDE, 4, if empty { SIDE } else { 0 }, 8)?;
-        let picker = Rc::clone(&picker);
-        ui.after(400, move |ui| {
-            let picker = picker.borrow();
-            let edit = ui.find(SEARCH)?;
-            if picker.typed != typed || edit.is_null() {
-                return Ok(());
-            }
-            let count = picker.shown().to_string();
-            let text = ui.s("picker_result_count").replace("%1$d", &count);
-            let text = ui.js(&text)?;
-            call(
-                ui,
-                &edit,
-                "announceForAccessibility",
-                "(Ljava/lang/CharSequence;)V",
-                &[(&text).into()],
-            )
-        })
-    })?;
-    Ok(row)
+        let count = picker.shown().to_string();
+        let text = ui.s("picker_result_count").replace("%1$d", &count);
+        let text = ui.js(&text)?;
+        call(
+            ui,
+            &edit,
+            "announceForAccessibility",
+            "(Ljava/lang/CharSequence;)V",
+            &[(&text).into()],
+        )
+    })
 }
 
 fn list<'j>(ui: &mut Ui<'_, 'j>, picker: &Shared, done: &Done) -> Result<Obj<'j>> {
@@ -526,6 +527,22 @@ mod tests {
         assert_eq!(picker.shown(), 1);
         picker.search(None);
         assert_eq!(picker.lines.len(), 5);
+    }
+
+    #[test]
+    fn clearing_a_search_restores_apps_and_invalidates_the_pending_announcement() {
+        for list in [apps().selected(vec!["maps".into()]), apps().single()] {
+            let mut picker = picker(list);
+            let all = picker.lines.clone();
+            let selected = picker.ticked.clone();
+            let pending = picker.search(Some(&Term::plain("cam")));
+            assert_ne!(picker.lines, all);
+            let cleared = picker.search(None);
+            assert_ne!(pending, cleared);
+            assert_eq!(picker.lines, all);
+            assert_eq!(picker.shown(), 3);
+            assert_eq!(picker.ticked, selected);
+        }
     }
 
     #[test]

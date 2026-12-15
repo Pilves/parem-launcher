@@ -80,11 +80,20 @@ impl Row {
         self.primary = true;
         self
     }
-    /// A check box flips and a radio button turns on before the action runs. Read it with
-    /// `ui.is_checked`, and turn the rest of a radio group off with `ui.set_checked`.
+    /// A check box flips and an available radio button turns on before the action runs. Read it
+    /// with `ui.is_checked`, and turn the rest of a radio group off with `ui.set_checked`.
     pub(crate) fn keep_open(mut self) -> Self {
         self.keep_open = true;
         self
+    }
+    /// Android flips a CompoundButton before dispatching its click. A dimmed choice can
+    /// explain why it is unavailable (for example a Home layout that would hide apps).
+    fn check_to_restore(&self) -> Option<bool> {
+        match self.check? {
+            Check::Choice(on) if self.dimmed => Some(on),
+            Check::Box(on) | Check::Choice(on) if !self.keep_open => Some(on),
+            _ => None,
+        }
     }
     fn description(&self) -> String {
         self.summary.as_ref().map_or_else(
@@ -572,27 +581,24 @@ impl<'j> Sheet<'j> {
     }
 
     fn bind(&self, ui: &mut Ui<'_, 'j>, view: &Obj, row: &Row, action: Action) -> Result {
-        if row.keep_open {
-            let Some(check) = row.check else {
-                return ui.on_click(view, move |ui| action(ui));
-            };
-            let view = ui.env.new_global_ref(view)?;
-            return ui.on_click(&view.clone(), move |ui| {
-                if matches!(check, Check::Box(_)) {
-                    let on = ui.is_checked(&view)?;
-                    speak_state(ui, &view, on)?;
-                }
-                action(ui)
-            });
-        }
-        // The widget has already flipped itself. This row reports a tap and does not toggle.
-        let shown = match row.check {
-            Some(Check::Box(on) | Check::Choice(on)) => Some((ui.env.new_global_ref(view)?, on)),
-            None => None,
+        let keep_open = row.keep_open;
+        let restore = row.check_to_restore();
+        let checked = if restore.is_some() || matches!(row.check, Some(Check::Box(_))) {
+            Some(ui.env.new_global_ref(view)?)
+        } else {
+            None
         };
         ui.on_click(view, move |ui| {
-            if let Some((view, on)) = &shown {
-                call(ui, view, "setChecked", "(Z)V", &[(*on).into()])?;
+            if let Some(view) = &checked {
+                if let Some(on) = restore {
+                    call(ui, view, "setChecked", "(Z)V", &[on.into()])?;
+                } else {
+                    let on = ui.is_checked(view)?;
+                    speak_state(ui, view, on)?;
+                }
+            }
+            if keep_open {
+                return action(ui);
             }
             // A sheet tells "cancelled" from "chosen" in its dismiss callback, so the
             // action has to run before it.
@@ -1118,6 +1124,21 @@ pub(crate) fn insets(env: &mut JNIEnv, root: &Obj, insets: &Obj) -> Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn unavailable_choices_keep_their_original_state_while_live_choices_can_change() {
+        for on in [false, true] {
+            let radio = Row::new("8").choice(on).keep_open();
+            assert_eq!(radio.check_to_restore(), None);
+            assert_eq!(radio.dimmed().check_to_restore(), Some(on));
+            assert_eq!(Row::new("8").choice(on).check_to_restore(), Some(on));
+            assert_eq!(Row::new("Flag").checked(on).check_to_restore(), Some(on));
+            assert_eq!(
+                Row::new("Flag").checked(on).keep_open().check_to_restore(),
+                None
+            );
+        }
+    }
+
     #[test]
     fn a_row_speaks_its_summary_with_its_label() {
         assert_eq!(Row::new("Theme").description(), "Theme");
