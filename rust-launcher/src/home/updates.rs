@@ -1,9 +1,10 @@
 //! Android supplies date, time zone and battery changes only while Home
-//! is visible. A minute tick updates usage totals and weather freshness.
+//! is visible. Minute ticks keep the time and weather freshness current.
 use crate::{Obj, Page, Result, Ui, bridge};
 use jni::objects::GlobalRef;
 
 const BATTERY: &str = "android.intent.action.BATTERY_CHANGED";
+const TIME_TICK: &str = "android.intent.action.TIME_TICK";
 
 pub(super) struct Updates {
     receiver: GlobalRef,
@@ -53,7 +54,7 @@ fn subscribe(ui: &mut Ui, show_battery: bool) -> Result {
         .env
         .new_object("android/content/IntentFilter", "()V", &[])?;
     for action in [
-        "android.intent.action.TIME_TICK",
+        TIME_TICK,
         "android.intent.action.DATE_CHANGED",
         "android.intent.action.TIMEZONE_CHANGED",
         "android.intent.action.TIME_SET",
@@ -216,7 +217,10 @@ pub(crate) fn clock_changed(ui: &mut Ui, receiver: &Obj, intent: &Obj) -> Result
         .env
         .call_method(intent, "getAction", "()Ljava/lang/String;", &[])?
         .l()?;
-    if ui.str(&action)? == BATTERY {
+    let action = ui.str(&action)?;
+    if action == TIME_TICK {
+        super::clock::minute_tick(ui)
+    } else if action == BATTERY {
         let Some(old) = previous else { return Ok(()) };
         let level = battery(ui, intent)?;
         // Temperature and voltage can change many times between percentage points.

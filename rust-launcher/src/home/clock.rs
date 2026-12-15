@@ -223,6 +223,9 @@ pub(super) struct Labels {
     time: Option<(i32, i32, bool)>,
     weather: Option<(String, bool)>,
     usage: Option<i64>,
+    // A battery or hour-format change may already have redrawn the date
+    // before the first minute tick of a new day.
+    usage_day: Option<i64>,
 }
 
 // Use the original h:mm and HH:mm patterns, with the locale's decimal
@@ -350,7 +353,8 @@ fn date_label(date: &str, battery: Option<(&str, i32, u16)>) -> String {
     }
 }
 
-pub(super) fn update_date(ui: &mut Ui) -> Result {
+/// Return the same local day used for the date label, even across midnight.
+pub(super) fn update_date(ui: &mut Ui) -> Result<i64> {
     let now = ui
         .env
         .call_static_method(
@@ -378,7 +382,7 @@ pub(super) fn update_date(ui: &mut Ui) -> Result {
         })
     };
     if ui.state.home.labels.date == Some((day, level)) {
-        return Ok(());
+        return Ok(day);
     }
     // A battery broadcast can change the suffix many times in one day.
     if ui.state.home.labels.date.is_none_or(|(old, _)| old != day) {
@@ -397,7 +401,7 @@ pub(super) fn update_date(ui: &mut Ui) -> Result {
     let view = ui.find(DATE)?;
     ui.set_text(&view, &date)?;
     ui.state.home.labels.date = Some((day, level));
-    Ok(())
+    Ok(day)
 }
 
 pub(crate) fn update_weather(ui: &mut Ui) -> Result {
@@ -454,9 +458,32 @@ fn update_usage(ui: &mut Ui, granted: bool) -> Result {
     Ok(())
 }
 
-/// A resume still rechecks the Home role and usage permission. Only changed
-/// labels need view lookups, text shaping, layout and accessibility events.
+#[derive(Clone, Copy)]
+enum Refresh {
+    Full,
+    Minute,
+}
+
+impl Refresh {
+    fn needs_usage(self, previous: Option<i64>, day: i64) -> bool {
+        matches!(self, Self::Full) || previous != Some(day)
+    }
+}
+
+fn fallback_delay(now: i64) -> i64 {
+    MINUTE - now.rem_euclid(MINUTE) + 50
+}
+
+/// Recheck usage on Home entry, resume and explicit clock or zone changes.
 pub(crate) fn refresh_clock(ui: &mut Ui) -> Result {
+    refresh(ui, Refresh::Full)
+}
+
+pub(super) fn minute_tick(ui: &mut Ui) -> Result {
+    refresh(ui, Refresh::Minute)
+}
+
+fn refresh(ui: &mut Ui, reason: Refresh) -> Result {
     if ui.state.page != Page::Home {
         return Ok(());
     }
@@ -472,33 +499,62 @@ pub(crate) fn refresh_clock(ui: &mut Ui) -> Result {
     if !ui.state.home.labels.visible {
         return Ok(());
     }
-    let granted = ui.usage_granted();
-    update_date(ui)?;
+    let day = update_date(ui)?;
     update_weather(ui)?;
-    update_usage(ui, granted)?;
     // Some devices may refuse receiver registration. Only those need a timer.
     if ui.state.home.updates.is_none() && ui.state.resumed && !ui.state.home.clock_scheduled {
-        ui.state.home.clock_scheduled = true;
-        ui.after(MINUTE - now_ms().rem_euclid(MINUTE) + 50, |ui| {
+        ui.after(fallback_delay(now_ms()), |ui| {
             ui.state.home.clock_scheduled = false;
-            if ui.state.resumed {
-                refresh_clock(ui)?;
+            if ui.state.resumed && ui.state.home.updates.is_none() {
+                minute_tick(ui)?;
             }
             Ok(())
         })?;
+        ui.state.home.clock_scheduled = true;
     }
+    // Home itself is excluded from screen time. Replaying a full day of
+    // UsageEvents on idle minute ticks cannot add to its total.
+    if !reason.needs_usage(ui.state.home.labels.usage_day, day) {
+        return Ok(());
+    }
+    let granted = ui.usage_granted();
+    update_usage(ui, granted)?;
     ui.refresh_usage_if_granted(granted, |ui| {
         if ui.state.page == Page::Home && ui.state.home.labels.visible {
             let granted = ui.usage_granted();
             update_usage(ui, granted)?;
         }
         Ok(())
-    })
+    })?;
+    ui.state.home.labels.usage_day = Some(day);
+    Ok(())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn minute_ticks_skip_unchanged_usage_but_follow_local_day_rollovers() {
+        assert!(Refresh::Minute.needs_usage(None, 42));
+        assert!(!Refresh::Minute.needs_usage(Some(42), 42));
+        assert!(Refresh::Minute.needs_usage(Some(42), 43));
+        assert!(Refresh::Minute.needs_usage(Some(42), 41));
+        assert!(Refresh::Full.needs_usage(Some(42), 42));
+    }
+
+    #[test]
+    fn fallback_ticks_stay_aligned_across_midnight_without_replaying_usage() {
+        let midnight = 24 * 60 * MINUTE;
+        let now = midnight - 1;
+        let first = now + fallback_delay(now);
+        assert_eq!(first, midnight + 50);
+        assert!(Refresh::Minute.needs_usage(Some(0), first / midnight));
+        let second = first + fallback_delay(first);
+        assert_eq!(second, midnight + MINUTE + 50);
+        assert!(!Refresh::Minute.needs_usage(Some(1), second / midnight));
+    }
+
     #[test]
     fn short_weekday_starts_at_sunday_even_before_the_epoch() {
         assert_eq!(weekday_index(0), 5); // Thursday
