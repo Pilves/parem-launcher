@@ -109,6 +109,15 @@ impl Bindings {
         self.actions.retain(|_, (g, _)| keep(*g));
         self.adapters.retain(|_, (g, _)| keep(*g));
     }
+    fn replace_rows(&mut self) -> Group {
+        let depth = match self.current {
+            Group::Dialog(depth) | Group::Rows(depth) => depth,
+            _ => 0,
+        };
+        let group = Group::Rows(depth);
+        self.clear(group);
+        group
+    }
     pub fn in_dialog(&self) -> bool {
         matches!(self.current, Group::Dialog(_) | Group::Rows(1..))
     }
@@ -161,12 +170,7 @@ impl<'j> Ui<'_, 'j> {
         ret
     }
     pub fn rows<R>(&mut self, f: impl FnOnce(&mut Self) -> Result<R>) -> Result<R> {
-        let depth = match self.state.bindings.current {
-            Group::Dialog(depth) | Group::Rows(depth) => depth,
-            _ => 0,
-        };
-        let group = Group::Rows(depth);
-        self.state.bindings.clear(group);
+        let group = self.state.bindings.replace_rows();
         self.scoped(group, f)
     }
     pub fn modal<R>(&mut self, f: impl FnOnce(&mut Self) -> Result<R>) -> Result<R> {
@@ -554,6 +558,74 @@ impl<'j> Ui<'_, 'j> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn replacing_focus_windows_drops_old_handlers_and_closing_releases_the_draft() {
+        let mut b = Bindings::default();
+        let page = b.insert(action_handler(|_| Ok(())));
+        b.current = b.replace_rows();
+        let page_row = b.insert(action_handler(|_| Ok(())));
+        for _ in 0..3 {
+            b.current = Group::Dialog(1);
+            let toggle = b.insert(action_handler(|_| Ok(())));
+            let draft = Rc::new(std::cell::Cell::new(false));
+            for count in [3, 2, 0, 1] {
+                // A long press can replace its own row group.
+                b.current = b.replace_rows();
+                assert_eq!(b.current, Group::Rows(1));
+                assert_eq!(Rc::strong_count(&draft), 1);
+                for _ in 0..2 * count {
+                    let d = draft.clone();
+                    b.insert(action_handler(move |_| {
+                        d.set(true);
+                        Ok(())
+                    }));
+                }
+                assert_eq!(Rc::strong_count(&draft), 1 + 2 * count);
+                assert!(b.actions.contains_key(&toggle));
+            }
+            b.close_dialog(1);
+            assert_eq!(Rc::strong_count(&draft), 1);
+            assert_eq!(b.actions.len(), 2);
+            assert!(b.actions.contains_key(&page) && b.actions.contains_key(&page_row));
+        }
+    }
+
+    #[test]
+    fn pause_ticks_and_ready_button_belong_to_the_child_until_it_closes() {
+        let mut b = Bindings {
+            current: Group::Dialog(1),
+            ..Default::default()
+        };
+        let parent = b.insert(action_handler(|_| Ok(())));
+        // The first post starts the clock. Five seconds later the button
+        // becomes clickable, unless the sheet closed before a tick ran.
+        for dismiss_at in 0..=6 {
+            b.current = Group::Dialog(2);
+            for second in 0..=5 {
+                let tick = b.token();
+                b.posted(tick, action_handler(|_| Ok(())));
+                if second == dismiss_at {
+                    b.close_dialog(2);
+                    assert!(b.take_post(tick).is_none());
+                    break;
+                }
+                let (owner, _) = b.take_post(tick).unwrap();
+                assert_eq!(owner, Group::Dialog(2));
+                b.current = owner;
+            }
+            if dismiss_at == 6 {
+                let ready = b.insert(action_handler(|_| Ok(())));
+                assert!(b.actions.contains_key(&ready));
+                b.close_dialog(2);
+                assert!(!b.actions.contains_key(&ready));
+            }
+            assert_eq!(b.actions.len(), 1);
+            assert!(b.actions.contains_key(&parent));
+            assert!(b.screen_posts.is_empty());
+        }
+    }
+
     #[test]
     fn replace_screen_cancels_only_its_outstanding_posts() {
         let mut b = Bindings::default();
@@ -591,8 +663,13 @@ mod tests {
         assert!(b.in_dialog());
         assert_eq!(b.current, Group::Dialog(1));
         assert!(!b.actions.contains_key(&gone));
+        // Add another app closes the checklist, adds a parent row and
+        // immediately opens a limit picker at the old checklist's depth.
         let next = b.insert(cb.clone());
+        b.current = Group::Dialog(2);
+        let choice = b.insert(cb.clone());
         b.close_dialog(2);
+        assert!(!b.actions.contains_key(&choice));
         assert!(b.actions.contains_key(&next));
         b.close_dialog(1);
         assert!(!b.actions.contains_key(&next));

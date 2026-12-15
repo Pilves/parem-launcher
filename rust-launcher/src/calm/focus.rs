@@ -5,7 +5,7 @@ use super::{
     ID_FOCUS_WARNING, ID_FOCUS_WINDOWS, Prefs, button, clock, fill, grayscale, is_checked, line,
     set_visible, text_of, to_epoch,
 };
-use crate::{Result, Ui, prefs::Value, schedule, sheet::Row};
+use crate::{Obj, Result, Ui, prefs::Value, schedule, sheet::Row};
 use jni::JNIEnv;
 use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
 
@@ -581,13 +581,14 @@ fn inactive_sheet(ui: &mut Ui, d: Shared) -> Result {
         ui.on_click(&toggle, move |ui| {
             let on = !draft.borrow().schedule_on;
             draft.borrow_mut().schedule_on = on;
-            render_schedule(ui, &draft)
+            update_schedule_state(ui, &draft)
         })?;
         ui.add(&header, &toggle, crate::WRAP, crate::WRAP)?;
         ui.add(&column, &header, crate::MATCH, crate::WRAP)?;
 
         let list = ui.column()?;
         ui.set_id(&list, ID_FOCUS_WINDOWS)?;
+        schedule_rows(ui, &d, &list)?;
         ui.add(&column, &list, crate::MATCH, crate::WRAP)?;
         let hint = line(ui, &hint_text, true)?;
         ui.set_id(&hint, ID_FOCUS_HINT)?;
@@ -624,7 +625,7 @@ fn inactive_sheet(ui: &mut Ui, d: Shared) -> Result {
         Ok(())
     })?;
     update_count(ui, &d)?;
-    render_schedule(ui, &d)
+    update_schedule_state(ui, &d)
 }
 
 fn merged(ui: &mut Ui, d: &Shared) -> Vec<String> {
@@ -671,35 +672,45 @@ fn pick_allowed(ui: &mut Ui, d: Shared) -> Result {
     })
 }
 
-fn render_schedule(ui: &mut Ui, d: &Shared) -> Result {
+fn update_schedule_state(ui: &mut Ui, d: &Shared) -> Result {
     let on = d.borrow().schedule_on;
     let state = ui.s(if on { "on" } else { "off" });
     text_of(ui, ID_FOCUS_TOGGLE, &state)?;
+    set_visible(ui, ID_FOCUS_HINT, !d.borrow().windows.is_empty())?;
+    update_warning(ui, d)
+}
+
+fn render_schedule(ui: &mut Ui, d: &Shared) -> Result {
     let list = ui.find(ID_FOCUS_WINDOWS)?;
     if list.is_null() {
         return Ok(());
     }
     ui.clear(&list)?;
-    let windows = d.borrow().windows.clone();
-    for (index, window) in windows.iter().enumerate() {
-        let text = format_window(ui, *window)?;
-        let row = button(ui, &text, false)?;
-        ui.pad(&row, 8, 10, 0, 10)?;
-        let draft = d.clone();
-        ui.on_click(&row, move |ui| edit_window(ui, draft.clone(), Some(index)))?;
-        let draft = d.clone();
-        ui.on_long(&row, move |ui| {
-            let mut dr = draft.borrow_mut();
-            if index < dr.windows.len() {
-                dr.windows.remove(index);
-            }
-            drop(dr);
-            render_schedule(ui, &draft)
-        })?;
-        ui.add(&list, &row, crate::MATCH, crate::WRAP)?;
-    }
-    set_visible(ui, ID_FOCUS_HINT, !windows.is_empty())?;
-    update_warning(ui, d)
+    schedule_rows(ui, d, &list)?;
+    update_schedule_state(ui, d)
+}
+
+fn schedule_rows(ui: &mut Ui, d: &Shared, list: &Obj) -> Result {
+    ui.rows(|ui| {
+        for (index, &window) in d.borrow().windows.iter().enumerate() {
+            let text = format_window(ui, window)?;
+            let row = button(ui, &text, false)?;
+            ui.pad(&row, 8, 10, 0, 10)?;
+            let draft = d.clone();
+            ui.on_click(&row, move |ui| edit_window(ui, draft.clone(), Some(index)))?;
+            let draft = d.clone();
+            ui.on_long(&row, move |ui| {
+                let mut dr = draft.borrow_mut();
+                if index < dr.windows.len() {
+                    dr.windows.remove(index);
+                }
+                drop(dr);
+                render_schedule(ui, &draft)
+            })?;
+            ui.add(list, &row, crate::MATCH, crate::WRAP)?;
+        }
+        Ok(())
+    })
 }
 
 /// Days, then start, then end. Applies only if all three are confirmed while the

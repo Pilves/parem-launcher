@@ -6,14 +6,14 @@ use super::{
 };
 use super::{Prefs, Raw, usage::SharedUsage};
 use crate::{
-    Obj, Result, Ui,
+    App, Obj, Result, Ui,
     prefs::{Store, Value},
     sheet::Row,
 };
 use jni::JNIEnv;
 use std::{
     cell::RefCell,
-    collections::{BTreeMap, HashMap},
+    collections::{BTreeMap, HashSet},
     rc::Rc,
 };
 
@@ -104,7 +104,12 @@ fn configured(ui: &mut Ui) -> Vec<String> {
 
 /// The name of what the app has, for a row or a summary.
 pub(super) fn label(ui: &mut Ui, package: &str) -> Result<String> {
-    if let Some(minutes) = limit(ui, package) {
+    let minutes = limit(ui, package);
+    limit_label(ui, package, minutes)
+}
+
+fn limit_label(ui: &mut Ui, package: &str, minutes: Option<i32>) -> Result<String> {
+    if let Some(minutes) = minutes {
         return duration(ui, i64::from(minutes) * 60_000);
     }
     let key = if has_pause(ui, package) {
@@ -193,18 +198,15 @@ pub(super) fn open_counts(ui: &mut Ui) -> Result<BTreeMap<String, i32>> {
 
 // ---- Sheets ----
 
+type Refresh = Rc<dyn Fn(&mut Ui) -> Result>;
+
 pub(super) fn from_menu(ui: &mut Ui, package: &str) -> Result {
     picker(ui, package.to_owned(), false, Rc::new(|_| Ok(())))
 }
 
 /// The limit choices. Without usage access the access sheet shows instead: a limit
 /// saved without it never fires.
-fn picker(
-    ui: &mut Ui,
-    package: String,
-    over_parent: bool,
-    on_set: Rc<dyn Fn(&mut Ui) -> Result>,
-) -> Result {
+fn picker(ui: &mut Ui, package: String, over_parent: bool, on_set: Refresh) -> Result {
     if !ui.usage_granted() {
         return super::usage::usage_access(ui, over_parent);
     }
@@ -313,6 +315,9 @@ fn show(ui: &mut Ui, usage: SharedUsage) -> Result {
         }
         let list = ui.column()?;
         ui.set_id(&list, ID_LIMIT_LIST)?;
+        for (index, package) in listed.borrow().iter().enumerate() {
+            let _ = add_row(ui, &list, index, package, &usage)?;
+        }
         ui.add(&column, &list, crate::MATCH, crate::WRAP)?;
         let add = ui.button(&add_text, 15.0)?;
         let fg = ui.state.fg;
@@ -322,19 +327,29 @@ fn show(ui: &mut Ui, usage: SharedUsage) -> Result {
         ui.add(&column, &add, crate::MATCH, crate::WRAP)?;
         sheet.view(ui, &column)?;
         Ok(())
-    })?;
-    let packages = listed.borrow().clone();
-    for (index, package) in packages.iter().enumerate() {
-        add_row(ui, index, package, &usage)?;
-    }
-    Ok(())
+    })
 }
 
-fn add_row(ui: &mut Ui, index: usize, package: &str, usage: &BTreeMap<String, i64>) -> Result {
-    let list = ui.find(ID_LIMIT_LIST)?;
-    if list.is_null() {
-        return Ok(());
-    }
+fn label_row(ui: &mut Ui, view: &Obj, package: &str, name: &str, used: &str) -> Result {
+    let minutes = limit(ui, package);
+    let label = limit_label(ui, package, minutes)?;
+    ui.set_text(view, &label)?;
+    let spoken = if minutes.is_some() {
+        fill(&ui.s("a11y_app_limit_value"), &[&label])
+    } else {
+        label
+    };
+    let description = fill(&ui.s("a11y_app_limit_row"), &[name, used, &spoken]);
+    ui.describe(view, &description)
+}
+
+fn add_row(
+    ui: &mut Ui,
+    list: &Obj,
+    index: usize,
+    package: &str,
+    usage: &BTreeMap<String, i64>,
+) -> Result<Refresh> {
     let id = ID_LIMIT_ROW + index as i32;
     let usage_ms = usage.get(package).copied().unwrap_or(0);
     let name = ui
@@ -366,20 +381,13 @@ fn add_row(ui: &mut Ui, index: usize, package: &str, usage: &BTreeMap<String, i6
     ui.gravity(&limit_view, 0x11)?;
     let min_width = ui.dp(72);
     call_int(ui, &limit_view, "setMinWidth", min_width)?;
-    let refresh: Rc<dyn Fn(&mut Ui) -> Result> = {
-        let (package, name, used) = (package.to_owned(), name.clone(), used.clone());
+    label_row(ui, &limit_view, package, &name, &used)?;
+    let refresh: Refresh = {
+        let package = package.to_owned();
         Rc::new(move |ui| {
-            let label = label(ui, &package)?;
-            let spoken = if limit(ui, &package).is_some() {
-                fill(&ui.s("a11y_app_limit_value"), &[&label])
-            } else {
-                label.clone()
-            };
-            let description = fill(&ui.s("a11y_app_limit_row"), &[&name, &used, &spoken]);
             let view = ui.find(id)?;
             if !view.is_null() {
-                ui.set_text(&view, &label)?;
-                ui.describe(&view, &description)?;
+                label_row(ui, &view, &package, &name, &used)?;
             }
             Ok(())
         })
@@ -389,8 +397,8 @@ fn add_row(ui: &mut Ui, index: usize, package: &str, usage: &BTreeMap<String, i6
         picker(ui, p.clone(), true, r.clone())
     })?;
     ui.add(&row, &limit_view, crate::WRAP, crate::WRAP)?;
-    ui.add(&list, &row, crate::MATCH, crate::WRAP)?;
-    refresh(ui)
+    ui.add(list, &row, crate::MATCH, crate::WRAP)?;
+    Ok(refresh)
 }
 
 fn bold(ui: &mut Ui, view: &Obj) -> Result {
@@ -408,20 +416,20 @@ fn bold(ui: &mut Ui, view: &Obj) -> Result {
         .v()
 }
 
-/// Picking an app goes straight to its limit choices.
-fn add_app(ui: &mut Ui, listed: Listed, usage: SharedUsage) -> Result {
-    let shown = listed.borrow().clone();
-    let mut seen: HashMap<String, ()> = HashMap::new();
+fn remaining_apps(apps: &[App], shown: &[String]) -> Vec<(String, String)> {
+    let mut seen: HashSet<&str> = shown.iter().map(String::as_str).collect();
     let mut entries = Vec::new();
-    for app in &ui.state.apps {
-        if !app.private
-            && !app.package.is_empty()
-            && !shown.contains(&app.package)
-            && seen.insert(app.package.clone(), ()).is_none()
-        {
+    for app in apps {
+        if !app.private && !app.package.is_empty() && seen.insert(&app.package) {
             entries.push((app.package.clone(), app.label.clone()));
         }
     }
+    entries
+}
+
+/// Picking an app goes straight to its limit choices.
+fn add_app(ui: &mut Ui, listed: Listed, usage: SharedUsage) -> Result {
+    let entries = remaining_apps(&ui.state.apps, &listed.borrow());
     let title = ui.s("select_app");
     // Single choice: a tap picks the app, closes the list and opens its limit choices
     let list = crate::sheet::Checklist::new(&title, entries).single();
@@ -429,24 +437,48 @@ fn add_app(ui: &mut Ui, listed: Listed, usage: SharedUsage) -> Result {
         let Some(package) = ids.into_iter().next() else {
             return Ok(());
         };
+        let list = ui.find(ID_LIMIT_LIST)?;
+        if list.is_null() {
+            return Ok(());
+        }
         let index = {
             let mut l = listed.borrow_mut();
             l.push(package.clone());
             l.len() - 1
         };
-        add_row(ui, index, &package, &usage)?;
-        let refresh_id = ID_LIMIT_ROW + index as i32;
-        let view = ui.find(refresh_id)?;
-        if !view.is_null() {
-            ui.env.call_method(&view, "performClick", "()Z", &[])?;
-        }
-        Ok(())
+        let refresh = add_row(ui, &list, index, &package, &usage)?;
+        // A synchronous performClick would re-enter the activity while the
+        // checklist's tap already owns it. Open the same picker directly.
+        picker(ui, package, true, refresh)
     })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn add_another_app_offers_each_unlisted_public_package_once() {
+        let app = |package: &str, label: &str, private| App {
+            package: package.into(),
+            label: label.into(),
+            private,
+            ..Default::default()
+        };
+        let apps = [
+            app("hidden", "Hidden", true),
+            app("listed", "Listed", false),
+            app("", "Empty", false),
+            app("mail", "Private Mail", true),
+            app("mail", "Mail", false),
+            app("mail", "Mail shortcut", false),
+        ];
+        let mut shown = vec!["listed".to_owned()];
+        let entries = remaining_apps(&apps, &shown);
+        assert_eq!(entries, [("mail".to_owned(), "Mail".to_owned())]);
+        shown.push(entries[0].0.clone());
+        assert!(remaining_apps(&apps, &shown).is_empty());
+    }
 
     struct Stored(i64, &'static str);
     impl Prefs for Stored {

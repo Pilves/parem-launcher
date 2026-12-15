@@ -292,9 +292,7 @@ pub(super) fn show_pause(ui: &mut Ui, pause: Pause, over_parent: bool) -> Result
         proceeded: Cell::new(false),
     });
     let back = ui.s("go_back");
-    let r = running.clone();
     super::open_sheet(ui, over_parent, |ui, sheet| {
-        let running = r;
         let p = &running.pause;
         sheet.message(ui, &p.question)?;
         if let Some(note) = &p.note {
@@ -320,10 +318,10 @@ pub(super) fn show_pause(ui: &mut Ui, pause: Pause, over_parent: bool) -> Result
                 (r.pause.cancel)(ui)
             }
         });
-        Ok(())
-    })?;
-    let r = running.clone();
-    ui.after(0, move |ui| tick(ui, &r))
+        // Post inside the sheet scope so every tick and the eventual ready
+        // button are released on dismissal, even for an activity-scoped launch.
+        ui.after(0, move |ui| tick(ui, &running))
+    })
 }
 
 /// The clock starts on the first main-loop turn after the sheet is shown, so a busy
