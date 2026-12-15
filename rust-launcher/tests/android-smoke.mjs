@@ -252,12 +252,13 @@ export async function exerciseUi(shell, resize, stopped = () => false) {
   }
   tree = await backHome();
   if (expectIme) {
-    // Deliver a second intent to our singleTask activity, without setting
-    // the default launcher. Swipe above any keyboard still sliding away.
-    const screen = tree[0];
-    swipe(screen);
+    // Interrupt the opening drawer without changing the default launcher.
+    swipe(tree[0]);
     launch();
-    input('swipe', ...point(screen, 0.50), ...point(screen, 0.18), 200);
+    // am start -W can return before the existing activity has laid out
+    // Home. Use the new screen's bounds once it can receive the swipe.
+    tree = await wait('Home after interrupting drawer startup', home);
+    swipe(tree[0]);
     await wait('reopened drawer with keyboard', ready);
     await backHome();
     console.log('The keyboard opened again after leaving during startup.');
