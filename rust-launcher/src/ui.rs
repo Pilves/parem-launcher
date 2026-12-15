@@ -495,20 +495,37 @@ pub(super) fn insets(env: &mut JNIEnv, view: &Obj, insets: &Obj) -> Result {
             ["left", "top", "right", "bottom"].map(|edge| env.get_field(&safe, edge, "I")?.i());
         [l?, t?, r?, b?]
     } else {
-        let [l, t, r, b] = ["Left", "Top", "Right", "Bottom"].map(|edge| {
-            env.call_method(insets, format!("getSystemWindowInset{edge}"), "()I", &[])?
-                .i()
-        });
-        let bottom = if id == HOME_FRAME {
-            // Android 10 includes the keyboard in the bottom system inset.
-            let bars = env
-                .call_method(insets, "getStableInsetBottom", "()I", &[])?
-                .i()?;
-            b?.min(bars)
-        } else {
-            b?
-        };
-        [l?, t?, r?, bottom]
+        let left = env
+            .call_method(insets, "getSystemWindowInsetLeft", "()I", &[])?
+            .i()?;
+        let top = env
+            .call_method(insets, "getSystemWindowInsetTop", "()I", &[])?
+            .i()?;
+        let right = env
+            .call_method(insets, "getSystemWindowInsetRight", "()I", &[])?
+            .i()?;
+        let mut bottom = env
+            .call_method(insets, "getSystemWindowInsetBottom", "()I", &[])?
+            .i()?;
+        if id == HOME_FRAME && bottom > 0 {
+            // Android 10 includes the keyboard in the system inset, but
+            // DecorView can consume the stable inset before it reaches us.
+            let root = env
+                .call_method(
+                    view,
+                    "getRootWindowInsets",
+                    "()Landroid/view/WindowInsets;",
+                    &[],
+                )?
+                .l()?;
+            if !root.is_null() {
+                let bars = env
+                    .call_method(&root, "getStableInsetBottom", "()I", &[])?
+                    .i()?;
+                bottom = bottom.min(bars);
+            }
+        }
+        [left, top, right, bottom]
     };
     env.call_method(view, "setPadding", "(IIII)V", &edges.map(JValue::Int))?
         .v()
