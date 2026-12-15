@@ -127,6 +127,18 @@ export function nodes(xml) {
   return found;
 }
 
+// Never print the hierarchy or interact with a window outside the preview.
+// An empty result can mean a failed dump, a system dialog or an app exit.
+export function missingScreen(xml) {
+  if (!xml.includes('</hierarchy>')) return 'incomplete UI dump';
+  if (xml.includes('resource-id="android:id/aerr_')) {
+    return xml.includes('System UI') ? 'System UI error dialog' : 'Android app error dialog';
+  }
+  if (xml.includes(`package="${PKG}"`)) return 'no enabled launcher views';
+  if (xml.includes('package="com.android.systemui"')) return 'System UI in front';
+  return xml.includes('<node ') ? 'another window in front' : 'empty UI dump';
+}
+
 const label = (tree, text) => tree.find(n => n.text === text || n.desc === text);
 const button = (tree, text) => tree.find(n => n.clickable && (n.text === text || n.desc === text));
 const edit = tree => tree.find(n => n.type === 'EditText' && n.desc === 'Search apps…');
@@ -181,7 +193,7 @@ export async function resized(shell, check) {
 
 export async function exerciseUi(shell, resize, stopped = () => false) {
   const temp = '/data/local/tmp/parem-smoke-' + randomUUID() + '.xml';
-  const inspect = () => nodes(shell(`uiautomator dump ${temp} >/dev/null && cat ${temp}; rm -f ${temp}`));
+  const inspect = () => shell(`uiautomator dump ${temp} >/dev/null && cat ${temp}; rm -f ${temp}`);
   const input = (...args) => shell('input', ...args);
   const tap = node => input('tap', ...point(node));
   const swipe = node => input('swipe', ...point(node, 0.78), ...point(node, 0.31), 360);
@@ -192,19 +204,26 @@ export async function exerciseUi(shell, resize, stopped = () => false) {
     let swipes = 0;
     do {
       requireThat(!stopped(), 'Interrupted while waiting for ' + step);
-      const tree = inspect();
+      const xml = inspect();
+      const tree = nodes(xml);
       if (matches(tree)) return tree;
       const container = tree.find(n => n.type === 'ScrollView' && n.scrollable);
       if (scroll && container && swipes++ < 3) swipe(container);
-      summary = `${tree.length} launcher nodes, ${titles(tree).length} list labels, search field ${edit(tree) ? 'present' : 'absent'}`;
+      summary = tree.length
+        ? `${tree.length} launcher nodes, ${titles(tree).length} list labels, search field ${edit(tree) ? 'present' : 'absent'}`
+        : missingScreen(xml);
       await delay(250);
     } while (performance.now() < until);
-    throw new Error(`Timed out waiting for ${step} (${summary}).`);
+    const state = shell(`pidof ${PKG} >/dev/null && echo running || echo stopped`);
+    throw new Error(`Timed out waiting for ${step} (${summary}, launcher process ${state}).`);
   }
 
-  const started = shell('am', 'start', '-W', '-a', 'android.intent.action.MAIN',
-    '-c', 'android.intent.category.LAUNCHER', '-n', `${PKG}/${ACTIVITY}`);
-  requireThat(/^Status: ok$/m.test(started), 'Could not launch the Rust activity.');
+  function launch() {
+    const started = shell('am', 'start', '-W', '-a', 'android.intent.action.MAIN',
+      '-c', 'android.intent.category.LAUNCHER', '-n', `${PKG}/${ACTIVITY}`);
+    requireThat(/^Status: ok$/m.test(started), 'Could not launch the Rust activity.');
+  }
+  launch();
   let tree = await wait('first-run setup', t => button(t, 'Not now'), true);
   tap(button(tree, 'Not now'));
   tree = await wait('optional setup', t => button(t, 'Done'), true);
@@ -212,8 +231,14 @@ export async function exerciseUi(shell, resize, stopped = () => false) {
   tree = await wait('Home', home);
   console.log('Onboarding reached Home without changing defaults.');
 
+  // A focused editor accepts injected keys even if the IME never opens.
+  // Respect emulators configured to use just their physical keyboard.
+  const expectIme = shell('settings', 'get', 'secure', 'show_ime_with_hard_keyboard') === '1' ||
+    /-(?:nokeys|keyshidden)-/.test(shell('am', 'get-config').split('\n')[0]);
+  const ready = t => drawer(t) && edit(t).focused && titles(t).length >= 2 &&
+    (!expectIme || /\bmInputShown=true\b/.test(shell('dumpsys input_method | grep -m1 mInputShown=')));
   swipe(tree[0]);
-  tree = await wait('drawer with apps', t => drawer(t) && edit(t).focused && titles(t).length >= 2);
+  tree = await wait(expectIme ? 'drawer with apps and keyboard' : 'drawer with apps', ready);
   input('text', '2+2');
   tree = await wait('calculator result', calc);
   if (resize) {
@@ -241,7 +266,19 @@ export async function exerciseUi(shell, resize, stopped = () => false) {
     }
     throw new Error('Back did not return to Home.');
   }
-  await backHome();
+  tree = await backHome();
+  if (expectIme) {
+    // Interrupt the opening drawer without changing the default launcher.
+    swipe(tree[0]);
+    launch();
+    // am start -W can return before the existing activity has laid out
+    // Home. Use the new screen's bounds once it can receive the swipe.
+    tree = await wait('Home after interrupting drawer startup', home);
+    swipe(tree[0]);
+    await wait('reopened drawer with keyboard', ready);
+    await backHome();
+    console.log('The keyboard opened again after leaving during startup.');
+  }
   // Inject the whole sequence while Home has focus. The first key opens
   // the drawer and the remaining keys must reach the field immediately.
   input('text', '2+2');

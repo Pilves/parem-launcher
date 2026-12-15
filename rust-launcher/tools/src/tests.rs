@@ -387,6 +387,7 @@ fn android_accepts_the_callback_set_for_each_edition() -> Result {
             adapters::BACKUP,
             adapters::CHANGES,
             adapters::LISTENER,
+            adapters::KEYBOARD,
             adapters::ADAPTER,
             adapters::TORCH,
             adapters::HOME_ACTIONS,
@@ -408,6 +409,55 @@ fn android_accepts_the_callback_set_for_each_edition() -> Result {
             let mut lines = rest.lines().skip(1);
             assert!(lines.next().unwrap().ends_with("'I'"));
             assert!(lines.next().unwrap().ends_with("(PUBLIC)"));
+        }
+        assert!(required.contains("Java_com_parem_launcher_rust_Keyboard_onReady"));
+        assert!(required.contains("Java_com_parem_launcher_rust_Keyboard_doFrame"));
+        let (_, keyboard) = dump
+            .split_once("'Lcom/parem/launcher/rust/Keyboard;'")
+            .unwrap();
+        let keyboard = keyboard.split("Class descriptor").next().unwrap();
+        for kind in [
+            "Ljava/lang/ref/WeakReference;",
+            "Landroid/view/WindowInsetsAnimationControlListener;",
+            "Landroid/view/Choreographer$FrameCallback;",
+        ] {
+            assert!(keyboard.contains(kind), "{kind}");
+        }
+        for (name, ty) in [
+            (
+                "imeController",
+                "Landroid/view/WindowInsetsAnimationController;",
+            ),
+            ("imeNext", "Landroid/os/Message;"),
+            ("imeShown", "Z"),
+            ("imeDuration", "J"),
+            ("imeStart", "J"),
+            (
+                "onReady",
+                "(Landroid/view/WindowInsetsAnimationController;I)V",
+            ),
+            (
+                "onCancelled",
+                "(Landroid/view/WindowInsetsAnimationController;)V",
+            ),
+            (
+                "onFinished",
+                "(Landroid/view/WindowInsetsAnimationController;)V",
+            ),
+            ("doFrame", "(J)V"),
+        ] {
+            let (_, entry) = keyboard.split_once(&format!("'{name}'")).unwrap();
+            assert!(
+                entry.lines().nth(1).unwrap().ends_with(&format!("'{ty}'")),
+                "{name}"
+            );
+        }
+        for callback in ["onCancelled", "onFinished"] {
+            let (_, body) = keyboard.split_once(&format!("'{callback}'")).unwrap();
+            let body = body.split("\n    #").next().unwrap();
+            assert!(body.contains(".imeController:"), "{callback}");
+            assert!(body.contains(".clear:()V"), "{callback}");
+            assert!(body.contains(".sendToTarget:()V"), "{callback}");
         }
         assert_eq!(dump.matches("'onClick'").count(), 1);
         assert!(dump.contains("'(Landroid/app/Activity;II)V'"));

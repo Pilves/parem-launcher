@@ -1,5 +1,5 @@
 use super::{FIELD, Row, choose};
-use crate::{Obj, Page, Result, Ui, home_rules};
+use crate::{Obj, Page, Result, Ui, home_rules, ui};
 use jni::objects::JValue;
 
 fn screen_reader(ui: &mut Ui) -> Result<bool> {
@@ -49,12 +49,15 @@ fn hardware(ui: &mut Ui) -> Result<bool> {
 pub(super) fn show(ui: &mut Ui, root: &Obj, field: &Obj) -> Result {
     let auto = ui.boolean("AUTO_SHOW_KEYBOARD", true);
     let picker = ui.state.page != Page::Drawer;
-    // A hardware key can open the drawer with more keys already queued.
-    // Focus the attached editor before returning to Android's input loop.
-    // The IME still waits for window focus, and cold restore keeps its post.
-    if !picker && ui.state.resumed && !ui.state.drawer.query.is_empty() {
+    // A swipe and the first hardware key both open the same search field.
+    // Focus it as soon as it is attached, before binding the app rows.
+    if !picker && ui.state.resumed {
         ui.show(root)?;
-        return ui.focus(field, auto);
+        if !auto || !ui.state.drawer.query.is_empty() {
+            return ui.focus(field, auto);
+        }
+        ui.focus(field, false)?;
+        return super::keyboard::open(ui, field);
     }
     let mode = if picker {
         let spoken = screen_reader(ui)?;
@@ -89,6 +92,17 @@ pub(super) fn show(ui: &mut Ui, root: &Obj, field: &Obj) -> Result {
     ui.show(root)
 }
 
+pub(super) fn animators_enabled(ui: &mut Ui) -> Result<bool> {
+    ui.env
+        .call_static_method(
+            "android/animation/ValueAnimator",
+            "areAnimatorsEnabled",
+            "()Z",
+            &[],
+        )?
+        .z()
+}
+
 pub(super) fn keyboard_visible(ui: &mut Ui) -> Result<bool> {
     let field = ui.find(FIELD)?;
     if field.is_null() || !ui.env.call_method(&field, "isFocused", "()Z", &[])?.z()? {
@@ -109,7 +123,7 @@ pub(super) fn keyboard_visible(ui: &mut Ui) -> Result<bool> {
     if ui.state.sdk >= 30 {
         return ui
             .env
-            .call_method(&insets, "isVisible", "(I)Z", &[0x08.into()])?
+            .call_method(&insets, "isVisible", "(I)Z", &[ui::KEYBOARD.into()])?
             .z();
     }
     let bottom = ui
@@ -279,18 +293,7 @@ impl Pull {
 
 fn translate(ui: &mut Ui, pixels: f32) -> Result {
     // Always reset a previous translation, even if motion is now disabled.
-    if pixels == 0.
-        || (!ui.state.eink
-            && ui
-                .env
-                .call_static_method(
-                    "android/animation/ValueAnimator",
-                    "areAnimatorsEnabled",
-                    "()Z",
-                    &[],
-                )?
-                .z()?)
-    {
+    if pixels == 0. || (!ui.state.eink && animators_enabled(ui)?) {
         ui.env.call_method(
             &ui.motion_view,
             "setTranslationY",

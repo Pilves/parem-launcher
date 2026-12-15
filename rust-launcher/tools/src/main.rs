@@ -182,6 +182,7 @@ impl Build {
                 adapters::accessibility_delegate(adapters::SWITCH_ROW),
             ),
             (adapters::LISTENER, adapters::listener()),
+            (adapters::KEYBOARD, adapters::keyboard()),
             (adapters::ADAPTER, adapters::adapter()),
         ];
         if self.edition != Edition::Isolated {
