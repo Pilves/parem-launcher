@@ -58,7 +58,7 @@ jobs:
           node-version: '22'
       - name: Install Android and Rust tools
         run: |
-          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;29.0.14206865'
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;29.0.14206865'
           rustup component add clippy rustfmt
       - name: Test both channels and the adapter generator
         run: |
