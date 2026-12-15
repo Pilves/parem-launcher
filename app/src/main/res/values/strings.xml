@@ -57,7 +57,7 @@
     <string name="search_history_query" translatable="false">“%1$s”</string>
     <string name="crash_reports">Crash reports</string>
     <string name="crash_report_title">Parem crashed last time</string>
-    <string name="crash_report_body">Parem saved a crash report on this phone and has sent nothing.\n\nSend report opens an app you choose with the full report, so you can read it before it goes anywhere.\n\nIt holds the error, which can name an app or a web address, Parem\'s version, the Android version, the phone\'s maker and model, and the time. It includes no app list, contacts or settings.</string>
+    <string name="crash_report_body">Parem saved a crash report on this phone and has sent nothing.\n\nSend report opens an app you choose with the full report, so you can read it before it goes anywhere.\n\nIt includes technical details about the crash, the Parem version and the time. Reports from older versions may also include the Android version, the phone model and an error message that names an app or a web address. It includes no app list, contacts or settings.</string>
     <string name="crash_report_send">Send report</string>
     <string name="crash_report_copy">Copy report</string>
     <string name="crash_report_discard">Discard</string>

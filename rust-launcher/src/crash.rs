@@ -65,7 +65,7 @@ pub(super) fn install(env: &mut JNIEnv, ctx: &Obj) -> Result {
             );
             let report = format!(
                 "Parem Rust {}\n{}\n{}\n{}",
-                env!("CARGO_PKG_VERSION"),
+                option_env!("PAREM_VERSION_NAME").unwrap_or(env!("CARGO_PKG_VERSION")),
                 crate::now_ms(),
                 location,
                 std::backtrace::Backtrace::force_capture()

@@ -85,6 +85,24 @@ test('match application identity and real Home filters, excluding queries', () =
   }
 });
 
+test('release packages must match the shared version and exclude test installs', () => {
+  const expected = { name: 'v7.0.0', code: 114 };
+  const xml = (launcher + home + jobs).replace('.rust"', '"')
+    .replace('E: manifest', 'E: manifest\n  A: android:versionCode=114\n  A: android:versionName="v7.0.0"');
+  assert.equal(options(['play', '--release', 'a.aab']).gradle, true);
+  assert.throws(() => options(['full', '--release', '--abi', 'x86', 'a.apk']));
+  assert.throws(() => options(['isolated', '--release', 'a.apk']));
+  assert.throws(() => options(['full', '--tag', 'v7.0.0', 'a.apk']));
+  assert.throws(() => options(['full', '--release', '--tag', 'v1/../v7', 'a.apk']));
+  assert.equal(options(['full', '--release', '--tag', 'v7.0.0-rc.1', 'a.apk']).tag, 'v7.0.0-rc.1');
+  assert.equal(manifest(xml, 'play', true, expected), pkg);
+  for (const bad of [xml.replace('=114', '=113'), xml.replace('v7.0.0', 'v7.0.1'),
+    xml.replace('E: application', 'E: application\n    A: android:testOnly=true'),
+    xml.replace('E: application', 'E: application\n    A: android:debuggable=true').replace('launcher"', 'launcher.debug"')]) {
+    assert.throws(() => manifest(bad, 'play', true, expected));
+  }
+});
+
 test('match the compiled lock filter to the installed application IDs', () => {
   const xml = [
     'E: service',

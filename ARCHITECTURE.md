@@ -1,194 +1,263 @@
 # Architecture
 
-The `app` module contains a Kotlin Android launcher and a Rust core. It uses classic Views with ViewBinding, one main activity and Navigation-component fragments. It has no database or DI framework. A second module, `release-smoke-driver`, is included only with `-PreleaseSmoke` (`minified-release-smoke.yml`). Android code lives under `app/src/main/java/com/parem/launcher/`. JVM tests live in `app/src/test/` (plus `app/src/testFull/` for the `full`-only adb code) and instrumented tests in `app/src/androidTest/`.
+Parem builds the GitHub APK and the Google Play bundle from
+[`:rust-launcher`](rust-launcher/README.md). Rust implements the launcher
+and calls Android's view, widget and service APIs through JNI. One
+`singleTask` activity hosts the screens. Android also starts components
+such as the notification listener and job service without the activity.
+
+`:app` keeps the Kotlin launcher for comparison and provides shared
+resources, version settings and Android-free Rust algorithms. Its Kotlin
+sources, layouts and JNI wrapper stay out of the Rust launcher. The optional
+`:release-smoke-driver` module (`-PreleaseSmoke`) tests installed builds.
 
 ## Code map
 
-```
-MainActivity.kt            Single activity. Hosts the nav graph, the AppWidgetHost,
-                           ActivityResult launchers (widget bind/configure, device
-                           admin, launcher selector), theme bootstrapping.
-MainViewModel.kt           Shared across all fragments (activity-scoped). App list
-                           loading, app launching, screen-time queries, weather,
-                           WorkManager scheduling, and selectedApp(flag) dispatch.
-ParemApp.kt                Application: installs CrashReporter; WorkManager is
-                           built on first use, not at startup.
-ParemBackupAgent.kt        Clears Prefs.deviceOnlyKeys after a restore or transfer.
+### Rust launcher
 
-ui/
-  HomeFragment.kt          Home screen shell: lifecycle, observers, click/long-press
-                           dispatch, navigation, status bar. Constructs and wires
-                           the home/ controllers and HomeWidgetController.
-  HomeWidgetController.kt  The entire multi-widget system (pick/bind/configure/
-                           restore/resize/reorder/remove). Created in
-                           HomeFragment.onViewCreated, released in onDestroyView.
-  home/                    One class per home-screen concern, mirroring
-                           HomeWidgetController's shape (fragment/binding/prefs/
-                           viewModel in the constructor, isActive()-guarded async):
-                           HomeSlotsController (the 8 app slots, dynamic fitting +
-                           homeAppsCapacity publishing, slot menus, folders,
-                           launch/limit-check flows), HomeGesturesController
-                           (swipe/touch listeners, gesture-letter overlay, gesture
-                           actions, torch, lock), HomeClockController (date/time/
-                           weather rendering, clock/calendar taps, screen-time row).
-  AppDrawerFragment.kt     App list + omnibox search (apps, calculator, unit and currency
-                           conversion, dial, web, quick actions, contacts and settings). The active mode
-                           is a single OmniboxMode (sealed, declared in
-                           helper/OmniboxResolver.kt).
-  AppDrawerAdapter.kt      Drawer rows and single-match auto-launch.
-  AppMenu.kt               The app long-press menu and rename, shared by drawer and home.
-  AppPickerAdapter.kt      Searchable app checklist inside the Focus, folder,
-                           time-limit and quiet-list sheets.
-  SettingsFragment.kt      Binding lifecycle, constructs/wires the settings/ cards,
-                           and the ActivityResult launchers (import, contacts,
-                           notifications, font file).
-  settings/                One class per settings card, mirroring HomeWidgetController's
-                           shape (fragment/binding/prefs[/viewModel] in the constructor,
-                           a bind() that populates + wires clicks + observers):
-                           AppInfoSettingsCard, HomeScreenSettingsCard,
-                           AppearanceSettingsCard, GesturesSettingsCard,
-                           WellbeingSettingsCard. Each card populates the rows it
-                           handles clicks for. Plus two sheets: showWeatherSettings
-                           (WeatherSettingsDialog.kt) and GestureLetterConfigDialog.
-                           SettingsSearchIndex lists every row the omnibox can
-                           open; SettingsRowAccessibility gives rows their
-                           switch/value accessibility state.
-  BottomSheetMenu.kt       THE way to build bottom sheets (handle + title + rows).
-  BadHabitDialogs.kt       Launch gate for limited apps (mindful pause, "limit
-                           reached" warning) + time-limit picker. Home app launches
-                           use HomeSlotsController.launchApp; drawer app launches
-                           check the gate when the app has a limit or pause. Web
-                           opens use gateWebOpen to select and gate the handler.
-                           Omnibox quick actions and dial intents bypass this gate.
-  QuietListSheet.kt        Quiet notifications: turn-on flow, access sheet, the quiet list.
-  GrayscaleSheet.kt        Grayscale grant sheet, trigger toggles, the app menu's row.
-  LockConsentSheet.kt      Accessibility disclosure before the lock gesture works.
-  CrashReportSheet.kt      Offers a saved crash report after the next start.
-  CreateFolderDialog.kt, WebsiteDialog.kt  Folder and website-shortcut sheets.
-  Motion.kt                Window and view animations; off on e-ink and when system animations are off.
-  FocusModeDialog.kt, ScreenTimeGraphDialog.kt, ScreenTimeLimitDialog.kt,
-  GestureLetterOverlayView.kt, ScreenTimeGraphView.kt, Onboarding*.kt
+Start in [rust-launcher/src/](rust-launcher/src/). A module such as
+`home.rs` has supporting files in `home/`.
 
-helper/
-  One object per feature, each owning its own SharedPreferences keys:
-  FocusModeManager, AppLimitManager (+ mindful-pause opt-in; logic in
-  MindfulPause), FolderManager (class),
-  GestureLetterManager, WeatherManager (Open-Meteo),
-  DoubleTapActionManager, ThemeScheduleManager (+ Worker), IconPackManager,
-  FontChoice (the Font setting's numbers and theme overlays) + CustomFont
-  (the user's font file, handed to each window's text views),
-  AppIconCache (byte-bounded LRU of pre-rendered default app icon bitmaps),
-  WallpaperWorker, ExpressionEvaluator (omnibox calculator),
-  UnitConverter (omnibox unit conversion),
-  ContactMatcher (Android-free contact match/rank) + ContactSearchManager
-  (the sole ContactsContract query, opt-in behind READ_CONTACTS),
-  PackageChangeTracker (LauncherApps callback → cache-invalidation stamp),
-  AppListRebuilder (Android-free filter/sort over the cached raw app query),
-  AppListSource.kt (the raw LauncherApps query + stamp-keyed snapshot cache,
-  installed-package/user-handle lookups), WallpaperUtils.kt (wallpaper/bitmap
-  ops + daily-wallpaper HTTP fetch), SystemActions.kt (system intents:
-  notification drawer, dialer/camera/alarm/calendar, app info, uninstall,
-  accessibility check),
-  Utils.kt (small leftovers: toasts, theme/color helpers, clipboard,
-  openUrl, default-launcher checks) / Extensions.kt (free functions),
-  usageStats/ (UsageEvents parsing) behind UsageStatsHelper (the queries
-  callers use),
-  LaunchGate (the block/open/pause/limit decision BadHabitDialogs shows),
-  FocusSchedule (weekly focus windows, read from the clock at check time),
-  GrayscaleController + GrayscalePolicy (system grayscale via the daltonizer;
-  needs WRITE_SECURE_SETTINGS),
-  notifications/ (quiet notifications: QuietNotificationListener service,
-  QuietNotificationsManager state, QuietFilter rules),
-  CurrencyConverter + CurrencyRates (omnibox currency, ECB rates fetched at
-  most daily),
-  SettingsSearch (matches a query to a settings row),
-  CrashReporter (opt-in crash capture to noBackupFilesDir),
-  StoredEntries (widget IDs, app limits, open counts and gesture mappings),
-  WidgetIdBookkeeping.kt (pending results, widget ID reconciliation + WidgetViewCache).
-  MyAccessibilityService.kt  Locks the screen (see "Traps" below).
-  FakeHomeActivity.kt        Default-launcher switching trick.
+| Area | Start here | What it owns |
+| --- | --- | --- |
+| Activity | `bridge.rs`, `lib.rs`, `saved.rs` | Android callbacks, per-activity state, page stack, lifecycle, temporary UI state |
+| Android views | `ui.rs`, `ui/style.rs`, `events.rs` | View creation, strings, insets, fonts, theme, input listeners, handler tokens and background work |
+| Menus and pickers | `sheet.rs`, `sheet/checklist.rs`, `ui/dialog.rs` | Rows, app checklists, time pickers, drag dismissal and stacked windows |
+| Home | `home.rs`, `home/slots.rs`, `home/edit.rs` | Single-page layout, fitting, overflow notice, slots, folders, websites and Undo |
+| Home input and live information | `home/input.rs`, `home/accessibility.rs`, `home/clock.rs`, `home/updates.rs` | Swipes, letters, accessible actions, clock, weather display, battery and time changes |
+| Widgets | `widgets.rs`, `widgets/store.rs`, `widgets/views.rs`, `widgets/picker.rs` | Host lifecycle, binding, configuration, saved IDs, provider checks, selection and resizing |
+| Installed apps | `apps.rs`, `apps/list.rs`, `apps/icons.rs`, `apps/intents.rs` | Profile snapshots, package changes, icons, Home role and launching |
+| Drawer | `drawer.rs`, `drawer/index.rs`, `drawer/results.rs`, `drawer/views.rs` | Query state, ranking, hidden apps, pickers and recycled list rows |
+| Search sources | `omnibox.rs`, `omnibox/`, `drawer/providers.rs`, `drawer/history.rs`, `drawer/routes.rs` | Calculations, conversions, commands, shortcuts, contacts, history and settings targets |
+| Setup and settings | `onboarding.rs`, `settings.rs`, `settings/table.rs`, `settings/actions.rs` | Optional setup, cards, row state, click handling and return from Android settings |
+| Calm | `calm.rs`, `calm/gate.rs`, `calm/usage.rs`, `calm/grayscale.rs` | Focus, launch decisions, app limits, pause, screen-time queries and grayscale |
+| Services | `services/lock.rs`, `services/quiet.rs`, `services/listener.rs`, `pairing.rs` | Lock consent and services, quiet notifications and Full-only on-device setup |
+| Background jobs | `network.rs`, `network/jobs.rs` | JobScheduler for wallpaper, theme and the end of timed Focus |
+| Network access | `network/http.rs`, `network/weather.rs`, `network/wallpaper.rs`, `omnibox/rates.rs` | Bounded HTTPS reads, place search, forecasts, wallpaper and currency rates |
+| Local data | `prefs.rs`, `documents.rs`, `documents/settings.rs`, `documents/font.rs`, `crash.rs` | Typed preferences, import/export, custom fonts, restore and optional diagnostics |
 
-data/
-  Prefs.kt                 Typed facade over the main SharedPreferences file,
-                           plus JSON export/import (settings backup).
-  Constants.kt             Flags, URLs, enum-ish objects.
-  AppModel.kt, FolderData.kt
+### Shared Rust core
 
-listener/
-  OnSwipeTouchListener (gesture detection), DeviceAdmin.
-```
+The launcher imports modules from [app/src/main/rust/src/](app/src/main/rust/src/)
+by path in `rust-launcher/src/lib.rs`. Keep them independent of Android.
+The same source files run in the Kotlin comparison app through a separate
+JNI wrapper.
 
-## Rust launcher
+| Modules | Decisions and data |
+| --- | --- |
+| `gesture.rs`, `home.rs`, `policy.rs` | Letter recognition, swipes, profiles, slots, widget setup, launch, grayscale and notification rules |
+| `search.rs`, `query.rs`, `math.rs`, `action.rs` | Packed UTF-16 label ranking, suggestions, auto-launch, numeric results, quick actions and web targets |
+| `schedule.rs`, `wellbeing.rs` | Focus windows, timers, solar times, pause, weather rounding and usage freshness |
+| `usage.rs`, `lookback.rs` | Foreground sessions in event order, daily totals and the check for events before the query window |
+| `wallpaper.rs` | Image sampling before Android decodes the bitmap |
+| `import.rs`, `preferences.rs`, `stored.rs` | JSON bounds, preference types, value ranges and stored list formats |
 
-The optional [Rust launcher](rust-launcher/README.md) can run on its own. Cargo produces a side-by-side APK. With `-PrustLauncher`, the Android Gradle plugin builds update-compatible packages from the same sources. All Parem app logic in these packages lives in Rust. Android still runs the activity, services, widgets and native views. The build tool emits the small JVM classes that forward Android callbacks into the library.
+### Kotlin comparison app
 
-- `rust-launcher/src/lib.rs` owns the activity state, page stack and lifetime of Android references. `bridge.rs` handles callbacks and traps unwinding at JNI boundaries. `events.rs` scopes callbacks to the activity, screen, sheet or visible rows. Discard delayed results when the owner changes.
-- Build a menu with `Ui::sheet`, and use `child_sheet` to keep the parent open. Use the existing launch gate for all shortcuts. Keep the lock target and service package filters aligned with each installation ID. See the lock and widget traps below.
-- `prefs.rs` reads the existing typed preferences. Register device-local and exported keys on both paths. Keep widget host IDs, component names, profile-qualified targets, schedule IDs and stored numeric values stable. `saved.rs` uses Android instance state for temporary search text and position.
-- Keep Android class and method signatures in `tools/src/adapters.rs` and the exported Rust functions in sync. The APK builder checks native exports, and `tests/jni-names.mjs` checks platform calls against the SDK. Neither check can exercise an OEM service. Use the device checklist for those.
+Android code starts in [app/src/main/java/com/parem/launcher/](app/src/main/java/com/parem/launcher/).
+`MainActivity.kt` hosts Navigation fragments, ViewBinding and the widget
+host. `MainViewModel.kt` loads apps and dispatches selections. The screen
+controllers live in `ui/`, `ui/home/` and `ui/settings/`. `data/Prefs.kt`
+and managers in `helper/` own settings and feature state.
 
-## Rust core
+Keep the declarations in `helper/NativeCore.kt` aligned with
+`app/src/main/rust/src/lib.rs`, including array formats and enum ordinals.
+`scripts/rust-bridge.test.mjs` compares JNI types. Cover new calls in
+`NativeCoreTest` on ART, including null and error cases. Check the ARM64 run
+after changing bindings or the compiler. JNI booleans, including
+`ExceptionCheck`, are unsigned bytes. Other register bits can be nonzero
+on ARM64.
 
-The Kotlin helpers keep their caller-facing APIs. Only `helper/NativeCore.kt` declares native methods. Match their names, array formats and enum ordinals in `app/src/main/rust/src/lib.rs` and the corresponding modules. Rust retains no Java references or user data. `scripts/rust-bridge.test.mjs` compares argument and result types. Add coverage in `NativeCoreTest` for every new call, including null and error cases where applicable.
-
-Keep JNI booleans as unsigned bytes at the boundary, including the return value of `ExceptionCheck`. An ARM64 caller cannot rely on the other register bits being zero. The smoke suite repeats `NativeCoreTest` with the ARM64 library on emulators that advertise ARM64 support. Check that run when changing JNI bindings or the compiler.
-
-- `gesture.rs` classifies turns, compacts long strokes and recognizes letters. The overlay reuses one coordinate buffer. Historical motion samples affect recognition. Only the current sample controls capture. The last pair is reserved for release.
-- `home.rs` handles app visibility, profile decisions, picker and drawer rows, placement, widget setup, input and display rules. Android retains profile identities, view references, provider lookups and recovery from service failures.
-- `policy.rs` handles swipe, launch, app menu, grayscale and quiet-notification decisions. The quiet list passes tracking flags and timestamps. Notification keys, message content and platform actions stay in Kotlin.
-- `search.rs` ranks packed UTF-16 labels, selects settings, contacts and shortcuts, and orders usage weights. Kotlin owns normalization, raw ignore-case comparisons and platform collation. The drawer's index must change under the same lock and generation as its gated rows. Contact numbers stay outside the index.
-- `query.rs`, `math.rs` and `action.rs` handle omnibox modes, auto-launch, arithmetic, units, currencies, quick actions, history and web targets. Kotlin supplies the runtime's Unicode classes, validates URIs, owns the rates cache and formats localized output.
-- `schedule.rs` evaluates focus windows, timers and solar times. Kotlin supplies local wall time and the date's offset at noon. `wellbeing.rs` handles focus and grayscale state, mindful pauses, weather rounding, screen-time freshness, speech and weekly comparisons.
-- `usage.rs` replays each query in log order and aggregates foreground spans and daily totals. `lookback.rs` compacts pairs of tagged package IDs and timestamps into the same buffer, one row per package. IDs are local to the query. Run the guardian before Android reuses its event object.
-- `wallpaper.rs` picks a sample size from the source and screen dimensions before Android decodes an image.
-- `import.rs` checks JSON nesting on bounded bytes. `preferences.rs` checks the import schema, numeric domains and CSV pairs. `stored.rs` parses saved widget lists, gesture mappings, counts and limits. Kotlin decodes UTF-8 strictly, supplies registered Long and Float keys, materializes validated values and commits them to SharedPreferences.
+The comparison app's JVM tests are in `app/src/test/` and `app/src/testFull/`,
+and its instrumented tests are in `app/src/androidTest/`. See the
+[parity runs](rust-launcher/tests/parity/README.md) for cross-app comparisons.
 
 ## Conventions
 
-- **Storage**: core launcher state is in SharedPreferences `"com.parem.launcher"` (`Prefs.PREFS_NAME`), through `data/Prefs.kt` or feature managers in `helper/`. Search history and quiet-notification keys use separate SharedPreferences files, excluded from settings export and backup. Opt-in crash reports are files in `noBackupFilesDir`. When adding a key that must survive settings export/import with a specific type, register it in `Prefs.LONG_PREF_KEYS`/`FLOAT_PREF_KEYS`; `PrefsRegistrationTest` fails on an unregistered Long or Float key. Add device-specific keys to `exportExcludeKeys`, and keys that describe this phone's current state to `deviceOnlyKeys` instead: they are excluded from export too, and `ParemBackupAgent` clears them after a restore or device transfer. A new SharedPreferences file must also be excluded in `res/xml/backup_rules.xml` and `res/xml/data_extraction_rules.xml`, or cloud backup takes it.
-- **Network**: the app contacts Open-Meteo, the ECB, the wallpaper list on GitHub Pages, the image hosts it names and a fixed Unsplash fallback. A new host, or a change to what is sent, must also go into `web/privacy.html`, `docs/play/data-flows.md` and the `NonFreeNet` text in `docs/fdroid/com.parem.launcher.yml`; nothing checks that they agree.
-- **Bottom sheets**: build them with `ui/BottomSheetMenu`. Don't hand-assemble LinearLayouts.
-  A sheet built outside `BottomSheetMenu` (a direct `BottomSheetDialog`) must call `disableAnimationsOnEink()` before it shows, or it slides on e-ink.
-  A sheet opened from a fragment must be tied to it with `dismissOnDestroy(viewLifecycleOwner)`: dialogs belong to the activity's window, so Home would otherwise pop the fragment and leave the sheet up with callbacks into a dead fragment.
-- **App launching and selection**: use `MainViewModel.selectedApp(appModel, flag)`; the `flag` constants in `Constants` say what the selection means (launch, set home slot N, set swipe app, …). The app drawer is reused for "pick an app" flows via these flags. Gate limited apps before dispatch; `selectedApp` alone does not supply the mindful-pause or limit gate. Resolved external intents preserve their action and use `gateIntent`; under Focus unknown handlers fail closed. Focus exemptions: dialer, the camera gesture, omnibox alarm/timer/event quick actions, Settings and recovery flows, and placed-widget configuration/taps. A camera app opened via an app slot, drawer, or configured app gesture is gated normally.
-- **Fragments** hold `_binding` nullable + `binding` accessor; async callbacks must check `isAdded` / `_binding != null` (or `isActive()` in HomeWidgetController) before touching views.
-- **Home app slots** are 1-8, stored per-slot via `prefs.getHomeApp*(slot)` / `setHomeApp*(slot, …)`.
-- **Fonts**: the built-in fonts are theme overlays (`helper/FontChoice`); the user's own file is `helper/CustomFont`, which `CustomFont.follow` hands to the text views of one window, called once per window (the activity's and each dialog's). A dialog window built outside `BottomSheetMenu` must call `CustomFont.follow` on its decor view (`Motion.showPopup` does it for platform dialogs), and a view's style is changed with `setTypeface(typeface, style)`, never `setTypeface(null, …)`, or the custom family is lost. Text drawn by hand asks `CustomFont.active`, then the theme.
+### JNI and callbacks
+
+- Keep class names, descriptors and native exports in sync with
+  [tools/src/adapters.rs](rust-launcher/tools/src/adapters.rs). The build
+  checks exports. [jni-names.mjs](rust-launcher/tests/jni-names.mjs) checks
+  platform calls against the SDK and reports names it cannot resolve.
+  Inspect dynamic calls and exercise the feature on Android.
+- Wrap native entry points with `bridge::guard`. Report the method and error
+  kind only. Exception text, panic messages, searches and app names can
+  expose private data.
+- JNI references are local to the callback unless explicitly promoted to
+  `GlobalRef`. Keep `Ui` and views on the main thread. Use
+  `Ui::background_work` for worker tasks with the application context.
+  Deliver a result only while its activity, screen, row group or dialog
+  still owns the callback. Use `Ui::persistent` for work that must outlive
+  a page redraw and recheck the relevant generation before applying it.
+- `saved.rs` uses Android instance state for temporary search text and scroll
+  position. Restore the page without replaying a launch, permission request
+  or picker. Private results stay out of saved state.
+
+### Storage and network
+
+- The main SharedPreferences file is `com.parem.launcher`. Read it through
+  `prefs.rs`. Use `Ui::set_group` for related writes. Base first-run defaults
+  on the original snapshot, before adding keys. A store containing only
+  device state is fresh for text size.
+- Update the shared schema in `app/src/main/rust/src/preferences.rs` and
+  register numeric keys in `documents/settings.rs` (`LONG_KEYS`,
+  `FLOAT_KEYS`). Keep comparison types in `Prefs.kt` aligned. Exercise a
+  settings round trip with values small enough to fit in an Int.
+- `EXCLUDED` lists settings that stay local during export/import.
+  `prefs.rs` also lists `DEVICE_KEYS`, excluded from JSON and cleared
+  after restore or device transfer. Mirror shared rules in
+  `Prefs.exportExcludeKeys` and `Prefs.deviceOnlyKeys`.
+- History and quiet-notification keys have separate preference files,
+  excluded from settings export, cloud backup and device transfer. Review
+  both `backup_rules.xml` and `data_extraction_rules.xml` in
+  `app/src/main/res/xml/` before adding a file. Opt-in crash reports live
+  in `noBackupFilesDir`.
+- Keep the numeric job IDs in `network.rs` stable. The Rust launcher uses
+  Android's JobScheduler. On the first resume after a Kotlin upgrade, retire
+  the default and Android 14+ WorkManager namespaces before deleting its
+  database. Cancel only WorkManager jobs. Test again after reboot.
+- The launcher contacts Open-Meteo, the ECB, the wallpaper list on GitHub
+  Pages, its image hosts and a fixed Unsplash fallback. Update
+  `web/privacy.html`, `docs/play/data-flows.md` and the `NonFreeNet` text in
+  `docs/fdroid/com.parem.launcher.yml` when hosts or transmitted data change.
+  Coordinate public policy changes with release prep.
+
+### Views and launches
+
+- Use `Ui::text` and `Ui::title` for text and `Ui::sheet` for menus.
+  `Ui::child_sheet` keeps the parent open. Use the existing row types for
+  state, roles and feedback. See [the design rules](docs/design/DESIGN.md).
+- Route apps and shortcuts through `Ui::launch` and `Ui::launch_shortcut`.
+  Preserve the action on external intents and use `Ui::start_gated`.
+  Under Focus, a missing default handler requires an allowed candidate.
+  Keep implicit web search behind the hidden-app check. Direct app launches
+  increment daily counts. Default system intents, URLs and web searches do not.
+- The dialer, camera gesture, alarm/timer/calendar commands, settings and
+  recovery actions, and taps on an installed widget have separate paths.
+  Selecting a camera app in the drawer, a slot or an app gesture goes
+  through the normal launch gate.
+- In the comparison app, a fragment checks its binding before updating
+  views. Use `BottomSheetMenu` and tie sheets to the view lifecycle with
+  `dismissOnDestroy`. A separate dialog needs e-ink motion handling and
+  `CustomFont.follow`. Gate launches before `MainViewModel.selectedApp`.
 
 ## Traps a new maintainer should know
 
-1. **The invisible `lock` view is load-bearing.** `HomeFragment`'s `R.id.lock -> {}` click handler looks dead but isn't: `HomeGesturesController.lockPhone()` calls `binding.lock.performClick()`, and clicking that FrameLayout emits an accessibility event which `MyAccessibilityService` matches *by contentDescription* to run `GLOBAL_ACTION_LOCK_SCREEN`. Renaming `lock_layout_description` or removing the view (or its no-op handler) breaks every lock gesture (double tap and swipe actions) whenever the accessibility service is on. The device-admin fallback is used only when the service is off (`helper/LockServiceCheck`). The service also only receives clicks from the packages in `android:packageNames` (`res/xml/accessibility_service_config.xml`), so a new application id or suffix must be added there (the `.perf*` measurement builds are not, and cannot lock).
-2. **Widget IDs are stateful three ways**: the AppWidgetHost allocation, `prefs.widgetIds` (CSV), and `prefs.widgetProviders` (id:component map, written on add, swap and legacy migration and dropped on removal; only tests read it, and a widget the OS invalidated shows as unavailable with Swap and Remove rather than being re-bound). `HomeWidgetController.restoreWidgets()` reconciles the host allocations with `prefs.widgetIds`; keep all three in sync when touching widget code. A fourth, activity-scoped store, `MainActivity.widgetViews` (`WidgetViewCache`), keeps host views across Home rebuilds: any new path that deletes an ID must go through `appWidgetHost.deleteAppWidgetId` (which evicts), and a cached view is reused only for the same provider@profile, package stamp and configuration.
-3. **`FLAG_SET_HOME_APP_1..8` are the literal ints 1..8**, and the app-drawer "rename" path writes `prefs.setHomeAppName(flag, …)` using the flag as the slot number.
-4. **Screen-time numbers come from `helper/usageStats/`**, a hand-rolled UsageEvents aggregator (see `UnmatchedCloseEventGuardian`), not `queryUsageStats` — Android's summary API is wildly inaccurate.
-5. **The app list is cached against a package-change stamp** (`helper/PackageChangeTracker`); any new cache of package-derived data must check that stamp too — bypassing the tracker will serve stale data after installs/uninstalls/updates. The stamp only moves while `MainViewModel` exists, so a cache read from a listener, worker or service also needs a time limit.
+1. **Keep the invisible lock target.** In `services/lock.rs`,
+   `install_lock_target` creates a one-dp `FrameLayout` with a no-op click
+   handler. `lock_for` calls `performClick`. The accessibility service checks
+   the click type, package, class and `lock_layout_description` before
+   locking. Hide the node through the `LockTarget` delegate. Setting
+   `IMPORTANT_FOR_ACCESSIBILITY_NO` on this target suppresses the event.
+   Gradle uses `app/src/main/res/xml/accessibility_service_config.xml` for
+   release and debug package filters. Cargo uses the file of the same name
+   in `rust-launcher/res/xml/`. Keep the scope limited to clicks inside Parem. An active device
+   admin can lock when the service is unavailable. The Kotlin equivalent
+   is `HomeGesturesController.lockPhone()` and `HomeFragment`'s `R.id.lock`.
+2. **Preserve widget ownership.** Keep host ID 1024, Android allocations,
+   `WIDGET_IDS`, `WIDGET_HEIGHTS` and `WIDGET_PROVIDERS` aligned. Include
+   legacy `WIDGET_ID` and pending binds in orphan checks. Update the store
+   before calling `delete` in `widgets.rs` to release an allocation and
+   evict its cached view. Reuse a healthy view only for the same provider,
+   profile, package stamp and configuration. In the comparison app use
+   `HomeWidgetController.restoreWidgets()` and the host's
+   `deleteAppWidgetId` to keep `WidgetViewCache` in sync.
+3. **Home slots are numbered 1 through 8.** `Slot::save` in `home/slots.rs`
+   keeps `APP_<field>_<slot>` and the folder JSON in sync. Kotlin's
+   `FLAG_SET_HOME_APP_1` through `FLAG_SET_HOME_APP_8` also serve as slot
+   numbers when renaming. Preserve the single page and the overflow notice.
+4. **Screen time replays usage events.** `calm/usage.rs` and
+   `calm/usage/reader.rs` feed the shared session and lookback algorithms.
+   Android's summary API gives different totals. Keep event order and
+   inspect unmatched closes before Android reuses its event object.
+5. **App caches depend on packages and profiles.** Check
+   `apps::package_stamp()` and the current generation before applying a
+   lookup. Use a time limit in services that can outlive the package
+   monitor. A private profile can lock without a package change. Drop
+   private labels, rows and pending launches when access changes and keep
+   private icons out of the reusable cache.
 
 ## Tracing the code
 
-Follow a user action through the layers instead of reading files top to bottom.
+1. **Tap a drawer app.** `drawer.rs` handles the row in `choose`. A picker
+   dispatches `Ui::picked`. An ordinary tap reaches `Ui::launch` in
+   `apps/intents.rs`, then `calm/gate.rs` checks Focus, limits and pause
+   before Android opens the selected profile's app.
+2. **Type `5 km in mi`.** `drawer.rs` runs `change` and `update_query`.
+   `drawer/results.rs` filters apps and selects a hint. `omnibox::resolve`
+   uses the shared `query.rs` and `math.rs` rules. Tap or press Enter to copy.
+3. **Toggle a setting.** Find its English resource key in
+   `app/src/main/res/values/strings.xml` or `rust-launcher/res/values/`.
+   Search `settings/table.rs` for that key. `settings/actions.rs` handles the
+   click. `settings.rs` refreshes the visible and spoken values that changed.
 
-1. **Tapping an app in the drawer.** `AppDrawerAdapter` passes the row click to `AppDrawerFragment.onAppClick()`. The fragment handles the Private Space header, then `launchSelectedApp()` checks the launch gate (`checkBadHabitAndLaunch`) and calls `MainViewModel.selectedApp(appModel, flag)`. The same drawer serves every "pick an app" flow. The `FLAG_` constants in `data/Constants.kt` say which one, and `selectedApp` branches on them.
-2. **Typing `5 km in mi` in the drawer.** `AppDrawerFragment.updateOmniboxState()` calls `OmniboxResolver.resolve()`. It tries calculator, unit conversion, currency, dial, leading-space web search, quick actions, contacts and settings, in that order; the first that resolves the query wins. The drawer filters the app list alongside. `OmniboxResolverTest` and `UnitConverterTest` hold the parser contracts.
-3. **Flipping a settings toggle.** `SettingsFragment` hands its rows to the cards in `ui/settings/`. A card can own rows in more than one visual section, so find the owner by searching `ui/settings/` for the row's view id from `fragment_settings.xml`.
-
-Finding things:
-
-- Code behind a visible label: search `app/src/main/res/values/strings.xml` for the text, then search the code for `R.string.<name>`.
-- Where a pref lives: search for its key. A key in `Prefs.kt` is core state; a key in a `helper/` manager belongs to that feature.
-- Why code looks odd: `git log -L :funcName:path/to/File.kt`. Some code inherited from Olauncher is load-bearing; read trap 1 before removing anything that looks dead.
-
-Compiling is not verification for a UI change. Install the debug APK and use the changed screen.
+Install a debug APK and exercise the changed screen. For state changes, also
+leave it, return and verify the result after restarting the launcher.
 
 ## Build & release
 
-- Flavours: `play` is the Google Play bundle. `full` is the APK for GitHub and F-Droid. Both flavours use the same applicationId; signing may differ by distribution channel. `full` adds in-app adb pairing, in `app/src/full/` (`helper/adb/`, `AdbConnectPorts`, `GrayscalePairing`, its receiver, POST_NOTIFICATIONS and the pairing strings in `res/values`, `values-de` and `values-et`). `play` has none of that code, and `scripts/check-play-build.sh` fails CI if any comes back (`docs/design/DECISIONS.md`). Shared code reaches the difference only through `helper/ChannelFeatures`, which exists once per flavour. Strings in `app/src/full/res/` override the wording in `main`, which is Play's.
-- Debug: `./gradlew assembleFullDebug` → `app/build/outputs/apk/full/debug/app-full-debug.apk`, likewise `play` (package id gets a `.debug` suffix so it installs alongside release). CI: `.github/workflows/debug-build.yml` runs tests + build of both flavours on every master push that changes more than documentation (or manually via workflow_dispatch) and uploads the APKs as an artifact. A manual run also builds the `full` release APK and `play` bundle, signed with that run's debug key, as a `play-check` artifact: the way to prove the bundle before a tag, because `release.yml` publishes. Note the CI debug keystore differs per run — updating a CI-built debug install usually needs an uninstall first.
-- Tests: JVM tests cover pure logic; run both flavour tasks, `testFullDebugUnitTest` and `testPlayDebugUnitTest`. Instrumented tests run on CI emulators. Neither replaces a real-device check for gestures, accessibility, permissions and device-specific behaviour.
-- Every behavior-changing PR adds an entry under `## [Unreleased]` in CHANGELOG.md; at release time, rename that section to the version and prepend a fresh `## [Unreleased]`.
-- Privacy page: every master push that touches `web/**` publishes `web/privacy.html`, so it must describe the build users run. A change to what Parem stores, which hosts it contacts or a settings path the page names goes into `web/privacy.html` and `docs/play/data-flows.md` in that version's release-prep PR, not earlier. Release builds keep `Log.*` calls, so anything logged counts as data handled.
-- Release: run the device pass in [`docs/RELEASE_CHECKLIST.md`](docs/RELEASE_CHECKLIST.md) first. Then bump `versionCode`/`versionName` in `app/build.gradle`, add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` and a CHANGELOG.md entry, add `docs/releases/<tag>-notes.md`, then push a tag matching `v*` → `.github/workflows/release.yml` builds the `full` APK signed with the release key (secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`) and the Play bundle signed with the upload key (`UPLOAD_KEYSTORE_BASE64`, `UPLOAD_KEYSTORE_PASSWORD`, `UPLOAD_KEY_ALIAS`). It uploads the AAB and R8 `mapping.txt` as the run's `play-<tag>` artifact for 90 days before attaching the APK to a GitHub release; the AAB and mappings are not public release assets. The AAB carries the same mapping as `BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map`, so a Play upload needs no separate file.
-- `app/rust.gradle` runs Cargo with `--locked` in `app/src/main/rust`. The toolchain file pins Rust and targets, `Cargo.lock` pins crates and `app/build.gradle` pins the NDK. `buildRustHost` supplies the JVM test library. `packageRust` stages only the arm64-v8a, armeabi-v7a, x86 and x86_64 libraries before AGP merges JNI inputs. A debug APK also uses optimized Rust. The APK check in `scripts/check-rust-apk.sh` covers the four binaries, exports and 16 KiB alignment. `NativeCoreTest` exercises the calls on ART.
-- Android dependency versions live in `gradle/libs.versions.toml`. The build uses AGP 8.9.1, Gradle 8.11.1, Kotlin 2.1.20 and JDK 17+ (21 works).
+The next release upgrades v6.3.1 directly to `:rust-launcher`. Both versions
+use `com.parem.launcher`, the same component names and the same preference
+and widget stores. Keep the signing key for each distribution channel.
+`:app` still holds the shared version and SDK settings, resources and portable
+Rust code. Its Kotlin UI is useful for comparisons and regression tests.
+
+### Build and test
+
+Use the [Rust build guide](rust-launcher/README.md) for prerequisites, paths
+and the four package IDs. The two distribution tasks are
+
+```sh
+./gradlew -PrustLauncher :rust-launcher:assembleFullRelease :rust-launcher:bundlePlayRelease
+```
+
+Gradle generates adapters and resources per edition. Cargo builds locked
+dependencies with the compiler and Android targets in
+`rust-launcher/rust-toolchain.toml`. Both debug and release use optimized
+native code. `rust-launcher/tests/check-package.mjs` checks the manifest,
+DEX classes, lock service, ABI libraries and 16 KiB alignment. Use
+`--release` for the production ID, version and release flags.
+
+Full includes on-device grayscale setup, its private receiver, notification
+permission and wording from `app/src/full/res/`. Play excludes them.
+The [Rust CI workflow](.github/workflows/rust-launcher.yml) checks both
+editions and the adapter generator, runs Android UI tests and updates a
+v6.3.1 debug install on an emulator. JVM, instrumentation and Rust core
+tests for the comparison app remain in the existing workflows.
+
+`debug-build.yml` uploads the two Rust debug APKs as `app-debug` for 14 days.
+A manual run also signs a Full release APK and a Play bundle with disposable
+keys for `play-check`. Both use the production ID. Use a clean test device
+for them. They cannot update published installs. The `Rust release smoke`
+workflow exercises each edition using a separate test driver.
+
+### Prepare a tag
+
+1. Record behaviour changes under `[Unreleased]` in `CHANGELOG.md`. Update
+   [data flows](docs/play/data-flows.md) and [privacy](web/privacy.html)
+   for changes to storage, logging, network requests or named settings paths.
+   Pages publishes on merge to master, so keep claims accurate for users
+   on the published version too.
+2. Patric runs [the device checklist](docs/RELEASE_CHECKLIST.md). Then
+   increase `versionCode` and set `versionName` in `app/build.gradle`.
+   Add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` and
+   `docs/releases/<tag>-notes.md`. Move the changelog entries under the
+   version and start a fresh `[Unreleased]` section.
+3. Patric pushes the matching `v*` tag. The [release workflow](.github/workflows/release.yml)
+   checks the unsigned Full APK and Play bundle against that tag before
+   signing. Gradle and Cargo run without either keystore. Separate steps
+   pass each key to `scripts/sign-rust-release.sh`, which checks its
+   certificate, signs the file, verifies it and removes the temporary key.
+4. The workflow rechecks the signed packages, keeps `play.aab` in the
+   `play-<tag>` run artifact for 90 days and publishes only
+   `ParemLauncher-<tag>.apk` on GitHub. Rust uses generated Android callback
+   classes and stripped native libraries. There are no R8 mapping files.
+
+The Full step reads `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS` and
+`KEY_PASSWORD`. Play uses `UPLOAD_KEYSTORE_BASE64`, `UPLOAD_KEYSTORE_PASSWORD`
+and `UPLOAD_KEY_ALIAS`. The upload key uses the store password. Keep the
+certificate pins in the signer and the following record in sync.
 
 ### Play App Signing
 
@@ -200,5 +269,10 @@ Compiling is not verification for a UI change. Install the debug APK and use the
 
 ## Known issues / debt
 
-- A failed weather fetch shows no indicator, by design. The temperature dims at 3-24 h old and disappears after 24 h (`helper/WeatherStaleness`, drawn by `ui/home/HomeClockController`).
-- Gesture letters and swipes share one touch stream. `HomeGesturesController.forwardToLetterOverlay` withholds a stroke from the swipe listener once the overlay starts capturing; a fast stroke before that point may still count as a swipe. Not checked on a device.
+- A failed weather fetch shows no indicator. The temperature dims at three
+  hours and disappears at 24 hours. See `network/weather.rs`,
+  `home/clock.rs` and the shared `wellbeing::weather_level`.
+- Letters and swipes share a touch stream. A stroke can count as a swipe
+  until `home/input.rs` captures the letter. Check fast strokes on hardware.
+- Minute ticks refresh the Home clock without rereading usage history.
+  In split screen, the screen-time total can lag until the next full refresh.

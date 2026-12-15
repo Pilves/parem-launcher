@@ -17,7 +17,7 @@ permissions:
 jobs:
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -40,6 +40,10 @@ jobs:
         env:
           TAG: ${{ inputs.tag }}
         run: |
+          # rustup reads the pinned compiler and Android targets in each clone.
+          if git cat-file -e "${TAG:-HEAD}:rust-launcher/rust-toolchain.toml" 2>/dev/null; then
+            "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;29.0.14206865'
+          fi
           if [ -n "$TAG" ]; then
             scripts/check-reproducible.sh "$TAG" "release/ParemLauncher-$TAG.apk"
           else

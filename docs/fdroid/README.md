@@ -1,26 +1,31 @@
 # F-Droid
 
-Parem can be submitted to F-Droid's main repo as a **reproducible build**:
-F-Droid would build the tag from source, check that it matches the GitHub
-release APK, and publish that signed APK if the submission is accepted. No
-submission is claimed here. If F-Droid accepts that same signing certificate,
-updates can move between GitHub and F-Droid. The Play build may have a
-different signing certificate; because the application ID is the same, moving
-between channels with different keys requires exporting settings, uninstalling,
-installing the other build and importing settings. IzzyOnDroid’s [inclusion policy](https://izzyondroid.org/docs/general/AppInclusionPolicy/#ai-policy)
+The [draft recipe](com.parem.launcher.yml) targets v6.3.0 (112), before
+the Rust port. A submission using a Rust tag needs an updated offline
+recipe. For a reproducible build, F-Droid would build the selected tag
+from source, verify it against the GitHub release APK and distribute that
+signed APK if accepted.
+
+With the same signing certificate, updates could move between GitHub
+and F-Droid. Google Play signs installs with a different key. To switch
+between differently signed builds with the same application ID, export
+settings, uninstall, install the other build and import settings.
+
+IzzyOnDroid’s [inclusion policy](https://izzyondroid.org/docs/general/AppInclusionPolicy/#ai-policy)
 says applications created fully or partly with generative AI will most likely be
 rejected and that vibe-coded apps will be rejected (checked 2026-11-13); verify
 the current policy before submission. This is separate from F-Droid’s policy.
 
-## What the repo already satisfies
+## What to check in a Rust release
 
-- **No proprietary dependencies.** The Android dependencies include AndroidX,
-  Material Components and WorkManager. The Rust library is compiled from
-  source with crates pinned by `app/src/main/rust/Cargo.lock`. No Play
-  Services, Firebase, analytics or crash SDKs.
-- **No dependency-info blob.** `dependenciesInfo { includeInApk = false }` in
-  `app/build.gradle` keeps Google's encrypted dependency block out of the APK
-  signing block (F-Droid's scanner rejects it). The Play bundle keeps it.
+- **Source dependencies.** The app uses Android framework views and
+  JobScheduler. Cargo builds the native library and the tool that generates
+  Android callback classes. Check `rust-launcher/Cargo.lock`,
+  `rust-launcher/tools/Cargo.lock` and the Full feature's cryptography
+  dependencies. No Play Services, Firebase, analytics or crash SDKs.
+- **Dependency information.** `dependenciesInfo { includeInApk = false }`
+  in `rust-launcher/build.gradle` keeps the dependency block out of the
+  Full APK. The old recipe builds `app/build.gradle` at its pinned tag.
 - **Fastlane metadata** in `fastlane/metadata/android/` (title, summary,
   description, icon, feature graphic, screenshots, per-versionCode
   changelogs). F-Droid reads it from the tag, so a release must add
@@ -46,31 +51,40 @@ GitHub link open in the browser.
 scripts/check-reproducible.sh [ref] [signed.apk]
 ```
 
-Builds the unsigned release APK of `ref` twice from fresh clones at different
-paths and fails if the two differ. Given a signed APK (the GitHub release
-asset), it also compares its entries against the build with signature files
-ignored. Run it on CI only: Actions, then "Reproducible build", then Run
-workflow (optionally with a release tag). It needs two full release builds.
+The checker follows the release workflow at the requested commit. Rust
+releases use `-PrustLauncher :rust-launcher:assembleFullRelease`. Older
+tags build the Kotlin app with that tag's flavour setup. Use Actions →
+Reproducible build → Run workflow with the release tag.
 
-The entry comparison is a quick check, not F-Droid's own. F-Droid copies our
-signature onto its build with `apksigcopier` and runs `apksigner verify`,
-which also needs the ZIP layout to match. The release workflow builds with
-`assembleFullRelease` and lets AGP sign, so the layout is the plain AGP output on
-both sides. If a tag ever fails F-Droid's check while this script passes, the
-JDK is one possible cause: CI builds with Temurin 17. The draft recipe does not
-currently pin a JDK; verify the F-Droid build environment and, if needed, add
-a compatible JDK 17 setup to the recipe. If builds still differ, compare them
-with `diffoscope` on the kept build directories.
+Two fresh clones at different paths must produce byte-identical unsigned
+APKs. With a signed APK, the checker also compares entries while ignoring
+signature files. The Rust release workflow signs the unsigned Gradle output
+with `apksigner`.
+
+Build from a checkout where Gradle can read the Git revision. A source
+archive or a container missing the worktree’s Git directory can produce
+`NO_VALID_GIT_FOUND` in `META-INF/version-control-info.textproto`. That
+changes the APK even when the code and resources match. Check that the
+signed APK and both clones use the same commit.
+
+F-Droid's signature and ZIP-layout verification is separate. If the local
+check passes but F-Droid's fails, compare the JDK, SDK, NDK, Rust toolchain,
+crate sources and ZIP layout. CI builds with Temurin 17. The script keeps
+the build directories on a mismatch for inspection with `diffoscope`.
 
 ## Submitting (Patric)
 
 1. Select the published release tag to submit. Verify the chosen tag and APK
    before filling the draft recipe.
 2. Run the "Reproducible build" workflow with that tag. It must pass.
-   The draft recipe targets a release before the Rust port. For a tag that
-   contains `app/src/main/rust`, first adapt the recipe to provide the pinned
-   NDK, rustup toolchain, four targets and locked crates before the offline
-   Gradle build. See [the build requirements](../../CONTRIBUTING.md).
+   A Rust release needs a new offline build recipe. Build the Full
+   release from the repository root with `-PrustLauncher` and
+   `:rust-launcher:assembleFullRelease`. Keep the shared `app/` source and
+   resources available. Provide the pinned NDK, SDK, Rust toolchain, four
+   Android targets and locked crate sources before the offline build.
+   Check the [build requirements](../../rust-launcher/README.md#prerequisites)
+   and the generated callback classes. Validate the recipe with F-Droid's
+   own tooling before submitting.
 3. Check `com.parem.launcher.yml` (here). The author name and the release
    certificate in `AllowedAPKSigningKeys` are filled in; confirm the
    certificate with `apksigner verify --print-certs ParemLauncher-<tag>.apk`.

@@ -1,12 +1,13 @@
 # Parem Launcher — Agent Instructions
 
-Parem is a minimal Android launcher, forked from Olauncher. Kotlin, ViewBinding,
-SharedPreferences, no backend.
+Parem is a minimal Android launcher forked from Olauncher. The release
+launcher lives in `rust-launcher/`. Rust owns the app logic and uses
+Android views, services and SharedPreferences. The Kotlin comparison app
+in `:app` shares resources and Android-free Rust algorithms. No backend.
 
-Live state: `HANDOFF.md` (short; read it first — it is generated from
-`docs/handoff/`). Work queue: `docs/ROADMAP.md`. Code map, conventions and
-traps: `ARCHITECTURE.md` — read its "Traps" section before touching home,
-widgets or the lock path.
+Read [HANDOFF.md](HANDOFF.md) first. Use [the roadmap](docs/ROADMAP.md)
+for work packages and [ARCHITECTURE.md](ARCHITECTURE.md) for conventions.
+Read its "Traps" section before touching Home, widgets or the lock path.
 
 ## Agent workflow (mandatory)
 
@@ -21,29 +22,53 @@ widgets or the lock path.
 
 ## Checks
 
-```
-./gradlew compileFullDebugKotlin compilePlayDebugKotlin  # quick check
-./gradlew testFullDebugUnitTest testPlayDebugUnitTest    # JVM suite (app/src/test — pure logic only)
-./gradlew assembleFullDebug assemblePlayDebug            # before calling anything done
-node --test scripts/*.test.mjs scripts/test-inventory/*.test.mjs  # harness scripts
+From the root, run the repository harness, comparison builds and JVM tests,
+then build both editions of the Rust launcher.
+
+```sh
+node --test scripts/*.test.mjs scripts/test-inventory/*.test.mjs
+./gradlew compileFullDebugKotlin compilePlayDebugKotlin
+./gradlew testFullDebugUnitTest testPlayDebugUnitTest
+./gradlew assembleFullDebug assemblePlayDebug
+./gradlew -PrustLauncher :rust-launcher:assembleFullDebug :rust-launcher:assemblePlayDebug
 ```
 
-`.github/workflows/unit.yml` runs the tests, both debug builds, the harness
-tests and `scripts/check-play-build.sh` on every pull request that changes
-more than documentation. On a machine
-that cannot build, push the branch and read the CI result.
-A pipeline like `./gradlew … | tail` reports tail's exit code — check
-gradle's. Both flavours must build: `play` and `full` differ
-(`ARCHITECTURE.md`, Build & release).
+Run the [Rust launcher checks](rust-launcher/README.md#verify-the-build)
+for both editions and the adapter generator. Verify the packages you build.
+For changes to the shared Rust core, run its tests in `app/src/main/rust/`
+as well.
+
+```sh
+cd app/src/main/rust
+rustup component add clippy rustfmt
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+```
+
+[Launcher CI](.github/workflows/rust-launcher.yml) checks the Rust app and
+its Android packages. [Unit CI](.github/workflows/unit.yml) tests the shared
+core and the Kotlin comparison app. On a machine that cannot build, push
+the branch and read the CI result. Check Gradle's exit code directly.
+A pipeline like `./gradlew … | tail` can hide failure. Both editions must
+build. See `ARCHITECTURE.md`, Build & release.
 
 ## Code rules
 
-- New pure logic (parsers, matchers, calculators) goes in `helper/` as an
-  Android-free object with unit tests next to the existing ones.
-- Bottom sheets, app launching, storage and fragment callbacks follow
-  `ARCHITECTURE.md`, Conventions. New exported pref keys need type
-  registration in `Prefs` (`LONG_PREF_KEYS` / `exportExcludeKeys`).
-- Strings: put user-facing text in `res/values/strings.xml`. English is the only language kept complete; the other locales are community translations and never block a change. Do not add machine translations. When an English string changes meaning, delete that key from the other locales so they fall back to English. Mark truly non-translatable values `translatable="false"`; preserve format arguments and flavor overrides.
+- Keep new parsers, matchers and calculators Android-free and add unit tests.
+  Place shared algorithms in `app/src/main/rust/src/`, launcher-specific logic
+  with its Rust feature and comparison-only Kotlin helpers in `helper/`.
+- Follow `ARCHITECTURE.md`, Conventions for sheets, launching, storage and
+  callbacks. Check the import schema, numeric types and device-only key
+  lists in both implementations when changing stored preferences.
+- Put shared user-facing text in `app/src/main/res/values/strings.xml`.
+  Rust-specific strings live in `rust-launcher/res/values/`. Preserve format
+  arguments and Full overrides. Mark truly non-translatable values
+  `translatable="false"`.
+- English is the only language kept complete. Other locales are community
+  translations and never block a change. Do not add machine translations.
+  When an English string changes meaning, delete that key from the other
+  locales so they fall back to English.
 - Behaviour changes add a line under `## [Unreleased]` in `CHANGELOG.md`.
 
 ## Release
