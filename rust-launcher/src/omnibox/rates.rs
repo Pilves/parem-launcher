@@ -17,8 +17,11 @@ pub(crate) struct Rates {
 }
 
 impl Rates {
-    pub(crate) fn load(ui: &Ui) -> Self {
-        Self::parse(&ui.string(CACHE), false).unwrap_or_default()
+    fn cached(text: &str) -> Self {
+        Self {
+            tried: true,
+            ..Self::parse(text, false).unwrap_or_default()
+        }
     }
 
     fn parse(text: &str, xml: bool) -> Option<Self> {
@@ -70,7 +73,9 @@ pub(super) fn ensure(ui: &mut Ui) -> Result {
     if ui.state.drawer.rates.tried {
         return Ok(());
     }
-    ui.state.drawer.rates.tried = true;
+    // Load only on the first conversion in this drawer. A fresh cache or
+    // a throttled retry still needs to show the saved quote immediately.
+    ui.state.drawer.rates = Rates::cached(&ui.string(CACHE));
     let now = now_ms();
     if !due(now, ui.long(SUCCESS, 0), ui.long(ATTEMPT, 0)) {
         return Ok(());
@@ -116,6 +121,17 @@ pub(super) fn ensure(ui: &mut Ui) -> Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn first_conversion_uses_saved_rates_even_when_no_download_is_due() {
+        let rates = Rates::cached("2026-01-02|USD=1.20;GBP=0.90");
+        assert_eq!(rates.date, "2026-01-02");
+        assert_eq!(rates.rate("USD"), Some(1.20));
+        assert!(rates.tried && !rates.busy);
+        let missing = Rates::cached("invalid");
+        assert!(missing.tried && missing.date.is_empty());
+        assert!(!Rates::default().tried);
+    }
+
     #[test]
     fn rates_and_retry_windows() {
         let feed = "<Cube time='2026-01-02'><Cube currency='USD' rate='1.20'/><Cube currency='JPY' rate='0'/></Cube>";

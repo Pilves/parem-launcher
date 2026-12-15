@@ -8,6 +8,7 @@ use jni::objects::JValue;
 use math::NumericQuery;
 use quick::Quick;
 pub(crate) use rates::Rates;
+use std::borrow::Cow;
 
 #[derive(Clone, Debug, Default)]
 pub(crate) enum Mode {
@@ -28,7 +29,8 @@ pub(crate) enum Mode {
 /// Android's localized hints use %1$s, %2$d, etc. Substitution must not
 /// interpret a label or pasted query containing another placeholder.
 pub(crate) fn format_hint(template: &str, values: &[&str]) -> String {
-    let mut result = String::new();
+    let mut result =
+        String::with_capacity(template.len() + values.iter().map(|v| v.len()).sum::<usize>());
     let mut at = template;
     let mut seq = 0;
     while let Some((head, tail)) = at.split_once('%') {
@@ -55,8 +57,12 @@ pub(crate) fn format_hint(template: &str, values: &[&str]) -> String {
     result
 }
 
-pub(crate) fn digits(text: &str) -> std::borrow::Cow<'_, str> {
-    if text.is_ascii() {
+pub(crate) fn digits(text: &str) -> Cow<'_, str> {
+    if text.is_ascii()
+        || !text
+            .chars()
+            .any(|c| matches!(c, '\u{660}'..='\u{669}' | '\u{6f0}'..='\u{6f9}' | '\u{66b}'))
+    {
         return text.into();
     }
     text.chars()
@@ -72,8 +78,11 @@ pub(crate) fn digits(text: &str) -> std::borrow::Cow<'_, str> {
 
 // The amount grammar uses whitespace between words. Dial mode in contrast
 // only accepts actual spaces, so never flatten a numeric-only query.
-fn amount_text(text: &str) -> std::borrow::Cow<'_, str> {
-    if text.is_ascii() || !text.chars().any(char::is_alphabetic) {
+fn amount_text(text: &str) -> Cow<'_, str> {
+    if text.is_ascii()
+        || !text.chars().any(|c| c != ' ' && c.is_whitespace())
+        || !text.chars().any(char::is_alphabetic)
+    {
         return text.into();
     }
     text.chars()
@@ -88,7 +97,7 @@ pub(crate) fn may_launch(text: &str) -> bool {
     }
     // Only collapse runs. A trailing space completes a keyword fragment,
     // and a leading separator cannot be silently removed from a command.
-    let mut lower = String::new();
+    let mut lower = String::with_capacity(text.len());
     for letter in text.chars().flat_map(char::to_lowercase) {
         if letter.is_whitespace() {
             if !lower.ends_with(' ') {
@@ -118,7 +127,9 @@ fn fixed(value: f64, places: usize) -> String {
     }
     let decimal = value.abs().to_string();
     let (whole, fraction) = decimal.split_once('.').unwrap_or((&decimal, ""));
-    let mut digits = whole.as_bytes().to_vec();
+    // Leave room for a carry, decimal point and sign in the output buffer.
+    let mut digits = Vec::with_capacity(whole.len() + places + 3);
+    digits.extend_from_slice(whole.as_bytes());
     digits.extend(fraction.bytes().take(places));
     digits.resize(whole.len() + places, b'0');
     if fraction.as_bytes().get(places).is_some_and(|&n| n >= b'5') {
@@ -141,7 +152,7 @@ fn fixed(value: f64, places: usize) -> String {
     if value.is_sign_negative() {
         digits.insert(0, b'-');
     }
-    digits.into_iter().map(char::from).collect()
+    String::from_utf8(digits).expect("a finite decimal contains only ASCII")
 }
 
 fn number(value: f64, units: bool) -> String {
@@ -158,11 +169,12 @@ fn number(value: f64, units: bool) -> String {
             return format!("{rounded}e{exp:+03}");
         }
     }
-    let number = fixed(value, 6);
-    match number.trim_end_matches('0').trim_end_matches('.') {
-        "-0" => String::from("0"),
-        n => n.to_owned(),
+    let mut number = fixed(value, 6);
+    number.truncate(number.trim_end_matches('0').trim_end_matches('.').len());
+    if number == "-0" {
+        number.remove(0);
     }
+    number
 }
 
 #[derive(Debug, PartialEq)]
@@ -190,10 +202,23 @@ fn numeric(trimmed: &str, plan: [i32; 6]) -> Option<Numeric> {
     if kind != NumericQuery::Unit as i32 && kind != NumericQuery::Currency as i32 {
         return None;
     }
-    let text: Vec<u16> = trimmed.encode_utf16().collect();
-    let amount = math::number(&String::from_utf16_lossy(text.get(..plan[2] as usize)?))?;
-    let from = String::from_utf16_lossy(text.get(plan[3] as usize..plan[4] as usize)?);
-    let to = String::from_utf16_lossy(text.get(plan[5] as usize..)?);
+    // The amount is ASCII. The core's UTF-16 offsets also index UTF-8 bytes
+    // directly for ordinary unit and currency pairs.
+    let amount = math::number(trimmed.get(..plan[2] as usize)?)?;
+    let from_range = plan[3] as usize..plan[4] as usize;
+    let to_range = plan[5] as usize..;
+    let (from, to) = if trimmed.is_ascii() {
+        (
+            Cow::Borrowed(trimmed.get(from_range)?),
+            Cow::Borrowed(trimmed.get(to_range)?),
+        )
+    } else {
+        let text: Vec<u16> = trimmed.encode_utf16().collect();
+        (
+            Cow::Owned(String::from_utf16_lossy(text.get(from_range)?)),
+            Cow::Owned(String::from_utf16_lossy(text.get(to_range)?)),
+        )
+    };
     if let Some((n, symbol)) = math::convert(amount, &from, &to) {
         return Some(Numeric::Value(format!("{} {symbol}", number(n, true))));
     }
@@ -204,9 +229,8 @@ fn numeric(trimmed: &str, plan: [i32; 6]) -> Option<Numeric> {
     })
 }
 
-pub(crate) fn resolve(ui: &mut Ui, raw: &str) -> Result<Option<(String, Mode)>> {
-    let normalized = digits(raw);
-    let text = normalized.trim();
+/// `text` is the same trimmed, digit-normalized input used for suggestions.
+pub(crate) fn resolve(ui: &mut Ui, raw: &str, text: &str) -> Result<Option<(String, Mode)>> {
     let plan = query::plan(&amount_text(text), true, raw.starts_with(' '));
     match numeric(text, plan) {
         Some(Numeric::Value(result)) => {
@@ -256,7 +280,7 @@ pub(crate) fn resolve(ui: &mut Ui, raw: &str) -> Result<Option<(String, Mode)>> 
 
 fn encode(text: &str) -> String {
     use std::fmt::Write;
-    let mut encoded = String::new();
+    let mut encoded = String::with_capacity(text.len());
     for b in text.bytes() {
         match b {
             b' ' => encoded.push('+'),
@@ -382,6 +406,25 @@ mod tests {
         assert!(!may_launch("a"));
         assert!(may_launch("a "));
         assert!(!may_launch("ALARM  8"));
+    }
+
+    #[test]
+    fn normalization_borrows_unchanged_queries_and_keeps_dial_separators() {
+        for text in ["Notes", "Õhtune aeg", "東京", "كلمات", "100\u{a0}200"] {
+            assert!(matches!(digits(text), Cow::Borrowed(_)));
+            assert!(matches!(amount_text(text), Cow::Borrowed(_)));
+        }
+        assert_eq!(digits("١٢٫۳۴"), "12.34");
+        assert_eq!(amount_text("5 km\u{a0}in m"), "5 km in m");
+        assert_eq!(resolve_number("١٢\u{a0}۳۴"), None);
+        assert_eq!(
+            resolve_number("5K c"),
+            Some(Numeric::Value("-268.15 °C".into()))
+        );
+        assert_eq!(
+            resolve_number("1,500 km in m"),
+            Some(Numeric::Value("1500000 m".into()))
+        );
     }
 
     #[test]

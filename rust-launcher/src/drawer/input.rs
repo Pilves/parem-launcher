@@ -50,7 +50,8 @@ pub(super) fn focus(ui: &mut Ui, root: &Obj) -> Result {
     let auto = ui.boolean("AUTO_SHOW_KEYBOARD", true);
     let picker = ui.state.page != Page::Drawer;
     let mode = if picker {
-        home_rules::picker_keyboard(screen_reader(ui)?, auto, hardware(ui)?)
+        let spoken = screen_reader(ui)?;
+        home_rules::picker_keyboard(spoken, auto, !spoken && auto && hardware(ui)?)
     } else if auto {
         // Android decides whether to show an implicit IME alongside hardware keys.
         2
@@ -80,18 +81,14 @@ pub(super) fn focus(ui: &mut Ui, root: &Obj) -> Result {
     })
 }
 
-fn composing(ui: &mut Ui, edit: &Obj) -> Result<bool> {
-    let text = ui
-        .env
-        .call_method(edit, "getText", "()Landroid/text/Editable;", &[])?
-        .l()?;
+fn composing(ui: &mut Ui, text: &Obj) -> Result<bool> {
     let start = ui
         .env
         .call_static_method(
             "android/view/inputmethod/BaseInputConnection",
             "getComposingSpanStart",
             "(Landroid/text/Spannable;)I",
-            &[JValue::Object(&text)],
+            &[JValue::Object(text)],
         )?
         .i()?;
     if start < 0 {
@@ -103,7 +100,7 @@ fn composing(ui: &mut Ui, edit: &Obj) -> Result<bool> {
             "android/view/inputmethod/BaseInputConnection",
             "getComposingSpanEnd",
             "(Landroid/text/Spannable;)I",
-            &[JValue::Object(&text)],
+            &[JValue::Object(text)],
         )?
         .i()?;
     if start >= end {
@@ -159,14 +156,14 @@ pub(super) fn post_launch(ui: &mut Ui, index: usize) -> Result {
             return Ok(());
         }
         let field = ui.find(FIELD)?;
-        if field.is_null() || composing(ui, &field)? {
+        if field.is_null() {
             return Ok(());
         }
         let text = ui
             .env
             .call_method(field, "getText", "()Landroid/text/Editable;", &[])?
             .l()?;
-        if ui.str(&text)? != ui.state.drawer.query {
+        if composing(ui, &text)? || ui.str(&text)? != ui.state.drawer.query {
             return Ok(());
         }
         choose(ui, Row::App(index), false)
@@ -203,16 +200,19 @@ impl Pull {
 }
 
 fn translate(ui: &mut Ui, list: &Obj, pixels: f32) -> Result {
-    let enabled = ui
-        .env
-        .call_static_method(
-            "android/animation/ValueAnimator",
-            "areAnimatorsEnabled",
-            "()Z",
-            &[],
-        )?
-        .z()?;
-    if (!ui.state.eink && enabled) || pixels == 0. {
+    // Always reset a previous translation, even if motion is now disabled.
+    if pixels == 0.
+        || (!ui.state.eink
+            && ui
+                .env
+                .call_static_method(
+                    "android/animation/ValueAnimator",
+                    "areAnimatorsEnabled",
+                    "()Z",
+                    &[],
+                )?
+                .z()?)
+    {
         ui.env
             .call_method(list, "setTranslationY", "(F)V", &[JValue::Float(pixels)])?;
     }
@@ -225,10 +225,11 @@ pub(super) fn touch(ui: &mut Ui, event: Touch) -> Result<bool> {
         return Ok(false);
     }
     let threshold = ui.dp(64) as f32;
-    let top = !ui
-        .env
-        .call_method(&list, "canScrollVertically", "(I)Z", &[JValue::Int(-1)])?
-        .z()?;
+    let top = matches!(event.action, 0 | 2)
+        && !ui
+            .env
+            .call_method(&list, "canScrollVertically", "(I)Z", &[JValue::Int(-1)])?
+            .z()?;
     match event.action {
         0 => {
             ui.state.drawer.pull = Pull {

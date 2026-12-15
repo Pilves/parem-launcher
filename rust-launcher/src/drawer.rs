@@ -160,7 +160,7 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
     let usage = usage_access(ui, true)?;
     if ui.state.page == Page::Drawer {
         ui.state.drawer.recent = history::read(ui)?;
-        ui.state.drawer.rates = Rates::load(ui);
+        ui.state.drawer.rates = Rates::default();
     }
     ui.state.drawer.people = People::default();
     ui.state.drawer.contacts_started = false;

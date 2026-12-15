@@ -2,9 +2,12 @@ use super::{Entry, Index, Item, Mode, Row, Term, private, providers};
 use crate::{
     App, Page, Result, Ui, home_rules, now_ms,
     omnibox::{self, format_hint},
-    search,
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    cmp::Reverse,
+    collections::{BTreeMap, BTreeSet},
+    ops::Bound::{Included, Unbounded},
+};
 
 /// Android ICU formatting can involve work even for a short time string.
 /// Format only a visible row, and reuse it until its reading changes.
@@ -32,6 +35,14 @@ pub(super) fn detail(ui: &mut Ui, index: usize) -> Result<String> {
     Ok(text)
 }
 
+// A history or hidden key is package|UserHandle{n}. Format the exact Android
+// profile only after a package hit, never once per installed app per lookup.
+fn matches_key(app: &App, key: &str) -> bool {
+    key.strip_prefix(&app.package)
+        .and_then(|tail| tail.strip_prefix('|'))
+        .is_some_and(|profile| profile == app.user_string())
+}
+
 fn classification(app: &App, user: i32, hidden: &BTreeSet<String>) -> i32 {
     if app.package.is_empty() {
         return 4;
@@ -40,8 +51,12 @@ fn classification(app: &App, user: i32, hidden: &BTreeSet<String>) -> i32 {
         return 1;
     }
     let mine = app.user == user;
+    // Both legacy personal keys and qualified keys start with the package.
     let hide = !hidden.is_empty()
-        && ((mine && hidden.contains(&app.package)) || hidden.contains(&app.key()));
+        && hidden
+            .range::<str, _>((Included(app.package.as_str()), Unbounded))
+            .take_while(|key| key.starts_with(&app.package))
+            .any(|key| (mine && key == &app.package) || matches_key(app, key));
     (if hide { 2 } else { 0 }) | (if mine { 8 } else { 0 })
 }
 
@@ -178,7 +193,7 @@ fn recent(entries: &[Entry], apps: &[Item]) -> Vec<Row> {
             Entry::App(key) => {
                 let Some(i) = apps
                     .iter()
-                    .rposition(|item| !item.app.private && &item.app.key() == key)
+                    .rposition(|item| !item.app.private && matches_key(&item.app, key))
                 else {
                     continue;
                 };
@@ -218,21 +233,17 @@ fn project(
             .collect(),
     };
     if drawer.by_usage && apps.len() > 1 {
-        let weights: Vec<_> = apps
-            .iter()
-            .map(|&i| {
-                let row = &drawer.apps[i];
-                if drawer.usage.is_empty() {
-                    i64::from(row.opens)
-                } else {
-                    row.weight
-                }
+        // Stable in-place ordering keeps localized ties, without separate
+        // weight, permutation and reordered-index vectors.
+        let use_opens = drawer.usage.is_empty();
+        apps.sort_by_key(|&i| {
+            let row = &drawer.apps[i];
+            Reverse(if use_opens {
+                i64::from(row.opens)
+            } else {
+                row.weight
             })
-            .collect();
-        if weights.windows(2).any(|p| p[0] < p[1]) {
-            let order = search::usage_order(&weights);
-            apps = order.iter().map(|&pos| apps[pos as usize]).collect();
-        }
+        });
     }
     let automatic = match (apps.as_slice(), hits) {
         ([i], Some(hits))
@@ -335,12 +346,12 @@ pub(super) fn hint(ui: &mut Ui, text: &str, term: &Term, empty: bool) -> Result<
             Mode::Apps,
         ));
     }
-    if let Some(action) = omnibox::resolve(ui, text)? {
-        return Ok(action);
-    }
     // Contacts and settings use the omnibox's normalized digits. App rows
     // and the hidden-label check always use the original search term.
     let normalized = omnibox::digits(trimmed);
+    if let Some(action) = omnibox::resolve(ui, text, &normalized)? {
+        return Ok(action);
+    }
     let normalized_term;
     let suggestion = if normalized == trimmed {
         term
@@ -424,6 +435,35 @@ mod tests {
         }
     }
     #[test]
+    fn profile_lookups_require_an_exact_package_and_canonical_handle() {
+        let personal = app(0, false);
+        let work = app(10, false);
+        for key in [
+            "example",
+            "example.extra|UserHandle{0}",
+            "example|UserHandle{00}",
+            "example|UserHandle{0}x",
+            "example|UserHandle{10}",
+        ] {
+            assert!(!matches_key(&personal, key), "{key}");
+        }
+        assert!(matches_key(&personal, &personal.key()));
+        for keys in [
+            vec!["example"],
+            vec!["example.extra|UserHandle{0}", "example|UserHandle{10}"],
+            vec!["example|UserHandle{00}", "example.other", "z"],
+            vec!["example|UserHandle{0}", "example|UserHandle{10}"],
+        ] {
+            let hidden: BTreeSet<_> = keys.into_iter().map(String::from).collect();
+            for app in [&personal, &work] {
+                let expected =
+                    hidden.contains(&app.key()) || (app.user == 0 && hidden.contains(&app.package));
+                assert_eq!(classification(app, 0, &hidden) & 2 != 0, expected);
+            }
+        }
+    }
+
+    #[test]
     fn history_never_exposes_unlisted_or_private_apps() {
         let rows = [app(0, false), app(12, true)].map(|app| Item {
             app,
@@ -433,7 +473,12 @@ mod tests {
             opens: 0,
             recent_install: false,
         });
-        let old = [Entry::App("removed".into()), Entry::App(rows[1].app.key())];
+        let old = [
+            Entry::App("removed".into()),
+            Entry::App("example".into()),
+            Entry::App("example|UserHandle{00}".into()),
+            Entry::App(rows[1].app.key()),
+        ];
         assert!(recent(&old, &rows).is_empty());
         assert!(matches!(
             recent(&[Entry::App(rows[0].app.key())], &rows).as_slice(),

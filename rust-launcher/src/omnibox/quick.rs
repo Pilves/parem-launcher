@@ -54,21 +54,21 @@ fn formatted(ui: &mut Ui, instant: i64, event: bool, all_day: bool) -> Result<St
             &[],
         )?
         .l()?;
-    let h24 = ui
-        .env
-        .call_static_method(
-            "android/text/format/DateFormat",
-            "is24HourFormat",
-            "(Landroid/content/Context;)Z",
-            &[JValue::Object(ui.activity)],
-        )?
-        .z()?;
     let mut skeleton = if event {
         "EEEdMMM".to_owned()
     } else {
         String::new()
     };
     if !all_day {
+        let h24 = ui
+            .env
+            .call_static_method(
+                "android/text/format/DateFormat",
+                "is24HourFormat",
+                "(Landroid/content/Context;)Z",
+                &[JValue::Object(ui.activity)],
+            )?
+            .z()?;
         skeleton.push_str(if h24 { "Hm" } else { "hma" })
     }
     let pattern = ui.js(&skeleton)?;
@@ -109,27 +109,18 @@ fn with_label(mut time: String, label: &str) -> String {
     time
 }
 
+// Only the day offset depends on the clock. Discard that field here so
+// a partial command or a timer never needs an Android calendar lookup.
+fn command_shape(command: &str) -> Option<[i32; 3]> {
+    let [kind, time, _, label] = action::parse(command, 1, 0)?;
+    Some([kind, time, label])
+}
+
 pub(super) fn parse(ui: &mut Ui, text: &str) -> Result<Option<(String, Quick)>> {
     let tokens: Vec<_> = text.split_whitespace().collect();
     if tokens.len() < 2 {
         return Ok(None);
     }
-    let current = ui
-        .env
-        .call_static_method(
-            "java/time/LocalDateTime",
-            "now",
-            "()Ljava/time/LocalDateTime;",
-            &[],
-        )?
-        .l()?;
-    let day = ui
-        .env
-        .call_method(&current, "getDayOfWeek", "()Ljava/time/DayOfWeek;", &[])?
-        .l()?;
-    let today = ui.env.call_method(&day, "getValue", "()I", &[])?.i()?;
-    let now = ui.env.call_method(&current, "getHour", "()I", &[])?.i()? * 60
-        + ui.env.call_method(&current, "getMinute", "()I", &[])?.i()?;
     let mut command = tokens.join(" ").to_lowercase();
     // Android's decimal character class also accepts e.g. full-width digits.
     if command.chars().any(|c| !c.is_ascii() && c.is_numeric()) {
@@ -154,7 +145,7 @@ pub(super) fn parse(ui: &mut Ui, text: &str) -> Result<Option<(String, Quick)>> 
         }
         command = ascii;
     }
-    let Some([kind, time, days, next]) = action::parse(&command, today, now) else {
+    let Some([kind, time, next]) = command_shape(&command) else {
         return Ok(None);
     };
     let label = tokens.get(next as usize..).unwrap_or_default().join(" ");
@@ -165,19 +156,42 @@ pub(super) fn parse(ui: &mut Ui, text: &str) -> Result<Option<(String, Quick)>> 
             Quick::Timer(time, label),
         )));
     }
-    let date = ui
+    let current = ui
+        .env
+        .call_static_method(
+            "java/time/LocalDateTime",
+            "now",
+            "()Ljava/time/LocalDateTime;",
+            &[],
+        )?
+        .l()?;
+    let mut date = ui
         .env
         .call_method(&current, "toLocalDate", "()Ljava/time/LocalDate;", &[])?
         .l()?;
-    let date = ui
-        .env
-        .call_method(
-            &date,
-            "plusDays",
-            "(J)Ljava/time/LocalDate;",
-            &[JValue::Long(days as i64)],
-        )?
-        .l()?;
+    if kind != 1 {
+        let day = ui
+            .env
+            .call_method(&current, "getDayOfWeek", "()Ljava/time/DayOfWeek;", &[])?
+            .l()?;
+        let today = ui.env.call_method(&day, "getValue", "()I", &[])?.i()?;
+        let now = ui.env.call_method(&current, "getHour", "()I", &[])?.i()? * 60
+            + ui.env.call_method(&current, "getMinute", "()I", &[])?.i()?;
+        let Some([_, _, days, _]) = action::parse(&command, today, now) else {
+            return Ok(None);
+        };
+        if days != 0 {
+            date = ui
+                .env
+                .call_method(
+                    &date,
+                    "plusDays",
+                    "(J)Ljava/time/LocalDate;",
+                    &[JValue::Long(days as i64)],
+                )?
+                .l()?;
+        }
+    }
     let start = ui
         .env
         .call_method(
@@ -359,5 +373,31 @@ impl Quick {
             ui.toast(&text)?;
         }
         ui.go(Page::Home)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_day_offset_can_change_with_wall_time() {
+        for command in [
+            "timer 1",
+            "taimer 5m tee",
+            "alarm 08:15 work",
+            "event 12:00 lunch",
+            "event monday away",
+            "remind me at 4 pm pack",
+            "tuleta meelde homme kell 6 buss",
+        ] {
+            for day in 1..=7 {
+                for minute in [0, 719, 720, 1439] {
+                    let live = action::parse(command, day, minute)
+                        .map(|[kind, time, _, label]| [kind, time, label]);
+                    assert_eq!(command_shape(command), live, "{command}");
+                }
+            }
+        }
     }
 }

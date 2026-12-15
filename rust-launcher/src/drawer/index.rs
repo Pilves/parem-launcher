@@ -77,7 +77,10 @@ pub(crate) struct Index {
     // Raw case-insensitive matches can survive when locale-independent lower-
     // casing differs (e.g. dotless i, final sigma). Keep this fallback sparse.
     unicode: Vec<usize>,
-    folded: Vec<String>,
+    // Keep exact label boundaries for raw contains searches, without a
+    // separate string allocation per contact or per shortcut key.
+    folded: String,
+    ends: Vec<usize>,
 }
 
 pub(crate) struct Term {
@@ -110,20 +113,42 @@ fn decompose(env: &mut JNIEnv, label: &str) -> Result<String> {
 }
 
 fn pack(data: &mut Vec<i32>, flat: &str) {
-    let flat = flat.to_lowercase();
+    // In ASCII, case mapping does not change length and each byte is one
+    // UTF-16 unit. Keep full-string lowercasing for contextual Unicode rules.
+    let lowercase;
+    let ascii = flat.is_ascii();
+    let flat = if ascii {
+        flat
+    } else {
+        lowercase = flat.to_lowercase();
+        &lowercase
+    };
     let start = data.len();
+    // Every word after the first replaces at least one separator.
+    data.reserve(flat.len() + 3);
     data.extend([0, 0]);
     let words = flat
-        .split(|c: char| c.is_whitespace() || "-_+,.·:&()".contains(c))
+        .split(|c: char| {
+            c.is_whitespace()
+                || matches!(c, '-' | '_' | '+' | ',' | '.' | '·' | ':' | '&' | '(' | ')')
+        })
         .filter(|s| !s.is_empty());
     for word in words.clone() {
-        let len = word.encode_utf16().count() as i32;
+        let len = if ascii {
+            word.len()
+        } else {
+            word.encode_utf16().count()
+        } as i32;
         data.push(len);
         data[start] += len;
         data[start + 1] += 1;
     }
     for word in words {
-        data.extend(word.encode_utf16().map(i32::from));
+        if ascii {
+            data.extend(word.bytes().map(|b| i32::from(b.to_ascii_lowercase())));
+        } else {
+            data.extend(word.encode_utf16().map(i32::from));
+        }
     }
 }
 
@@ -177,26 +202,32 @@ impl Term {
 impl Index {
     pub(crate) fn push(&mut self, env: &mut JNIEnv, text: &str) -> Result<()> {
         append(env, &mut self.data, text)?;
-        if !text.is_ascii() {
-            self.unicode.push(self.folded.len());
-        }
-        self.folded.push(if text.is_ascii() {
-            text.to_ascii_lowercase()
-        } else {
-            fold(text)
-        });
+        self.push_raw(text);
         Ok(())
+    }
+
+    fn push_raw(&mut self, text: &str) {
+        if text.is_ascii() {
+            let start = self.folded.len();
+            self.folded.push_str(text);
+            self.folded[start..].make_ascii_lowercase();
+        } else {
+            self.unicode.push(self.ends.len());
+            self.folded.push_str(&fold(text));
+        }
+        self.ends.push(self.folded.len());
     }
 
     pub(crate) fn ranks(&self, query: &Term) -> Vec<i32> {
         let mut result = search::ranks(&self.data, &query.data, false);
         let mut fallback = |index: usize| {
-            if result[index] < 0 && self.folded[index].contains(&query.raw) {
+            let start = if index == 0 { 0 } else { self.ends[index - 1] };
+            if result[index] < 0 && self.folded[start..self.ends[index]].contains(&query.raw) {
                 result[index] = 2;
             }
         };
         if query.cross_ascii {
-            (0..self.folded.len()).for_each(fallback);
+            (0..self.ends.len()).for_each(fallback);
         } else {
             for &index in &self.unicode {
                 fallback(index);
@@ -335,10 +366,7 @@ impl Index {
         let mut index = Self::default();
         for name in labels {
             pack(&mut index.data, name);
-            if !name.is_ascii() {
-                index.unicode.push(index.folded.len());
-            }
-            index.folded.push(fold(name));
+            index.push_raw(name);
         }
         index
     }
@@ -367,6 +395,34 @@ mod tests {
         assert_eq!(labels.ranks(&term("maıl")), [-1, 2, -1]);
         assert_eq!(labels.ranks(&term("σ")), [-1, -1, 2]);
     }
+    #[test]
+    fn packed_ascii_matches_utf16_including_empty_words_and_control_chars() {
+        let all: String = (0u8..=127).map(char::from).collect();
+        for sample in ["", " ___-- ", "A.B+xy", "d\tV\u{b}X\r\n", &all] {
+            let lower = sample.to_lowercase();
+            let words: Vec<_> = lower
+                .split(|c: char| c.is_whitespace() || "-_+,.·:&()".contains(c))
+                .filter(|s| !s.is_empty())
+                .collect();
+            let units: Vec<_> = words
+                .iter()
+                .flat_map(|w| w.encode_utf16().map(i32::from))
+                .collect();
+            let mut expected = vec![units.len() as i32, words.len() as i32];
+            expected.extend(words.iter().map(|w| w.encode_utf16().count() as i32));
+            expected.extend(units);
+            assert_eq!(term(sample).data, expected);
+        }
+    }
+
+    #[test]
+    fn raw_fallback_stops_at_each_label_boundary() {
+        let labels = Index::plain(&["Ma", "", "Il", "Mail", "Φως", "Σ", "😀"]);
+        assert_eq!(labels.ranks(&term("maıl")), [-1, -1, -1, 2, -1, -1, -1]);
+        assert_eq!(labels.ranks(&term("σ")), [-1, -1, -1, -1, 2, 0, -1]);
+        assert_eq!(labels.ranks(&term("σσ")), [-1; 7]);
+    }
+
     #[test]
     fn label_cache_is_ordered_and_bound_to_package_changes() {
         let cache = AppLabels {
