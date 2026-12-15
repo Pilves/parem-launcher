@@ -317,22 +317,22 @@ fn alignment(ui: &mut Ui) -> Result {
 
 fn show_icons(ui: &mut Ui) -> Result {
     if ui.boolean("SHOW_ICONS", false) {
-        ui.set_boolean("SHOW_ICONS", false)?;
-        ui.set_string("ICON_PACK_PACKAGE", "")?;
-        return sync(ui);
+        return apply_icon_pack(ui, false, "");
     }
     ui.background_work(system::icon_packs, |ui, packs: Vec<(String, String)>| {
         if packs.is_empty() {
-            return apply_icon_pack(ui, "");
+            return apply_icon_pack(ui, true, "");
         }
         let title = ui.s("select_icon_pack");
         let system_icons = ui.s("system_icons");
         ui.sheet(|ui, sheet| {
             sheet.title(ui, &title)?;
-            sheet.row(ui, Item::new(&system_icons), |ui| apply_icon_pack(ui, ""))?;
+            sheet.row(ui, Item::new(&system_icons), |ui| {
+                apply_icon_pack(ui, true, "")
+            })?;
             for (package, label) in packs {
                 sheet.row(ui, Item::new(&label), move |ui| {
-                    apply_icon_pack(ui, &package)
+                    apply_icon_pack(ui, true, &package)
                 })?;
             }
             Ok(())
@@ -340,9 +340,12 @@ fn show_icons(ui: &mut Ui) -> Result {
     })
 }
 
-fn apply_icon_pack(ui: &mut Ui, package: &str) -> Result {
-    ui.set_boolean("SHOW_ICONS", true)?;
-    ui.set_string("ICON_PACK_PACKAGE", package)?;
+fn apply_icon_pack(ui: &mut Ui, enabled: bool, package: &str) -> Result {
+    ui.set_group([
+        ("SHOW_ICONS", Value::Boolean(enabled)),
+        ("ICON_PACK_PACKAGE", Value::String(package.to_owned())),
+    ])?;
+    ui.prepare_icons()?;
     sync(ui)
 }
 

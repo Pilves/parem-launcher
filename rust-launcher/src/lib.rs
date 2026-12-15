@@ -313,6 +313,7 @@ impl Ui<'_, '_> {
         self.state.refresh_pending = false;
         self.state.pending_keyboard = None;
         self.new_screen();
+        self.state.settings.clear_rows();
         self.update_style()?;
         self.prepare_icons()?;
         match self.state.page {

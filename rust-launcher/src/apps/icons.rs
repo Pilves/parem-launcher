@@ -17,6 +17,7 @@ const BATCH: usize = 8;
 #[derive(Default)]
 pub(crate) struct Icons {
     stamp: Option<i64>,
+    launcher_icons: bool,
     pack: Option<Arc<PackSource>>,
     cache: VecDeque<(Key, GlobalRef)>,
     pending: VecDeque<(Key, Target)>,
@@ -29,8 +30,10 @@ impl Icons {
         self.stamp == Some(super::package_stamp())
     }
 
-    fn accepts(&self, requested: &str, stamp: i64) -> bool {
-        self.stamp == Some(stamp)
+    fn accepts(&self, enabled: bool, requested: &str, stamp: i64) -> bool {
+        // Both stock icons and disabled icons use an empty pack name.
+        self.launcher_icons == enabled
+            && self.stamp == Some(stamp)
             && self.is_current()
             && self.pack.as_ref().map_or("", |pack| &pack.package) == requested
     }
@@ -272,17 +275,19 @@ impl<'j> Ui<'_, 'j> {
         // A refresh drops screen callbacks even if the package stamp stays
         // the same. Invalidate those jobs, keeping the worker and warm cache.
         self.state.icons.cancel();
-        let name = if self.boolean("SHOW_ICONS", false) {
+        let enabled = self.boolean("SHOW_ICONS", false);
+        let name = if enabled {
             self.string("ICON_PACK_PACKAGE")
         } else {
             String::new()
         };
         let stamp = super::package_stamp();
-        if self.state.icons.accepts(&name, stamp) {
+        if self.state.icons.accepts(enabled, &name, stamp) {
             return Ok(());
         }
         self.state.icons = Icons {
             stamp: Some(stamp),
+            launcher_icons: enabled,
             pack: (!name.is_empty()).then(|| {
                 Arc::new(PackSource {
                     package: name,
@@ -778,13 +783,25 @@ mod tests {
         assert!(valid(&old, stamp));
         assert!(!valid(&old, stamp.wrapping_sub(1)));
         icons.cancel();
-        assert!(icons.accepts("", stamp));
+        assert!(icons.accepts(false, "", stamp));
         assert!(icons.worker.is_some());
         let new = Arc::downgrade(icons.active.insert(Arc::new(())));
         assert!(!valid(&old, stamp));
         assert!(valid(&new, stamp));
         drop(icons);
         assert!(!valid(&new, stamp));
+    }
+
+    #[test]
+    fn disabling_stock_icons_releases_the_cache_even_when_the_pack_name_stays_empty() {
+        let stamp = super::super::package_stamp();
+        let icons = Icons {
+            launcher_icons: true,
+            stamp: Some(stamp),
+            ..Default::default()
+        };
+        assert!(icons.accepts(true, "", stamp));
+        assert!(!icons.accepts(false, "", stamp));
     }
 
     #[test]
@@ -880,6 +897,7 @@ mod tests {
         let stamp = super::super::package_stamp();
         let old = stamp.wrapping_sub(1);
         let icons = Icons {
+            launcher_icons: true,
             pack: Some(Arc::new(PackSource {
                 package: "pack".into(),
                 ..Default::default()
@@ -887,14 +905,14 @@ mod tests {
             stamp: Some(stamp),
             ..Default::default()
         };
-        assert!(icons.accepts("pack", stamp));
-        assert!(!icons.accepts("replaced", stamp));
-        assert!(!icons.accepts("pack", old));
+        assert!(icons.accepts(true, "pack", stamp));
+        assert!(!icons.accepts(true, "replaced", stamp));
+        assert!(!icons.accepts(true, "pack", old));
         let obsolete = Icons {
             stamp: Some(old),
             ..icons
         };
-        assert!(!obsolete.accepts("pack", old));
+        assert!(!obsolete.accepts(true, "pack", old));
         assert!(!Icons::default().is_current());
     }
 

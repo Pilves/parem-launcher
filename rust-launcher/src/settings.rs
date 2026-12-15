@@ -36,9 +36,12 @@ pub(crate) struct State {
     anchor: Option<Target>,
     /// removeActiveAdmin finishes later, so isAdminActive can still say true.
     admin_removed: bool,
+    // Keep only the rendered values for this screen, never a reference to a view.
+    rows: Vec<(usize, Binding)>,
 }
 
 pub(crate) fn render(ui: &mut Ui) -> Result {
+    ui.state.settings.rows.reserve(ROWS.len());
     // Home usually cleared this hint before opening its menu.
     if ui.boolean("HOME_GUIDANCE_LONG_PRESS", true) {
         ui.set_boolean("HOME_GUIDANCE_LONG_PRESS", false)?;
@@ -168,11 +171,13 @@ fn owned_value(ui: &mut Ui, row: Row) -> Result<Option<Shown>> {
 
 /// The same values drive new rows and later changes. A new page can bind
 /// its views directly, without searching the hierarchy again after show().
+#[derive(PartialEq, Eq)]
 struct Binding {
     visible: bool,
     text: Option<String>,
     accent: bool,
     checked: Option<bool>,
+    quiet_hint: Option<table::Quiet>,
 }
 
 impl Binding {
@@ -183,6 +188,7 @@ impl Binding {
         Ok(Self {
             visible: table::visible(row, p, facts),
             checked: table::switch_on(row, p, facts),
+            quiet_hint: (row == Row::Quiet).then_some(facts.quiet),
             accent: shown.as_ref().is_some_and(|s| s.accent),
             text: shown.map(|s| resolve(ui, &s.text)),
         })
@@ -203,21 +209,31 @@ fn quiet_hint(ui: &mut Ui, quiet: table::Quiet) -> Option<String> {
 
 /// Re-reads every row from preferences and the system (the cards' populate functions).
 fn sync(ui: &mut Ui) -> Result {
+    if ui.state.page != Page::Settings {
+        return Ok(());
+    }
     let facts = facts(ui)?;
-    for (i, spec) in ROWS.iter().enumerate() {
+    // The staged render can still be building the remaining cards. Only look
+    // up a view if it exists and something displayed or spoken has changed.
+    for slot in 0..ui.state.settings.rows.len() {
+        let i = ui.state.settings.rows[slot].0;
+        let spec = &ROWS[i];
+        let binding = Binding::read(ui, spec.row, &facts)?;
+        if binding == ui.state.settings.rows[slot].1 {
+            continue;
+        }
         let view = ui.find(ROW + i as i32)?;
         if view.is_null() {
             continue;
         }
-        let binding = Binding::read(ui, spec.row, &facts)?;
         set_visible(ui, &view, binding.visible)?;
-        if let Some(text) = binding.text {
+        if let Some(text) = &binding.text {
             if spec.kind == Kind::Link {
-                ui.set_text(&view, &text)?;
+                ui.set_text(&view, text)?;
             } else {
                 let label = ui.find(VALUE + i as i32)?;
                 if !label.is_null() {
-                    ui.set_text(&label, &text)?;
+                    ui.set_text(&label, text)?;
                     ui.color(
                         &label,
                         if binding.accent {
@@ -228,21 +244,25 @@ fn sync(ui: &mut Ui) -> Result {
                     )?;
                 }
                 ui.env.delete_local_ref(label)?;
-                state_description(ui, &view, spec.title, &text, binding.checked)?;
+                state_description(ui, &view, spec.title, text, binding.checked)?;
+            }
+        }
+        if let Some(quiet) = binding.quiet_hint {
+            let hint = ui.find(QUIET_HINT)?;
+            if !hint.is_null() {
+                let text = quiet_hint(ui, quiet);
+                set_visible(ui, &hint, text.is_some())?;
+                ui.set_text(&hint, text.as_deref().unwrap_or_default())?;
+            }
+        }
+        if spec.row == Row::SearchHistory {
+            let clear = ui.find(HISTORY_CLEAR)?;
+            if !clear.is_null() {
+                set_visible(ui, &clear, binding.checked.unwrap_or_default())?;
             }
         }
         ui.env.delete_local_ref(view)?;
-    }
-    let hint = ui.find(QUIET_HINT)?;
-    if !hint.is_null() {
-        let text = quiet_hint(ui, facts.quiet);
-        set_visible(ui, &hint, text.is_some())?;
-        ui.set_text(&hint, text.as_deref().unwrap_or_default())?;
-    }
-    let clear = ui.find(HISTORY_CLEAR)?;
-    if !clear.is_null() {
-        let on = ui.boolean("OMNIBOX_HISTORY_ENABLED", false);
-        set_visible(ui, &clear, on)?;
+        ui.state.settings.rows[slot].1 = binding;
     }
     Ok(())
 }
@@ -298,6 +318,10 @@ fn state_description(
 }
 
 impl State {
+    pub(super) fn clear_rows(&mut self) {
+        self.rows.clear();
+    }
+
     pub(super) fn restore_scroll(&mut self, y: i32) {
         self.scroll = Some(y);
     }
@@ -740,6 +764,7 @@ fn value_row(ui: &mut Ui, parent: &Obj, row: Row, layout: &Layout) -> Result {
     }
     let (start, top, bottom) = table::margins(row);
     place(ui, parent, &view, MATCH, WRAP, 0.0, [start, top, 0, bottom])?;
+    ui.state.settings.rows.push((i as usize, binding));
     // Built once per row of the page; the views live on in the hierarchy
     for local in [view, label, value] {
         ui.env.delete_local_ref(local)?;
@@ -759,14 +784,18 @@ fn link(
     full_width: bool,
 ) -> Result {
     let binding = Binding::read(ui, row, &layout.facts)?;
-    let text = binding
-        .text
-        .unwrap_or_else(|| ui.s(table::spec_of(row).title));
-    let view = ui.button(&text, layout.sizes.small)?;
+    let view = match &binding.text {
+        Some(text) => ui.button(text, layout.sizes.small)?,
+        None => {
+            let title = ui.s(table::spec_of(row).title);
+            ui.button(&title, layout.sizes.small)?
+        }
+    };
     if !binding.visible {
         set_visible(ui, &view, false)?;
     }
-    ui.set_id(&view, ROW + table::index(row) as i32)?;
+    let i = table::index(row);
+    ui.set_id(&view, ROW + i as i32)?;
     ui.gravity(&view, gravity)?;
     if row == Row::LockMethod {
         ui.pad(&view, 0, 8, 0, 8)?;
@@ -784,6 +813,7 @@ fn link(
         0.0,
         margins,
     )?;
+    ui.state.settings.rows.push((i, binding));
     ui.env.delete_local_ref(view)
 }
 
@@ -1018,4 +1048,41 @@ fn icon(ui: &mut Ui, view: &Obj, name: &str) -> Result {
             &[(&tint).into()],
         )?
         .v()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn unchanged_text_alone_cannot_skip_a_row_update() {
+        let row = || Binding {
+            visible: true,
+            text: Some("Status".into()),
+            accent: false,
+            checked: Some(false),
+            quiet_hint: None,
+        };
+        assert!(row() == row());
+        for changed in [
+            Binding {
+                visible: false,
+                ..row()
+            },
+            Binding {
+                accent: true,
+                ..row()
+            },
+            Binding {
+                checked: Some(true),
+                ..row()
+            },
+            Binding {
+                quiet_hint: Some(table::Quiet::NeedsAccess),
+                ..row()
+            },
+        ] {
+            assert!(row() != changed);
+        }
+    }
 }
