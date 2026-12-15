@@ -6,16 +6,16 @@
         <!--Main prefs hold usage counts, open counts and weather coordinates; none go to cloud backup.
             Export/import is how settings move, and device-transfer below still carries this file-->
         <exclude domain="sharedpref" path="com.parem.launcher.xml" />
-        <!--Keys of notifications the quiet filter hid; device-only, see QuietNotificationsManager-->
+        <!--Keys of notifications the quiet filter hid; device-only, see src/services/keys.rs-->
         <exclude domain="sharedpref" path="com.parem.launcher.quiet_keys.xml" />
-        <!--Omnibox history (opt-in); device-only, see Prefs.omniboxHistory-->
+        <!--Omnibox history (opt-in); device-only, see HISTORY_NAME in src/prefs.rs-->
         <exclude domain="sharedpref" path="com.parem.launcher.omnibox_history.xml" />
     </cloud-backup>
     <device-transfer>
         <include domain="sharedpref" path="." />
-        <!--Keys of notifications the quiet filter hid; device-only, see QuietNotificationsManager-->
+        <!--Keys of notifications the quiet filter hid; device-only, see src/services/keys.rs-->
         <exclude domain="sharedpref" path="com.parem.launcher.quiet_keys.xml" />
-        <!--Omnibox history (opt-in); device-only, see Prefs.omniboxHistory-->
+        <!--Omnibox history (opt-in); device-only, see HISTORY_NAME in src/prefs.rs-->
         <exclude domain="sharedpref" path="com.parem.launcher.omnibox_history.xml" />
     </device-transfer>
 </data-extraction-rules>

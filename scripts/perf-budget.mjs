@@ -1,7 +1,8 @@
 #!/usr/bin/env node
-// Performance baseline + regression gate. Drives an attached device
-// or emulator over adb: cold start and return-to-home via `am start -W`, drawer
-// scroll and omnibox typing frame timing via `dumpsys gfxinfo`.
+// Performance baseline + regression check, run by hand: CI no longer runs it
+// (see docs/RELEASE_CHECKLIST.md). Drives an attached device or emulator over
+// adb: cold start and return-to-home via `am start -W`, drawer scroll and
+// omnibox typing frame timing via `dumpsys gfxinfo`.
 //
 //   node scripts/perf-budget.mjs [--package <id>] [--out <file>] [--baseline <file>] [--write-baseline]
 //
@@ -26,9 +27,9 @@ const ACTIVITY = 'com.parem.launcher.MainActivity';
 const RUNS = 10;
 export const TOLERANCE = 0.2;
 
-// Metrics the CI gate checks. A regression must also exceed `floor` in
+// Metrics the regression check gates. A regression must also exceed `floor` in
 // absolute terms: a phase renders ~70-120 frames, so a few slow frames on a
-// shared runner move jank by several points. p99 and the worst frame are
+// shared machine move jank by several points. p99 and the worst frame are
 // reported but not gated: at this frame count they are one or two outliers
 // (p99 swung 81 → 101 ms between two runs of the same commit).
 export const GATED = [
@@ -268,7 +269,7 @@ export const enoughFrames = (f) => (f.frames !== null && f.frames >= MIN_FRAMES 
   : { ...f, jankyPct: null, p99Ms: null, maxFrameMs: null });
 
 // shot: where to save a screenshot of what the phase ended on, so a run with
-// too few frames can be diagnosed from the CI artifact
+// too few frames can be diagnosed afterwards
 function frames(pkg, open, act, shot) {
   let out;
   let stage = 'open home';
@@ -338,7 +339,7 @@ const adbDevice = {
 
 // Two blocks per side, so each side still gets RUNS cold starts.
 const BLOCK_RUNS = RUNS / 2;
-// Single return-home samples on the CI emulator scatter from about 0.5x to 1.8x
+// Single return-home samples on the former CI emulator scatter from about 0.5x to 1.8x
 // their median, so 10 per side gave a false red on about 4% of runs (bootstrap
 // of 120 samples from #88 and #93); 30 per side brings that under 0.5%.
 const RETURN_BLOCK_RUNS = 15;
