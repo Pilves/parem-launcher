@@ -203,10 +203,19 @@ fn component(name: &str, parent: &str) -> Class {
 pub fn activity() -> Vec<u8> {
     use Order::*;
     let mut class = component(ACTIVITY, "android/app/Activity");
+    let handle = words(&[PUBLIC, class.text("nativeHandle"), class.text("I"), 0]);
+    class.fields.push(handle);
     class.forward(
         "onCreate",
         "create",
         "(Landroid/os/Bundle;)V",
+        &[OBJECT_1],
+        AfterSuper,
+    );
+    class.forward(
+        "onConfigurationChanged",
+        "configurationChanged",
+        "(Landroid/content/res/Configuration;)V",
         &[OBJECT_1],
         AfterSuper,
     );

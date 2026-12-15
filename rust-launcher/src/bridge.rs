@@ -77,14 +77,15 @@ fn with_owner<'j, R: Default>(
     method: &str,
     action: impl FnOnce(&mut Ui<'_, 'j>) -> Result<R>,
 ) -> Result<R> {
-    let id = env
-        .call_static_method(
-            "java/lang/System",
-            "identityHashCode",
-            "(Ljava/lang/Object;)I",
-            &[owner.into()],
-        )?
-        .i()?;
+    let id = if method == "create" {
+        use std::sync::atomic::{AtomicI32, Ordering};
+        static NEXT: AtomicI32 = AtomicI32::new(1);
+        let id = NEXT.fetch_add(1, Ordering::Relaxed);
+        env.set_field(owner, "nativeHandle", "I", id.into())?;
+        id
+    } else {
+        env.get_field(owner, "nativeHandle", "I")?.i()?
+    };
     ACTIVITIES.with(|activities| {
         // Android can synchronously call TextWatcher during setText or dismiss
         // a dialog during a screen switch. The caller owns those state changes.
@@ -123,11 +124,12 @@ activity!(start(ui)->(){ui.state.started=true; widgets::start(ui)});
 activity!(resume(ui)->(){ui.resume()});
 activity!(pause(ui)->(){ui.pause()});
 activity!(stop(ui)->(){ui.state.started=false; widgets::stop(ui)});
-activity!(destroy(ui)->(){ui.dismiss()?; widgets::destroy(ui)});
+activity!(destroy(ui)->(){ui.unmonitor_apps()?;ui.dismiss_all()?;widgets::destroy(ui)});
+activity!(configurationChanged(ui,_config:Obj<'j>)->(){ui.configuration_changed()});
 activity!(newIntent(ui,_intent:Obj<'j>)->(){ui.new_intent()});
 activity!(onBackPressed(ui)->(){ui.back()});
 activity!(activityResult(ui,request:i32,result:i32,data:Obj<'j>)->(){
-    if !widgets::activity_result(ui,request,result,&data)? && !services::service_result(ui,request,result,&data)? {
+    if !drawer::activity_result(ui,request,result)? && !widgets::activity_result(ui,request,result,&data)? && !services::service_result(ui,request,result,&data)? {
         documents::activity_result(ui,request,result,&data)?;
     }
     Ok(())
@@ -141,7 +143,7 @@ activity!(permissionResult(ui,request:i32,_names:Obj<'j>,results:JIntArray<'j>)-
     Ok(())
 });
 activity!(keyDown(ui,key:i32,event:Obj<'j>)->jboolean{
-    if ui.state.page!=Page::Home||ui.state.dialog.is_some(){return Ok(0);}
+    if ui.state.page!=Page::Home||!ui.state.dialogs.is_empty(){return Ok(0);}
     let meta=ui.env.call_method(&event,"getMetaState","()I",&[])?.i()?;
     let ch=ui.env.call_method(&event,"getUnicodeChar","()I",&[])?.i()? as u32;
     let ch=char::from_u32(ch).unwrap_or_default();
@@ -195,9 +197,8 @@ listener!(onEditorAction(ui,t,_text:Obj<'j>,_id:i32,key:Obj<'j>)->jboolean{
 });
 listener!(run(ui,t)->(){ui.run_event(t,Event::Action,true)?;Ok(())});
 listener!(onDismiss(ui,_t,dialog:Obj<'j>)->(){
-    if let Some(current)=&ui.state.dialog && ui.env.is_same_object(current.as_obj(),&dialog)?{
-        ui.state.dialog=None;
-        ui.state.bindings.clear(crate::Group::Dialog);
+    if let Some(current)=ui.state.dialogs.last() && ui.env.is_same_object(current.as_obj(),&dialog)?{
+        ui.dismissed()?;
     }
     Ok(())
 });
@@ -243,4 +244,26 @@ pub extern "system" fn get_view<'j>(
             }
         }
     })
+}
+
+#[unsafe(export_name = "Java_com_parem_launcher_rust_AppChanges_invalidate")]
+pub extern "system" fn invalidate<'j>(env: JNIEnv<'j>, callback: Obj<'j>) {
+    guard(env, "packages changed", |env| {
+        let owner = env
+            .get_field(&callback, "owner", "Landroid/app/Activity;")?
+            .l()?;
+        with_owner(env, &owner, "packages changed", |ui| ui.invalidate_apps())
+    })
+}
+
+#[unsafe(export_name = "Java_com_parem_launcher_ParemBackupAgent_onRestoreFinished")]
+pub extern "system" fn restored<'j>(env: JNIEnv<'j>, agent: Obj<'j>) {
+    guard(env, "restore", |env| crate::prefs::restored(env, &agent));
+}
+
+#[unsafe(export_name = "Java_com_parem_launcher_ParemApp_create")]
+pub extern "system" fn app_create<'j>(env: JNIEnv<'j>, application: Obj<'j>) {
+    guard(env, "application", |env| {
+        crate::crash::install(env, &application)
+    });
 }

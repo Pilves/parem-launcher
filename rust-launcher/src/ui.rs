@@ -1,105 +1,356 @@
-//! API scaffold for the parallel Android port.
-#![allow(unused_imports)]
-use crate::{App, Obj, Result, Ui};
-pub(crate) fn insets(_env: &mut jni::JNIEnv, _view: &Obj, _insets: &Obj) -> Result {
-    Ok(())
-}
+//! Android Views assembled from Rust. Dimensions passed to add/weight are
+//! pixels, and spacing, tap targets and type sizes use Android dp and sp.
+mod dialog;
+mod style;
+
+use crate::{MATCH, Obj, Page, Result, Ui, WRAP, bridge};
+use jni::{JNIEnv, objects::JValue};
+
 impl<'j> Ui<'_, 'j> {
-    pub(crate) fn configure_window(&mut self) -> Result {
+    pub fn js(&self, s: &str) -> Result<Obj<'j>> {
+        Ok(self.env.new_string(s)?.into())
+    }
+    pub fn str(&mut self, v: &Obj) -> Result<String> {
+        bridge::to_string(self.env, v)
+    }
+    pub fn dp(&self, value: i32) -> i32 {
+        (value as f32 * self.state.density).round() as i32
+    }
+    pub fn s(&mut self, key: &str) -> String {
+        if let Some(value) = self.state.strings.get(key) {
+            return value.clone();
+        }
+        match self.resource(key) {
+            Ok(Some(value)) => {
+                self.state.strings.insert(key.to_owned(), value.clone());
+                value
+            }
+            Ok(None) => key.to_owned(),
+            Err(err) => {
+                bridge::report(self.env, "string resource", Some(&err));
+                key.to_owned()
+            }
+        }
+    }
+    fn resource(&mut self, key: &str) -> Result<Option<String>> {
+        let package = &self.state.package;
+        let activity = self.activity;
+        self.env.with_local_frame(12, |env| {
+            let res = env
+                .call_method(
+                    activity,
+                    "getResources",
+                    "()Landroid/content/res/Resources;",
+                    &[],
+                )?
+                .l()?;
+            let k = env.new_string(key)?;
+            let t = env.new_string("string")?;
+            let p = env.new_string(package)?;
+            let id = env
+                .call_method(
+                    &res,
+                    "getIdentifier",
+                    "(Ljava/lang/String;Ljava/lang/String;Ljava/lang/String;)I",
+                    &[(&k).into(), (&t).into(), (&p).into()],
+                )?
+                .i()?;
+            if id == 0 {
+                return Ok(None);
+            }
+            let s = env
+                .call_method(&res, "getString", "(I)Ljava/lang/String;", &[id.into()])?
+                .l()?;
+            Ok(Some(bridge::to_string(env, &s)?))
+        })
+    }
+
+    pub fn view(&mut self, class: &str) -> Result<Obj<'j>> {
+        self.env.new_object(
+            class,
+            "(Landroid/content/Context;)V",
+            &[self.activity.into()],
+        )
+    }
+    pub fn row(&mut self) -> Result<Obj<'j>> {
+        self.view("android/widget/LinearLayout")
+    }
+    pub fn column(&mut self) -> Result<Obj<'j>> {
+        let v = self.row()?;
+        self.env
+            .call_method(&v, "setOrientation", "(I)V", &[1.into()])?;
+        Ok(v)
+    }
+    pub fn text(&mut self, text: &str, sp: f32) -> Result<Obj<'j>> {
+        let v = self.view("android/widget/TextView")?;
+        self.apply_type(&v, sp)?;
+        self.set_text(&v, text)?;
+        Ok(v)
+    }
+    pub fn edit(&mut self, hint: &str, initial: &str) -> Result<Obj<'j>> {
+        let v = self.view("android/widget/EditText")?;
+        self.apply_type(&v, 18.0)?;
+        self.env
+            .call_method(&v, "setSingleLine", "(Z)V", &[true.into()])?;
+        let hint = self.js(hint)?;
+        self.env.call_method(
+            &v,
+            "setHint",
+            "(Ljava/lang/CharSequence;)V",
+            &[(&hint).into()],
+        )?;
+        self.env
+            .call_method(&v, "setHintTextColor", "(I)V", &[self.state.muted.into()])?;
+        self.env
+            .call_method(&v, "setMinimumHeight", "(I)V", &[self.dp(48).into()])?;
+        self.set_text(&v, initial)?;
+        if !initial.is_empty() {
+            self.env.call_method(
+                &v,
+                "setSelection",
+                "(I)V",
+                &[(initial.encode_utf16().count() as i32).into()],
+            )?;
+        }
+        Ok(v)
+    }
+    pub fn scroll(&mut self, child: &Obj) -> Result<Obj<'j>> {
+        let scroll = self.view("android/widget/ScrollView")?;
+        self.add(&scroll, child, MATCH, WRAP)?;
+        Ok(scroll)
+    }
+    pub fn add(&mut self, parent: &Obj, child: &Obj, w: i32, h: i32) -> Result {
+        self.env
+            .call_method(
+                parent,
+                "addView",
+                "(Landroid/view/View;II)V",
+                &[child.into(), w.into(), h.into()],
+            )?
+            .v()
+    }
+    pub fn weight(&mut self, parent: &Obj, child: &Obj, w: i32, h: i32, weight: f32) -> Result {
+        let lp = self.env.new_object(
+            "android/widget/LinearLayout$LayoutParams",
+            "(IIF)V",
+            &[w.into(), h.into(), weight.into()],
+        )?;
+        self.env
+            .call_method(
+                parent,
+                "addView",
+                "(Landroid/view/View;Landroid/view/ViewGroup$LayoutParams;)V",
+                &[child.into(), (&lp).into()],
+            )?
+            .v()
+    }
+    pub fn clear(&mut self, parent: &Obj) -> Result {
+        self.env
+            .call_method(parent, "removeAllViews", "()V", &[])?
+            .v()
+    }
+    pub fn pad(&mut self, v: &Obj, l: i32, t: i32, r: i32, b: i32) -> Result {
+        self.env
+            .call_method(
+                v,
+                "setPaddingRelative",
+                "(IIII)V",
+                &[
+                    self.dp(l).into(),
+                    self.dp(t).into(),
+                    self.dp(r).into(),
+                    self.dp(b).into(),
+                ],
+            )?
+            .v()
+    }
+    pub fn color(&mut self, v: &Obj, argb: i32) -> Result {
+        self.env
+            .call_method(v, "setTextColor", "(I)V", &[argb.into()])?
+            .v()
+    }
+    pub fn background(&mut self, v: &Obj, argb: i32) -> Result {
+        self.env
+            .call_method(v, "setBackgroundColor", "(I)V", &[argb.into()])?
+            .v()
+    }
+    pub fn gravity(&mut self, v: &Obj, gravity: i32) -> Result {
+        self.env
+            .call_method(v, "setGravity", "(I)V", &[gravity.into()])?
+            .v()
+    }
+    pub fn set_id(&mut self, v: &Obj, id: i32) -> Result {
+        self.env.call_method(v, "setId", "(I)V", &[id.into()])?.v()
+    }
+    pub fn set_text(&mut self, v: &Obj, text: &str) -> Result {
+        let s = self.env.auto_local(self.js(text)?);
+        self.env
+            .call_method(
+                v,
+                "setText",
+                "(Ljava/lang/CharSequence;)V",
+                &[JValue::Object(&s)],
+            )?
+            .v()
+    }
+    pub fn describe(&mut self, v: &Obj, text: &str) -> Result {
+        let s = self.js(text)?;
+        self.env
+            .call_method(
+                v,
+                "setContentDescription",
+                "(Ljava/lang/CharSequence;)V",
+                &[(&s).into()],
+            )?
+            .v()
+    }
+    pub fn find(&mut self, id: i32) -> Result<Obj<'j>> {
+        for dialog in self.state.dialogs.iter().rev() {
+            let v = self
+                .env
+                .call_method(
+                    dialog,
+                    "findViewById",
+                    "(I)Landroid/view/View;",
+                    &[id.into()],
+                )?
+                .l()?;
+            if !v.is_null() {
+                return Ok(v);
+            }
+        }
+        self.env
+            .call_method(
+                self.activity,
+                "findViewById",
+                "(I)Landroid/view/View;",
+                &[id.into()],
+            )?
+            .l()
+    }
+    pub fn toast(&mut self, text: &str) -> Result {
+        let text = self.js(text)?;
+        let toast = self
+            .env
+            .call_static_method(
+                "android/widget/Toast",
+                "makeText",
+                "(Landroid/content/Context;Ljava/lang/CharSequence;I)Landroid/widget/Toast;",
+                &[self.activity.into(), (&text).into(), 0.into()],
+            )?
+            .l()?;
+        self.env.call_method(toast, "show", "()V", &[])?.v()
+    }
+    pub fn show(&mut self, content: &Obj) -> Result {
+        let root = self.view("android/widget/FrameLayout")?;
+        let bg = if self.state.page == Page::Home {
+            self.wallpaper_background()
+        } else {
+            self.state.bg
+        };
+        self.background(&root, bg)?;
+        let listener = self.listener(0)?;
+        self.env.call_method(
+            &root,
+            "setOnApplyWindowInsetsListener",
+            "(Landroid/view/View$OnApplyWindowInsetsListener;)V",
+            &[(&listener).into()],
+        )?;
+        self.add(&root, content, MATCH, MATCH)?;
+        if self.state.page == Page::Home {
+            self.install_lock_target(&root)?;
+        }
+        self.env.call_method(
+            self.activity,
+            "setContentView",
+            "(Landroid/view/View;)V",
+            &[(&root).into()],
+        )?;
+        self.env
+            .call_method(&root, "requestApplyInsets", "()V", &[])?;
+        self.system_bars()
+    }
+    pub fn focus(&mut self, view: &Obj, keyboard: bool) -> Result {
+        if view.is_null() {
+            return Ok(());
+        }
+        self.env.call_method(view, "requestFocus", "()Z", &[])?;
+        if keyboard {
+            // Wait for attachment before asking InputMethodManager to show.
+            let view = self.env.new_global_ref(view)?;
+            self.after(80, move |ui| {
+                if ui
+                    .env
+                    .call_method(&view, "hasWindowFocus", "()Z", &[])?
+                    .z()?
+                {
+                    let ime = ui.service("input_method")?;
+                    ui.env.call_method(
+                        &ime,
+                        "showSoftInput",
+                        "(Landroid/view/View;I)Z",
+                        &[view.as_obj().into(), 1.into()],
+                    )?;
+                }
+                Ok(())
+            })?;
+        }
         Ok(())
     }
-    pub(crate) fn update_style(&mut self) -> Result {
+    pub fn hide_keyboard(&mut self) -> Result {
+        let view = self
+            .env
+            .call_method(
+                self.activity,
+                "getCurrentFocus",
+                "()Landroid/view/View;",
+                &[],
+            )?
+            .l()?;
+        if view.is_null() {
+            return Ok(());
+        }
+        let token = self
+            .env
+            .call_method(&view, "getWindowToken", "()Landroid/os/IBinder;", &[])?
+            .l()?;
+        if !token.is_null() {
+            let ime = self.service("input_method")?;
+            self.env.call_method(
+                &ime,
+                "hideSoftInputFromWindow",
+                "(Landroid/os/IBinder;I)Z",
+                &[(&token).into(), 0.into()],
+            )?;
+        }
         Ok(())
     }
-    pub(crate) fn s(&mut self, _key: &str) -> String {
-        Default::default()
-    }
-    pub(crate) fn dp(&self, _v: i32) -> i32 {
-        Default::default()
-    }
-    pub(crate) fn js(&self, _s: &str) -> Result<Obj<'j>> {
-        Ok(Obj::null())
-    }
-    pub(crate) fn str(&mut self, _value: &Obj) -> Result<String> {
-        Ok(Default::default())
-    }
-    pub(crate) fn column(&mut self) -> Result<Obj<'j>> {
-        Ok(Obj::null())
-    }
-    pub(crate) fn row(&mut self) -> Result<Obj<'j>> {
-        Ok(Obj::null())
-    }
-    pub(crate) fn text(&mut self, _s: &str, _sp: f32) -> Result<Obj<'j>> {
-        Ok(Obj::null())
-    }
-    pub(crate) fn view(&mut self, _name: &str) -> Result<Obj<'j>> {
-        Ok(Obj::null())
-    }
-    pub(crate) fn edit(&mut self, _hint: &str, _value: &str) -> Result<Obj<'j>> {
-        Ok(Obj::null())
-    }
-    pub(crate) fn scroll(&mut self, _v: &Obj) -> Result<Obj<'j>> {
-        Ok(Obj::null())
-    }
-    pub(crate) fn find(&mut self, _id: i32) -> Result<Obj<'j>> {
-        Ok(Obj::null())
-    }
-    pub(crate) fn add(&mut self, _parent: &Obj, _child: &Obj, _width: i32, _height: i32) -> Result {
-        Ok(())
-    }
-    pub(crate) fn weight(
-        &mut self,
-        _parent: &Obj,
-        _child: &Obj,
-        _width: i32,
-        _height: i32,
-        _weight: f32,
-    ) -> Result {
-        Ok(())
-    }
-    pub(crate) fn pad(&mut self, _v: &Obj, _l: i32, _t: i32, _r: i32, _b: i32) -> Result {
-        Ok(())
-    }
-    pub(crate) fn color(&mut self, _v: &Obj, _argb: i32) -> Result {
-        Ok(())
-    }
-    pub(crate) fn background(&mut self, _v: &Obj, _argb: i32) -> Result {
-        Ok(())
-    }
-    pub(crate) fn gravity(&mut self, _v: &Obj, _g: i32) -> Result {
-        Ok(())
-    }
-    pub(crate) fn set_text(&mut self, _v: &Obj, _s: &str) -> Result {
-        Ok(())
-    }
-    pub(crate) fn set_id(&mut self, _v: &Obj, _id: i32) -> Result {
-        Ok(())
-    }
-    pub(crate) fn describe(&mut self, _v: &Obj, _s: &str) -> Result {
-        Ok(())
-    }
-    pub(crate) fn show(&mut self, _v: &Obj) -> Result {
-        Ok(())
-    }
-    pub(crate) fn focus(&mut self, _v: &Obj, _keyboard: bool) -> Result {
-        Ok(())
-    }
-    pub(crate) fn hide_keyboard(&mut self) -> Result {
-        Ok(())
-    }
-    pub(crate) fn dialog(&mut self, _title: &str, _v: &Obj) -> Result {
-        Ok(())
-    }
-    pub(crate) fn dismiss(&mut self) -> Result {
-        Ok(())
-    }
-    pub(crate) fn after_dismiss(&mut self, _f: impl Fn(&mut Ui) -> Result + 'static) -> Result {
-        Ok(())
-    }
-    pub(crate) fn clear(&mut self, _v: &Obj) -> Result {
-        Ok(())
-    }
-    pub(crate) fn toast(&mut self, _s: &str) -> Result {
-        Ok(())
-    }
+}
+
+pub(super) fn insets(env: &mut JNIEnv, view: &Obj, insets: &Obj) -> Result {
+    let sdk = env
+        .get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?
+        .i()?;
+    let edges = if sdk >= 30 {
+        // System bars, IME and cutout. Android returns their union.
+        let safe = env
+            .call_method(
+                insets,
+                "getInsets",
+                "(I)Landroid/graphics/Insets;",
+                &[0x8f_i32.into()],
+            )?
+            .l()?;
+        let [l, t, r, b] =
+            ["left", "top", "right", "bottom"].map(|edge| env.get_field(&safe, edge, "I")?.i());
+        [l?, t?, r?, b?]
+    } else {
+        let [l, t, r, b] = ["Left", "Top", "Right", "Bottom"].map(|edge| {
+            env.call_method(insets, format!("getSystemWindowInset{edge}"), "()I", &[])?
+                .i()
+        });
+        [l?, t?, r?, b?]
+    };
+    env.call_method(view, "setPadding", "(IIII)V", &edges.map(JValue::Int))?
+        .v()
 }

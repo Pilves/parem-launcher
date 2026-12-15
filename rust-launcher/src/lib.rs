@@ -4,6 +4,7 @@
 mod apps;
 mod bridge;
 mod calm;
+mod crash;
 mod documents;
 mod drawer;
 mod events;
@@ -77,7 +78,6 @@ type Result<T = ()> = jni::errors::Result<T>;
 type Obj<'j> = JObject<'j>;
 const MATCH: i32 = -1;
 const WRAP: i32 = -2;
-const PACKAGE: &str = "com.parem.launcher.rust";
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 enum Page {
@@ -89,6 +89,7 @@ enum Page {
     Settings,
 }
 
+type Dismiss = Rc<dyn Fn(&mut Ui) -> Result>;
 type Pick = Rc<dyn Fn(&mut Ui, App) -> Result>;
 
 #[derive(Default)]
@@ -105,7 +106,10 @@ struct State {
     prefs: prefs::Store,
     strings: HashMap<String, String>,
     bindings: Bindings,
-    dialog: Option<GlobalRef>,
+    dialogs: Vec<GlobalRef>,
+    on_dismiss: HashMap<usize, Dismiss>,
+    package: String,
+    refresh_pending: bool,
     picker: Option<Pick>,
     picker_title: String,
     picker_include_hidden: bool,
@@ -123,6 +127,7 @@ struct State {
     height: i32,
     density: f32,
     dark: bool,
+    eink: bool,
     fg: i32,
     bg: i32,
     muted: i32,
@@ -152,6 +157,11 @@ impl Ui<'_, '_> {
             .call_static_method("android/os/Process", "myUid", "()I", &[])?
             .i()?
             / 100_000;
+        let package = self
+            .env
+            .call_method(self.activity, "getPackageName", "()Ljava/lang/String;", &[])?
+            .l()?;
+        self.state.package = self.str(&package)?;
         self.read_prefs()?;
         if !self.has("TEXT_SIZE_SCALE") {
             let fresh = self
@@ -179,8 +189,24 @@ impl Ui<'_, '_> {
         self.reload_apps()
     }
 
+    fn configuration_changed(&mut self) -> Result {
+        self.state.strings.clear();
+        self.configure_window()?;
+        if self.state.dialogs.is_empty() {
+            self.refresh()?;
+        } else {
+            self.state.refresh_pending = true;
+        }
+        self.reload_apps()
+    }
     fn resume(&mut self) -> Result {
         self.state.resumed = true;
+        if self.state.page == Page::Home {
+            home::update_clock(self)?;
+        }
+        if !self.state.initialized {
+            crash::show_pending(self)?;
+        }
         if self.state.initialized
             && (self.state.stale
                 || self.state.monitor.is_none()
@@ -201,7 +227,7 @@ impl Ui<'_, '_> {
     }
 
     fn new_intent(&mut self) -> Result {
-        self.dismiss()?;
+        self.dismiss_all()?;
         self.state.picker = None;
         self.state.stack.clear();
         home::reset(self)?;
@@ -209,7 +235,8 @@ impl Ui<'_, '_> {
     }
 
     fn refresh(&mut self) -> Result {
-        self.dismiss()?;
+        self.dismiss_all()?;
+        self.state.refresh_pending = false;
         self.state.bindings.new_screen();
         self.update_style()?;
         match self.state.page {
@@ -231,7 +258,7 @@ impl Ui<'_, '_> {
     }
 
     fn enter(&mut self, page: Page) -> Result {
-        self.dismiss()?;
+        self.dismiss_all()?;
         if !matches!(page, Page::Drawer | Page::Hidden | Page::Picker) {
             self.state.drawer = drawer::State::default();
             self.hide_keyboard()?;
@@ -244,7 +271,7 @@ impl Ui<'_, '_> {
     }
 
     fn back(&mut self) -> Result {
-        if self.state.dialog.is_some() {
+        if !self.state.dialogs.is_empty() {
             return self.dismiss();
         }
         let page = self.state.page;

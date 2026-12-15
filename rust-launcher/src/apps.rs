@@ -76,6 +76,18 @@ impl<'j> Ui<'_, 'j> {
     pub(crate) fn hide_private_apps(&mut self) -> Result {
         Ok(())
     }
+    pub(crate) fn unmonitor_apps(&mut self) -> Result {
+        Ok(())
+    }
+    pub(crate) fn invalidate_apps(&mut self) -> Result {
+        Ok(())
+    }
+    pub(crate) fn can_be_home(&mut self) -> bool {
+        false
+    }
+    pub(crate) fn start_gated(&mut self, _i: &Obj) -> Result {
+        Ok(())
+    }
     pub(crate) fn monitor_apps(&mut self) -> Result {
         Ok(())
     }

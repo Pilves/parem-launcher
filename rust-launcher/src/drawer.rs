@@ -30,3 +30,6 @@ pub(crate) fn record_launch(_ui: &mut Ui, _app: &App) -> Result {
 pub(crate) fn contact_search(_ui: &mut Ui, _enabled: bool) -> Result {
     Ok(())
 }
+pub(crate) fn activity_result(_ui: &mut Ui, _request: i32, _result: i32) -> Result<bool> {
+    Ok(false)
+}

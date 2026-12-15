@@ -15,3 +15,6 @@ pub(crate) fn reset(_ui: &mut Ui) -> Result {
 pub(crate) fn back(_ui: &mut Ui) -> Result<bool> {
     Ok(Default::default())
 }
+pub(crate) fn update_clock(_ui: &mut Ui) -> Result {
+    Ok(())
+}

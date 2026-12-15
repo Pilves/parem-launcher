@@ -61,8 +61,8 @@ pub(super) enum Group {
     Activity,
     #[default]
     Screen,
-    Rows,
-    Dialog,
+    Rows(usize),
+    Dialog(usize),
 }
 #[derive(Default)]
 pub(super) struct Bindings {
@@ -86,9 +86,8 @@ impl Bindings {
         self.adapters.retain(|_, (g, _)| *g != group);
     }
     pub fn new_screen(&mut self) {
-        self.clear(Group::Screen);
-        self.clear(Group::Rows);
-        self.clear(Group::Dialog);
+        self.actions.retain(|_, (g, _)| *g == Group::Activity);
+        self.adapters.retain(|_, (g, _)| *g == Group::Activity);
         self.current = Group::Screen;
     }
 }
@@ -101,12 +100,31 @@ impl<'j> Ui<'_, 'j> {
         ret
     }
     pub fn rows<R>(&mut self, f: impl FnOnce(&mut Self) -> Result<R>) -> Result<R> {
-        self.state.bindings.clear(Group::Rows);
-        self.scoped(Group::Rows, f)
+        let depth = match self.state.bindings.current {
+            Group::Dialog(depth) | Group::Rows(depth) => depth,
+            _ => 0,
+        };
+        let group = Group::Rows(depth);
+        self.state.bindings.clear(group);
+        self.scoped(group, f)
     }
     pub fn modal<R>(&mut self, f: impl FnOnce(&mut Self) -> Result<R>) -> Result<R> {
-        self.dismiss()?;
-        self.scoped(Group::Dialog, f)
+        self.dismiss_all()?;
+        self.child_modal(f)
+    }
+    pub fn child_modal<R>(&mut self, f: impl FnOnce(&mut Self) -> Result<R>) -> Result<R> {
+        let depth = self.state.dialogs.len() + 1;
+        self.state.bindings.clear(Group::Dialog(depth));
+        self.state.bindings.clear(Group::Rows(depth));
+        self.scoped(Group::Dialog(depth), f)
+    }
+    pub fn after_dismiss(&mut self, f: impl Fn(&mut Ui) -> Result + 'static) -> Result {
+        let depth = match self.state.bindings.current {
+            Group::Dialog(depth) => depth,
+            _ => self.state.dialogs.len(),
+        };
+        self.state.on_dismiss.insert(depth, Rc::new(f));
+        Ok(())
     }
     pub fn persistent<R>(&mut self, f: impl FnOnce(&mut Self) -> Result<R>) -> Result<R> {
         self.scoped(Group::Activity, f)
@@ -393,11 +411,11 @@ mod tests {
         let cb: Handler = Rc::new(|_, _| Ok(true));
         b.current = Group::Activity;
         let keep = b.insert(cb.clone());
-        for g in [Group::Dialog, Group::Screen, Group::Rows] {
+        for g in [Group::Dialog(1), Group::Screen, Group::Rows(0)] {
             b.current = g;
             b.insert(cb.clone());
         }
-        b.clear(Group::Rows);
+        b.clear(Group::Rows(0));
         assert_eq!(b.actions.len(), 3);
         b.new_screen();
         assert_eq!(b.actions.len(), 1);
