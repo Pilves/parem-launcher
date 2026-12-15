@@ -116,7 +116,7 @@ function emulator({ previous = stock, overrides = {} } = {}) {
       case 'settings get secure show_ime_with_hard_keyboard': return '0';
       case 'settings get global animator_duration_scale': return '1.0';
       case 'dumpsys input_method | grep mInputShown= | head -1': return 'mInputShown=false';
-      case 'am start -W -a android.settings.SETTINGS': return launchDump('com.android.settings/.Settings', 'HOT');
+      case 'am start -W --activity-clear-top --activity-single-top -a android.settings.SETTINGS': return launchDump('com.android.settings/.Settings', 'HOT');
       case 'input tap 110 110': return '';
       case 'input keyevent KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL': text = ''; return '';
     }

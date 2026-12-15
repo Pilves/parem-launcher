@@ -223,7 +223,9 @@ export async function benchmark(args, invoke, emit, wait = sleep, interrupted = 
       priorHome(run(RESOLVE)) === entry, 'Failed to select Home ' + entry);
   }
   function settings(name) {
-    const output = capture(name + '-settings', 'am start -W -a android.settings.SETTINGS');
+    // A standard-mode Settings activity otherwise accumulates more than
+    // a hundred copies during the full run and Android aborts the task.
+    const output = capture(name + '-settings', 'am start -W --activity-clear-top --activity-single-top -a android.settings.SETTINGS');
     check(parseAmStart(output).status === 'ok' && /^Activity: com\.android\.settings\//m.test(output),
       'Failed to open Android Settings before ' + name);
   }
