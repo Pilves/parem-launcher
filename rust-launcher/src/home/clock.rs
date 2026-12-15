@@ -312,14 +312,15 @@ fn weekday_index(day: i64) -> i32 {
 }
 
 // Read the two short names directly for the original "EEE, d MMM".
+// ICU also matches the original for Android 10's legacy locale aliases.
 // The pattern uses ASCII for the day number even with a localized time.
 fn short_date(ui: &mut Ui, today: &Obj, day: i64) -> Result<String> {
     let env = &mut *ui.env;
     let symbols = env
         .call_static_method(
-            "java/text/DateFormatSymbols",
+            "android/icu/text/DateFormatSymbols",
             "getInstance",
-            "()Ljava/text/DateFormatSymbols;",
+            "()Landroid/icu/text/DateFormatSymbols;",
             &[],
         )?
         .l()?;
