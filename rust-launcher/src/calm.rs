@@ -1,16 +1,25 @@
 //! API scaffold for the parallel Android port.
 #![allow(unused_imports)]
+mod graph;
+pub(crate) mod usage;
+
 use crate::{App, Obj, Result, Ui};
 #[derive(Default)]
-pub(crate) struct State {}
+pub(crate) struct State {
+    pub(crate) usage: usage::State,
+}
+
+/// The focus-end job: turns grayscale off again when a focus session runs out while the
+/// launcher is not in front. There may be no activity, so it works from a bare context.
+pub(crate) fn focus_ended(_env: &mut jni::JNIEnv, _context: &Obj) -> Result {
+    Ok(())
+}
+
 impl<'j> Ui<'_, 'j> {
     pub(crate) fn quick_focus(&mut self) -> Result {
         Ok(())
     }
     pub(crate) fn grayscale(&mut self) -> Result {
-        Ok(())
-    }
-    pub(crate) fn screen_time(&mut self) -> Result {
         Ok(())
     }
     pub(crate) fn focus_settings(&mut self) -> Result {
@@ -47,12 +56,6 @@ impl<'j> Ui<'_, 'j> {
         _f: impl Fn(&mut Ui) -> Result + 'static,
     ) -> Result {
         Ok(())
-    }
-    pub(crate) fn usage_granted(&mut self) -> bool {
-        Default::default()
-    }
-    pub(crate) fn usage_minutes(&mut self, _app: &App) -> i32 {
-        Default::default()
     }
     pub(crate) fn focus_active(&mut self) -> bool {
         Default::default()

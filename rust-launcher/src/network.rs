@@ -3,6 +3,26 @@
 use crate::{App, Obj, Result, Ui};
 #[derive(Default)]
 pub(crate) struct State {}
+
+/// Work that runs without the activity. The number is its JobScheduler id.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Job {
+    Wallpaper = 1,
+    Theme = 2,
+    FocusEnd = 3,
+}
+/// Replaces any pending run of the same job.
+pub(crate) fn schedule_once(
+    _env: &mut jni::JNIEnv,
+    _context: &Obj,
+    _job: Job,
+    _delay_ms: i64,
+) -> Result {
+    Ok(())
+}
+pub(crate) fn cancel(_env: &mut jni::JNIEnv, _context: &Obj, _job: Job) -> Result {
+    Ok(())
+}
 pub(crate) fn get(_env: &mut jni::JNIEnv, _url: &str, _max_bytes: usize) -> Result<String> {
     Ok(Default::default())
 }
