@@ -10,7 +10,18 @@ fn editor<'j>(env: &mut JNIEnv<'j>, listener: &Obj) -> Result<Obj<'j>> {
 }
 
 // Start the IME in this input dispatch. Android still handles dismissal.
-pub(super) fn request(ui: &mut Ui, field: &Obj) -> Result<bool> {
+pub(super) fn open(ui: &mut Ui, field: &Obj) -> Result {
+    if !request(ui, field).unwrap_or_else(|_| {
+        // A vendor can decline control. Keep the system keyboard path.
+        let _ = ui.env.exception_clear();
+        false
+    }) {
+        ui.defer_keyboard(field)?;
+    }
+    Ok(())
+}
+
+fn request(ui: &mut Ui, field: &Obj) -> Result<bool> {
     if !ui::keyboard_target(ui.env, field)? {
         return Ok(false);
     }
@@ -22,16 +33,19 @@ pub(super) fn request(ui: &mut Ui, field: &Obj) -> Result<bool> {
     if let Some(previous) = ui.state.drawer_keyboard.take()
         && !ui.env.get_field(&previous, "imeShown", "Z")?.z()?
     {
-        if editor(ui.env, previous.as_obj())?.is_null() {
-            return Ok(false);
-        }
         let target = ui.env.new_global_ref(field)?;
-        ui.keyboard_message(previous.as_obj(), move |ui| {
-            if ui.state.resumed && ui::keyboard_target(ui.env, target.as_obj())? {
-                ui.defer_keyboard(target.as_obj())?;
+        let resume = move |ui: &mut Ui| {
+            let field = target.as_obj();
+            if ui.state.resumed && ui::keyboard_target(ui.env, field)? {
+                open(ui, field)?;
             }
             Ok(())
-        })?;
+        };
+        if editor(ui.env, previous.as_obj())?.is_null() {
+            ui.after(0, resume)?;
+        } else {
+            ui.keyboard_message(previous.as_obj(), resume)?;
+        }
         return Ok(true);
     }
     // isActive gives the input manager a chance to connect the new editor.

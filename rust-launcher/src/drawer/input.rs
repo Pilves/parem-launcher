@@ -57,14 +57,7 @@ pub(super) fn show(ui: &mut Ui, root: &Obj, field: &Obj) -> Result {
             return ui.focus(field, auto);
         }
         ui.focus(field, false)?;
-        if !super::keyboard::request(ui, field).unwrap_or_else(|_| {
-            // A vendor can decline control. Keep the system keyboard path.
-            let _ = ui.env.exception_clear();
-            false
-        }) {
-            ui.defer_keyboard(field)?;
-        }
-        return Ok(());
+        return super::keyboard::open(ui, field);
     }
     let mode = if picker {
         let spoken = screen_reader(ui)?;
