@@ -61,7 +61,7 @@ pub(crate) struct State {
     shortcuts: Shortcuts,
     shortcuts_stale: bool,
     pub(crate) rates: Rates,
-    usage: std::collections::BTreeMap<String, i64>,
+    usage: Option<crate::calm::usage::SharedUsage>,
     by_usage: bool,
     show_icons: bool,
     align: i32,

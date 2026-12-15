@@ -37,12 +37,27 @@ pub(super) struct Focus {
 
 impl Focus {
     pub(super) fn read(p: &mut impl Prefs) -> Result<Self> {
+        let enabled = p.read_bool(ENABLED, false)?;
+        let end = if enabled {
+            p.read_long(END_TIME, UNLIMITED)?
+        } else {
+            UNLIMITED
+        };
+        let schedule_enabled = p.read_bool(SCHEDULE_ENABLED, false)?;
+        let (skip_until, schedule) = if schedule_enabled {
+            (
+                p.read_long(SKIP_UNTIL, 0)?,
+                super::ascii_digits(&p.read_string(SCHEDULE)?),
+            )
+        } else {
+            (0, String::new())
+        };
         Ok(Self {
-            enabled: p.read_bool(ENABLED, false)?,
-            end: p.read_long(END_TIME, UNLIMITED)?,
-            schedule_enabled: p.read_bool(SCHEDULE_ENABLED, false)?,
-            skip_until: p.read_long(SKIP_UNTIL, 0)?,
-            schedule: super::ascii_digits(&p.read_string(SCHEDULE)?),
+            enabled,
+            end,
+            schedule_enabled,
+            skip_until,
+            schedule,
         })
     }
     fn timed(&self, now: i64) -> bool {
@@ -56,8 +71,19 @@ impl Focus {
         Some(schedule::stored_run(&self.schedule, c.day, c.minute, pause))
             .filter(|&e| e != i32::MIN)
     }
-    pub(super) fn active(&self, c: Clock) -> bool {
-        self.timed(c.now) || self.schedule_end(c, false).is_some()
+    /// Only weekly windows need Android's local calendar. Check the wall
+    /// clock again on every call, including after a launch waits for usage.
+    fn active_at(&self, now: i64, local: impl FnOnce() -> Result<Clock>) -> Result<bool> {
+        if self.timed(now) {
+            return Ok(true);
+        }
+        if !self.schedule_enabled || self.schedule.is_empty() {
+            return Ok(false);
+        }
+        Ok(self.schedule_end(local()?, false).is_some())
+    }
+    pub(super) fn active(&self, env: &mut JNIEnv) -> Result<bool> {
+        self.active_at(crate::now_ms(), || clock(env))
     }
     /// getActiveLabel. An unlimited session wins; otherwise whichever of the timed
     /// session and the schedule run ends later.
@@ -95,8 +121,7 @@ pub(super) enum Label {
 }
 
 pub(super) fn active(ui: &mut Ui) -> Result<bool> {
-    let c = clock(ui.env)?;
-    Ok(Focus::read(ui)?.active(c))
+    Focus::read(ui)?.active(ui.env)
 }
 
 pub(super) fn label(ui: &mut Ui) -> Result<Option<Label>> {
@@ -176,7 +201,7 @@ pub(super) fn allowed(ui: &mut Ui, package: &str) -> Result<bool> {
         Err(jni::errors::Error::JavaException) => ui.env.exception_clear()?,
         Err(e) => return Err(e),
     }
-    Ok(whitelist(ui).iter().any(|p| p == package))
+    Ok(super::has_package(super::saved_csv(ui, WHITELIST), package))
 }
 
 /// The one "blocked by focus" toast. A schedule block names its end and the override.
@@ -332,14 +357,13 @@ fn serialize(windows: &[[i32; 3]]) -> String {
 pub(super) fn row(ui: &mut Ui) -> String {
     let active = active(ui);
     let active = super::or_clear(ui.env, active, false);
-    let has_windows = !windows(ui).is_empty();
-    let key =
-        match crate::wellbeing::focus_row(active, ui.boolean(SCHEDULE_ENABLED, false), has_windows)
-        {
-            1 => "on",
-            2 => "focus_scheduled",
-            _ => "off",
-        };
+    let enabled = ui.boolean(SCHEDULE_ENABLED, false);
+    let has_windows = !active && enabled && !windows(ui).is_empty();
+    let key = match crate::wellbeing::focus_row(active, enabled, has_windows) {
+        1 => "on",
+        2 => "focus_scheduled",
+        _ => "off",
+    };
     ui.s(key)
 }
 
@@ -849,11 +873,28 @@ mod tests {
     #[test]
     fn active_combines_timer_and_schedule_and_respects_the_skip() {
         let noon = at(720 * 60_000, 0, 720);
-        assert!(focus(true, -1, "", 0).active(noon));
-        assert!(!focus(true, noon.now, "", 0).active(noon));
-        assert!(focus(false, -1, "31,540,1020", 0).active(noon));
-        assert!(!focus(false, -1, "31,540,1020", noon.now + 1).active(noon));
-        assert!(!focus(false, -1, "31,540,1020", 0).active(at(noon.now, 5, 720)));
+        let active = |f: Focus, c: Clock| f.active_at(c.now, || Ok(c)).unwrap();
+        assert!(active(focus(true, -1, "", 0), noon));
+        assert!(!active(focus(true, noon.now, "", 0), noon));
+        assert!(active(focus(false, -1, "31,540,1020", 0), noon));
+        assert!(!active(focus(false, -1, "31,540,1020", noon.now + 1), noon));
+        assert!(!active(
+            focus(false, -1, "31,540,1020", 0),
+            at(noon.now, 5, 720)
+        ));
+    }
+
+    #[test]
+    fn only_a_schedule_that_can_decide_the_gate_reads_the_calendar() {
+        let no_calendar = || panic!("unexpected local clock read");
+        assert!(!focus(false, -1, "", 0).active_at(100, no_calendar).unwrap());
+        let timer = focus(true, 101, "", 0);
+        assert!(timer.active_at(100, no_calendar).unwrap());
+        assert!(!timer.active_at(101, no_calendar).unwrap());
+        let both = focus(true, 101, "31,540,1020", 0);
+        assert!(both.active_at(100, no_calendar).unwrap());
+        assert!(both.active_at(101, || Ok(at(101, 0, 720))).unwrap());
+        assert!(!both.active_at(101, || Ok(at(101, 5, 720))).unwrap());
     }
 
     #[test]

@@ -127,6 +127,15 @@ fn measured(ui: &mut Ui, launch: &Rc<Launch>, reading: Option<Reading>) -> Resul
     let over = launch
         .limit
         .is_some_and(|limit| minutes >= i64::from(limit));
+    // Recheck Focus after waiting for usage. Only a visible warning or
+    // pause needs an app label, BidiFormatter or a continuation.
+    let allowed = focus::allowed(ui, &launch.package)?;
+    let decision = policy::launch(allowed, true, launch.pause, over);
+    match decision {
+        BLOCK => return focus::show_blocked(ui),
+        LIMIT_WARNING | PAUSE => {}
+        _ => return (launch.open)(ui),
+    }
     let name = launch.name(ui);
     let label = bidi(ui, &name)?;
     let warning = match launch.limit {
@@ -153,12 +162,10 @@ fn measured(ui: &mut Ui, launch: &Rc<Launch>, reading: Option<Reading>) -> Resul
             (launch.open)(ui)
         })
     };
-    let allowed = focus::allowed(ui, &launch.package)?;
-    match policy::launch(allowed, true, launch.pause, over) {
-        BLOCK => focus::show_blocked(ui),
-        LIMIT_WARNING => limit_warning(ui, warning.unwrap_or_default(), open_over),
-        PAUSE => mindful_pause(ui, launch, &label, warning, open_over),
-        _ => (launch.open)(ui),
+    if decision == PAUSE {
+        mindful_pause(ui, launch, &label, warning, open_over)
+    } else {
+        limit_warning(ui, warning.unwrap_or_default(), open_over)
     }
 }
 

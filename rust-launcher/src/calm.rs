@@ -59,7 +59,7 @@ pub(crate) fn focus_ended(env: &mut JNIEnv, context: &Obj) -> Result {
 /// AppOpenCounter.increment for callers without an activity. Same file, same day
 /// rollover as `Ui::record_open`, which reads the file too, so neither loses a count.
 pub(crate) fn record_open(env: &mut JNIEnv, context: &Obj, package: &str) -> Result {
-    limits::record_open_env(env, context, package)
+    limits::record_open(env, context, package, None)
 }
 
 impl<'j> Ui<'_, 'j> {
@@ -146,7 +146,12 @@ impl<'j> Ui<'_, 'j> {
     /// After an app or shortcut launch that worked, never for a Private Space app: the
     /// counts sit in the main prefs file, which a device transfer copies.
     pub(crate) fn record_open(&mut self, package: &str) -> Result {
-        limits::record_open(self, package)
+        limits::record_open(
+            self.env,
+            self.activity,
+            package,
+            Some(&mut self.state.prefs),
+        )
     }
     /// After an app launch that worked, any profile, not a shortcut: a marked app goes
     /// grey before it draws.
@@ -291,24 +296,10 @@ impl<'e, 'j> Raw<'e, 'j> {
         fallback: JValue,
     ) -> Result<Option<jni::objects::JValueOwned<'j>>> {
         let k = self.env.new_string(key)?;
-        let result = self.env.call_method(
-            &self.prefs,
-            method,
-            format!("(Ljava/lang/String;{sig}){sig}"),
-            &[(&k).into(), fallback],
-        );
+        let result = self
+            .env
+            .call_method(&self.prefs, method, sig, &[(&k).into(), fallback]);
         caught(self.env, result)
-    }
-    pub(crate) fn contains(&mut self, key: &str) -> Result<bool> {
-        let k = self.env.new_string(key)?;
-        self.env
-            .call_method(
-                &self.prefs,
-                "contains",
-                "(Ljava/lang/String;)Z",
-                &[(&k).into()],
-            )?
-            .z()
     }
     /// One editor, so the keys land together. `commit` where a crash between this
     /// and a screen write must not lose the record of what Parem owns.
@@ -376,21 +367,38 @@ impl<'e, 'j> Raw<'e, 'j> {
 impl Prefs for Raw<'_, '_> {
     fn read_bool(&mut self, key: &str, fallback: bool) -> Result<bool> {
         Ok(
-            match self.get("getBoolean", "Z", key, JValue::Bool(fallback.into()))? {
+            match self.get(
+                "getBoolean",
+                "(Ljava/lang/String;Z)Z",
+                key,
+                JValue::Bool(fallback.into()),
+            )? {
                 Some(v) => v.z()?,
                 None => fallback,
             },
         )
     }
     fn read_int(&mut self, key: &str, fallback: i32) -> Result<i32> {
-        Ok(match self.get("getInt", "I", key, JValue::Int(fallback))? {
-            Some(v) => v.i()?,
-            None => fallback,
-        })
+        Ok(
+            match self.get(
+                "getInt",
+                "(Ljava/lang/String;I)I",
+                key,
+                JValue::Int(fallback),
+            )? {
+                Some(v) => v.i()?,
+                None => fallback,
+            },
+        )
     }
     fn read_long(&mut self, key: &str, fallback: i64) -> Result<i64> {
         Ok(
-            match self.get("getLong", "J", key, JValue::Long(fallback))? {
+            match self.get(
+                "getLong",
+                "(Ljava/lang/String;J)J",
+                key,
+                JValue::Long(fallback),
+            )? {
                 Some(v) => v.j()?,
                 None => fallback,
             },
@@ -398,7 +406,12 @@ impl Prefs for Raw<'_, '_> {
     }
     fn read_string(&mut self, key: &str) -> Result<String> {
         let null = Obj::null();
-        match self.get("getString", "Ljava/lang/String;", key, (&null).into())? {
+        match self.get(
+            "getString",
+            "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
+            key,
+            (&null).into(),
+        )? {
             Some(v) => {
                 let s = v.l()?;
                 let text = crate::bridge::to_string(self.env, &s)?;
@@ -415,6 +428,9 @@ impl Prefs for Raw<'_, '_> {
 /// Kotlin's String.asciiDigits: every BMP decimal digit becomes its ASCII digit, in
 /// place, so UTF-16 offsets into the result also index the original.
 pub(crate) fn ascii_digits(text: &str) -> String {
+    if text.is_ascii() {
+        return text.to_owned();
+    }
     // Zeros of the BMP Nd blocks; each block runs ten code points.
     const ZEROS: [u32; 37] = [
         0x30, 0x660, 0x6f0, 0x7c0, 0x966, 0x9e6, 0xa66, 0xae6, 0xb66, 0xbe6, 0xc66, 0xce6, 0xd66,
@@ -438,6 +454,24 @@ fn utf16(units: &[u16], from: i32, to: i32) -> Option<String> {
     let from = usize::try_from(from).ok()?;
     let to = usize::try_from(to).ok()?;
     units.get(from..to).map(String::from_utf16_lossy)
+}
+
+/// Read a package list without cloning the string on the launch path.
+fn saved_csv<'a>(ui: &'a Ui, key: &str) -> &'a str {
+    match ui.state.prefs.values.get(key) {
+        Some(Value::String(csv)) => csv,
+        _ => "",
+    }
+}
+
+/// A membership test uses the same whitespace as parse_set but can stop
+/// at the first match without building, allocating or deduplicating a list.
+fn has_package(csv: &str, package: &str) -> bool {
+    let whitespace = |c: char| u16::try_from(c).is_ok_and(crate::preferences::whitespace);
+    !package.is_empty()
+        && csv
+            .split(',')
+            .any(|p| p.trim_matches(whitespace) == package)
 }
 
 /// MindfulPause.parse: trimmed, nonempty, first occurrence wins.
@@ -464,9 +498,17 @@ pub(crate) fn serialize_set(mut set: Vec<String>) -> String {
 /// StoredEntries.limits and counts: the last valid value wins, in first-seen order.
 pub(crate) fn parse_numbers(raw: &str, limits: bool) -> Vec<(String, i32)> {
     let original: Vec<u16> = raw.encode_utf16().collect();
-    let digits: Vec<u16> = ascii_digits(raw).encode_utf16().collect();
+    // Parem writes ASCII package names and digits. Imported non-ASCII
+    // digits need conversion, but their original package names must survive.
+    let converted;
+    let digits = if raw.is_ascii() {
+        &original
+    } else {
+        converted = ascii_digits(raw).encode_utf16().collect::<Vec<_>>();
+        &converted
+    };
     let mut entries: Vec<(String, i32)> = Vec::new();
-    for record in crate::stored::numbers(&digits, limits).chunks_exact(3) {
+    for record in crate::stored::numbers(digits, limits).chunks_exact(3) {
         let Some(key) = utf16(&original, record[0], record[1]) else {
             continue;
         };
@@ -479,11 +521,19 @@ pub(crate) fn parse_numbers(raw: &str, limits: bool) -> Vec<(String, i32)> {
 }
 
 pub(crate) fn serialize_numbers(entries: &[(String, i32)]) -> String {
-    entries
-        .iter()
-        .map(|(k, v)| format!("{k}={v}"))
-        .collect::<Vec<_>>()
-        .join(",")
+    numbers_csv(entries.iter().map(|(k, v)| (k, *v)))
+}
+
+fn numbers_csv<'a, N: std::fmt::Display>(entries: impl Iterator<Item = (&'a String, N)>) -> String {
+    use std::fmt::Write;
+    let mut csv = String::new();
+    for (key, value) in entries {
+        if !csv.is_empty() {
+            csv.push(',');
+        }
+        let _ = write!(csv, "{key}={value}");
+    }
+    csv
 }
 
 /// Android's positional format for the few specifiers Parem's strings use:
@@ -910,6 +960,20 @@ mod tests {
             serialize_set(vec!["\u{ff10}".into(), "🦀".into()]),
             "🦀,\u{ff10}"
         );
+    }
+
+    #[test]
+    fn package_membership_matches_the_picker_for_imported_sets() {
+        for raw in ["", ", ", "a,ab,c,a", "  a , \u{1c}🦀\u{a0},, x ,\u{85},🦀"] {
+            let parsed = parse_set(raw);
+            for package in ["", "a", "ab", "b", "c", "x", " x ", "\u{85}", "🦀"] {
+                assert_eq!(
+                    has_package(raw, package),
+                    parsed.iter().any(|entry| entry == package),
+                    "{raw:?} / {package:?}"
+                );
+            }
+        }
     }
 
     #[test]

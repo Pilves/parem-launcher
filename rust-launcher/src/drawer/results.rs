@@ -5,7 +5,7 @@ use crate::{
 };
 use std::{
     cmp::Reverse,
-    collections::{BTreeMap, BTreeSet},
+    collections::BTreeSet,
     ops::Bound::{Included, Unbounded},
 };
 
@@ -107,11 +107,7 @@ pub(super) fn snapshot(ui: &mut Ui, access: bool) -> Result {
     let opens = ui.open_counts()?;
     ui.state.drawer.usage_allowed = access;
     ui.state.drawer.by_usage = access && ui.boolean("APP_DRAWER_SORT_BY_USAGE", false);
-    let cached = if access {
-        crate::calm::usage::last_reading(ui)
-    } else {
-        BTreeMap::new()
-    };
+    let cached = access.then(|| crate::calm::usage::last_reading(ui));
     let mut apps = Vec::with_capacity(flags.len());
 
     for (i, &flag) in flags.iter().enumerate() {
@@ -125,7 +121,11 @@ pub(super) fn snapshot(ui: &mut Ui, access: bool) -> Result {
             ui.label(&app)
         };
         let open = opens.get(&app.package).copied().unwrap_or_default();
-        let ms = cached.get(&app.package).copied().unwrap_or_default();
+        let ms = cached
+            .as_ref()
+            .and_then(|usage| usage.get(&app.package))
+            .copied()
+            .unwrap_or_default();
         apps.push(Item {
             app,
             title,
@@ -165,7 +165,7 @@ pub(super) fn load_usage(ui: &mut Ui) -> Result {
             return Ok(());
         }
         let usage = crate::calm::usage::last_reading(ui);
-        if usage == ui.state.drawer.usage {
+        if ui.state.drawer.usage.as_ref() == Some(&usage) {
             return Ok(());
         }
         for item in &mut ui.state.drawer.apps {
@@ -176,7 +176,7 @@ pub(super) fn load_usage(ui: &mut Ui) -> Result {
             }
         }
         ui.state.drawer.dirty = true;
-        ui.state.drawer.usage = usage;
+        ui.state.drawer.usage = Some(usage);
         super::update(ui)
     })
 }
@@ -235,7 +235,7 @@ fn project(
     if drawer.by_usage && apps.len() > 1 {
         // Stable in-place ordering keeps localized ties, without separate
         // weight, permutation and reordered-index vectors.
-        let use_opens = drawer.usage.is_empty();
+        let use_opens = drawer.usage.as_ref().is_none_or(|usage| usage.is_empty());
         apps.sort_by_key(|&i| {
             let row = &drawer.apps[i];
             Reverse(if use_opens {
@@ -546,7 +546,7 @@ mod tests {
                 Row::App(3)
             ]
         );
-        drawer.usage.insert("any".into(), 1);
+        drawer.usage = Some(crate::calm::usage::Usage::from([("any".into(), 1)]).into());
         project(&mut drawer, "", &Term::plain(""), true, Some(space.clone()));
         assert_eq!(
             drawer.rows,

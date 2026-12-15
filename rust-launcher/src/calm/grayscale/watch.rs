@@ -92,13 +92,16 @@ impl Scan {
         let event = self.event.as_obj();
         let pm = self.pm.as_obj();
         let mut front = None;
-        while !events.is_null() && env.call_method(&events, "hasNextEvent", "()Z", &[])?.z()? {
-            env.call_method(
-                &events,
-                "getNextEvent",
-                "(Landroid/app/usage/UsageEvents$Event;)Z",
-                &[event.into()],
-            )?;
+        while !events.is_null()
+            && env
+                .call_method(
+                    &events,
+                    "getNextEvent",
+                    "(Landroid/app/usage/UsageEvents$Event;)Z",
+                    &[event.into()],
+                )?
+                .z()?
+        {
             self.since = env.call_method(event, "getTimeStamp", "()J", &[])?.j()?;
             // ACTIVITY_RESUMED. Parem's own resume would read as an unmarked app, and apps
             // without a launcher entry (permission dialogs, recents) would flash colour

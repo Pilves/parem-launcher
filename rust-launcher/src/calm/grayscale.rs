@@ -3,7 +3,7 @@
 //! grant. [reconcile] is the only writer and is idempotent: launcher start, every resume,
 //! each trigger change, the focus-end job and the app watch all call it, so a crash or a
 //! missed callback heals on the next Home press. Parem only undoes what it did itself.
-use super::{ID_GRAY_TOGGLE, ID_GRAY_URL, Prefs, Raw, caught, clock, focus, is_checked, line};
+use super::{ID_GRAY_TOGGLE, ID_GRAY_URL, Prefs, Raw, caught, focus, is_checked, line};
 use crate::{
     Obj, Result, Ui,
     network::{self, Job},
@@ -30,17 +30,6 @@ const LEFT_SINCE_OVERRIDE: &str = "GRAYSCALE_LEFT_SINCE_OVERRIDE";
 const PREV_ENABLED: &str = "GRAYSCALE_PREV_ENABLED";
 const PREV_MODE: &str = "GRAYSCALE_PREV_MODE";
 const APP_FG: &str = "GRAYSCALE_APP_FG";
-const BOOLEANS: [&str; 9] = [
-    ON_FOCUS,
-    ON_LIMIT,
-    MANUAL,
-    APPLIED,
-    SUPPRESSED,
-    LIMIT_OVERRIDE,
-    LEFT_SINCE_OVERRIDE,
-    PREV_ENABLED,
-    APP_FG,
-];
 
 // @hide constants in Settings.Secure
 const SECURE_ENABLED: &str = "accessibility_display_daltonizer_enabled";
@@ -89,15 +78,32 @@ struct Triggers {
 
 impl Triggers {
     fn read(p: &mut impl Prefs) -> Result<Self> {
+        let on_limit = p.read_bool(ON_LIMIT, false)?;
         Ok(Self {
             manual: p.read_bool(MANUAL, false)?,
             on_focus: p.read_bool(ON_FOCUS, false)?,
-            on_limit: p.read_bool(ON_LIMIT, false)?,
-            limit_override: p.read_bool(LIMIT_OVERRIDE, false)?,
+            on_limit,
+            limit_override: on_limit && p.read_bool(LIMIT_OVERRIDE, false)?,
             app: p.read_bool(APP_FG, false)?,
             applied: p.read_bool(APPLIED, false)?,
             suppressed: p.read_bool(SUPPRESSED, false)?,
         })
+    }
+    // Onboarding reads these three switches from the activity. Screen
+    // ownership, app marks, import and export all read the live file.
+    fn sync_choices(&self, ui: &mut Ui) {
+        for (key, value) in [
+            (MANUAL, self.manual),
+            (ON_FOCUS, self.on_focus),
+            (ON_LIMIT, self.on_limit),
+        ] {
+            if ui.boolean(key, false) != value {
+                ui.state
+                    .prefs
+                    .values
+                    .insert(key.to_owned(), Value::Boolean(value));
+            }
+        }
     }
     fn desired(&self, focus_active: bool) -> bool {
         wellbeing::grayscale_wanted(
@@ -109,12 +115,16 @@ impl Triggers {
             self.app,
         )
     }
+    fn needs_screen(&self, focus_active: bool) -> bool {
+        self.desired(focus_active) || self.applied || self.suppressed
+    }
     fn plan(&self, focus_active: bool, current: Screen) -> i32 {
-        let desired = self.desired(focus_active);
-        if !desired && !self.applied && !self.suppressed {
-            return 4;
-        }
-        policy::grayscale(desired, self.applied, self.suppressed, current.grey())
+        policy::grayscale(
+            self.desired(focus_active),
+            self.applied,
+            self.suppressed,
+            current.grey(),
+        )
     }
 }
 
@@ -197,28 +207,42 @@ fn clear_applied() -> [(&'static str, Option<Value>); 3] {
 
 fn focus_active(env: &mut JNIEnv, context: &Obj) -> Result<bool> {
     let f = focus::Focus::read(&mut Raw::open(env, context)?)?;
-    Ok(f.active(clock(env)?))
+    f.active(env)
 }
 
-/// Returns whether the focus-end job is needed.
-fn reconcile_locked(env: &mut JNIEnv, context: &Obj) -> Result<bool> {
-    let t = Triggers::read(&mut Raw::open(env, context)?)?;
+/// Read the live file once under the planner lock. The app watch, a return
+/// to Home and an app launch can each change APP_FG before planning.
+fn reconcile_locked(
+    env: &mut JNIEnv,
+    context: &Obj,
+    foreground: Option<bool>,
+) -> Result<(Triggers, bool)> {
+    let mut raw = Raw::open(env, context)?;
+    let mut t = Triggers::read(&mut raw)?;
+    if let Some(on) = foreground
+        && t.app != on
+    {
+        // APPLIED still commits before changing the screen. A lost APP_FG
+        // write is reset by the next Home resume.
+        raw.write(&[(APP_FG, Some(Value::Boolean(on)))], false)?;
+        t.app = on;
+    }
+    let active = t.on_focus && focus::Focus::read(&mut raw)?.active(raw.env)?;
     // When no trigger or restoration is due, skip two secure settings
     // provider calls on every resume. Never skip a pending restoration.
-    if !t.on_focus && !t.desired(false) && !t.applied && !t.suppressed {
-        return Ok(false);
+    if !t.needs_screen(active) {
+        return Ok((t, false));
     }
-    let current = read_screen(env, context)?;
-    let active = t.on_focus && focus_active(env, context)?;
+    let current = read_screen(raw.env, context)?;
     let action = t.plan(active, current);
     match action {
         APPLY_AND_SAVE => {
-            if !granted(env, context)? {
-                return Ok(false);
+            if !granted(raw.env, context)? {
+                return Ok((t, false));
             }
             // APPLIED before the write: a crash in between then reads as a user
             // override (colour stays), never as grey nobody owns
-            Raw::open(env, context)?.write(
+            raw.write(
                 &[
                     (PREV_ENABLED, Some(Value::Boolean(current.enabled))),
                     (PREV_MODE, Some(Value::Int(current.mode))),
@@ -227,7 +251,7 @@ fn reconcile_locked(env: &mut JNIEnv, context: &Obj) -> Result<bool> {
                 true,
             )?;
             if !write_screen(
-                env,
+                raw.env,
                 context,
                 Screen {
                     enabled: true,
@@ -235,12 +259,11 @@ fn reconcile_locked(env: &mut JNIEnv, context: &Obj) -> Result<bool> {
                 },
             )? {
                 // A failed application must not claim the screen
-                Raw::open(env, context)?.write(&clear_applied(), true)?;
-                return Ok(false);
+                raw.write(&clear_applied(), true)?;
+                return Ok((t, false));
             }
         }
         RESTORE => {
-            let mut raw = Raw::open(env, context)?;
             let enabled = raw.read_bool(PREV_ENABLED, false)?;
             let mode = raw.read_int(PREV_MODE, MODE_UNSET)?;
             let mode = if mode == MODE_UNSET {
@@ -249,80 +272,57 @@ fn reconcile_locked(env: &mut JNIEnv, context: &Obj) -> Result<bool> {
                 mode
             };
             // Keep the saved state when this fails: it can be retried once access returns
-            if !write_screen(env, context, Screen { enabled, mode })? {
-                return Ok(false);
+            if !write_screen(raw.env, context, Screen { enabled, mode })? {
+                return Ok((t, false));
             }
-            Raw::open(env, context)?.write(&clear_applied(), true)?;
+            raw.write(&clear_applied(), true)?;
         }
         USER_OVERRIDE => {
             let mut edits = clear_applied().to_vec();
             edits.push((MANUAL, Some(Value::Boolean(false))));
             edits.push((SUPPRESSED, Some(Value::Boolean(true))));
-            Raw::open(env, context)?.write(&edits, true)?;
+            raw.write(&edits, true)?;
+            t.manual = false;
         }
-        CLEAR_SUPPRESSION => {
-            Raw::open(env, context)?.write(&[(SUPPRESSED, Some(Value::Boolean(false)))], true)?
-        }
+        CLEAR_SUPPRESSION => raw.write(&[(SUPPRESSED, Some(Value::Boolean(false)))], true)?,
         _ => {}
     }
-    Ok(Raw::open(env, context)?.read_bool(APPLIED, false)? && t.on_focus && active)
+    let needed = active && raw.read_bool(APPLIED, false)?;
+    Ok((t, needed))
 }
 
-fn reconcile_env(env: &mut JNIEnv, context: &Obj) -> Result {
-    let needed = {
+fn reconcile_env(env: &mut JNIEnv, context: &Obj, foreground: Option<bool>) -> Result<Triggers> {
+    let (t, needed) = {
         let _lock = RECONCILE.lock().unwrap_or_else(|e| e.into_inner());
-        reconcile_locked(env, context)?
+        reconcile_locked(env, context, foreground)?
     };
     // Outside the lock, so scheduling never holds up the next plan
     if needed {
         schedule_focus_end(env, context)?;
     }
-    Ok(())
+    Ok(t)
 }
 
 /// On the main thread: reconcile, then bring the Ui snapshot up to date with what
 /// this and the other writers stored.
 pub(super) fn reconcile(ui: &mut Ui) -> Result {
-    reconcile_env(ui.env, ui.activity)?;
-    sync(ui)
-}
-
-fn sync(ui: &mut Ui) -> Result {
-    let mut raw = Raw::open(ui.env, ui.activity)?;
-    let mut values = Vec::new();
-    for key in BOOLEANS {
-        let value = if raw.contains(key)? {
-            Some(Value::Boolean(raw.read_bool(key, false)?))
-        } else {
-            None
-        };
-        values.push((key, value));
-    }
-    let mode = if raw.contains(PREV_MODE)? {
-        Some(Value::Int(raw.read_int(PREV_MODE, MODE_UNSET)?))
-    } else {
-        None
-    };
-    values.push((PREV_MODE, mode));
-    let apps = if raw.contains(APPS)? {
-        Some(Value::String(raw.read_string(APPS)?))
-    } else {
-        None
-    };
-    values.push((APPS, apps));
-    let snapshot = &mut ui.state.prefs.values;
-    for (key, value) in values {
-        match value {
-            Some(v) => snapshot.insert(key.to_owned(), v),
-            None => snapshot.remove(key),
-        };
-    }
+    reconcile_env(ui.env, ui.activity, None)?.sync_choices(ui);
     Ok(())
 }
 
 fn write(ui: &mut Ui, edits: &[(&str, Option<Value>)], commit: bool) -> Result {
     Raw::open(ui.env, ui.activity)?.write(edits, commit)?;
-    sync(ui)
+    for (key, value) in edits {
+        if let Some(value) = value {
+            ui.state
+                .prefs
+                .values
+                .insert((*key).to_owned(), value.clone());
+        } else {
+            ui.state.prefs.values.remove(*key);
+        }
+    }
+    Ok(())
 }
 
 fn bool_raw(ui: &mut Ui, key: &str) -> Result<bool> {
@@ -377,7 +377,7 @@ pub(super) fn cancel_focus_end(env: &mut JNIEnv, context: &Obj) -> Result {
 pub(super) fn focus_ended(env: &mut JNIEnv, context: &Obj) -> Result {
     // Before reconcile, which enqueues the next job if focus still runs
     *FOCUS_END.lock().unwrap_or_else(|e| e.into_inner()) = None;
-    reconcile_env(env, context)
+    reconcile_env(env, context, None).map(|_| ())
 }
 
 // ---- Choices ----
@@ -481,7 +481,7 @@ fn finish_env(env: &mut JNIEnv, context: &Obj, turn_on_if_fresh: bool) -> Result
         if fresh {
             manual(env, context, true)?;
         }
-        (fresh, reconcile_locked(env, context)?)
+        (fresh, reconcile_locked(env, context, None)?.1)
     };
     if needed {
         schedule_focus_end(env, context)?;
@@ -499,7 +499,7 @@ pub(crate) fn paired(env: &mut JNIEnv, context: &Obj, turn_on: bool) -> Result<O
 
 fn finish_grant(ui: &mut Ui, turn_on_if_fresh: bool) -> Result<bool> {
     let fresh = finish_env(ui.env, ui.activity, turn_on_if_fresh)?;
-    sync(ui)?;
+    Triggers::read(&mut Raw::open(ui.env, ui.activity)?)?.sync_choices(ui);
     Ok(fresh)
 }
 
@@ -523,10 +523,14 @@ pub(super) fn row(ui: &mut Ui) -> (String, bool) {
     let granted = granted(ui.env, ui.activity);
     let granted = super::or_clear(ui.env, granted, false);
     let flags = (|| -> Result<_> {
+        if !granted {
+            return Ok((false, false, false));
+        }
+        let mut raw = Raw::open(ui.env, ui.activity)?;
         Ok((
-            bool_raw(ui, MANUAL)?,
-            bool_raw(ui, ON_FOCUS)?,
-            bool_raw(ui, ON_LIMIT)?,
+            raw.read_bool(MANUAL, false)?,
+            raw.read_bool(ON_FOCUS, false)?,
+            raw.read_bool(ON_LIMIT, false)?,
         ))
     })();
     let (manual, on_focus, on_limit) = super::or_clear(ui.env, flags, Default::default());
@@ -550,15 +554,15 @@ pub(super) fn resume(ui: &mut Ui) -> Result {
     if ui.state.page == crate::Page::Home {
         focus::check_and_expire(ui)?;
     }
-    set_app_foreground(ui.env, ui.activity, false)?;
-    sync(ui)?;
+    reconcile_env(ui.env, ui.activity, Some(false))?.sync_choices(ui);
     // The grant can land from the computer page or adb while the grant sheet is up
     poll(ui)
 }
 
 /// onStart. Not the Home page's entry: returning from the drawer mid-launch is no return.
 pub(super) fn started(ui: &mut Ui) -> Result {
-    if !bool_raw(ui, LIMIT_OVERRIDE)? || !bool_raw(ui, LEFT_SINCE_OVERRIDE)? {
+    let mut raw = Raw::open(ui.env, ui.activity)?;
+    if !raw.read_bool(LIMIT_OVERRIDE, false)? || !raw.read_bool(LEFT_SINCE_OVERRIDE, false)? {
         return Ok(());
     }
     write(
@@ -591,9 +595,7 @@ pub(super) fn stopped(ui: &mut Ui) -> Result {
 // ---- Per-app grayscale: grey while a marked app is in front ----
 
 fn is_marked(p: &mut impl Prefs, package: &str) -> Result<bool> {
-    Ok(super::parse_set(&p.read_string(APPS)?)
-        .iter()
-        .any(|p| p == package))
+    Ok(super::has_package(&p.read_string(APPS)?, package))
 }
 
 fn toggle_mark(ui: &mut Ui, package: &str) -> Result {
@@ -617,31 +619,25 @@ fn app_mode_ready(ui: &mut Ui) -> Result<bool> {
     Ok(granted(ui.env, ui.activity)? && ui.usage_granted() && ui.is_default_home())
 }
 
-/// apply, not commit: this runs on the launch tap. APPLIED, which guards the screen
-/// write, is still committed first, and a lost value is reset by the next home resume.
 fn set_app_foreground(env: &mut JNIEnv, context: &Obj, on: bool) -> Result {
-    let mut raw = Raw::open(env, context)?;
-    if raw.read_bool(APP_FG, false)? != on {
-        raw.write(&[(APP_FG, Some(Value::Boolean(on)))], false)?;
-    }
-    reconcile_env(env, context)
+    reconcile_env(env, context, Some(on)).map(|_| ())
 }
 
 /// Grey before the app draws, so there is no colour flash.
 pub(super) fn app_started(ui: &mut Ui, package: &str) -> Result {
     if is_marked(&mut Raw::open(ui.env, ui.activity)?, package)? && app_mode_ready(ui)? {
-        set_app_foreground(ui.env, ui.activity, true)?;
-        sync(ui)?;
+        reconcile_env(ui.env, ui.activity, Some(true))?.sync_choices(ui);
     }
     Ok(())
 }
 
 pub(super) fn app_label(ui: &mut Ui, package: &str) -> String {
     let marked = Raw::open(ui.env, ui.activity).and_then(|mut raw| is_marked(&mut raw, package));
+    if super::or_clear(ui.env, marked, false) {
+        return ui.s("on");
+    }
     let ready = app_mode_ready(ui);
-    let key = if super::or_clear(ui.env, marked, false) {
-        "on"
-    } else if super::or_clear(ui.env, ready, false) {
+    let key = if super::or_clear(ui.env, ready, false) {
         "off"
     } else {
         "grayscale_set_up"
@@ -1038,6 +1034,43 @@ mod tests {
             applied,
             suppressed,
         }
+    }
+
+    #[test]
+    fn idle_resume_reads_live_ownership_even_without_configured_triggers() {
+        struct Flags<'a>(&'a [&'a str], Vec<String>);
+        impl Prefs for Flags<'_> {
+            fn read_bool(&mut self, key: &str, _: bool) -> Result<bool> {
+                self.1.push(key.into());
+                Ok(self.0.contains(&key))
+            }
+            fn read_int(&mut self, _: &str, _: i32) -> Result<i32> {
+                panic!("unexpected mode read")
+            }
+            fn read_long(&mut self, _: &str, _: i64) -> Result<i64> {
+                panic!("unexpected deadline read")
+            }
+            fn read_string(&mut self, _: &str) -> Result<String> {
+                panic!("unexpected package list read")
+            }
+        }
+        let mut idle = Flags(&[], vec![]);
+        assert!(!Triggers::read(&mut idle).unwrap().needs_screen(false));
+        assert_eq!(idle.1.len(), 6);
+        assert!(!idle.1.iter().any(|key| key == LIMIT_OVERRIDE));
+        let needs = |keys: &[&str], focus| {
+            Triggers::read(&mut Flags(keys, vec![]))
+                .unwrap()
+                .needs_screen(focus)
+        };
+        assert!(needs(&[APPLIED], false));
+        assert!(needs(&[SUPPRESSED], false));
+        assert!(needs(&[APP_FG], false));
+        assert!(needs(&[MANUAL], false));
+        assert!(!needs(&[ON_FOCUS], false));
+        assert!(needs(&[ON_FOCUS], true));
+        assert!(!needs(&[LIMIT_OVERRIDE], false));
+        assert!(needs(&[ON_LIMIT, LIMIT_OVERRIDE], false));
     }
 
     #[test]

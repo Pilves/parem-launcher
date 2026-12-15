@@ -4,8 +4,12 @@ use super::{
     ID_LIMIT_LIST, ID_LIMIT_ROW, bidi, button, call_int, duration, fill, line, parse_numbers,
     parse_set, serialize_numbers, serialize_set,
 };
-use super::{Prefs, Raw};
-use crate::{Obj, Result, Ui, prefs::Value, sheet::Row};
+use super::{Prefs, Raw, usage::SharedUsage};
+use crate::{
+    Obj, Result, Ui,
+    prefs::{Store, Value},
+    sheet::Row,
+};
 use jni::JNIEnv;
 use std::{
     cell::RefCell,
@@ -21,22 +25,26 @@ const COUNTS: &str = "OPEN_COUNTS";
 const PRESETS: [i32; 4] = [15, 30, 60, 120];
 
 fn limits(ui: &mut Ui) -> Vec<(String, i32)> {
-    parse_numbers(&ui.string(LIMITS), true)
+    parse_numbers(super::saved_csv(ui, LIMITS), true)
 }
 
 pub(super) fn limit(ui: &mut Ui, package: &str) -> Option<i32> {
-    limits(ui)
+    let raw = super::saved_csv(ui, LIMITS);
+    if !raw.contains(package) {
+        return None;
+    }
+    parse_numbers(raw, true)
         .into_iter()
         .find(|(p, _)| p == package)
         .map(|(_, m)| m)
 }
 
 fn pauses(ui: &mut Ui) -> Vec<String> {
-    parse_set(&ui.string(PAUSES))
+    parse_set(super::saved_csv(ui, PAUSES))
 }
 
 pub(super) fn has_pause(ui: &mut Ui, package: &str) -> bool {
-    pauses(ui).iter().any(|p| p == package)
+    super::has_package(super::saved_csv(ui, PAUSES), package)
 }
 
 fn save_limits(ui: &mut Ui, entries: &[(String, i32)]) -> Result {
@@ -124,13 +132,6 @@ pub(super) fn row(ui: &mut Ui) -> (String, bool) {
 
 // ---- Open counts ----
 
-fn today(env: &mut JNIEnv) -> Result<i64> {
-    let date = env
-        .call_static_method("java/time/LocalDate", "now", "()Ljava/time/LocalDate;", &[])?
-        .l()?;
-    env.call_method(&date, "toEpochDay", "()J", &[])?.j()
-}
-
 /// The first launch of a new day starts the counts over.
 fn counted(mut counts: Vec<(String, i32)>, package: &str) -> Vec<(String, i32)> {
     match counts.iter_mut().find(|(p, _)| p == package) {
@@ -150,36 +151,37 @@ fn next_counts(prefs: &mut impl Prefs, day: i64, package: &str) -> Result<String
     Ok(serialize_numbers(&counted(counts, package)))
 }
 
-pub(super) fn record_open(ui: &mut Ui, package: &str) -> Result {
+/// Quiet and direct launches share the live count. Apply the day and its
+/// counters together so a rollover cannot relabel yesterday's counts.
+pub(super) fn record_open(
+    env: &mut JNIEnv,
+    context: &Obj,
+    package: &str,
+    snapshot: Option<&mut Store>,
+) -> Result {
     if super::blank(package) {
         return Ok(());
     }
-    let day = today(ui.env)?;
-    // From the file, not the snapshot: record_open_env may have counted meanwhile
-    let counts = next_counts(&mut Raw::open(ui.env, ui.activity)?, day, package)?;
-    ui.set_long(COUNTS_DAY, day)?;
-    ui.set_string(COUNTS, &counts)
-}
-
-/// The same count from a context with no activity, straight into the prefs file.
-pub(super) fn record_open_env(env: &mut JNIEnv, context: &Obj, package: &str) -> Result {
-    if super::blank(package) {
-        return Ok(());
-    }
-    let day = today(env)?;
+    let day = super::usage::epoch_day(env)?;
     let mut raw = Raw::open(env, context)?;
     let counts = next_counts(&mut raw, day, package)?;
-    raw.write(
-        &[
-            (COUNTS_DAY, Some(Value::Long(day))),
-            (COUNTS, Some(Value::String(counts))),
-        ],
-        false,
-    )
+    let edits = [
+        (COUNTS_DAY, Some(Value::Long(day))),
+        (COUNTS, Some(Value::String(counts))),
+    ];
+    raw.write(&edits, false)?;
+    if let Some(snapshot) = snapshot {
+        for (key, value) in edits {
+            if let Some(value) = value {
+                snapshot.values.insert(key.to_owned(), value);
+            }
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn open_counts(ui: &mut Ui) -> Result<BTreeMap<String, i32>> {
-    let day = today(ui.env)?;
+    let day = super::usage::epoch_day(ui.env)?;
     let mut raw = Raw::open(ui.env, ui.activity)?;
     if raw.read_long(COUNTS_DAY, -1)? != day {
         return Ok(BTreeMap::new());
@@ -273,7 +275,7 @@ pub(super) fn sheet(ui: &mut Ui) -> Result {
 /// Rows already shown, by package, so "Add another app" never offers one twice.
 type Listed = Rc<RefCell<Vec<String>>>;
 
-fn show(ui: &mut Ui, usage: BTreeMap<String, i64>) -> Result {
+fn show(ui: &mut Ui, usage: SharedUsage) -> Result {
     // Top 15 by usage, plus anything already set up: an app added here has no usage
     // today and would otherwise drop off when reopened
     let mut by_use: Vec<(&String, &i64)> = usage.iter().collect();
@@ -286,7 +288,6 @@ fn show(ui: &mut Ui, usage: BTreeMap<String, i64>) -> Result {
         }
     }
     let listed: Listed = Rc::new(RefCell::new(listed));
-    let usage = Rc::new(usage);
     let title = ui.s("app_limits");
     let needs_access = (!ui.usage_granted()).then(|| ui.s("usage_access_limits_body"));
     let empty = ui.s("app_limits_empty");
@@ -408,7 +409,7 @@ fn bold(ui: &mut Ui, view: &Obj) -> Result {
 }
 
 /// Picking an app goes straight to its limit choices.
-fn add_app(ui: &mut Ui, listed: Listed, usage: Rc<BTreeMap<String, i64>>) -> Result {
+fn add_app(ui: &mut Ui, listed: Listed, usage: SharedUsage) -> Result {
     let shown = listed.borrow().clone();
     let mut seen: HashMap<String, ()> = HashMap::new();
     let mut entries = Vec::new();

@@ -3,7 +3,7 @@
 //! The graph is drawn into a Bitmap shown by an ImageView. Over it lies a row of
 //! plain views, one per day, which take the taps and give TalkBack and the
 //! keyboard each day's value, as the Kotlin view's virtual nodes did.
-use super::usage::{self, Arg, EventLog, Reading, Usage};
+use super::usage::{self, Arg, EventLog, Reading, SharedUsage, Usage};
 use crate::{MATCH, Obj, Result, Ui, now_ms, wellbeing};
 use jni::{JNIEnv, objects::JObject};
 use std::{collections::HashMap, rc::Rc};
@@ -79,7 +79,11 @@ struct Review {
 /// WeeklyReview.compare: this week against last as daily averages. Android prunes
 /// its log after about ten days, so only last week's recorded days count, and
 /// today counts as the elapsed fraction of a day.
-fn compare(this_week: &[Usage], last_week: &[Usage], today_fraction: f64) -> Option<Review> {
+fn compare(
+    this_week: &[SharedUsage],
+    last_week: &[SharedUsage],
+    today_fraction: f64,
+) -> Option<Review> {
     if last_week.len() < MIN_HISTORY_DAYS {
         return None;
     }
@@ -88,7 +92,7 @@ fn compare(this_week: &[Usage], last_week: &[Usage], today_fraction: f64) -> Opt
         .iter()
         .rev()
         .take(MIN_HISTORY_DAYS)
-        .any(Usage::is_empty)
+        .any(|day| day.is_empty())
     {
         return None;
     }
@@ -122,14 +126,14 @@ fn compare(this_week: &[Usage], last_week: &[Usage], today_fraction: f64) -> Opt
 
 /// Days as [entry count, (package id, ms)...], keeping empty days as gaps.
 fn pack<'a>(
-    days: &'a [Usage],
+    days: &'a [SharedUsage],
     ids: &mut HashMap<&'a str, i64>,
     names: &mut Vec<&'a str>,
 ) -> Vec<i64> {
     let mut records = Vec::new();
     for day in days {
         records.push(day.len() as i64);
-        for (package, &ms) in day {
+        for (package, &ms) in day.iter() {
             let id = *ids.entry(package).or_insert_with(|| {
                 names.push(package);
                 names.len() as i64 - 1
@@ -200,44 +204,42 @@ fn label_of(env: &mut JNIEnv, context: &Obj, package: &str) -> Option<String> {
 /// The week behind the sheet. Read today first so a revoked grant or a failed
 /// query stops the worker before it reads any of the historical app labels.
 fn load_week(env: &mut JNIEnv, context: &Obj, packages: i64) -> Result<Option<Week>> {
-    let Reading::Available(mut today) = usage::read_today(env, context, packages) else {
+    let Reading::Available(today) = usage::read_today(env, context, packages) else {
         return Ok(None);
     };
     let now = now_ms();
-    let today_start = usage::day(env, now, 0, false)?.start;
+    let current = usage::day(env, now, 0, true)?;
     let mut log = EventLog::new(false);
     let mut days = Vec::new();
     let mut day_maps = Vec::new();
     let mut last_week = Vec::new();
     let mut weekly = Usage::new();
-    let mut today_fraction = 1.0;
-    for back in (0..DAYS as i32 * 2).rev() {
+    let today_fraction = (now - current.start) as f64 / (current.end - current.start) as f64;
+    for back in (1..DAYS as i32 * 2).rev() {
         // Scan by explicit day bounds so the cache key and the range agree across midnight.
-        let day = usage::day(env, now, back, true)?;
-        let per_app = if back == 0 {
-            today_fraction = (now - day.start) as f64 / (day.end - day.start) as f64;
-            std::mem::take(&mut today)
-        } else {
-            let Some(day_usage) = usage::completed_day(day.start, today_start, || {
-                let events = log.usage(env, context, day.start, day.end)?;
-                // A denied query can look like an empty day. Never cache it.
-                Ok((!events.is_empty() || usage::granted(env, context)).then_some(events))
-            })?
-            else {
-                return Ok(None);
-            };
-            day_usage
+        let day = usage::day(env, now, back, back < DAYS as i32)?;
+        let Some(per_app) = usage::completed_day(day.start, current.start, || {
+            let events = log.usage(env, context, day.start, day.end)?;
+            // A denied query can look like an empty day. Never cache it.
+            Ok((!events.is_empty() || usage::granted(env, context)).then_some(events))
+        })?
+        else {
+            return Ok(None);
         };
         if back >= DAYS as i32 {
             last_week.push(per_app);
             continue;
         }
         days.push((day.label, sum(&per_app)));
-        for (package, &ms) in &per_app {
+        day_maps.push(per_app);
+    }
+    days.push((current.label, sum(&today)));
+    day_maps.push(today);
+    for per_app in &day_maps {
+        for (package, &ms) in per_app.iter() {
             let total = weekly.entry(package.clone()).or_default();
             *total = total.wrapping_add(ms);
         }
-        day_maps.push(per_app);
     }
 
     let mut labels: HashMap<String, Option<String>> = HashMap::new();
@@ -904,10 +906,14 @@ mod tests {
         assert!(!graph.needs_draw(480));
     }
 
-    fn day(entries: &[(&str, i64)]) -> Usage {
-        entries.iter().map(|&(k, v)| (k.to_owned(), v)).collect()
+    fn day(entries: &[(&str, i64)]) -> SharedUsage {
+        entries
+            .iter()
+            .map(|&(k, v)| (k.to_owned(), v))
+            .collect::<Usage>()
+            .into()
     }
-    fn same(entries: &[(&str, i64)]) -> Vec<Usage> {
+    fn same(entries: &[(&str, i64)]) -> Vec<SharedUsage> {
         vec![day(entries); 7]
     }
     fn changes(list: &[(&str, i64)]) -> Vec<(String, i64)> {
@@ -923,7 +929,7 @@ mod tests {
         assert_eq!((review.percent, review.this_avg), (0, 3 * HOUR));
         assert!(review.risers.is_empty() && review.fallers.is_empty());
         let mut midnight = vec![day(&full); 6];
-        midnight.push(Usage::new());
+        midnight.push(day(&[]));
         assert_eq!(compare(&midnight, &same(&full), 0.0).unwrap().percent, 0);
     }
 
@@ -955,20 +961,17 @@ mod tests {
 
     #[test]
     fn pruned_and_missing_history() {
-        let mut last = vec![Usage::new(); 4];
+        let mut last = vec![day(&[]); 4];
         last.extend(vec![day(&[("a", 2 * HOUR)]); 3]);
         let review = compare(&same(&[("a", 2 * HOUR)]), &last, 1.0).unwrap();
         assert_eq!(
             (review.last_days, review.last_avg, review.percent),
             (3, 2 * HOUR, 0)
         );
-        let mut short = vec![Usage::new(); 5];
+        let mut short = vec![day(&[]); 5];
         short.extend(vec![day(&[("a", HOUR)]); 2]);
         assert_eq!(compare(&same(&[("a", HOUR)]), &short, 1.0), None);
-        assert_eq!(
-            compare(&same(&[("a", HOUR)]), &vec![Usage::new(); 7], 1.0),
-            None
-        );
+        assert_eq!(compare(&same(&[("a", HOUR)]), &same(&[]), 1.0), None);
         assert_eq!(
             compare(&same(&[("a", HOUR)]), &same(&[("a", 0)]), 1.0),
             None
@@ -978,7 +981,7 @@ mod tests {
             a.clone(),
             a.clone(),
             a.clone(),
-            Usage::new(),
+            day(&[]),
             a.clone(),
             a.clone(),
             a,

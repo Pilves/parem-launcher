@@ -9,14 +9,17 @@ use jni::{
     objects::{JObject, JString},
 };
 use std::collections::{BTreeMap, HashMap};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 pub(crate) type Usage = BTreeMap<String, i64>;
+/// The cache and each UI consumer hold immutable snapshots. A fresh scan
+/// replaces the snapshot without copying every package on the main thread.
+pub(crate) type SharedUsage = Arc<Usage>;
 
 #[derive(Default)]
 pub(crate) struct State {
     /// The last reading this activity received. NoAccess and Failed read as empty.
-    today: Option<Usage>,
+    today: Option<SharedUsage>,
     read_at: i64,
     read_day: i64,
     pub(super) graph: super::graph::State,
@@ -26,7 +29,7 @@ pub(crate) struct State {
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) enum Reading {
     /// Foreground milliseconds today by package. Empty means nothing was used.
-    Available(BTreeMap<String, i64>),
+    Available(SharedUsage),
     NoAccess,
     Failed,
 }
@@ -86,53 +89,48 @@ impl Sessions {
         }
     }
 
-    fn register(&mut self, package: &str) -> usize {
-        let id = self.names.len();
-        self.packages.insert(
-            package.to_owned(),
+    fn register(&mut self, package: String) -> &mut Package {
+        self.packages.entry(package).or_insert_with_key(|name| {
+            let id = self.names.len();
+            self.names.push(name.clone());
             Package {
                 id,
                 classes: HashMap::new(),
-            },
-        );
-        self.names.push(package.to_owned());
-        id
+            }
+        })
     }
 
     /// `unmatched` is asked only for a close of a package not open since startup.
+    /// Move the strings supplied by UsageEvents into the index on first use.
     fn add(
         &mut self,
         kind: i32,
-        package: &str,
-        class: Option<&str>,
+        package: String,
+        class: Option<String>,
         time: i64,
-        unmatched: impl FnOnce(i64) -> Result<bool>,
+        unmatched: impl FnOnce(&str, i64) -> Result<bool>,
     ) -> Result {
         match kind {
             RESUMED | CONTINUE_PREVIOUS_DAY => {
-                if !self.packages.contains_key(package) {
-                    self.register(package);
-                }
-                if let Some(app) = self.packages.get_mut(package) {
-                    let next = app.classes.len();
-                    let component = *app.classes.entry(class.map(str::to_owned)).or_insert(next);
-                    let id = app.id;
-                    self.record(1, id, component, time);
-                }
+                let app = self.register(package);
+                let next = app.classes.len();
+                let component = *app.classes.entry(class).or_insert(next);
+                let id = app.id;
+                self.record(1, id, component, time);
             }
-            PAUSED | STOPPED | END_OF_DAY => match self.packages.get(package) {
+            PAUSED | STOPPED | END_OF_DAY => match self.packages.get(&package) {
                 Some(app) if !app.classes.is_empty() => {
-                    if let Some(&component) = app.classes.get(&class.map(str::to_owned)) {
+                    if let Some(&component) = app.classes.get(&class) {
                         let id = app.id;
                         self.record(2, id, component, time);
                     }
                 }
                 known => {
                     let known = known.map(|app| app.id);
-                    if unmatched(self.query_start)? {
+                    if unmatched(&package, self.query_start)? {
                         let id = match known {
                             Some(id) => id,
-                            None => self.register(package),
+                            None => self.register(package).id,
                         };
                         self.record(3, id, 0, time);
                     }
@@ -158,12 +156,13 @@ impl Sessions {
         ]);
     }
 
-    fn usage(&self) -> Usage {
+    fn usage(mut self) -> Usage {
         replay::totals(self.start, &self.records)
             .chunks_exact(2)
             .filter_map(|pair| {
-                let name = self.names.get(usize::try_from(pair[0]).ok()?)?;
-                Some((name.clone(), pair[1]))
+                // totals emits a single record per package.
+                let name = self.names.get_mut(usize::try_from(pair[0]).ok()?)?;
+                Some((std::mem::take(name), pair[1]))
             })
             .collect()
     }
@@ -191,7 +190,13 @@ impl Lookback {
         }
     }
 
-    fn add(&mut self, kind: i32, package: Option<&str>, class: Option<&str>, time: i64) -> Result {
+    fn add(
+        &mut self,
+        kind: i32,
+        package: Option<String>,
+        class: Option<&str>,
+        time: i64,
+    ) -> Result {
         if is_dream(class) {
             return Ok(());
         }
@@ -211,10 +216,7 @@ impl Lookback {
             self.compact()?;
         }
         let next = self.packages.len() as i64;
-        let id = *self
-            .packages
-            .entry(package.map(str::to_owned))
-            .or_insert(next);
+        let id = *self.packages.entry(package).or_insert(next);
         self.records.extend([(id << 2) | tag, time]);
         self.pending = true;
         Ok(())
@@ -265,20 +267,15 @@ struct Guardian {
 }
 
 impl Guardian {
-    #[allow(clippy::too_many_arguments)]
     fn test(
         &mut self,
         env: &mut JNIEnv,
         manager: &Obj,
         require: bool,
         package: &str,
-        class: Option<&str>,
         time: i64,
         query_start: i64,
     ) -> Result<bool> {
-        if is_dream(class) {
-            return Ok(false);
-        }
         if !self
             .lookbacks
             .iter()
@@ -329,7 +326,7 @@ fn read_lookback(
     let event = env.new_object("android/app/usage/UsageEvents$Event", "()V", &[])?;
     let mut lookback = Lookback::new();
     while let Some(e) = next_event(env, &events, &event)? {
-        lookback.add(e.kind, e.package.as_deref(), e.class.as_deref(), e.time)?;
+        lookback.add(e.kind, e.package, e.class.as_deref(), e.time)?;
     }
     Ok(Some(lookback))
 }
@@ -466,13 +463,12 @@ impl EventLog {
         let mut sessions = Sessions::new(start);
         while let Some(e) = next_event(env, &events, &event)? {
             let package = e.package.unwrap_or_default();
-            let class = e.class.as_deref();
-            if package == own || is_dream(class) {
+            if package == own || is_dream(e.class.as_deref()) {
                 continue;
             }
             let (guardian, require) = (&mut self.guardian, self.require);
-            sessions.add(e.kind, &package, class, e.time, |query_start| {
-                guardian.test(env, &manager, require, &package, class, e.time, query_start)
+            sessions.add(e.kind, package, e.class, e.time, |package, query_start| {
+                guardian.test(env, &manager, require, package, e.time, query_start)
             })?;
         }
         // Opens still unmatched here are dropped, still open or lost alike.
@@ -501,7 +497,8 @@ impl ReadCache {
         }
         let stale = wellbeing::stale_reading(now, self.cached_at, true, day == self.cached_day);
         if self.cached.is_none() || stale {
-            let result = query(io).map_or(Reading::Failed, Reading::Available);
+            let result =
+                query(io).map_or(Reading::Failed, |usage| Reading::Available(Arc::new(usage)));
             // Access revoked during the scan must not read as zero use.
             if !granted(io) {
                 return Reading::NoAccess;
@@ -635,13 +632,13 @@ pub(super) fn read_today(env: &mut JNIEnv, context: &Obj, packages: i64) -> Read
 }
 
 // Completed days do not change, so the screen-time sheet keeps them for the process.
-static COMPLETED: Mutex<BTreeMap<i64, Usage>> = Mutex::new(BTreeMap::new());
+static COMPLETED: Mutex<BTreeMap<i64, SharedUsage>> = Mutex::new(BTreeMap::new());
 
 pub(super) fn completed_day(
     day_start: i64,
     today_start: i64,
     scan: impl FnOnce() -> Result<Option<Usage>>,
-) -> Result<Option<Usage>> {
+) -> Result<Option<SharedUsage>> {
     if let Some(day) = COMPLETED
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
@@ -654,7 +651,10 @@ pub(super) fn completed_day(
         return Ok(None);
     };
     let mut days = COMPLETED.lock().unwrap_or_else(PoisonError::into_inner);
-    let result = days.entry(day_start).or_insert(scanned).clone();
+    let result = days
+        .entry(day_start)
+        .or_insert_with(|| Arc::new(scanned))
+        .clone();
     if days.len() > COMPLETED_DAYS {
         // After a clock rollback the newest day may now be today or later: evict it first.
         if days
@@ -669,7 +669,7 @@ pub(super) fn completed_day(
     Ok(Some(result))
 }
 
-fn epoch_day(env: &mut JNIEnv) -> Result<i64> {
+pub(super) fn epoch_day(env: &mut JNIEnv) -> Result<i64> {
     env.with_local_frame(2, |env| {
         let today = env
             .call_static_method("java/time/LocalDate", "now", "()Ljava/time/LocalDate;", &[])?
@@ -815,11 +815,7 @@ fn parse_cached(csv: &str) -> Usage {
 }
 
 fn cached_csv(usage: &Usage) -> String {
-    usage
-        .iter()
-        .map(|(package, ms)| format!("{package}={ms}"))
-        .collect::<Vec<_>>()
-        .join(",")
+    super::numbers_csv(usage.iter().map(|(k, v)| (k, *v)))
 }
 
 /// The usage-access sheet, or one stacked over the open sheet (the limit picker's).
@@ -845,11 +841,13 @@ pub(super) fn usage_access(ui: &mut Ui, over_parent: bool) -> Result {
 
 /// perAppScreenTime, else getCachedUsageStats: the last reading this activity got, or
 /// the stored one before any has landed.
-pub(crate) fn last_reading(ui: &Ui) -> Usage {
-    match &ui.state.calm.usage.today {
-        Some(today) => today.clone(),
-        None => parse_cached(&ui.string("CACHED_USAGE_STATS")),
-    }
+pub(crate) fn last_reading(ui: &Ui) -> SharedUsage {
+    ui.state
+        .calm
+        .usage
+        .today
+        .clone()
+        .unwrap_or_else(|| Arc::new(parse_cached(super::saved_csv(ui, "CACHED_USAGE_STATS"))))
 }
 
 /// An argument for a string resource's %n$s or %n$d.
@@ -876,7 +874,7 @@ impl<'j> Ui<'_, 'j> {
                 };
                 let usage = match &reading {
                     Reading::Available(usage) => usage.clone(),
-                    _ => Usage::new(),
+                    _ => SharedUsage::default(),
                 };
                 let day = epoch_day(ui.env)?;
                 let state = &mut ui.state.calm.usage;
@@ -909,10 +907,11 @@ impl<'j> Ui<'_, 'j> {
             return Ok(());
         }
         let now = now_ms();
-        let day = epoch_day(self.env)?;
         let state = &self.state.calm.usage;
-        let same_day = day == state.read_day;
-        if state.today.is_some() && !wellbeing::stale_reading(now, state.read_at, true, same_day) {
+        if state.today.is_some()
+            && !wellbeing::stale_reading(now, state.read_at, true, true)
+            && epoch_day(self.env)? == state.read_day
+        {
             return Ok(());
         }
         let before = state.today.clone();
@@ -920,7 +919,7 @@ impl<'j> Ui<'_, 'j> {
             ui.set_long("SCREEN_TIME_LAST_UPDATED", now)?;
             let today = ui.state.calm.usage.today.clone().unwrap_or_default();
             // The drawer sorts by this before the first reading lands.
-            if parse_cached(&ui.string("CACHED_USAGE_STATS")) != today {
+            if parse_cached(super::saved_csv(ui, "CACHED_USAGE_STATS")) != *today {
                 ui.set_string("CACHED_USAGE_STATS", &cached_csv(&today))?;
             }
             if before.as_ref() == Some(&today) {
@@ -1106,7 +1105,13 @@ mod tests {
         let mut sessions = Sessions::new(start);
         for &(kind, package, class, time) in events {
             sessions
-                .add(kind, package, class, time, |_| Ok(guardian))
+                .add(
+                    kind,
+                    package.into(),
+                    class.map(str::to_owned),
+                    time,
+                    |_, _| Ok(guardian),
+                )
                 .unwrap();
         }
         sessions.usage()
@@ -1161,12 +1166,32 @@ mod tests {
     }
 
     #[test]
+    fn repeated_apps_keep_their_ids_and_distinguish_missing_and_empty_classes() {
+        let usage = replay_log(
+            1_000,
+            &[
+                (RESUMED, "first", None, 1_001),
+                (PAUSED, "first", Some(""), 1_007),
+                (PAUSED, "first", None, 1_011),
+                (RESUMED, "second", Some("main"), 1_012),
+                (STOPPED, "second", Some("main"), 1_020),
+                (STARTUP, "android", None, 1_025),
+                (RESUMED, "first", Some("main"), 1_030),
+                (PAUSED, "first", Some("main"), 1_050),
+            ],
+            false,
+        );
+        assert_eq!(usage, map(&[("first", 30), ("second", 8)]));
+    }
+
+    #[test]
     fn the_guardian_sees_the_query_start_of_the_current_boot() {
         let mut sessions = Sessions::new(1000);
         let mut asked = Vec::new();
         for (kind, time) in [(PAUSED, 1050), (STARTUP, 1100), (PAUSED, 1200)] {
             sessions
-                .add(kind, "a", None, time, |start| {
+                .add(kind, "a".into(), None, time, |package, start| {
+                    assert_eq!(package, "a");
                     asked.push(start);
                     Ok(false)
                 })
@@ -1180,17 +1205,17 @@ mod tests {
         let mut lookback = Lookback::new();
         for i in 0..1200 {
             lookback
-                .add(RESUMED, Some(&format!("p{i}")), None, 1)
+                .add(RESUMED, Some(format!("p{i}")), None, 1)
                 .unwrap();
         }
         for i in 0..12_000 {
             lookback
-                .add(PAUSED, Some(&format!("p{}", i % 800)), None, 2)
+                .add(PAUSED, Some(format!("p{}", i % 800)), None, 2)
                 .unwrap();
         }
         for i in 0..400 {
             lookback
-                .add(STOPPED, Some(&format!("p{i}")), None, 3)
+                .add(STOPPED, Some(format!("p{i}")), None, 3)
                 .unwrap();
         }
         for i in 0..1200 {
@@ -1203,17 +1228,19 @@ mod tests {
     #[test]
     fn lookback_resets_only_at_a_startup_that_is_not_a_dream() {
         let mut lookback = Lookback::new();
-        lookback.add(RESUMED, Some("a"), None, 1).unwrap();
+        lookback.add(RESUMED, Some("a".into()), None, 1).unwrap();
         lookback
             .add(
                 STARTUP,
-                Some("android"),
+                Some("android".into()),
                 Some("android.service.dreams.DreamActivity"),
                 2,
             )
             .unwrap();
         assert!(lookback.was_open(Some("a"), 5).unwrap());
-        lookback.add(STARTUP, Some("android"), None, 3).unwrap();
+        lookback
+            .add(STARTUP, Some("android".into()), None, 3)
+            .unwrap();
         assert!(!lookback.was_open(Some("a"), 5).unwrap());
         lookback.add(RESUMED, None, None, 4).unwrap();
         assert!(lookback.was_open(None, 5).unwrap());
@@ -1232,7 +1259,7 @@ mod tests {
             *c += 1;
             Ok(Usage::new())
         });
-        assert_eq!(success, Reading::Available(Usage::new()));
+        assert_eq!(success, Reading::Available(SharedUsage::default()));
         let cached = cache.read(&mut calls, 101, 2, yes, |_| panic!("should use cache"));
         assert_eq!(cached, success);
         assert_eq!(calls, 1);
@@ -1244,13 +1271,45 @@ mod tests {
         );
         assert_eq!(
             cache.read(&mut calls, 140_001, 2, yes, |_| Ok(map(&[("app", 12)]))),
-            Reading::Available(map(&[("app", 12)]))
+            Reading::Available(Arc::new(map(&[("app", 12)])))
         );
         // A new day never serves yesterday's reading.
         assert_eq!(
             cache.read(&mut calls, 140_002, 3, yes, |_| Ok(map(&[]))),
-            Reading::Available(map(&[]))
+            Reading::Available(SharedUsage::default())
         );
+    }
+
+    #[test]
+    fn readers_share_a_snapshot_until_expiry_and_keep_it_after_rollover() {
+        let mut cache = ReadCache {
+            cached_at: 0,
+            cached_day: i64::MIN,
+            cached: None,
+        };
+        let mut granted = true;
+        let access = |g: &mut bool| *g;
+        let available = |reading| match reading {
+            Reading::Available(map) => map,
+            _ => panic!("missing usage"),
+        };
+        let first = available(cache.read(&mut granted, 100, 2, access, |_| Ok(map(&[("a", 9)]))));
+        let again = available(cache.read(&mut granted, 60_100, 2, access, |_| {
+            panic!("unexpected scan")
+        }));
+        assert!(Arc::ptr_eq(&first, &again));
+        granted = false;
+        assert_eq!(
+            cache.read(&mut granted, 60_100, 2, access, |_| panic!()),
+            Reading::NoAccess
+        );
+        granted = true;
+        let later =
+            available(cache.read(&mut granted, 60_101, 2, access, |_| Ok(map(&[("a", 20)]))));
+        let next = available(cache.read(&mut granted, 60_102, 3, access, |_| Ok(Usage::new())));
+        assert_eq!(first["a"], 9);
+        assert_eq!(later["a"], 20);
+        assert!(next.is_empty());
     }
 
     #[test]
@@ -1270,7 +1329,7 @@ mod tests {
         granted = true;
         assert_eq!(
             cache.read(&mut granted, 101, 2, access, |_| Ok(map(&[("app", 5)]))),
-            Reading::Available(map(&[("app", 5)]))
+            Reading::Available(Arc::new(map(&[("app", 5)])))
         );
         granted = false;
         assert_eq!(
@@ -1330,7 +1389,7 @@ mod tests {
         }
         assert_eq!(
             completed_day(base, base + 13, || panic!("cached")).unwrap(),
-            Some(map(&[("maps", base)]))
+            Some(Arc::new(map(&[("maps", base)])))
         );
         // A fourteenth day pushes out the oldest.
         completed_day(base + 13, base + 14, scan(base + 13)).unwrap();
