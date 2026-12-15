@@ -10,6 +10,7 @@ pub const WIDGET_HOST: &str = "com/parem/launcher/rust/WidgetHost";
 pub const WIDGET_VIEW: &str = "com/parem/launcher/rust/WidgetView";
 pub const CHANGES: &str = "com/parem/launcher/rust/AppChanges";
 pub const HOME_ACTIONS: &str = "com/parem/launcher/rust/HomeActions";
+pub const CLOCK: &str = "com/parem/launcher/rust/ClockUpdates";
 pub const TORCH: &str = "com/parem/launcher/rust/Torch";
 pub const SWITCH_ROW: &str = "com/parem/launcher/rust/SwitchRow";
 pub const LOCK_TARGET: &str = "com/parem/launcher/rust/LockTarget";
@@ -662,6 +663,17 @@ pub fn home_actions() -> Vec<u8> {
     body.extend(instruction(INVOKESPECIAL, parent));
     body.push(IRETURN);
     class.code(PUBLIC, "performAccessibilityAction", action, 4, 4, &body);
+    class.finish()
+}
+
+pub fn clock() -> Vec<u8> {
+    let mut class = Class::new(CLOCK, "android/content/BroadcastReceiver");
+    activity_owner(&mut class);
+    class.native(
+        PUBLIC,
+        "onReceive",
+        "(Landroid/content/Context;Landroid/content/Intent;)V",
+    );
     class.finish()
 }
 

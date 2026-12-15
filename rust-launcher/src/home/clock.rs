@@ -223,21 +223,23 @@ fn battery(ui: &mut Ui) -> Result<i32> {
 // the locale, theme, font and date visibility may all have changed.
 #[derive(Default)]
 pub(super) struct Labels {
-    visible: bool,
+    pub(super) visible: bool,
     role_visible: bool,
     date: Option<(i64, i32)>,
     weather: Option<(String, bool)>,
     usage: Option<i64>,
 }
 
-fn update_date(ui: &mut Ui) -> Result {
+pub(super) fn update_date(ui: &mut Ui) -> Result {
     let today = ui
         .env
         .call_static_method("java/time/LocalDate", "now", "()Ljava/time/LocalDate;", &[])?
         .l()?;
     // Check the local day on every resume, including after a time-zone change.
     let day = ui.env.call_method(&today, "toEpochDay", "()J", &[])?.j()?;
-    let level = if ui.boolean("STATUS_BAR", false) {
+    let level = if let Some(active) = &ui.state.home.updates {
+        active.level.unwrap_or(0)
+    } else if ui.boolean("STATUS_BAR", false) {
         0
     } else {
         battery(ui).unwrap_or_else(|_| {
@@ -347,12 +349,14 @@ pub(crate) fn refresh_clock(ui: &mut Ui) -> Result {
             .call_method(role, "setVisibility", "(I)V", &[8.into()])?;
         ui.state.home.labels.role_visible = false;
     }
+    super::updates::observe(ui);
     let granted = ui.usage_granted();
     if ui.state.home.labels.visible {
         update_date(ui)?;
         update_weather(ui)?;
         update_usage(ui, granted)?;
-        if ui.state.resumed && !ui.state.home.clock_scheduled {
+        // Some devices may refuse receiver registration. Only those need a timer.
+        if ui.state.home.updates.is_none() && ui.state.resumed && !ui.state.home.clock_scheduled {
             ui.state.home.clock_scheduled = true;
             ui.after(MINUTE - now_ms().rem_euclid(MINUTE) + 50, |ui| {
                 ui.state.home.clock_scheduled = false;

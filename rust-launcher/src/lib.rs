@@ -286,6 +286,7 @@ impl Ui<'_, '_> {
     fn pause(&mut self) -> Result {
         self.cancel_launch();
         self.state.resumed = false;
+        home::stop_clock(self);
         self.state.pending_keyboard = None;
         self.pause_calm();
         self.hide_private_apps()?;
@@ -311,6 +312,9 @@ impl Ui<'_, '_> {
     }
 
     fn refresh(&mut self) -> Result {
+        if self.state.page != Page::Home {
+            home::stop_clock(self);
+        }
         self.dismiss_all()?;
         self.state.refresh_pending = false;
         self.state.pending_keyboard = None;

@@ -143,6 +143,7 @@ activity!(windowFocus(ui,focused:jboolean)->(){
 activity!(pause(ui)->(){ui.pause()});
 activity!(stop(ui)->(){ui.state.started=false; ui.stop_calm()?; crate::home::stop(ui)?; services::stop(ui)?; widgets::stop(ui)});
 activity!(destroy(ui)->(){
+    crate::home::stop_clock(ui);
     // Failure in one Android service must not prevent the others releasing
     // references to this Activity.
     if let Err(e) = ui.unmonitor_apps() { report(ui.env, "unregister apps", Some(&e)); }
@@ -272,6 +273,23 @@ pub extern "system" fn get_view<'j>(
                     .into_raw())
             }
         }
+    })
+}
+
+#[unsafe(export_name = "Java_com_parem_launcher_rust_ClockUpdates_onReceive")]
+pub extern "system" fn clock_changed<'j>(
+    env: JNIEnv<'j>,
+    receiver: Obj<'j>,
+    _ctx: Obj<'j>,
+    intent: Obj<'j>,
+) {
+    guard(env, "clock.changed", |env| {
+        let owner = env
+            .get_field(&receiver, "owner", "Landroid/app/Activity;")?
+            .l()?;
+        with_owner(env, &owner, "clock.changed", |ui| {
+            crate::home::clock_changed(ui, &receiver, &intent)
+        })
     })
 }
 

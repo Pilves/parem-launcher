@@ -6,6 +6,8 @@ mod edit;
 mod input;
 mod slots;
 mod torch;
+mod updates;
+pub(crate) use updates::{clock_changed, stop_clock};
 mod trail;
 pub(crate) use accessibility::{accessibility_action, accessibility_info, exploration_changed};
 pub(crate) use torch::torch_changed;
@@ -42,6 +44,7 @@ pub(crate) struct State {
     accessibility: accessibility::State,
     clock_scheduled: bool,
     labels: clock::Labels,
+    updates: Option<updates::Updates>,
 }
 
 pub(crate) fn reset(ui: &mut Ui) -> Result<bool> {
