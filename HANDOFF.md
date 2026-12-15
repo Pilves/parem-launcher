@@ -94,5 +94,9 @@ per package; the rest of each of those fragments is still in
   On Android 14 the direct update from v6.3.1 kept Home, a slot, a working widget, icons and timed Focus. Both scheduled jobs survived reboot without duplicate WorkManager jobs.
   Check the default and WorkManager scheduler namespaces when changing the migration. See the Rust build guide and the owner checklist for tests and release steps.
   Test keys cannot update published installs. Production signatures, live pairing, OEM checks and the unplugged battery pass remain open.
+- **M7-WP21:** Responsive widgets can adjust their contents before the resize handle is released. Home lays out shortcuts and widgets together on every change.
+  Provider previews use the latest height at most once every 100 ms. Release saves the final height. Cancellation restores the provider and the original layout.
+  Android shares one widget callback for host 1024. An older activity stopping after Home starts must leave the new callback connected.
+  Tested with the Android 14 emulator’s analog and digital clocks and an activity change from the app icon to Home. Third-party widgets and physical devices still need a pass.
 
 <!-- handoff:end -->

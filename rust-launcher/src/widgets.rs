@@ -10,18 +10,45 @@ use jni::{
     JNIEnv,
     objects::{GlobalRef, JIntArray, JObject, JString, JValue},
 };
-use std::collections::HashMap;
+use std::{cell::Cell, collections::HashMap};
 use store::{ADD, BIND, CONFIGURE, Pending, RESULT, Store};
 
 const HOST_ID: i32 = 1024;
 const REQUEST_BIND: i32 = 3101;
 const REQUEST_CONFIGURE: i32 = 3102;
 
+// Android registers a single callback for our package and HOST_ID. Launching
+// from the icon and then pressing Home can start a second Activity before
+// the first stops. Only the most recent registration may stop listening.
+// Activities and all widget host calls run on Android's main thread.
+thread_local! {
+    static HOST_GENERATION: Cell<u64> = const { Cell::new(0) };
+}
+
+#[derive(Default)]
+struct Registration(Option<u64>);
+
+impl Registration {
+    fn current(&self) -> bool {
+        self.0 == Some(HOST_GENERATION.get())
+    }
+
+    fn acquired(&mut self) {
+        let next = HOST_GENERATION.get().wrapping_add(1);
+        HOST_GENERATION.set(next);
+        self.0 = Some(next);
+    }
+
+    fn release(&mut self) -> bool {
+        self.0.take() == Some(HOST_GENERATION.get())
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct State {
     host: Option<GlobalRef>,
     manager: Option<GlobalRef>,
-    listening: bool,
+    registration: Registration,
     swept: bool,
     loading: bool,
     width_dp: i32,
@@ -169,12 +196,20 @@ pub(crate) fn sweep_once(ui: &mut Ui) -> Result {
 }
 
 fn listen(ui: &mut Ui) -> Result {
-    if !ui.state.widgets.listening {
+    if !ui.state.widgets.registration.current() {
         let host = host(ui)?;
         ui.env
             .call_method(host, "startListening", "()V", &[])?
             .v()?;
-        ui.state.widgets.listening = true;
+        ui.state.widgets.registration.acquired();
+    }
+    Ok(())
+}
+
+pub(crate) fn resume(ui: &mut Ui) -> Result {
+    // An overlapping Activity may also return without another onStart.
+    if ui.state.widgets.registration.0.is_some() && listen(ui).is_err() {
+        ui.env.exception_clear()?;
     }
     Ok(())
 }
@@ -218,17 +253,14 @@ pub(crate) fn start(ui: &mut Ui) -> Result {
 }
 
 pub(crate) fn stop(ui: &mut Ui) -> Result {
-    if let Some(host) = &ui.state.widgets.host
-        && ui.state.widgets.listening
-    {
-        ui.state.widgets.listening = false;
-        if ui
+    if ui.state.widgets.registration.release()
+        && let Some(host) = &ui.state.widgets.host
+        && ui
             .env
             .call_method(host, "stopListening", "()V", &[])
             .is_err()
-        {
-            ui.env.exception_clear()?;
-        }
+    {
+        ui.env.exception_clear()?;
     }
     Ok(())
 }
@@ -461,6 +493,35 @@ pub(crate) fn activity_result(ui: &mut Ui, request: i32, result: i32, data: &Obj
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stopping_the_icon_activity_keeps_the_home_widget_callback() {
+        let mut icon = Registration::default();
+        let mut home = Registration::default();
+        assert!(!icon.current());
+        icon.acquired();
+        assert!(icon.current());
+        home.acquired();
+        assert!(!icon.current());
+        assert!(!icon.release());
+        assert!(home.current());
+        assert!(home.release());
+        assert!(!home.release());
+        assert!(!home.current());
+    }
+
+    #[test]
+    fn an_overlapped_activity_can_reclaim_the_callback_on_resume() {
+        let mut first = Registration::default();
+        let mut next = Registration::default();
+        first.acquired();
+        next.acquired();
+        assert!(next.release());
+        assert!(!first.current());
+        first.acquired();
+        assert!(first.current());
+        assert!(first.release());
+    }
 
     #[test]
     fn listen_for_existing_widgets_or_an_unfinished_first_setup() {
