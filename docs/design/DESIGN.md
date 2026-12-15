@@ -69,6 +69,9 @@ The earlier proposal is at `archive/docs-2026-12-09:docs/design/DESIGN.md`.
 - Keep the rounded surface on the scroll view. Its padding keeps the rows
   clear of the top corners and navigation buttons as they move. Show a
   steady 2dp scrollbar when the sheet has more content than fits.
+- When a scroll reaches the top and becomes a pull on the sheet, send
+  the scroll view a cancellation. Otherwise Android can leave the list
+  stretched after the finger lifts. Keep the original touch event intact.
 
 ## Motion
 

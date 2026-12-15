@@ -460,6 +460,34 @@ fn unspoken(ui: &mut Ui, view: &Obj) -> Result {
     )
 }
 
+// Once the sheet takes over a drag, the scroller will never receive UP.
+// Cancel its stretch using a copy of the event Android lent us. Calling
+// onTouchEvent directly avoids dispatching back through our listener.
+fn cancel_scroll(ui: &mut Ui, scroll: &Obj) -> Result {
+    if !ui.env.is_same_object(&ui.motion_view, scroll)? {
+        return Ok(());
+    }
+    let cancel = ui
+        .env
+        .call_static_method(
+            "android/view/MotionEvent",
+            "obtainNoHistory",
+            "(Landroid/view/MotionEvent;)Landroid/view/MotionEvent;",
+            &[(&ui.motion).into()],
+        )?
+        .l()?;
+    const ACTION_CANCEL: i32 = 3;
+    call(ui, &cancel, "setAction", "(I)V", &[ACTION_CANCEL.into()])?;
+    call(
+        ui,
+        scroll,
+        "onTouchEvent",
+        "(Landroid/view/MotionEvent;)Z",
+        &[(&cancel).into()],
+    )?;
+    call(ui, &cancel, "recycle", "()V", &[])
+}
+
 impl<'j> Sheet<'j> {
     fn new(ui: &mut Ui<'_, 'j>) -> Result<Self> {
         let column = ui.column()?;
@@ -666,6 +694,7 @@ impl<'j> Sheet<'j> {
             match pull {
                 Pull::Pass => return Ok(false),
                 Pull::Start => {
+                    cancel_scroll(ui, &scroll)?;
                     // Both calls reach every row: the pressed one must not click or stay lit.
                     call(ui, &scroll, "cancelLongPress", "()V", &[])?;
                     call(ui, &scroll, "setPressed", "(Z)V", &[false.into()])?;
