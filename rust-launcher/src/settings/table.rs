@@ -213,6 +213,32 @@ pub(crate) fn margins(row: Row) -> (i32, i32, i32) {
     }
 }
 
+pub(super) const ROW_MIN_DP: i32 = 48;
+
+/// Cover the full display plus two touch targets. Count only guaranteed
+/// pixels: conditional rows, captions, headings, extra lines and padding
+/// may add height but are never needed to fill the first frame.
+pub(super) fn cards_for_display(height: i32, gap: i32, dp: impl Fn(i32) -> i32) -> usize {
+    if height <= 0 {
+        return CARDS.len();
+    }
+    let target = dp(ROW_MIN_DP);
+    let mut remaining = height.saturating_add(2 * target);
+    for (i, (_, rows)) in CARDS.iter().enumerate() {
+        remaining -= dp(gap);
+        for &row in *rows {
+            if !matches!(row, Row::SortByUsage | Row::LockMethod) {
+                let (_, top, bottom) = margins(row);
+                remaining -= target + dp(top) + dp(bottom);
+            }
+        }
+        if remaining <= 0 {
+            return i + 1;
+        }
+    }
+    CARDS.len()
+}
+
 /// Where an omnibox key lands. The two quiet sub-settings have no row: they
 /// open the controls the quiet sheet offers.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -765,6 +791,36 @@ mod tests {
 
     fn shown(row: Row, entries: &[(&str, Value)], f: &Facts) -> Option<Text> {
         value(row, Prefs(&map(entries)), f).map(|s| s.text)
+    }
+
+    #[test]
+    fn first_frame_covers_the_display_even_with_both_conditional_rows_hidden() {
+        // At mdpi, the first two cards cover at least 776px, and the next
+        // two add 316px and 328px even with no usage permission or lock row.
+        for (height, count) in [
+            (0, 5),
+            (680, 2),
+            (681, 3),
+            (996, 3),
+            (997, 4),
+            (1324, 4),
+            (1325, 5),
+            (i32::MAX, 5),
+        ] {
+            assert_eq!(cards_for_display(height, 24, |d| d), count, "{height}");
+        }
+    }
+
+    #[test]
+    fn card_bound_uses_the_same_per_margin_pixel_rounding_as_android() {
+        // Tablet gaps are 32dp. Each margin rounds independently.
+        for density in [0.75f32, 1.15, 1.331, 2.625, 3.5] {
+            let dp = |value: i32| (value as f32 * density).round() as i32;
+            let two_cards = 2 * dp(32) + 12 * (dp(48) + dp(12)) + 2 * dp(4);
+            let edge = two_cards - 2 * dp(48);
+            assert_eq!(cards_for_display(edge, 32, dp), 2);
+            assert_eq!(cards_for_display(edge + 1, 32, dp), 3);
+        }
     }
 
     #[test]

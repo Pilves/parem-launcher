@@ -52,21 +52,33 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
         ui.env.call_method(&old, "getScrollY", "()I", &[])?.i()?
     };
     let layout = Layout::read(ui)?;
-    let page = page(ui, &layout)?;
+    let fresh = old.is_null() && saved.is_none() && ui.state.settings.anchor.is_none();
+    let count = first_cards(ui, &layout, fresh)?;
+    let page = page(ui, &layout, count)?;
     ui.show(&page)?;
+    if count < table::CARDS.len() {
+        // Queue one append after the first layout. This callback belongs to
+        // this screen, so leaving or rebuilding it cancels any pending work.
+        after_layout(ui, 0, move |ui, scroll| {
+            let column = ui
+                .env
+                .call_method(scroll, "getChildAt", "(I)Landroid/view/View;", &[0.into()])?
+                .l()?;
+            // A picker or a system callback may have changed a row meanwhile.
+            let layout = Layout::read(ui)?;
+            cards(ui, &column, &layout, count..table::CARDS.len())
+        })?;
+    } else if let Some(target) = ui.state.settings.anchor.take() {
+        after_layout(ui, 0, move |ui, view| reveal(ui, view, target))?;
+    } else if scroll > 0 {
+        after_layout(ui, 0, move |ui, view| scroll_to(ui, view, scroll))?;
+    }
     // Focus and limit sheets rank apps by today's usage. The worker and
     // its delivery both recheck access if it changes during this render.
     if layout.facts.usage {
         ui.read_usage(|_, _| Ok(()))?;
     }
-    let anchor = ui.state.settings.anchor.take();
-    if scroll <= 0 && anchor.is_none() {
-        return Ok(());
-    }
-    after_layout(ui, 0, move |ui| match anchor {
-        Some(target) => reveal(ui, target),
-        None => scroll_to(ui, scroll),
-    })
+    Ok(())
 }
 
 /// Values set in system settings or another app while this page was away.
@@ -306,7 +318,7 @@ fn save_scroll(ui: &mut Ui) -> Result {
 fn after_layout(
     ui: &mut Ui,
     tries: u32,
-    f: impl Fn(&mut Ui) -> Result + Clone + 'static,
+    f: impl Fn(&mut Ui, &Obj) -> Result + Clone + 'static,
 ) -> Result {
     ui.after(if tries == 0 { 0 } else { 16 }, move |ui| {
         let scroll = ui.find(SCROLL)?;
@@ -316,23 +328,20 @@ fn after_layout(
         if !ui.env.call_method(&scroll, "isLaidOut", "()Z", &[])?.z()? && tries < 30 {
             return after_layout(ui, tries + 1, f.clone());
         }
-        f(ui)
+        f(ui, &scroll)
     })
 }
 
-fn scroll_to(ui: &mut Ui, y: i32) -> Result {
-    let scroll = ui.find(SCROLL)?;
-    if y > 0 && !scroll.is_null() {
-        ui.env
-            .call_method(&scroll, "scrollTo", "(II)V", &[0.into(), y.into()])?;
-    }
-    Ok(())
+fn scroll_to(ui: &mut Ui, scroll: &Obj, y: i32) -> Result {
+    ui.env
+        .call_method(scroll, "scrollTo", "(II)V", &[0.into(), y.into()])?
+        .v()
 }
 
 /// Puts the searched row a third of the way down and fades it in once. The
 /// row is the anchor's ancestor directly inside its card, so the quiet row
 /// lands on the quiet group; a hidden row leaves the page at the top.
-fn reveal(ui: &mut Ui, target: Target) -> Result {
+fn reveal(ui: &mut Ui, scroll: &Obj, target: Target) -> Result {
     let Target::Row(mut row) = target else {
         return actions::quiet_control(ui, target);
     };
@@ -349,11 +358,7 @@ fn reveal(ui: &mut Ui, target: Target) -> Result {
         row => ROW + table::index(row) as i32,
     };
     let view = ui.find(id)?;
-    let scroll = ui.find(SCROLL)?;
-    if view.is_null()
-        || scroll.is_null()
-        || !ui.env.call_method(&view, "isShown", "()Z", &[])?.z()?
-    {
+    if view.is_null() || !ui.env.call_method(&view, "isShown", "()Z", &[])?.z()? {
         return Ok(());
     }
     let rect = ui.env.new_object("android/graphics/Rect", "()V", &[])?;
@@ -364,19 +369,14 @@ fn reveal(ui: &mut Ui, target: Target) -> Result {
         &[(&rect).into()],
     )?;
     ui.env.call_method(
-        &scroll,
+        scroll,
         "offsetDescendantRectToMyCoords",
         "(Landroid/view/View;Landroid/graphics/Rect;)V",
         &[(&view).into(), (&rect).into()],
     )?;
     let top = ui.env.get_field(&rect, "top", "I")?.i()?;
-    let height = ui.env.call_method(&scroll, "getHeight", "()I", &[])?.i()?;
-    ui.env.call_method(
-        &scroll,
-        "scrollTo",
-        "(II)V",
-        &[0.into(), (top - height / 3).max(0).into()],
-    )?;
+    let height = ui.env.call_method(scroll, "getHeight", "()I", &[])?.i()?;
+    scroll_to(ui, scroll, (top - height / 3).max(0))?;
     if !ui.still()? {
         ui.env
             .call_method(&view, "setAlpha", "(F)V", &[0.2f32.into()])?;
@@ -434,8 +434,25 @@ impl Layout {
     }
 }
 
-fn page<'j>(ui: &mut Ui<'_, 'j>, layout: &Layout) -> Result<Obj<'j>> {
-    let sizes = &layout.sizes;
+/// A fresh visit can draw the first screen before constructing offscreen
+/// cards. Accessibility, e-ink, anchors and restoration need the full tree.
+fn first_cards(ui: &mut Ui, layout: &Layout, fresh: bool) -> Result<usize> {
+    let all = table::CARDS.len();
+    if !fresh || ui.state.eink || !ui.state.resumed {
+        return Ok(all);
+    }
+    let count = table::cards_for_display(ui.state.height, layout.sizes.gap, |dp| ui.dp(dp));
+    if count == all {
+        return Ok(all);
+    }
+    let manager = ui.service("accessibility")?;
+    if manager.is_null() || ui.env.call_method(&manager, "isEnabled", "()Z", &[])?.z()? {
+        return Ok(all);
+    }
+    Ok(count)
+}
+
+fn page<'j>(ui: &mut Ui<'_, 'j>, layout: &Layout, count: usize) -> Result<Obj<'j>> {
     let column = ui.column()?;
     ui.pad(&column, 0, 32, 0, 32)?;
     link(
@@ -447,7 +464,36 @@ fn page<'j>(ui: &mut Ui<'_, 'j>, layout: &Layout) -> Result<Obj<'j>> {
         CENTER_VERTICAL,
         false,
     )?;
-    for (heading, rows) in table::CARDS {
+    cards(ui, &column, layout, 0..count)?;
+
+    let scroll = ui.scroll(&column)?;
+    ui.set_id(&scroll, SCROLL)?;
+    ui.pad(&scroll, layout.side, 0, layout.side, 0)?;
+    let fade = ui.dp(48);
+    for (method, value) in [
+        ("setClipToPadding", false),
+        ("setVerticalScrollBarEnabled", false),
+        ("setVerticalFadingEdgeEnabled", true),
+    ] {
+        ui.env
+            .call_method(&scroll, method, "(Z)V", &[value.into()])?;
+    }
+    ui.env
+        .call_method(&scroll, "setFadingEdgeLength", "(I)V", &[fade.into()])?;
+    // View.OVER_SCROLL_NEVER
+    ui.env
+        .call_method(&scroll, "setOverScrollMode", "(I)V", &[2.into()])?;
+    // The layout's 8dp vertical margin around the scroller
+    let root = ui.view("android/widget/FrameLayout")?;
+    ui.pad(&root, 0, 8, 0, 8)?;
+    ui.add(&root, &scroll, MATCH, MATCH)?;
+    Ok(root)
+}
+
+fn cards(ui: &mut Ui, column: &Obj, layout: &Layout, range: std::ops::Range<usize>) -> Result {
+    let sizes = &layout.sizes;
+    let last = range.end == table::CARDS.len();
+    for (heading, rows) in &table::CARDS[range] {
         let card = ui.column()?;
         title(ui, &card, heading, sizes)?;
         for &row in *rows {
@@ -480,33 +526,13 @@ fn page<'j>(ui: &mut Ui<'_, 'j>, layout: &Layout) -> Result<Obj<'j>> {
                 _ => value_row(ui, &card, row, layout)?,
             }
         }
-        place(ui, &column, &card, MATCH, WRAP, 0.0, [12, sizes.gap, 12, 0])?;
+        place(ui, column, &card, MATCH, WRAP, 0.0, [12, sizes.gap, 12, 0])?;
         ui.env.delete_local_ref(card)?;
     }
-    backup(ui, &column, layout)?;
-
-    let scroll = ui.scroll(&column)?;
-    ui.set_id(&scroll, SCROLL)?;
-    ui.pad(&scroll, layout.side, 0, layout.side, 0)?;
-    let fade = ui.dp(48);
-    for (method, value) in [
-        ("setClipToPadding", false),
-        ("setVerticalScrollBarEnabled", false),
-        ("setVerticalFadingEdgeEnabled", true),
-    ] {
-        ui.env
-            .call_method(&scroll, method, "(Z)V", &[value.into()])?;
+    if last {
+        backup(ui, column, layout)?;
     }
-    ui.env
-        .call_method(&scroll, "setFadingEdgeLength", "(I)V", &[fade.into()])?;
-    // View.OVER_SCROLL_NEVER
-    ui.env
-        .call_method(&scroll, "setOverScrollMode", "(I)V", &[2.into()])?;
-    // The layout's 8dp vertical margin around the scroller
-    let root = ui.view("android/widget/FrameLayout")?;
-    ui.pad(&root, 0, 8, 0, 8)?;
-    ui.add(&root, &scroll, MATCH, MATCH)?;
-    Ok(root)
+    Ok(())
 }
 
 /// The backup and about section, which is not a card.
@@ -932,8 +958,12 @@ fn bold(ui: &mut Ui, view: &Obj) -> Result {
 
 /// minHeight touch_target_min and the app's touch feedback.
 fn tappable(ui: &mut Ui, view: &Obj) -> Result {
-    ui.env
-        .call_method(view, "setMinimumHeight", "(I)V", &[ui.dp(48).into()])?;
+    ui.env.call_method(
+        view,
+        "setMinimumHeight",
+        "(I)V",
+        &[ui.dp(table::ROW_MIN_DP).into()],
+    )?;
     ui.env
         .call_method(view, "setClickable", "(Z)V", &[true.into()])?;
     ui.env
