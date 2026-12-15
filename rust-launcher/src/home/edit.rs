@@ -5,7 +5,7 @@ use super::{
     slots::{self, FOLDER_LIMIT, Folder, Link, Slot},
 };
 use crate::{
-    App, Page, Result, Ui, drawer,
+    Page, Result, Ui, drawer,
     sheet::{Checklist, Row},
 };
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
@@ -102,43 +102,6 @@ pub(super) fn long(ui: &mut Ui, number: usize) -> Result {
             });
             sheet.row(ui, Row::new(&name).destructive(), move |ui| {
                 remove(ui, number)
-            })?;
-        }
-        Ok(())
-    })
-}
-
-pub(super) fn pin(ui: &mut Ui, app: &App) -> Result {
-    if locked(ui) {
-        return unlock(ui);
-    }
-    let link = Link::from_app(app, ui.label(app));
-    ui.sheet(|ui, sheet| {
-        let title = ui.s("app_menu_add_home");
-        sheet.title(ui, &title)?;
-        let empty = ui.s("home_rust_empty");
-        let count = slots::count(ui);
-        for number in 1..=count.max(1) {
-            let slot = Slot::read(ui, number);
-            let name = if slot.title().is_empty() {
-                &empty
-            } else {
-                slot.title()
-            };
-            let label = format!("{number} · {name}");
-            let link = link.clone();
-            sheet.row(ui, Row::new(&label), move |ui| {
-                if slots::count(ui) == 0 && !locked(ui) {
-                    ui.set_int("HOME_APPS_NUM", 1)?;
-                }
-                replace(
-                    ui,
-                    number,
-                    Slot {
-                        link: link.clone(),
-                        folder: None,
-                    },
-                )
             })?;
         }
         Ok(())

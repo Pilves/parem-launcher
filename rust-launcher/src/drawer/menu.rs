@@ -3,7 +3,7 @@
 //! editor provides its own rename row.
 use super::{RENAME, apps_ready, hidden};
 use crate::{
-    App, Obj, Page, Result, Ui, home, policy,
+    App, Obj, Page, Result, Ui, policy,
     sheet::{Row, Sheet},
 };
 use jni::objects::JValue;
@@ -234,16 +234,6 @@ fn rows<'j>(ui: &mut Ui<'_, 'j>, sheet: &mut Sheet<'j>, app: &App, home: bool) -
         let target = app.clone();
         let label = ui.s("rename");
         sheet.row(ui, Row::new(&label), move |ui| rename(ui, &target))?;
-    }
-    if !home
-        && !app.private
-        && !hidden(ui, app)
-        && ui.state.page == Page::Drawer
-        && !ui.boolean("HOME_LAYOUT_LOCKED", false)
-    {
-        let target = app.clone();
-        let label = ui.s("app_menu_add_home");
-        sheet.row(ui, Row::new(&label), move |ui| home::pin(ui, &target))?;
     }
     if mask & 4 != 0 {
         let target = app.clone();

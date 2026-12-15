@@ -11,7 +11,7 @@ pub(crate) use accessibility::{accessibility_action, accessibility_info, explora
 pub(crate) use torch::torch_changed;
 
 use crate::sheet::{Row, Sheet};
-use crate::{App, MATCH, Obj, Page, Result, Ui, WRAP, home_rules, widgets};
+use crate::{MATCH, Obj, Page, Result, Ui, WRAP, home_rules, widgets};
 pub(crate) use clock::{pick_clock, update_clock};
 use jni::objects::JValue;
 use slots::Slot;
@@ -49,13 +49,6 @@ pub(crate) fn reset(ui: &mut Ui) -> bool {
 
 pub(crate) fn capacity(ui: &Ui) -> i32 {
     ui.state.home.capacity.unwrap_or(8)
-}
-
-pub(crate) fn pin(ui: &mut Ui, app: &App) -> Result {
-    if app.private {
-        return Ok(());
-    }
-    edit::pin(ui, app)
 }
 
 pub(crate) fn widget_room(ui: &Ui) -> Option<i32> {
