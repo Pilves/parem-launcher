@@ -11,7 +11,7 @@ use jni::{
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Mutex, PoisonError};
 
-pub(super) type Usage = BTreeMap<String, i64>;
+pub(crate) type Usage = BTreeMap<String, i64>;
 
 #[derive(Default)]
 pub(crate) struct State {
@@ -625,17 +625,19 @@ static COMPLETED: Mutex<BTreeMap<i64, Usage>> = Mutex::new(BTreeMap::new());
 pub(super) fn completed_day(
     day_start: i64,
     today_start: i64,
-    scan: impl FnOnce() -> Result<Usage>,
-) -> Result<Usage> {
+    scan: impl FnOnce() -> Result<Option<Usage>>,
+) -> Result<Option<Usage>> {
     if let Some(day) = COMPLETED
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
         .get(&day_start)
     {
-        return Ok(day.clone());
+        return Ok(Some(day.clone()));
     }
     // A slow scan for one day must not block other report reads.
-    let scanned = scan()?;
+    let Some(scanned) = scan()? else {
+        return Ok(None);
+    };
     let mut days = COMPLETED.lock().unwrap_or_else(PoisonError::into_inner);
     let result = days.entry(day_start).or_insert(scanned).clone();
     if days.len() > COMPLETED_DAYS {
@@ -649,7 +651,7 @@ pub(super) fn completed_day(
             days.pop_first();
         }
     }
-    Ok(result)
+    Ok(Some(result))
 }
 
 fn epoch_day(env: &mut JNIEnv) -> Result<i64> {
@@ -745,7 +747,7 @@ pub(super) fn day(env: &mut JNIEnv, now: i64, back: i32, label: bool) -> Result<
 }
 
 /// The usage-access app op. Any error reads as no access.
-fn granted(env: &mut JNIEnv, context: &Obj) -> bool {
+pub(super) fn granted(env: &mut JNIEnv, context: &Obj) -> bool {
     let check = env.with_local_frame(8, |env| {
         let ops = service(env, context, "appops")?;
         let op = env.new_string("android:get_usage_stats")?;
@@ -828,7 +830,7 @@ pub(super) fn usage_access(ui: &mut Ui, over_parent: bool) -> Result {
 
 /// perAppScreenTime, else getCachedUsageStats: the last reading this activity got, or
 /// the stored one before any has landed.
-pub(super) fn last_reading(ui: &mut Ui) -> Usage {
+pub(crate) fn last_reading(ui: &Ui) -> Usage {
     match &ui.state.calm.usage.today {
         Some(today) => today.clone(),
         None => parse_cached(&ui.string("CACHED_USAGE_STATS")),
@@ -847,7 +849,7 @@ impl<'j> Ui<'_, 'j> {
         &mut self,
         done: impl Fn(&mut Ui, Reading) -> Result + 'static,
     ) -> Result {
-        let packages = self.state.app_generation as i64;
+        let packages = crate::apps::package_stamp();
         self.background_work(
             move |env, context| Ok(read_today(env, context, packages)),
             move |ui, reading| {
@@ -881,11 +883,14 @@ impl<'j> Ui<'_, 'j> {
         Some(today.values().fold(0, |sum, &ms| sum.wrapping_add(ms)))
     }
 
-    /// For Home and the drawer when they open. Without usage access it does nothing.
-    /// Otherwise it scans in the background if the reading is older than a minute or
-    /// from another day, and calls `done` once if the numbers changed.
-    pub(crate) fn refresh_usage(&mut self, done: impl Fn(&mut Ui) -> Result + 'static) -> Result {
-        if !self.usage_granted() {
+    /// Reuse the grant check from this render. The worker and its delivery still
+    /// check access independently in case the permission changes mid-scan.
+    pub(crate) fn refresh_usage_if_granted(
+        &mut self,
+        granted: bool,
+        done: impl Fn(&mut Ui) -> Result + 'static,
+    ) -> Result {
+        if !granted {
             return Ok(());
         }
         let now = now_ms();
@@ -1295,14 +1300,16 @@ mod tests {
 
     #[test]
     fn completed_days_keep_thirteen_and_evict_a_future_day_first() {
-        let scan = |day: i64| move || Ok(map(&[("maps", day)]));
+        let scan = |day: i64| move || Ok(Some(map(&[("maps", day)])));
         let base = 1_000_000 * DAY_MS;
+        // A revocation racing the scan must not poison this day's next read.
+        assert_eq!(completed_day(base, base + 13, || Ok(None)).unwrap(), None);
         for day in 0..13 {
             completed_day(base + day, base + 13, scan(base + day)).unwrap();
         }
         assert_eq!(
             completed_day(base, base + 13, || panic!("cached")).unwrap(),
-            map(&[("maps", base)])
+            Some(map(&[("maps", base)]))
         );
         // A fourteenth day pushes out the oldest.
         completed_day(base + 13, base + 14, scan(base + 13)).unwrap();
@@ -1310,7 +1317,7 @@ mod tests {
         let mut rescanned = false;
         completed_day(base, base + 13, || {
             rescanned = true;
-            Ok(map(&[]))
+            Ok(Some(map(&[])))
         })
         .unwrap();
         assert!(rescanned);

@@ -32,6 +32,19 @@ pub(crate) struct State {
     drawn_width: i32,
 }
 
+impl State {
+    fn receive(&mut self, week: Option<Week>, granted: bool) -> Option<Rc<Week>> {
+        self.week = week.filter(|_| granted).map(Rc::new);
+        self.selected = None;
+        self.drawn_width = 0;
+        self.week.clone()
+    }
+
+    fn needs_draw(&self, width: i32) -> bool {
+        self.week.is_some() && width > 0 && width != self.drawn_width
+    }
+}
+
 #[derive(Debug, PartialEq)]
 struct Top {
     package: String,
@@ -39,6 +52,7 @@ struct Top {
     ms: i64,
 }
 
+#[derive(Default)]
 struct Week {
     /// (weekday, total ms), oldest first, today last.
     days: Vec<(String, i64)>,
@@ -183,8 +197,12 @@ fn label_of(env: &mut JNIEnv, context: &Obj, package: &str) -> Option<String> {
     label.inspect_err(|_| usage::clear(env)).ok()
 }
 
-/// The week behind the sheet. Runs on a worker: up to 14 day scans and label lookups.
-fn load_week(env: &mut JNIEnv, context: &Obj, packages: i64) -> Result<Week> {
+/// The week behind the sheet. Read today first so a revoked grant or a failed
+/// query stops the worker before it reads any of the historical app labels.
+fn load_week(env: &mut JNIEnv, context: &Obj, packages: i64) -> Result<Option<Week>> {
+    let Reading::Available(mut today) = usage::read_today(env, context, packages) else {
+        return Ok(None);
+    };
     let now = now_ms();
     let today_start = usage::day(env, now, 0, false)?.start;
     let mut log = EventLog::new(false);
@@ -198,15 +216,17 @@ fn load_week(env: &mut JNIEnv, context: &Obj, packages: i64) -> Result<Week> {
         let day = usage::day(env, now, back, true)?;
         let per_app = if back == 0 {
             today_fraction = (now - day.start) as f64 / (day.end - day.start) as f64;
-            // Today rides the shared one-minute cache.
-            match usage::read_today(env, context, packages) {
-                Reading::Available(usage) => usage,
-                _ => Usage::new(),
-            }
+            std::mem::take(&mut today)
         } else {
-            usage::completed_day(day.start, today_start, || {
-                log.usage(env, context, day.start, day.end)
+            let Some(day_usage) = usage::completed_day(day.start, today_start, || {
+                let events = log.usage(env, context, day.start, day.end)?;
+                // A denied query can look like an empty day. Never cache it.
+                Ok((!events.is_empty() || usage::granted(env, context)).then_some(events))
             })?
+            else {
+                return Ok(None);
+            };
+            day_usage
         };
         if back >= DAYS as i32 {
             last_week.push(per_app);
@@ -255,7 +275,7 @@ fn load_week(env: &mut JNIEnv, context: &Obj, packages: i64) -> Result<Week> {
     };
     let riser = first_named(env, review.as_ref().map(|r| &r.risers));
     let faller = first_named(env, review.as_ref().map(|r| &r.fallers));
-    Ok(Week {
+    Ok(Some(Week {
         total: days
             .iter()
             .fold(0, |total: i64, day| total.wrapping_add(day.1)),
@@ -265,7 +285,7 @@ fn load_week(env: &mut JNIEnv, context: &Obj, packages: i64) -> Result<Week> {
         review,
         riser,
         faller,
-    })
+    }))
 }
 
 /// ScreenTimeGraphText.barLabel: "2.3h" through Java's default-locale formatter, or "35m".
@@ -297,8 +317,19 @@ fn bar_label(ui: &mut Ui, ms: i64) -> Result<String> {
 }
 
 impl<'j> Ui<'_, 'j> {
+    /// A report can remain open while the user changes usage access in Settings.
+    pub(crate) fn check_screen_time_access(&mut self) -> Result {
+        if self.state.calm.usage.graph.week.is_some() && !self.usage_granted() {
+            self.dismiss()?;
+        }
+        Ok(())
+    }
+
     /// Parem's own screen-time sheet, with Digital Wellbeing as the fallback.
     pub(crate) fn screen_time(&mut self) -> Result {
+        if !self.usage_granted() {
+            return self.usage_access_sheet();
+        }
         if self.screen_time_sheet().is_ok() {
             return Ok(());
         }
@@ -345,6 +376,7 @@ impl<'j> Ui<'_, 'j> {
             let frame = ui.view("android/widget/FrameLayout")?;
             let image = ui.view("android/widget/ImageView")?;
             ui.set_id(&image, IMAGE)?;
+            ui.on_layout(&image, resize)?;
             // The day views below speak for the picture.
             ui.env
                 .call_method(&image, "setImportantForAccessibility", "(I)V", &[2.into()])?;
@@ -363,7 +395,6 @@ impl<'j> Ui<'_, 'j> {
             ui.gravity(&average, 0x0080_0005)?; // END
             ui.pad(&average, 24, 2, 24, 4)?;
             sheet.view(ui, &average)?;
-            // Filled only once data lands, so no access shows a plain sheet.
             let review = ui.column()?;
             ui.set_id(&review, REVIEW)?;
             sheet.view(ui, &review)?;
@@ -381,28 +412,39 @@ impl<'j> Ui<'_, 'j> {
                 Ok(())
             });
 
-            if !ui.usage_granted() {
-                return Ok(());
-            }
-            let packages = ui.state.app_generation as i64;
+            let packages = crate::apps::package_stamp();
             ui.background_work(
-                move |env, context| load_week(env, context, packages),
+                move |env, context| {
+                    let week = load_week(env, context, packages).unwrap_or_else(|error| {
+                        crate::bridge::report(env, "screen time", Some(&error));
+                        None
+                    });
+                    Ok(week)
+                },
                 move |ui, week| show_week(ui, generation, week),
             )
         })
     }
 }
 
-fn show_week(ui: &mut Ui, generation: u64, week: Week) -> Result {
+fn show_week(ui: &mut Ui, generation: u64, week: Option<Week>) -> Result {
     if ui.state.calm.usage.graph.generation != generation || ui.find(IMAGE)?.is_null() {
         return Ok(());
     }
-    let week = Rc::new(week);
-    let graph = &mut ui.state.calm.usage.graph;
-    graph.week = Some(Rc::clone(&week));
-    graph.selected = None;
-    graph.drawn_width = 0;
-    poll_width(ui)?;
+    // Access can be withdrawn during a scan even when every day was cached.
+    let granted = ui.usage_granted();
+    let Some(week) = ui.state.calm.usage.graph.receive(week, granted) else {
+        ui.dismiss()?;
+        if !ui.state.resumed {
+            return Ok(());
+        }
+        if !granted {
+            return ui.usage_access_sheet();
+        }
+        let message = ui.s("screen_time_unavailable");
+        return ui.toast(&message);
+    };
+    resize(ui)?;
 
     let average = ui.time_spent(week.total / DAYS as i64)?;
     let average = ui.format("daily_average", &[Arg::Text(&average)])?;
@@ -413,26 +455,15 @@ fn show_week(ui: &mut Ui, generation: u64, week: Week) -> Result {
     show_columns(ui, &week)
 }
 
-/// Draws once the view has a width, and again whenever the width changes.
-fn poll_width(ui: &mut Ui) -> Result {
+/// Layout and the worker can finish in either order. The second one draws,
+/// and subsequent layout passes only redraw if the image changed width.
+fn resize(ui: &mut Ui) -> Result {
     let image = ui.find(IMAGE)?;
     if image.is_null() {
         return Ok(());
     }
     let width = ui.env.call_method(&image, "getWidth", "()I", &[])?.i()?;
-    if width > 0 && width != ui.state.calm.usage.graph.drawn_width {
-        draw(ui, &image, width)?;
-    }
-    ui.after(if width > 0 { 500 } else { 16 }, poll_width)
-}
-
-fn redraw(ui: &mut Ui) -> Result {
-    let image = ui.find(IMAGE)?;
-    if image.is_null() {
-        return Ok(());
-    }
-    let width = ui.env.call_method(&image, "getWidth", "()I", &[])?.i()?;
-    if width > 0 {
+    if ui.state.calm.usage.graph.needs_draw(width) {
         draw(ui, &image, width)?;
     }
     Ok(())
@@ -596,6 +627,7 @@ fn show_columns(ui: &mut Ui, week: &Week) -> Result {
 
 /// Tapping a day selects it; tapping it again goes back to the week.
 fn toggle(ui: &mut Ui, index: usize) -> Result {
+    ui.check_screen_time_access()?;
     let graph = &mut ui.state.calm.usage.graph;
     let Some(week) = graph.week.clone() else {
         return Ok(());
@@ -605,6 +637,7 @@ fn toggle(ui: &mut Ui, index: usize) -> Result {
     } else {
         Some(index)
     };
+    graph.drawn_width = 0;
     let selected = graph.selected;
     for i in 0..week.days.len() {
         let column = ui.find(COLUMN + i as i32)?;
@@ -618,7 +651,7 @@ fn toggle(ui: &mut Ui, index: usize) -> Result {
         }
     }
     show_top(ui, &week, selected)?;
-    redraw(ui)
+    resize(ui)
 }
 
 /// The Font setting's face, which ui.text gives every text view.
@@ -852,6 +885,24 @@ mod tests {
 
     const MIN: i64 = 60_000;
     const HOUR: i64 = 60 * MIN;
+
+    #[test]
+    fn graph_waits_for_both_a_size_and_a_granted_report() {
+        let mut graph = State::default();
+        assert!(!graph.needs_draw(320));
+        assert!(graph.receive(Some(Week::default()), true).is_some());
+        assert!(!graph.needs_draw(0));
+        assert!(graph.needs_draw(320));
+        graph.drawn_width = 320;
+        assert!(!graph.needs_draw(320));
+        assert!(graph.needs_draw(480));
+
+        // A report arriving after revocation must not expose a cached day.
+        assert!(graph.receive(Some(Week::default()), false).is_none());
+        assert!(!graph.needs_draw(480));
+        assert!(graph.receive(None, true).is_none());
+        assert!(!graph.needs_draw(480));
+    }
 
     fn day(entries: &[(&str, i64)]) -> Usage {
         entries.iter().map(|&(k, v)| (k.to_owned(), v)).collect()
