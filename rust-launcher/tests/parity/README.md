@@ -183,6 +183,31 @@ with a populated hidden list remains unverified. In this later Back/Home
 run, both Clock menus had the same actions. Neither had the extra Add to
 home row seen in the earlier Rust build.
 
+### Single-build comparison on 2026-12-15
+
+The same Kotlin reference (`f215c91e7432`) and Rust Play debug APK
+`654a47992bf7` completed all 16 scenarios on the same API 36 image. The
+first Kotlin run timed out tapping Undo. We repeated the complete Home
+slots scenario on both builds and used that pair for the comparison.
+All 243 checkpoints per side had captures with no recorded crash or ANR.
+This run predates the live widget resize fix and release migration changes.
+
+The strict comparator exited 1 with 8,841 differences and an empty allow-list.
+They include 3,083 node matches or omissions, 2,258 bounds differences,
+1,786 preference differences, 1,388 state differences, 303 action differences
+and 11 accessibility state differences. Repeated screens count repeatedly.
+
+- For the two foreground differences, submitting `example.com` reached the
+  Google search activity in the Kotlin capture and Chrome first run in the
+  Rust capture. Default home app opened the general default-apps list on
+  Kotlin and the Home chooser on Rust.
+- The two keyboard differences were the app menu after each rotation.
+  Rust retained the menu with the keyboard hidden.
+- The eight export differences were empty name and package keys for the
+  first four unassigned slots saved only by Kotlin. The populated transfer
+  fixture exported equivalent JSON, including numerically equal text scales
+  written as `1` and `1.0`.
+
 ### Unverified behavior
 
 The offline, single-profile pass cannot establish live exchange rates, weather,
