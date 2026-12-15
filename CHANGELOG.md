@@ -2,8 +2,6 @@
 
 ## [Unreleased]
 
-## v7.0.0 — 2026-12-15
-
 - Both the Full and Play editions now run the Rust launcher. You can update directly from v6.3.1 through the same distribution channel. Home keeps its single screen and shows the original notice when shortcuts don’t fit.
 - New optional crash reports include the app version, time and a technical trace. They omit the phone model, Android version and error message. You still decide whether to share a report.
 - In the Rust build, searching for a widget keeps the full Home layout available. The setup guide keeps your scroll position when a topic expands. Typing on a hardware keyboard opens search with the first letter in place, and a second finger cancels a pull to close the drawer.
