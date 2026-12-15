@@ -1,82 +1,138 @@
 # Build the Rust launcher
 
-This is an opt-in implementation of Parem. All handwritten launcher code in
-these builds is Rust, including the Home screen, settings, widgets, services
-and Full edition setup. The original `:app` module still produces the normal
-releases. Both implementations use the same Android-free Rust algorithms,
-strings, fonts and other resources.
+The next Parem release builds both editions from `:rust-launcher`.
+All handwritten launcher code in these packages is Rust, including Home,
+settings, widgets, services and Full edition setup. Android supplies the
+views and system components. The Rust build tool generates the small callback
+classes that D8 turns into DEX. Rust implements their behaviour. Full also
+uses third-party cryptography libraries with native code.
 
-Android runs the views and platform components. The Rust build tool writes
-small callback classes for Android, which D8 turns into DEX. Rust owns their
-behaviour. Neither the Kotlin app nor the Java accessibility probe in
-`tests/parity` is part of these APKs. The Full build also uses third-party
-cryptographic libraries with native code.
+The Kotlin comparison app in `:app` and the Java accessibility probe in
+`tests/parity` stay outside these packages. The two launchers share Android-free
+Rust algorithms, strings, launcher icons and backup rules.
 
-## Try it alongside Parem
+## Choose a build
 
-Use a Linux x86-64 host with JDK 17, [rustup](https://rustup.rs/), Android SDK
-command-line tools and `ANDROID_HOME` set to the SDK. Use Node 22 for the test
-scripts. The first build downloads the pinned toolchain and locked crates.
-Run from the repository root.
-
-```sh
-sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;29.0.14206865' 'platform-tools'
-cd rust-launcher
-cargo run --locked --manifest-path tools/Cargo.toml
-```
-
-The APK appears in `rust-launcher/target/apk/`. A normal build covers Android
-10 and later on arm64-v8a, armeabi-v7a, x86 and x86_64. Add `-- --abi arm64-v8a`
-for a smaller, faster local build on a single architecture. A later build
-of the same variant overwrites the APK.
-
-| Cargo arguments after `--` | APK in `target/apk/` | Application ID |
+| Purpose | Tool | Application ID |
 | --- | --- | --- |
-| Default | `parem-rust-debug.apk` | `com.parem.launcher.rust` |
-| `--full` | `parem-rust-full-debug.apk` | `com.parem.launcher.rust` |
-| `--isolated --release` | `parem-rust-isolated-release.apk` | `com.parem.launcher.rust.isolated` |
+| Full APK for GitHub or Play bundle for Google Play | Gradle release | `com.parem.launcher` |
+| Upgrade an existing debug install | Gradle debug | `com.parem.launcher.debug` |
+| Try a launcher alongside both of those | Cargo Play or Full | `com.parem.launcher.rust` |
+| Preview only, with no permissions or Home role | Cargo isolated | `com.parem.launcher.rust.isolated` |
 
-The isolated variant has no requested permissions, Home role, services or
-receivers. Use it for a first look on a phone or tablet. Regular Play and
-Full test builds share one install and can be selected as Home. Existing
-Parem settings stay in Parem. Export and import a copy to try them here.
-Android widget bindings and system permissions belong to each install.
+Within each build type, Play and Full use the same application ID.
+GitHub and Google Play sign installed releases with different keys. Stay
+on the same distribution channel to preserve your data during an update.
+
+## Prerequisites
+
+Use Linux x86-64, JDK 17, [rustup](https://rustup.rs/) and the Android SDK
+command-line tools. Set `ANDROID_HOME` to the SDK and `JAVA_HOME` to the JDK.
+Gradle must find `cargo` on its path. Tests use Node 22, OpenSSL, `zip`,
+`unzip` and `readelf`. The first build downloads the pinned toolchain,
+Android targets and locked crates. Run from the repository root.
 
 ```sh
-cargo run --locked --manifest-path tools/Cargo.toml -- --full
-cargo run --locked --manifest-path tools/Cargo.toml -- --isolated --release
+"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;29.0.14206865' 'platform-tools'
 ```
 
-Cargo always optimizes native code for speed. `--release` turns Android
-debugging off. Every standalone APK uses a **local test key** under
-`target/apk/`. Keep that directory if you intend to update an existing
-test install. A new key cannot update it. Keep keys out of version control.
+## Build with Gradle
 
-## Test an upgrade
-
-Gradle uses the original version, application ID, activity and service
-names and widget host ID. **A debug install can replace an existing Parem
-debug install signed by the same key.** Use a disposable emulator with
-sample data. Do not select a release key for these checks.
+Gradle takes the app version, application ID, minimum and target SDK
+from `app/build.gradle`. The flag includes the Rust module in the build. Use
+qualified task names to select it.
 
 ```sh
-# From the repository root
 ./gradlew -PrustLauncher :rust-launcher:assemblePlayDebug :rust-launcher:assembleFullDebug
 ./gradlew -PrustLauncher :rust-launcher:assembleFullRelease :rust-launcher:bundlePlayRelease
 ```
 
-Find the APKs under `rust-launcher/build/outputs/apk/` and the Play bundle
-under `rust-launcher/build/outputs/bundle/playRelease/`. Debug uses
-`com.parem.launcher.debug`. Release uses `com.parem.launcher` and stays
-unsigned. The flag only adds the optional module. Use the qualified task
-names above to select it.
+All paths below start at `rust-launcher/build/outputs/`.
 
-Both editions support the computer setup for grayscale in the compatible
-packages. The setup website recognizes the two original application IDs.
-The side-by-side APK uses its own ID and offers the command option instead.
-Full also supports the on-device setup flow on Android 11 and later. The
-Play package excludes its receiver, notification permission and pairing
-dependencies.
+| Output | File |
+| --- | --- |
+| Play debug | `apk/play/debug/rust-launcher-play-debug.apk` |
+| Full debug | `apk/full/debug/rust-launcher-full-debug.apk` |
+| Full release | `apk/full/release/rust-launcher-full-release-unsigned.apk` |
+| Play release | `bundle/playRelease/rust-launcher-play-release.aab` |
+
+Gradle leaves the release outputs unsigned. The
+[release workflow](../.github/workflows/release.yml) signs the Full APK
+and Play bundle separately. Patric handles the device pass and release tag.
+
+Both editions support computer setup for grayscale. The setup website
+recognizes the two Gradle application IDs. Full also supports on-device
+setup on Android 11 and later. Play excludes its receiver, notification
+permission and pairing dependencies.
+
+## Test an upgrade
+
+Use a disposable emulator with sample data. **A Gradle debug install can
+replace an existing Parem debug install signed by the same key.** The main
+activity, lock and notification services, widget host ID and preference
+formats match the earlier launcher.
+No intermediate release of the Kotlin comparison app is needed.
+
+1. Install the earlier debug APK. Set it as Home, complete setup, pin
+   apps, add a folder, bind a widget, choose a different theme and enable
+   a schedule.
+2. Build the matching Rust debug edition with the same debug key and use
+   `adb -s emulator-5554 install -r rust-launcher/build/outputs/apk/full/debug/rust-launcher-full-debug.apk`
+   for Full. Replace the serial with the one from `adb devices`.
+   Leave the existing data intact.
+3. Return to Home. Check the default role, setup state, slots, folder
+   contents, widget interaction and theme. Check a previously enabled
+   schedule on the first resume and again after reboot.
+
+The Play debug regression in
+[`scripts/upgrade/run-rust.sh`](../scripts/upgrade/run-rust.sh) seeds a theme
+schedule in the v6.3.1 debug app, checks that WorkManager registered the
+job under its own Android 14 namespace, then verifies that Rust retired that
+job and kept the schedule, Home slot and app UID. Both APKs must use the
+same debug key. On a disposable single-user Android 14 emulator run this
+from the repository root.
+
+```sh
+bash scripts/upgrade/run-rust.sh --disposable-emulator emulator-5554 \
+  /path/to/v6.3.1/app-play-debug.apk \
+  rust-launcher/build/outputs/apk/play/debug/rust-launcher-play-debug.apk
+```
+
+This exercises the upgrade path under a test key. The
+[owner checklist](../docs/RELEASE_CHECKLIST.md) covers signed updates.
+
+## Try it alongside Parem
+
+From the repository root, run `cd rust-launcher` and choose a Cargo command.
+
+```sh
+cargo run --locked --manifest-path tools/Cargo.toml
+cargo run --locked --manifest-path tools/Cargo.toml -- --full
+cargo run --locked --manifest-path tools/Cargo.toml -- --isolated --release
+```
+
+| Cargo arguments after `--` | APK in `rust-launcher/target/apk/` |
+| --- | --- |
+| Default | `parem-rust-debug.apk` |
+| `--full` | `parem-rust-full-debug.apk` |
+| `--isolated --release` | `parem-rust-isolated-release.apk` |
+
+The isolated variant has no requested permissions, Home role, services or
+manifest receivers. Use it for a first look on a phone or tablet. Regular
+Play and Full test builds can be selected as Home. For grayscale setup
+on a computer these packages offer the command option. To try your current
+settings here, export and import a copy. Android widget bindings and system
+permissions belong to each install.
+
+A normal build supports Android 10 and later on arm64-v8a, armeabi-v7a,
+x86 and x86_64. Add `-- --abi arm64-v8a` to the default command for a
+smaller, faster build on one architecture. A later build of the same
+variant overwrites the APK.
+
+Cargo always optimizes native code for speed. `--release` turns Android
+debugging off. Every standalone APK uses a **local test key** under
+`target/apk/`. Keep that directory if you intend to update a test install.
+A new key cannot update it. Keep keys out of version control.
 
 ## Runtime behavior
 
@@ -121,17 +177,24 @@ node tests/jni-names.mjs
 ```
 
 After building all four architectures, verify the artifacts you intend to use.
+For a single-architecture test APK, pass the matching `--abi` option to the
+checker. For distribution builds `--release` requires all four architectures,
+the release application ID, a non-debuggable app and the version from
+`app/build.gradle`. Check the signing identities separately.
 
 ```sh
 node tests/check-package.mjs play target/apk/parem-rust-debug.apk
 node tests/check-package.mjs full target/apk/parem-rust-full-debug.apk
 node tests/check-package.mjs isolated target/apk/parem-rust-isolated-release.apk
-node tests/check-package.mjs play --gradle build/outputs/apk/play/debug/*.apk build/outputs/bundle/playRelease/*.aab
-node tests/check-package.mjs full --gradle build/outputs/apk/full/debug/*.apk build/outputs/apk/full/release/*.apk
+node tests/check-package.mjs play --gradle build/outputs/apk/play/debug/*.apk
+node tests/check-package.mjs full --gradle build/outputs/apk/full/debug/*.apk
+node tests/check-package.mjs play --release build/outputs/bundle/playRelease/*.aab
+node tests/check-package.mjs full --release build/outputs/apk/full/release/*.apk
 ```
 
-On an unlocked English test emulator with one user and no Rust launcher
-install or retained data, run the [smoke test](tests/android-smoke.mjs).
+Build the default Cargo Play debug APK above for the
+[smoke test](tests/android-smoke.mjs). Use an unlocked English test emulator
+with one user and no existing `com.parem.launcher.rust` install or retained data.
 Replace the serial with the one from `adb devices`.
 
 ```sh

@@ -1,6 +1,6 @@
 # Parem Launcher roadmap
 
-Owner: Patric. Updated: 2026-12-09. Open work is M7, right after the hot files.
+Owner: Patric. Updated: 2026-12-15. Open work is M7, right after the hot files.
 Current state: `HANDOFF.md`. Rules: `AGENTS.md`. Code map and traps:
 `ARCHITECTURE.md`. Who is on what: `scripts/claim-wp.sh list`.
 Tickets before this roadmap (PAREM-101…122) and everything else removed from
@@ -32,7 +32,7 @@ The workflow and checks are in `AGENTS.md`. Specific to this file:
 | `app/build.gradle` | SDK levels, versionCode/versionName | Version bumps only in the release task |
 | `CHANGELOG.md` | Every behaviour change adds a line | Append under `## [Unreleased]` only; rebase before the PR |
 | `app/src/main/res/values/strings.xml` | Every UI WP adds strings | Append at the end; English only is required (`AGENTS.md`, Code rules) |
-| `app/src/main/java/**/data/Prefs.kt` | New exported keys need type registration | Append to the key lists, never reorder |
+| `rust-launcher/src/prefs.rs`, `app/src/main/rust/src/preferences.rs`, `app/src/main/java/**/data/Prefs.kt` | Shared settings and transfer compatibility | Keep key types and device-only exclusions in sync |
 | `AndroidManifest.xml` | Permissions, activities | Say why in the PR; permission changes need Patric's sign-off |
 | `ARCHITECTURE.md` | Code map, traps, known issues | Edit only the lines your WP changed the truth of |
 | `HANDOFF.md`, this file's Done markers | Generated | `node scripts/build-handoff.mjs`; never hand-edit between the markers |
@@ -49,6 +49,11 @@ row carries what it needs. The order is a suggested priority; rows are independe
 names a sequence. Several findings were written weeks ago, so re-check each
 against the current code before building. A row says which ones were confirmed
 at `0625d6c6`.
+
+The next release uses `:rust-launcher` directly. M7-WP3 through M7-WP5
+name files and measurements from the Kotlin comparison app. Recheck each
+finding against the Rust implementation and the release measurements
+before scheduling changes. Keep the older results for comparison.
 
 | id | Outcome | Owns | Done |
 |---|---|---|---|
@@ -70,6 +75,7 @@ at `0625d6c6`.
 | M7-WP17 | **Done**. Second lean round, the cuts that needed a decision: shared styles replace the 30 hand-repeated settings rows and the 16 home-slot views; `Prefs` properties become one-line delegates with the same keys, types and defaults; the weather sheet moves onto `BottomSheetMenu`; each settings card populates its own rows; `GestureLetterManager`, `FolderManager`, `AppLimitManager` and the drawer's tip handler lose their boilerplate; home-slot tags and `FirstHomeCaptureTest` go | `app/src/main` (Kotlin and layouts), `values/styles.xml`, androidTest helpers, `ARCHITECTURE.md`, `docs/design/DESIGN.md` | About 1,250 fewer lines; the settings and home layouts expand to the same attributes as before; stored keys and strings byte-identical; the only visible change is the weather sheet's shared look; `unit`, the smoke leg and `upgrade` green |
 | M7-WP18 | **Done**. Move portable launcher logic to Rust at Patric’s request while keeping Android services, UI and stored data compatible | `app/src/main/rust`, Kotlin helpers and their gesture, drawer, settings, widget binding and widget preference callers, tests, Gradle and CI wiring, package checks and build documentation | Both channels package the Rust core on all four ABIs, existing behaviour tests pass and Android exercises the native calls |
 | M7-WP19 | **Done**. Implement the launcher in Rust at Patric’s request, with Home, the drawer, widgets, services, setup, settings and both distribution channels | `rust-launcher/`, `settings.gradle`, `.github/workflows/rust-launcher.yml`, build and handoff documentation | Play and Full build for four ABIs without handwritten JVM app code, support a test upgrade, exercise the Android UI and compare performance with the current launcher |
+| M7-WP20 | Move the next Full and Play releases directly from v6.3.1 to the Rust launcher. Update the documentation, release checks and migration behaviour | Release and debug workflows, package and signing checks, upgrade, performance and release harnesses, scheduler migration, launch counts, crash disclosure, build and release documentation, site and listing accuracy | Both channels build from `:rust-launcher`, a test upgrade retains settings and replaces legacy jobs, and the owner can verify the candidate before tagging |
 
 **Waiting on a device or a decision** (no id, so `claim-wp.sh next` skips them)
 - Generated widget previews do not show on a real Android 15 device (reported 2026-11-14, cause unknown). It needs a device repro before it can be a package.
@@ -79,10 +85,10 @@ at `0625d6c6`.
 - An image-host allowlist for daily wallpaper and weather content (from the 6.0 hardening note): not decided.
 - PAREM-107: the device repro of gesture-letter against swipe conflicts was never recorded.
 - Home has no tablet keyline. The unused `home_keyline` token was deleted with the other dead layout tokens (M7-WP15); decide whether Home should sit on a wider keyline on tablets, and if so add it where it is used (`docs/design/DESIGN.md`, Space and qualifiers).
-- Settings rows still ripple on e-ink (`selectableItemBackground`) while sheet rows use the plain `bg_eink_control`. Decide whether they should match.
+- Check e-ink feedback on hardware. Rust uses the same outline on settings and sheet rows. The old ripple discrepancy applies to the Kotlin comparison app.
 - Privacy gaps still open in `docs/play/data-flows.md`: no in-app disclosure for daily wallpaper (G2), an English-only policy (G12), and weather and wallpaper switching back on after a restore or import (G13).
 - A licence row in the app. The About row opens the repository and nothing shows the GPL notices (`docs/play/listing.md`, "GPL attribution").
-- Whether limits, the Focus allow-list and renames should be per profile, and how to tell same-name apps apart. Limits are keyed by package name today (`helper/AppLimitManager.kt`).
+- Whether limits, the Focus allow-list and renames should be per profile, and how to tell same-name apps apart. Limits use the package name in `rust-launcher/src/calm/limits.rs` and the comparison app’s `helper/AppLimitManager.kt`.
 
 **Deferred** (no id; give one a new M7 id when it is taken up)
 - Store screenshot automation (was M4-WP10; proposed drop). The listing text and six hand-made screenshots exist (`docs/play/listing.md`, "Graphics"). The original outcome was scripted screenshots (fastlane screengrab on an emulator) of home, omnibox, the Calm-phone features and screen time, with one command regenerating them all. Do not build it without a fresh need.

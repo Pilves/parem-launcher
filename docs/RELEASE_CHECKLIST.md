@@ -8,16 +8,50 @@ file to record a pass.
 A failure becomes a roadmap row (`M<n>-WP<k>`, one per finding) and blocks the
 tag until it is fixed and the affected section is re-run.
 
-Run `.github/workflows/smoke.yml` (Actions → Smoke tests → Run workflow) on
-the candidate commit first. It covers what is no longer listed here: Parem
-resolves as HOME, swipe up opens the drawer, typing an app name in the drawer
-launches it, and export/import keeps one pref of each type (long, float,
-int, string, boolean, string set) intact and leaves excluded keys local.
+Run the following checks on the candidate commit before the device pass.
 
-Two more workflows run only by hand; run both on the candidate commit:
-"Legacy text size device transfer" (a real device-transfer backup and restore
-through the backup agent) and "Large text small phone capture" (onboarding and
-Home at 320x640 with Large text).
+- **Rust launcher** exercises both editions, the generated adapters, an
+  Android UI smoke test and a direct debug upgrade from v6.3.1. On Android
+  14 the upgrade must retire the old WorkManager job while keeping the
+  theme schedule, Home slot and app UID.
+- **Rust release smoke** installs test-signed release APKs, makes each one
+  Home, checks onboarding, the drawer and calculator, schedules wallpaper,
+  and exports and imports a setting.
+- **Debug APK** on a manual run produces `play-check` with `full.apk` and
+  `play.aab`. Both files use disposable keys. They cannot update a production
+  install. Keep them separate from a bundle intended for Play Console.
+- **Reproducible build** with an empty tag builds the selected Full APK in
+  two fresh checkouts. After release, supply the tag to compare the
+  published APK as well.
+
+The existing Smoke tests, Legacy text size device transfer, Large text small
+phone capture and Upgrade from v5.5.1 workflows exercise the Kotlin
+comparison app. Keep their results separate. On the Rust candidate also
+check a 320 × 640 dp display at Large text, an Android transfer with legacy
+text size, and a backup round trip with each preference type and excluded
+device keys. Complete the physical restore and upgrade tests below.
+
+## Direct update from v6.3.1
+
+- [ ] Use a spare device. Record the original package, version, signing
+      certificate and distribution channel. Install the matching update
+      without clearing data. Use the same certificate for both APKs.
+- [ ] Before the update, complete setup, make Parem Home, pin apps, bind a
+      widget, rename an app, choose a theme schedule and start timed Focus.
+      Record the settings, slot order, widget and remaining time.
+- [ ] After the update, press Home. Check that setup stays complete, the
+      same apps and widget open, and the Focus countdown continues. Confirm
+      that a blocked app stays blocked.
+- [ ] Check the current jobs with `adb shell dumpsys jobscheduler`. A
+      registered Parem job must target `com.parem.launcher.rust.Jobs`.
+      Check the registered jobs section separately from historical entries.
+      On Android 14 and later check the `androidx.work.systemjobscheduler`
+      namespace too. No Parem `SystemJobService` job should remain after
+      the first Home resume. Reboot and confirm each enabled schedule.
+- [ ] Check that website shortcuts and web searches leave the daily app
+      open counts unchanged. Direct app launches still increment them.
+      Verify the optional crash report choices and the disclosure about
+      reports saved before the update.
 
 ## Setup
 
@@ -117,7 +151,7 @@ Home at 320x640 with Large text).
 
 ## Performance
 
-The smoke workflow also runs `scripts/perf-budget.mjs` on the emulator and
+The Kotlin comparison smoke workflow also runs `scripts/perf-budget.mjs` on the emulator and
 fails when a gated metric is more than 20% (and more than its noise floor)
 worse than the pinned reference (996ef0c), measured on the same emulator after
 functional tests warm Android. Both APKs use the current scroll driver. The
@@ -140,7 +174,8 @@ Budgets are checked on a device, release build:
       emulator); record the numbers in the release PR
 
 Device numbers (owner's pass; the script's `--out` JSON has the same keys).
-Record the release build, not debug: debug has no R8 and StrictMode logging.
+Measure the non-debuggable Rust release build. Keep the two channels and the
+isolated tablet results separate.
 
 | metric | tablet (release, `adb` over Tailscale) | phone (release) | budget |
 |---|---|---|---|
@@ -158,7 +193,8 @@ under test, with Parem set as home and the screen unlocked:
 
 ```
 P=com.parem.launcher
-adb connect <tablet>:5555                      # Tailscale IP from the test-tablet note
+# If using wireless debugging, use the IP and connection port shown on the device.
+adb connect "$TABLET_IP:$WIRELESS_DEBUGGING_PORT"
 adb shell cmd package set-home-activity $P/com.parem.launcher.MainActivity
 # cold start: repeat 10x, take the median TotalTime
 adb shell am force-stop $P
@@ -171,33 +207,29 @@ adb shell am start -W -a android.intent.action.MAIN -c android.intent.category.H
 adb shell dumpsys gfxinfo $P reset
 adb shell dumpsys gfxinfo $P | sed -n '/Janky frames/p;/90th/p;/99th/p'
 adb shell dumpsys gfxinfo $P framestats | awk -F, 'NR>1 && $1==0 {print ($14-$2)/1e6}' | sort -n | tail -1   # worst frame ms
-# debug build only: main-thread disk/network that StrictMode caught
-adb logcat -d -s StrictMode
 ```
 
 ## Battery soak (24 h)
 
-What the code holds (M4-WP11 audit, 2026-10-03, re-read 2026-10-16), so
-anything else in the numbers
-is a bug:
+Expected background work for the Rust build
 
-- No `WAKE_LOCK` use of Parem's own, no `AlarmManager`, no foreground service.
-  The only wake locks are WorkManager's while a job runs: scheduled theme
-  (every 3 h, battery not low), daily wallpaper (every 8 h, network + battery
-  not low) and the one-shot grayscale focus-end job.
-- Home resume initiates the weather check (roughly hourly on success, with
-  10 min stored backoff after an exception). Scheduled focus is evaluated on
-  demand, including launch, settings and grayscale checks; it does not poll
-  schedule boundaries.
-- Quiet notifications: the listener is disabled until the user turns it on;
-  per notification it does cheap checks first and binder lookups only for a
-  candidate it might hide.
-- With per-app grayscale active, Parem checks for app switches every second
-  while the screen is interactive. Turning the screen off cancels the timer.
-  Turning it back on resumes from the last usage event. Returning Home
-  removes the screen receiver and any pending check.
-- Home's clock receiver (`TIME_TICK`, date/timezone, and `BATTERY_CHANGED`
-  only when the battery % is drawn) exists only while home is resumed.
+- Parem requests no wake lock permission and starts no foreground service.
+  Android runs persisted JobScheduler work for the theme (ID 2, every
+  three hours when battery allows), wallpaper (ID 1, every eight hours
+  with network and sufficient battery) and a one-shot Focus end when
+  grayscale needs to be restored (ID 3).
+- A visible Home date line can refresh enabled weather. Successful readings
+  are cached for an hour. Failures set a ten-minute retry delay. The Home
+  activity also throttles checks to once every 30 minutes. Focus schedules
+  are checked on use instead of polling their boundaries.
+- The quiet listener is disabled until enabled by the user. It checks
+  the notification before looking up apps that might need filtering.
+- Per-app grayscale checks run while the screen is interactive and a
+  marked-app watch is needed. Screen off cancels the timer. Home removes
+  the screen receiver and any pending check.
+- The Home clock listens for time and date changes while Home is resumed.
+  Battery updates are requested only when the percentage is visible.
+  Minute ticks do not rescan usage events.
 
 Setup: release APK, Parem default home, and every background feature on —
 weather, scheduled or sunrise theme, daily wallpaper, a focus schedule with
@@ -214,12 +246,12 @@ power-use measurement.
       (find Parem's uid with `adb shell dumpsys package com.parem.launcher | grep userId`)
 - [ ] Estimated power use: Parem's uid line (mAh) ÷ the `Capacity` figure
       < 1% for the day
-- [ ] Wake locks for Parem's uid: only `*job*/…SystemJobService` entries,
-      under a minute in total; no `*alarm*` wakeups; no foreground-service time
+- [ ] Parem's job wake locks target `rust.Jobs` and total less than a minute.
+      There are no alarm wakeups or foreground-service time.
 - [ ] `adb shell dumpsys alarm | grep com.parem` prints nothing;
       `adb shell dumpsys power | grep -i parem` shows no held wake lock;
       `adb shell dumpsys jobscheduler | grep -A3 com.parem.launcher` lists only
-      the theme, wallpaper and focus-end WorkManager jobs
+      the enabled theme, wallpaper and Focus-end jobs
 - [ ] Grayscale tick cost: `--reset`, 30 min screen-on in the marked app, then
       30 min in the same app unmarked; Parem's CPU delta between the two runs
       is under 1% of device CPU
@@ -415,12 +447,12 @@ spare devices and accounts; if unavailable, leave those boxes open.
 
 These were written for one release each and no result is on record.
 
-- [ ] On a spare phone with the published, signed v5.5.1 full APK, configure home slots, a folder, a bound widget and a non-default theme; install this release's signed full APK over it without clearing data. Home opens and all four survive. CI's upgrade run uses one debug key and does not prove the release signing key.
+- [ ] On a spare phone with the published, signed v5.5.1 full APK, configure home slots, a folder, a bound widget and a non-default theme; install this release's signed full APK over it without clearing data. Home opens and all four survive. The v5.5.1 CI test uses the Kotlin comparison app and a debug key. It cannot verify this Rust upgrade or the release key.
 - [ ] Existing and newly added widgets render after resize, rotation and a process restart.
 - [ ] Hidden-only searches offer the hint; locked Private Space never exposes a hidden-app hint; unlock refreshes the list
 - [ ] App-limit and Focus gates work for home, folders, gestures, notification opens and web routes; test default browser, blocked default, and no default
 - [ ] Midnight, timezone changes and Focus expiry refresh enforcement; deny/revoke usage, contacts, notification and accessibility permissions without a crash
-- [ ] Schedule theme/wallpaper and Focus-end grayscale work, restart the process, and confirm on-demand WorkManager still runs each enabled job
+- [ ] Schedule theme, wallpaper and Focus-end grayscale work. Restart the process and confirm Android runs each enabled job through `rust.Jobs`.
 - [ ] With per-app grayscale active, turn the screen off, wake it, then switch between marked and unmarked apps. Verify each app's colour and that returning Home restores the expected colour.
 - [ ] Full build: from a clean install, mark an app for grayscale and pair when asked. Verify the phone stays in colour outside that app and the notification says grayscale is set up. Then pair from the Grayscale row on another clean install and verify grayscale turns on
 - [ ] Icons: with an icon pack and then with system icons, check that app list, home and screen-time icons are sharp; switch packs and turn icons off and on

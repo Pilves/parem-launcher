@@ -66,7 +66,7 @@ Every calm tool is optional, and each says what it needs first.
 - **Focus mode:** timed sessions or weekly schedules. Up to 5 allowed apps; the default phone app is allowed when Android identifies it.
 - **Screen time:** today's total on home, a 7-day graph and a weekly review.
 - **App limits:** a daily allowance per app, then a warning you can override.
-- **Grayscale:** now, during focus, after a limit, or per app. Needs a one-time developer-tools permission, granted from a computer.
+- **Grayscale** can run now, during Focus, after a limit or per app. Grant the one-time permission from a computer. The GitHub APK also offers setup on the phone.
 
 Screen time, app limits and initial pause-only setup need usage access. A configured pause can run without it. Quiet notifications need notification access.
 
@@ -150,18 +150,14 @@ The [privacy policy](https://pilves.github.io/parem-launcher/privacy.html) goes 
 
 Parem is directed by Patrick and written by AI coding agents, building on [Olauncher](https://github.com/tanujnotes/Olauncher) by [tanujnotes](https://github.com/tanujnotes) and its contributors. The source, tests and CI runs are public, so you can check the work yourself. [Read the story](https://pilves.github.io/parem-launcher/story/).
 
-| Check | What runs |
+The next release uses the [Rust launcher](rust-launcher/README.md) for both the GitHub APK and Google Play. Rust implements Home, search, settings, widgets and services. Android supplies the views and system APIs. There are no Google Play Services, Firebase or analytics SDKs.
+
+| What we check | How |
 |---|---|
-| Unit tests | 500+ JVM tests on every pull request and every push to `master`, for both build flavours |
-| Device tests | A smoke suite on every pull request on a phone emulator; after merge, on phone, foldable and tablet emulators running Android 14, plus a tablet on Android 16 |
-| Upgrades | Every pull request builds v5.5.1, seeds it, upgrades in place and verifies the result |
-| Performance | A run on `master` fails if cold start, return to home, or the share of janky frames while scrolling the app list or typing a search gets more than 20% worse than a reference build, beyond a noise floor |
-| Release builds | Minified APKs of both flavours are installed and smoke tested on an emulator on every push to `master`, or when run manually |
-| Real hardware | The release build has been checked on a Nothing phone and a Samsung tablet |
-
-A change that touches only documentation skips the build and device runs.
-
-The default Android app uses Kotlin, AndroidX, Material Components and a Rust library built from this repository. An [opt-in build](rust-launcher/README.md) implements the entire launcher in Rust and uses Android’s native views. There are no Google Play Services, Firebase or analytics SDKs.
+| Rust launcher | [CI](.github/workflows/rust-launcher.yml) tests both editions and the Android adapter generator, checks APKs and the Play bundle for four processor architectures, then exercises Home, search, resizing and Settings on an Android 14 emulator. |
+| Compatibility | The [comparison suite](rust-launcher/tests/parity/README.md) runs the Kotlin and Rust launchers on the same emulator. The Kotlin module still has its JVM, instrumented and v5.5.1 upgrade tests. |
+| Performance | The [measurement guide](rust-launcher/tests/performance.md) covers cold starts, returns to Home, opening the drawer, typing and memory use. |
+| Release builds | [Smoke tests](.github/workflows/minified-release-smoke.yml) exercise both editions on an emulator with disposable signing keys. The [release checklist](docs/RELEASE_CHECKLIST.md) covers upgrades, hardware and battery use on real devices. |
 
 ## Get Parem
 
@@ -169,7 +165,7 @@ Parem needs Android 10 or newer. It replaces your home screen, so setup asks you
 
 ### GitHub
 
-Download the APK from the [latest release](https://github.com/Pilves/parem-launcher/releases/latest) and install it. To update, install the new APK over your existing one, without uninstalling or clearing data. Exporting settings first gives you a backup.
+Download the APK from the [latest release](https://github.com/Pilves/parem-launcher/releases/latest) and install it. To update a GitHub install, install the new APK over your existing one, without uninstalling or clearing data. Exporting settings first gives you a backup. If you installed from Google Play, update through Play to keep your data.
 
 ### Google Play
 
@@ -189,16 +185,16 @@ Send bugs and rough edges to [info@chaidla.ee](mailto:info@chaidla.ee) or open a
 
 ## Development
 
-Install JDK 17, Android SDK 36, the side-by-side Android NDK and [rustup](https://rustup.rs/). Gradle builds the Rust library for both channels. The first build downloads the pinned Rust compiler, Android targets and locked crates.
+Use Linux x86-64, JDK 17, [rustup](https://rustup.rs/) and the Android SDK command-line tools. Set `ANDROID_HOME` to the SDK and put `cargo` on your path. From the repository root, build a Rust debug APK with
 
 ```sh
-sdkmanager "platforms;android-36" "ndk;29.0.14206865"
-./gradlew assembleFullDebug
+"$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865" "platform-tools"
+./gradlew -PrustLauncher :rust-launcher:assembleFullDebug
 ```
 
-The debug APK lands at `app/build/outputs/apk/full/debug/app-full-debug.apk`.
+Find it at `rust-launcher/build/outputs/apk/full/debug/rust-launcher-full-debug.apk`. This installs alongside the published app. It can replace an older Parem debug install signed with the same key. The first build downloads the pinned Rust compiler, Android targets and locked crates.
 
-To try the Rust launcher alongside an existing install, follow [Build the Rust launcher](rust-launcher/README.md). The optional Gradle targets can also build a compatible update for testing. The normal release workflow still uses `:app`.
+See [Build the Rust launcher](rust-launcher/README.md) for the Play build, a permission-free preview and upgrade checks. The `:app` module builds the Kotlin comparison app and provides shared code and resources.
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): code map, conventions, how to trace a feature through the code, and the release process
 - [CONTRIBUTING.md](CONTRIBUTING.md): what you need to build; the rules and checks are in [AGENTS.md](AGENTS.md)

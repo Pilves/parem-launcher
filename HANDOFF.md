@@ -8,27 +8,25 @@ Rules: `AGENTS.md`. Code map and traps: `ARCHITECTURE.md`.
 
 ## Phase
 
-v6.3.0 (versionCode 112, the Font choice) is the latest release: tagged, public
-on GitHub and sent to Play closed testing on 2026-12-09.
-M0–M6 are closed. Open work is M7 in `docs/ROADMAP.md`: an upstream review,
-the translation follow-up, the unstarted performance packages, one CI step and
-one hardening fix. Design gates and owner tasks are listed there; the product
-owner handles device checks and merges.
+v6.3.1 (versionCode 113) is the latest published release. The next update
+goes directly to the Rust launcher for both GitHub and Google Play. Patric
+handles the [device pass](docs/RELEASE_CHECKLIST.md), merges and release
+tag. See [the roadmap](docs/ROADMAP.md) for open M7 work and owner decisions.
 
 ## What exists
 
-Before the roadmap existed, and owned by no work package: an Olauncher fork
-(`upstream` remote, last port `bec09c7`) with the omnibox (fuzzy search, calc,
-unit conversion, dial, web, opt-in contact search behind READ_CONTACTS),
-8 home slots with folders and home-screen widgets (tablet landscape: widgets
-in a right-hand column), gesture letters, double-tap lock via the
-accessibility service (trap #1), screen time from a hand-rolled UsageEvents
-aggregator with app limits and focus mode, weather from Open-Meteo with
-staleness dimming, one bottom-sheet language (`ui/BottomSheetMenu`), settings
-split into per-section cards (`ui/settings/`), HomeFragment split into slot,
-gesture and clock controllers (`ui/home/`), package-change-stamped app-list
-and icon caches, settings export/import, and a JVM test suite for the pure
-logic in `helper/`. Releases: tag `v*` → CI signs and publishes the APK.
+Parem began as an Olauncher fork. The Rust launcher implements the single
+Home screen with up to eight slots, folders and widgets, the drawer and
+omnibox, gestures, setup, settings, Focus, limits, screen time, quiet
+notifications, weather and wallpaper. Full also offers on-device grayscale
+setup. Keep the existing overflow notice when Home runs out of space.
+
+Build release candidates from `:rust-launcher` with `-PrustLauncher`. Use the
+[build guide](rust-launcher/README.md) to choose between matching Android IDs
+and separate Cargo test installs. The `:app` module retains the Kotlin launcher
+for comparison, shares resources and Android-free Rust algorithms and supplies
+the Android version settings. Earlier handoff entries describe their own
+point in time.
 
 Everything below is generated from `docs/handoff/` by
 `node scripts/build-handoff.mjs`. Do not edit it by hand — add a fragment
