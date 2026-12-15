@@ -4,7 +4,7 @@
 use crate::{Result, Ui, search};
 use jni::{
     JNIEnv,
-    objects::{JString, JValue},
+    objects::{JClass, JObject, JString, JValue},
 };
 
 use std::rc::Rc;
@@ -59,8 +59,9 @@ impl SearchCache {
             return Ok(previous.index.clone());
         }
         let mut index = Index::default();
+        let mut nfd = Normalizer::default();
         for app in apps {
-            index.push(env, &app.title)?;
+            index.push_with(env, &mut nfd, &app.title)?;
         }
         let index = Rc::new(index);
         if cache {
@@ -92,22 +93,33 @@ pub(crate) struct Term {
     cross_ascii: bool,
 }
 
-fn decompose(env: &mut JNIEnv, label: &str) -> Result<String> {
+/// Resolve Android's NFD form once per batch, and only for non-ASCII text.
+#[derive(Default)]
+pub(crate) struct Normalizer<'j>(Option<(JClass<'j>, JObject<'j>)>);
+
+fn decompose<'j>(env: &mut JNIEnv<'j>, nfd: &mut Normalizer<'j>, label: &str) -> Result<String> {
+    let (class, form) = match &mut nfd.0 {
+        Some(pair) => &*pair,
+        slot @ None => {
+            let class = env.find_class("java/text/Normalizer")?;
+            let form = env
+                .get_static_field(
+                    "java/text/Normalizer$Form",
+                    "NFD",
+                    "Ljava/text/Normalizer$Form;",
+                )?
+                .l()?;
+            &*slot.insert((class, form))
+        }
+    };
     env.with_local_frame(5, |env| {
-        let nfd = env
-            .get_static_field(
-                "java/text/Normalizer$Form",
-                "NFD",
-                "Ljava/text/Normalizer$Form;",
-            )?
-            .l()?;
         let source = env.new_string(label)?;
         let result = env
             .call_static_method(
-                "java/text/Normalizer",
+                class,
                 "normalize",
                 "(Ljava/lang/CharSequence;Ljava/text/Normalizer$Form;)Ljava/lang/String;",
-                &[JValue::Object(&source), JValue::Object(&nfd)],
+                &[JValue::Object(&source), JValue::Object(form)],
             )?
             .l()?;
         let result = JString::from(result);
@@ -171,21 +183,35 @@ pub(super) fn fold(text: &str) -> String {
         .collect()
 }
 
-fn append(env: &mut JNIEnv, data: &mut Vec<i32>, text: &str) -> Result<()> {
+fn append<'j>(
+    env: &mut JNIEnv<'j>,
+    nfd: &mut Normalizer<'j>,
+    data: &mut Vec<i32>,
+    text: &str,
+) -> Result<()> {
     if text.is_ascii() {
         pack(data, text);
     } else {
-        let mut flat = decompose(env, text)?;
+        let mut flat = decompose(env, nfd, text)?;
         flat.retain(|c| !('\u{0300}'..='\u{036f}').contains(&c));
         pack(data, &flat);
     }
     Ok(())
 }
 
+// A one-off lookup must not leave its NFD references in the caller's frame.
+fn append_once(env: &mut JNIEnv, data: &mut Vec<i32>, text: &str) -> Result<()> {
+    if text.is_ascii() {
+        pack(data, text);
+        return Ok(());
+    }
+    env.with_local_frame(4, |env| append(env, &mut Normalizer::default(), data, text))
+}
+
 impl Term {
     pub(crate) fn new(env: &mut JNIEnv, text: &str) -> Result<Self> {
         let mut data = Vec::new();
-        append(env, &mut data, text)?;
+        append_once(env, &mut data, text)?;
         // For dotless i or long s, include the ASCII matches as well.
         let raw = fold(text);
         Ok(Self {
@@ -204,7 +230,19 @@ impl Term {
 
 impl Index {
     pub(crate) fn push(&mut self, env: &mut JNIEnv, text: &str) -> Result<()> {
-        append(env, &mut self.data, text)?;
+        append_once(env, &mut self.data, text)?;
+        self.push_raw(text);
+        Ok(())
+    }
+
+    /// Share one NFD lookup across a batch of labels.
+    pub(super) fn push_with<'j>(
+        &mut self,
+        env: &mut JNIEnv<'j>,
+        nfd: &mut Normalizer<'j>,
+        text: &str,
+    ) -> Result<()> {
+        append(env, nfd, &mut self.data, text)?;
         self.push_raw(text);
         Ok(())
     }
@@ -264,6 +302,7 @@ impl Settings {
 
     fn load(ui: &mut Ui, usage: bool) -> Result<Self> {
         let mut list = Self::default();
+        let mut nfd = Normalizer::default();
         if let Err(error) = ui.cache_strings(routes::ARRAY, routes::keys) {
             crate::bridge::report(ui.env, "drawer labels", Some(&error));
         }
@@ -276,9 +315,9 @@ impl Settings {
             }
             for label in labels.iter().filter(|s| !s.is_empty()) {
                 if *name == "sort_apps_by_usage" && !usage {
-                    append(ui.env, &mut list.unavailable.data, label)?;
+                    append(ui.env, &mut nfd, &mut list.unavailable.data, label)?;
                 } else {
-                    append(ui.env, &mut list.keys.data, label)?;
+                    append(ui.env, &mut nfd, &mut list.keys.data, label)?;
                     list.owners.push(list.titles.len());
                 }
             }

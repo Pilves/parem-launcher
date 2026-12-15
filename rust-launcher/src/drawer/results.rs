@@ -1,4 +1,4 @@
-use super::{Entry, Index, Item, Mode, Row, Term, private, providers};
+use super::{Entry, Index, Item, Mode, Row, Term, index::Normalizer, private, providers};
 use crate::{
     App, Page, Result, Ui, home_rules, now_ms,
     omnibox::{self, format_hint},
@@ -94,10 +94,11 @@ pub(super) fn snapshot(ui: &mut Ui, access: bool) -> Result {
         .collect();
     let mut hidden_labels = Index::default();
     if page == Page::Drawer && !hidden.is_empty() {
+        let mut nfd = Normalizer::default();
         for (i, &flag) in flags.iter().enumerate() {
             if flag & 2 != 0 {
                 let name = ui.label(&ui.state.apps[i]);
-                hidden_labels.push(ui.env, &name)?;
+                hidden_labels.push_with(ui.env, &mut nfd, &name)?;
             }
         }
     }
