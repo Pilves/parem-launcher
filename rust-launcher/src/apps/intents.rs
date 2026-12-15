@@ -106,33 +106,77 @@ impl<'j> Ui<'_, 'j> {
             false
         })
     }
+    fn request_home_role(&mut self) -> Result<bool> {
+        let roles = self.service("role")?;
+        let role = self.js(ROLE)?;
+        if !self
+            .env
+            .call_method(
+                &roles,
+                "isRoleAvailable",
+                "(Ljava/lang/String;)Z",
+                &[(&role).into()],
+            )?
+            .z()?
+        {
+            return Ok(false);
+        }
+        let prompt = self
+            .env
+            .call_method(
+                &roles,
+                "createRequestRoleIntent",
+                "(Ljava/lang/String;)Landroid/content/Intent;",
+                &[(&role).into()],
+            )?
+            .l()?;
+        self.start_for_result(&prompt, 101)?;
+        Ok(true)
+    }
+    fn home_fallback(&mut self, retry_role: bool) -> Result {
+        // OEMs need not provide both settings screens. Keep trying only
+        // until Android has actually accepted an intent.
+        for action in [
+            "android.settings.HOME_SETTINGS",
+            "android.settings.MANAGE_DEFAULT_APPS_SETTINGS",
+        ] {
+            let intent = self.intent(action)?;
+            if self.start(&intent).is_ok() {
+                return Ok(());
+            }
+            self.env.exception_clear()?;
+        }
+        if retry_role && !self.is_default_home() {
+            if matches!(self.request_home_role(), Ok(true)) {
+                return Ok(());
+            }
+            self.env.exception_clear()?;
+        }
+        self.missing()
+    }
+    pub fn retry_home(&mut self) -> Result {
+        self.home_fallback(true)
+    }
+    pub fn home_result(&mut self, result: i32) -> Result {
+        // Cancellation is final. A few systems report success without
+        // changing Home, so expose the settings page only in that case.
+        if result == -1 && !self.is_default_home() {
+            self.home_fallback(false)?;
+        }
+        Ok(())
+    }
     pub fn set_default_home(&mut self) -> Result {
         if !self.can_be_home() {
             let msg = self.s("parem_is_not_default_launcher");
             return self.toast(&msg);
         }
-        if self.is_default_home() {
-            return self.start_action("android.settings.HOME_SETTINGS", None);
-        }
-        let result = |ui: &mut Self| -> Result {
-            let roles = ui.service("role")?;
-            let role = ui.js(ROLE)?;
-            let prompt = ui
-                .env
-                .call_method(
-                    &roles,
-                    "createRequestRoleIntent",
-                    "(Ljava/lang/String;)Landroid/content/Intent;",
-                    &[(&role).into()],
-                )?
-                .l()?;
-            ui.start_for_result(&prompt, 101)
-        };
-        if result(self).is_err() {
+        if !self.is_default_home() {
+            if matches!(self.request_home_role(), Ok(true)) {
+                return Ok(());
+            }
             self.env.exception_clear()?;
-            self.start_action("android.settings.HOME_SETTINGS", None)?;
         }
-        Ok(())
+        self.home_fallback(false)
     }
     pub fn start_for_result(&mut self, intent: &Obj, code: i32) -> Result {
         self.env
@@ -306,10 +350,12 @@ impl<'j> Ui<'_, 'j> {
     }
 
     pub fn launch(&mut self, app: &App) -> Result {
+        self.cancel_launch();
         let selected = app.clone();
         self.gate_app(app, move |ui| ui.launch_direct(&selected))
     }
     pub fn launch_shortcut(&mut self, app: &App, id: &str) -> Result {
+        self.cancel_launch();
         let selected = app.clone();
         let id = id.to_owned();
         self.gate_app(app, move |ui| ui.launch_target(&selected, Some(&id)))
@@ -344,36 +390,67 @@ impl<'j> Ui<'_, 'j> {
         let component = self.component(app)?;
         self.env.call_method(&launcher,"startMainActivity","(Landroid/content/ComponentName;Landroid/os/UserHandle;Landroid/graphics/Rect;Landroid/os/Bundle;)V",&[(&component).into(),(&profile).into(),JValue::Object(&null),JValue::Object(&null)])?.v()
     }
-    fn fallback_package(&mut self, app: &App) -> Result {
-        let pm = self.pm()?;
-        let package = self.js(&app.package)?;
-        let intent = self
-            .env
-            .call_method(
-                &pm,
-                "getLaunchIntentForPackage",
-                "(Ljava/lang/String;)Landroid/content/Intent;",
-                &[(&package).into()],
-            )?
-            .l()?;
-        if intent.is_null() {
-            return Err(jni::errors::Error::NullPtr("unavailable package"));
-        }
-        self.start(&intent)
+    fn retry_app(&mut self, app: &App) -> Result {
+        let handle = self.user_handle(app.user)?;
+        let profile = self.env.new_global_ref(handle)?;
+        let package = app.package.clone();
+        let target = app.clone();
+        let epoch = self.state.launch_epoch;
+        self.screen(|ui| {
+            ui.background_work(
+                move |env, ctx| match super::list::latest_activity(
+                    env,
+                    ctx,
+                    profile.as_obj(),
+                    &package,
+                ) {
+                    Ok(name) => Ok(name),
+                    Err(_) => {
+                        env.exception_clear()?;
+                        Ok(None)
+                    }
+                },
+                move |ui, name| {
+                    if !ui.state.resumed
+                        || epoch != ui.state.launch_epoch
+                        || !ui.state.dialogs.is_empty()
+                    {
+                        return Ok(());
+                    }
+                    let Some(activity) = name else {
+                        let msg = ui.s("app_not_found");
+                        return ui.toast(&msg);
+                    };
+                    let app = App {
+                        activity,
+                        ..target.clone()
+                    };
+                    if ui.launch_profile(&app, None).is_err() {
+                        ui.env.exception_clear()?;
+                        let msg = ui.s("unable_to_open_app");
+                        return ui.toast(&msg);
+                    }
+                    ui.launched(&app, false)
+                },
+            )
+        })
     }
     fn launch_target(&mut self, app: &App, shortcut: Option<&str>) -> Result {
+        self.cancel_launch();
+        if shortcut.is_none() && app.activity.is_empty() {
+            return self.retry_app(app);
+        }
         if self.launch_profile(app, shortcut).is_err() {
             self.env.exception_clear()?;
-            if app.user != self.state.user
-                || app.private
-                || shortcut.is_some()
-                || self.fallback_package(app).is_err()
-            {
-                self.env.exception_clear()?;
-                let text = self.s("app_not_found");
-                return self.toast(&text);
+            if shortcut.is_none() {
+                return self.retry_app(app);
             }
+            let msg = self.s("unable_to_open_app");
+            return self.toast(&msg);
         }
+        self.launched(app, shortcut.is_some())
+    }
+    fn launched(&mut self, app: &App, shortcut: bool) -> Result {
         if self.state.page == Page::Drawer {
             drawer::record_launch(self, app)?;
         }
@@ -381,7 +458,7 @@ impl<'j> Ui<'_, 'j> {
         if !app.private {
             self.record_open(&app.package)?;
         }
-        if shortcut.is_none() {
+        if !shortcut {
             self.app_started(&app.package)?;
         }
         if matches!(self.state.page, Page::Drawer | Page::Hidden) {

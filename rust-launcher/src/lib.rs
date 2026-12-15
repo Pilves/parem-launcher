@@ -92,6 +92,7 @@ enum Page {
 }
 
 type Dismiss = Rc<dyn Fn(&mut Ui) -> Result>;
+type PendingLaunch = Box<dyn FnOnce(&mut Ui) -> Result>;
 type Pick = Rc<dyn Fn(&mut Ui, App) -> Result>;
 
 #[derive(Default)]
@@ -125,6 +126,9 @@ struct State {
     profiles: Vec<i32>,
     private_users: Vec<i32>,
     app_generation: u64,
+    launch_epoch: u64,
+    loading_apps: bool,
+    on_apps: Option<PendingLaunch>,
     monitor: Option<GlobalRef>,
     stale: bool,
     user: i32,
@@ -146,6 +150,8 @@ struct State {
     started: bool,
     resumed: bool,
     initialized: bool,
+    default_home: Option<bool>,
+    choose_clock: bool,
 }
 
 struct Ui<'a, 'j> {
@@ -219,6 +225,21 @@ impl Ui<'_, '_> {
     }
     fn resume(&mut self) -> Result {
         self.state.resumed = true;
+        let default = self.is_default_home();
+        if self
+            .state
+            .default_home
+            .replace(default)
+            .is_some_and(|old| old != default)
+        {
+            // A role grant may reveal profiles that the previous snapshot
+            // could not enumerate. A role loss must hide them immediately.
+            self.state.stale = true;
+            self.hide_private_apps()?;
+            if self.state.page == Page::Home && self.state.dialogs.is_empty() {
+                self.refresh()?;
+            }
+        }
         drawer::resume(self)?;
         settings::resume(self)?;
         onboarding::resume(self)?;
@@ -243,6 +264,7 @@ impl Ui<'_, '_> {
     }
 
     fn pause(&mut self) -> Result {
+        self.cancel_launch();
         self.state.resumed = false;
         self.pause_calm();
         self.hide_private_apps()?;
@@ -286,6 +308,7 @@ impl Ui<'_, '_> {
     }
 
     fn enter(&mut self, page: Page) -> Result {
+        self.cancel_launch();
         self.dismiss_all()?;
         if !matches!(page, Page::Drawer | Page::Hidden | Page::Picker) {
             self.state.drawer = drawer::State::default();

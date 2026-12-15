@@ -200,7 +200,7 @@ fn rename(ui: &mut Ui, number: usize) -> Result {
         sheet.row(ui, Row::new(&save).primary().keep_open(), move |ui| {
             let label = slots::label(&name.borrow());
             if !slots::visible(&label) {
-                return message(ui, "app_menu_enter_name");
+                return message(ui, "type_a_new_app_name_first");
             }
             if Slot::read(ui, number) != slot {
                 return ui.refresh();
@@ -286,6 +286,8 @@ fn folder_form(ui: &mut Ui, number: usize, initial: Folder) -> Result {
             "create_folder"
         });
         sheet.title(ui, &title)?;
+        let caption = ui.s("folder_name");
+        sheet.section(ui, &caption)?;
         let hint = ui.s("folder_name_hint");
         let name = ui.edit(&hint, &folder.borrow().name)?;
         let draft = folder.clone();

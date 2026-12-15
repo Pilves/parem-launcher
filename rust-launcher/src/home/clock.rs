@@ -173,7 +173,7 @@ pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
         ui.add(&info, &row, if inline { WRAP } else { MATCH }, WRAP)?;
     }
     if role {
-        let title = ui.s("set_as_default_launcher");
+        let title = ui.s("make_parem_home");
         let text = ui.text(&title, 16.)?;
         ui.set_id(&text, ROLE)?;
         ui.gravity(&text, alignment(ui) | super::CENTER_VERTICAL)?;

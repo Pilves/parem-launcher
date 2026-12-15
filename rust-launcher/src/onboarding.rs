@@ -20,18 +20,9 @@ pub(crate) struct State {
     guide: bool,
     requested: Option<i64>,
 }
-impl Ui<'_, '_> {
-    pub fn onboarding(&mut self) -> Result {
-        self.state.onboarding = State {
-            calm: true,
-            guide: true,
-            ..Default::default()
-        };
-        self.go(Page::Onboarding)
-    }
-}
 pub fn initialize(ui: &mut Ui) -> Result {
     if ui.boolean("FIRST_OPEN", true) {
+        ui.state.choose_clock = true;
         ui.set_long("FIRST_OPEN_TIME", now_ms())?;
         ui.set_boolean("FIRST_OPEN", false)?;
     }
@@ -79,7 +70,7 @@ fn request_home(ui: &mut Ui) -> Result {
             return Ok(());
         }
         ui.state.onboarding.requested = Some(now);
-        return ui.start_action("android.settings.HOME_SETTINGS", None);
+        return ui.retry_home();
     }
     ui.state.onboarding.requested = Some(now);
     ui.set_default_home()
@@ -176,19 +167,33 @@ fn explanation(ui: &mut Ui, title: &str, body: &str) -> Result {
     })
 }
 fn pause(ui: &mut Ui) -> Result {
+    use crate::calm::usage::Reading;
     if !ui.usage_granted() {
-        return ui.screen_time();
+        return ui.usage_access_sheet();
     }
-    ui.sheet(|ui, sheet| {
-        let title = ui.s("onboarding_row_slow_down");
-        let body = ui.s("onboarding_pause_steps");
-        let open = ui.s("onboarding_open_limits");
-        let later = ui.s("not_now");
-        sheet.title(ui, &title)?;
-        sheet.message(ui, &body)?;
-        sheet.row(ui, Row::new(&open), |ui| ui.limit_settings())?;
-        sheet.row(ui, Row::new(&later).dimmed(), |_| Ok(()))?;
-        Ok(())
+    ui.read_usage(|ui, reading| {
+        if !ui.state.dialogs.is_empty() || ui.state.page != Page::Onboarding {
+            return Ok(());
+        }
+        if reading == Reading::NoAccess {
+            return ui.usage_access_sheet();
+        }
+        ui.sheet(|ui, sheet| {
+            let title = ui.s("onboarding_row_slow_down");
+            let body = ui.s("onboarding_pause_steps");
+            sheet.title(ui, &title)?;
+            sheet.message(ui, &body)?;
+            if matches!(reading, Reading::Available(ref map) if !map.is_empty()) {
+                let open = ui.s("onboarding_open_limits");
+                sheet.row(ui, Row::new(&open), |ui| ui.limit_settings())?;
+            } else {
+                let empty = ui.s("onboarding_pause_no_usage");
+                sheet.message(ui, &empty)?;
+            }
+            let later = ui.s("not_now");
+            sheet.row(ui, Row::new(&later).dimmed(), |_| Ok(()))?;
+            Ok(())
+        })
     })
 }
 fn calm(ui: &mut Ui, parent: &Obj) -> Result {

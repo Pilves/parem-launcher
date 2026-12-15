@@ -516,8 +516,10 @@ impl Item {
                 "(Landroid/content/Context;ILandroid/content/Intent;Landroid/app/PendingIntent$OnFinished;Landroid/os/Handler;Ljava/lang/String;Landroid/os/Bundle;)V",
                 &[ui.activity.into(), 0.into(), (&null).into(), (&null).into(), (&null).into(), (&null).into(), (&options).into()])?;
         }
+        // The listener writes day and count together. Only personal package
+        // names may enter the main preference file used for device transfer.
         if self.profile == ui.state.user {
-            ui.record_open(&self.package)?;
+            crate::calm::record_open(ui.env, active.as_obj(), &self.package)?;
         }
         keys::dismiss(
             ui.env,

@@ -67,6 +67,21 @@ fn find_app<'a>(apps: &'a [App], user: i32, key: &str) -> Option<&'a App> {
         .or_else(|| matches().next())
 }
 
+fn preferred_clock(apps: &[App], owner: i32) -> Option<&App> {
+    [
+        "com.google.android.deskclock",
+        "com.sec.android.app.clockpackage",
+        "com.oneplus.deskclock",
+        "com.miui.clock",
+    ]
+    .iter()
+    .find_map(|&package| {
+        apps.iter().find(|app| {
+            app.package == package && app.user == owner && !app.private && !app.activity.is_empty()
+        })
+    })
+}
+
 impl<'j> Ui<'_, 'j> {
     pub fn service(&mut self, name: &str) -> Result<Obj<'j>> {
         service(self.env, self.activity, name)
@@ -140,6 +155,22 @@ impl<'j> Ui<'_, 'j> {
         }
         Ok(())
     }
+    pub fn cancel_launch(&mut self) {
+        self.state.launch_epoch = self.state.launch_epoch.wrapping_add(1);
+        self.state.on_apps = None;
+    }
+
+    /// The first tap on a work shortcut can beat the first profile query.
+    /// Keep a single intent only while that same Home is still in front.
+    pub fn after_apps(&mut self, action: impl Fn(&mut Ui) -> Result + 'static) -> Result {
+        self.cancel_launch();
+        if self.state.loading_apps {
+            self.state.on_apps = Some(Box::new(action));
+            return Ok(());
+        }
+        action(self)
+    }
+
     pub fn invalidate_apps(&mut self) -> Result {
         crate::services::apps_changed();
         self.state.icons = Icons::default();
@@ -180,6 +211,7 @@ impl<'j> Ui<'_, 'j> {
         let package = self.state.package.clone();
         self.state.apps_ready = false;
         self.state.stale = false;
+        self.state.loading_apps = true;
         self.persistent(|ui| {
             ui.background_work(
                 move |env, ctx| {
@@ -194,6 +226,7 @@ impl<'j> Ui<'_, 'j> {
                     if epoch != ui.state.app_generation {
                         return Ok(());
                     }
+                    ui.state.loading_apps = false;
                     ui.state.profiles = snapshot.profiles;
                     ui.state.private_users = snapshot.private;
                     if !ui.state.resumed {
@@ -201,6 +234,15 @@ impl<'j> Ui<'_, 'j> {
                     }
                     let changed = ui.state.apps != snapshot.apps;
                     ui.state.apps = snapshot.apps;
+                    if snapshot.complete
+                        && std::mem::take(&mut ui.state.choose_clock)
+                        && ui.string("CLOCK_APP_PACKAGE").is_empty()
+                        && let Some(clock) = preferred_clock(&ui.state.apps, owner).cloned()
+                    {
+                        ui.set_string("CLOCK_APP_PACKAGE", &clock.package)?;
+                        ui.set_string("CLOCK_APP_CLASS_NAME", &clock.activity)?;
+                        ui.set_string("CLOCK_APP_USER", &clock.user_string())?;
+                    }
                     ui.state.apps_ready = snapshot.complete;
                     ui.state.stale = !snapshot.complete;
                     match ui.state.page {
@@ -217,6 +259,13 @@ impl<'j> Ui<'_, 'j> {
                         Page::Home => crate::widgets::profiles_ready(ui)?,
                         Page::Settings => ui.screen(crate::settings::resume)?,
                         Page::Onboarding => {}
+                    }
+                    if let Some(launch) = ui.state.on_apps.take()
+                        && ui.state.page == Page::Home
+                        && ui.state.resumed
+                        && ui.state.dialogs.is_empty()
+                    {
+                        ui.screen(launch)?;
                     }
                     Ok(())
                 },
@@ -235,6 +284,23 @@ mod tests {
             private,
             ..Default::default()
         }
+    }
+    #[test]
+    fn first_install_clock_uses_the_preferred_local_package_only() {
+        let clock = |name: &str, user, private| App {
+            package: name.into(),
+            activity: "Clock".into(),
+            ..app(user, private)
+        };
+        let mut apps = vec![
+            clock("com.google.android.deskclock", 10, false),
+            clock("com.miui.clock", 0, true),
+            clock("org.unrelated", 0, false),
+        ];
+        assert!(preferred_clock(&apps, 0).is_none());
+        apps.push(clock("com.oneplus.deskclock", 0, false));
+        apps.push(clock("com.sec.android.app.clockpackage", 0, false));
+        assert_eq!(preferred_clock(&apps, 0), Some(&apps[4]));
     }
     #[test]
     fn keeps_user_identity_and_never_resolves_private_rows_as_a_public_shortcut() {

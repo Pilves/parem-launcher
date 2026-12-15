@@ -240,18 +240,8 @@ fn admin_active(ui: &mut Ui) -> Result<bool> {
         .z()
 }
 
-fn admin_action(ui: &mut Ui, remove: bool) -> Result {
+fn request_admin(ui: &mut Ui) -> Result {
     let admin = component(ui.env, ui.activity, ADMIN)?;
-    if remove {
-        let policy = ui.service("device_policy")?;
-        ui.env.call_method(
-            &policy,
-            "removeActiveAdmin",
-            "(Landroid/content/ComponentName;)V",
-            &[(&admin).into()],
-        )?;
-        return Ok(());
-    }
     let intent = ui.intent("android.app.action.ADD_DEVICE_ADMIN")?;
     let key = ui.js("android.app.extra.DEVICE_ADMIN")?;
     ui.env.call_method(
@@ -270,6 +260,28 @@ fn admin_action(ui: &mut Ui, remove: bool) -> Result {
         &[(&key).into(), (&text).into()],
     )?;
     ui.start_for_result(&intent, ADMIN_REQUEST)
+}
+
+fn lock_failed(ui: &mut Ui, error: &jni::errors::Error) -> Result {
+    let cause = ui.env.exception_occurred()?;
+    if !cause.is_null() {
+        // A system grant can be revoked between checking it and performing
+        // the lock. Inspect only the throwable type, never its message.
+        ui.env.exception_clear()?;
+        if ui
+            .env
+            .is_instance_of(&cause, "java/lang/SecurityException")?
+        {
+            let message = ui.s("please_turn_on_double_tap_to_unlock");
+            crate::calm::toast_long(ui, &message)?;
+            return ui.open_settings();
+        }
+        // Preserve the class for the privacy-safe reporter, which clears it.
+        ui.env.throw(cause)?;
+    }
+    bridge::report(ui.env, "lock.perform", Some(error));
+    let message = ui.s("launcher_failed_to_lock_device");
+    ui.toast(&message)
 }
 
 fn off(ui: &mut Ui) -> Result {
@@ -307,7 +319,6 @@ enum Prompt {
     Onboarding,
     Gesture,
     Setting,
-    Method,
     Disconnected,
 }
 
@@ -324,16 +335,8 @@ fn consent(ui: &mut Ui, prompt: Prompt, rollback: Option<Dismiss>) -> Result {
     }
     let accept = ui.s("lock_consent_accept");
     let cancel = ui.s("lock_consent_decline");
-    let remove_admin = matches!(prompt, Prompt::Method) && admin_active(ui)?;
-    let admin = if matches!(prompt, Prompt::Gesture | Prompt::Onboarding) {
-        None
-    } else {
-        Some(ui.s(if remove_admin {
-            "lock_admin_on_row"
-        } else {
-            "lock_admin_option"
-        }))
-    };
+    let admin =
+        matches!(prompt, Prompt::Setting | Prompt::Disconnected).then(|| ui.s("lock_admin_option"));
     let decided = Rc::new(Cell::new(false));
     ui.sheet(|ui, sheet| {
         sheet.title(ui, &title)?;
@@ -364,7 +367,7 @@ fn consent(ui: &mut Ui, prompt: Prompt, rollback: Option<Dismiss>) -> Result {
             sheet.row(ui, Row::new(&label).keep_open(), move |ui| {
                 alternative.set(true);
                 ui.dismiss()?;
-                if let Err(error) = admin_action(ui, remove_admin) {
+                if let Err(error) = request_admin(ui) {
                     bridge::report(ui.env, "lock.admin", Some(&error));
                     if let Some(action) = &revert {
                         action(ui)?;
@@ -428,10 +431,6 @@ impl Ui<'_, '_> {
                 &[(&target).into(), 0.into(), (&params).into()],
             )?
             .v()
-    }
-
-    pub(crate) fn lock_settings(&mut self) -> Result {
-        consent(self, Prompt::Method, None)
     }
 
     pub(crate) fn lock_consent(
@@ -532,12 +531,10 @@ impl Ui<'_, '_> {
             }
             _ => return off(self),
         };
-        if let Err(error) = result {
-            bridge::report(self.env, "lock.perform", Some(&error));
-            let message = self.s("launcher_failed_to_lock_device");
-            self.toast(&message)?;
+        match result {
+            Ok(_) => Ok(()),
+            Err(error) => lock_failed(self, &error),
         }
-        Ok(())
     }
 }
 

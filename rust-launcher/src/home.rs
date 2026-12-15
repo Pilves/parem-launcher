@@ -154,7 +154,11 @@ fn shortcuts<'j>(
     }
     let empty = !item.occupied();
     let label = if empty {
-        ui.s("long_press_to_select_app")
+        ui.s(if locked(ui) {
+            "home_layout_locked"
+        } else {
+            "long_press_to_select_app"
+        })
     } else {
         item.title().to_owned()
     };

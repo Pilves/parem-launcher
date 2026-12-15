@@ -64,6 +64,49 @@ fn is_private(env: &mut JNIEnv, launcher: &Obj, profile: &Obj, sdk: i32) -> Resu
     ))
 }
 
+/// A saved launcher activity can move between updates. Ask Android for
+/// the current entry of this exact package and profile, never a substitute.
+pub(super) fn latest_activity(
+    env: &mut JNIEnv,
+    ctx: &Obj,
+    profile: &Obj,
+    package: &str,
+) -> Result<Option<String>> {
+    let launcher = service(env, ctx, "launcherapps")?;
+    let name = env.new_string(package)?;
+    let choices = env
+        .call_method(
+            &launcher,
+            "getActivityList",
+            "(Ljava/lang/String;Landroid/os/UserHandle;)Ljava/util/List;",
+            &[(&name).into(), profile.into()],
+        )?
+        .l()?;
+    let count = size(env, &choices)?;
+    if count == 0 {
+        return Ok(None);
+    }
+    let entry = get(env, &choices, count - 1)?;
+    let component = env
+        .call_method(
+            &entry,
+            "getComponentName",
+            "()Landroid/content/ComponentName;",
+            &[],
+        )?
+        .l()?;
+    let actual = env
+        .call_method(&component, "getPackageName", "()Ljava/lang/String;", &[])?
+        .l()?;
+    if bridge::to_string(env, &actual)? != package {
+        return Ok(None);
+    }
+    let class = env
+        .call_method(&component, "getClassName", "()Ljava/lang/String;", &[])?
+        .l()?;
+    Ok(Some(bridge::to_string(env, &class)?))
+}
+
 fn entry(
     env: &mut JNIEnv,
     info: &Obj,

@@ -149,6 +149,7 @@ activity!(configurationChanged(ui,_config:Obj<'j>)->(){ui.configuration_changed(
 activity!(newIntent(ui,_intent:Obj<'j>)->(){ui.new_intent()});
 activity!(onBackPressed(ui)->(){ui.back()});
 activity!(activityResult(ui,request:i32,result:i32,data:Obj<'j>)->(){
+    if request == 101 {return ui.home_result(result);}
     if !drawer::activity_result(ui,request,result)? && !widgets::activity_result(ui,request,result,&data)? && !services::service_result(ui,request,result,&data)? {
         documents::activity_result(ui,request,result,&data)?;
     }

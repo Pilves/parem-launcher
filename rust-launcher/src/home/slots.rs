@@ -59,21 +59,56 @@ impl Link {
         !self.name.is_empty() || !self.package.is_empty() || !self.url.is_empty()
     }
 
+    fn current<'a>(&self, apps: &'a [App], owner: i32) -> Option<&'a App> {
+        // An update can replace the launcher activity. Prefer the original
+        // entry, then another entry of that package in the SAME profile.
+        let mut fallback = None;
+        for app in apps {
+            if app.private || app.package != self.package {
+                continue;
+            }
+            let matches = if self.user.is_empty() {
+                app.user == owner
+            } else {
+                self.user == app.user_string()
+            };
+            if matches {
+                if app.activity == self.activity {
+                    return Some(app);
+                }
+                fallback = Some(app);
+            }
+        }
+        fallback
+    }
+
     pub fn resolve(&self, ui: &Ui) -> Option<App> {
-        ui.state
-            .apps
-            .iter()
-            .find(|app| {
-                !app.private
-                    && app.package == self.package
-                    && (if self.user.is_empty() {
-                        app.user == ui.state.user
-                    } else {
-                        app.user_string() == self.user
-                    })
-                    && (self.activity.is_empty() || app.activity == self.activity)
-            })
-            .cloned()
+        self.current(&ui.state.apps, ui.state.user).cloned()
+    }
+
+    fn saved_owner(&self, owner: i32, launcher: &str) -> Option<App> {
+        // Only the process user is known before profile discovery. Imported
+        // profile strings never authorize construction of a UserHandle.
+        if self.package.trim().is_empty()
+            || self.package == launcher
+            || (!self.user.is_empty() && self.user != format!("UserHandle{{{owner}}}"))
+        {
+            return None;
+        }
+        Some(App {
+            package: self.package.clone(),
+            activity: self.activity.clone(),
+            label: self.name.clone(),
+            user: owner,
+            ..App::default()
+        })
+    }
+
+    fn launch_current(&self, ui: &mut Ui) -> Result {
+        match self.resolve(ui) {
+            Some(app) => ui.launch(&app),
+            None => super::message(ui, "app_not_found"),
+        }
     }
 
     pub fn launch(&self, ui: &mut Ui) -> Result {
@@ -83,12 +118,16 @@ impl Link {
             }
             return super::message(ui, "unable_to_open_link");
         }
-        // Never substitute the other profile's copy when one is unavailable.
-        if let Some(app) = self.resolve(ui) {
-            ui.launch(&app)
-        } else {
-            super::message(ui, "app_not_found")
+        if ui.state.apps_ready {
+            return self.launch_current(ui);
         }
+        if let Some(saved) = self.saved_owner(ui.state.user, &ui.state.package) {
+            return ui.launch(&self.resolve(ui).unwrap_or(saved));
+        }
+        // Wait for profile classification once. A missing, private or unreadable
+        // profile in the resulting snapshot leaves the shortcut unavailable.
+        let link = self.clone();
+        ui.after_apps(move |ui| link.launch_current(ui))
     }
 }
 
@@ -283,6 +322,65 @@ pub(super) fn host(url: &str) -> &str {
 #[cfg(test)]
 mod tests {
     use super::*;
+    fn app(user: i32, activity: &str) -> App {
+        App {
+            package: "org.app".into(),
+            activity: activity.into(),
+            user,
+            ..App::default()
+        }
+    }
+
+    #[test]
+    fn prefer_exact_activity_then_recover_a_renamed_entry_in_the_same_profile() {
+        let work = app(10, "Old");
+        let link = Link::from_app(&work, "Office".into());
+        let rows = [app(10, "Other"), work, app(10, "New"), app(0, "Old")];
+        assert_eq!(link.current(&rows, 0), Some(&rows[1]));
+        assert_eq!(link.current(&rows[2..], 0), Some(&rows[2]));
+        assert_eq!(link.current(&rows[3..], 0), None);
+        assert_eq!(link.activity, "Old");
+    }
+
+    #[test]
+    fn cold_start_only_trusts_the_process_user_including_legacy_shortcuts() {
+        let owner = app(7, "Main");
+        let mut link = Link::from_app(&owner, "Notes".into());
+        let saved = link.saved_owner(7, "launcher").unwrap();
+        assert_eq!(
+            (saved.user, saved.activity.as_str(), saved.private),
+            (7, "Main", false)
+        );
+        assert_eq!(link.saved_owner(7, &link.package), None);
+        link.user.clear();
+        link.activity.clear();
+        assert_eq!(link.saved_owner(7, "launcher").unwrap().user, 7);
+        let rows = [owner, app(8, "Work")];
+        assert_eq!(link.current(&rows, 7), Some(&rows[0]));
+        assert_eq!(link.current(&rows[1..], 7), None);
+        link.package.clear();
+        assert_eq!(link.saved_owner(7, "launcher"), None);
+    }
+
+    #[test]
+    fn pending_work_shortcut_requires_a_public_snapshot_entry() {
+        let mut link = Link::from_app(&app(10, "Main"), "Work".into());
+        let private = App {
+            private: true,
+            ..app(10, "Main")
+        };
+        let rows = [app(0, "Main"), private, app(10, "New")];
+        assert_eq!(link.saved_owner(0, "launcher"), None);
+        assert_eq!(link.current(&[], 0), None);
+        assert_eq!(link.current(&rows[..2], 0), None);
+        assert_eq!(link.current(&rows, 0), Some(&rows[2]));
+        for invalid in ["10", "UserHandle{00}", "UserHandle{10}x", "UserHandle{-1}"] {
+            link.user = invalid.into();
+            assert_eq!(link.saved_owner(0, "launcher"), None);
+            assert_eq!(link.current(&rows, 0), None);
+        }
+    }
+
     #[test]
     fn folders_preserve_profile_and_url_fields_and_limit_membership() {
         let mut folder = Folder {
