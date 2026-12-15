@@ -11,6 +11,7 @@ import com.parem.launcher.helper.GestureLetterRecognizer
 import com.parem.launcher.helper.GestureLetterRecognizer.Point
 import com.parem.launcher.helper.GrayscalePolicy
 import com.parem.launcher.helper.LaunchGate
+import com.parem.launcher.helper.NativeCore
 import com.parem.launcher.helper.OmniboxMode
 import com.parem.launcher.helper.OmniboxResolver
 import com.parem.launcher.helper.QuickAction
@@ -35,6 +36,17 @@ import java.time.LocalDateTime
 /** Exercise every JNI signature through its Kotlin caller on ART, including array and null returns. */
 @RunWith(AndroidJUnit4::class)
 class NativeCoreTest {
+    @Test fun arrayCallsPreserveExceptionsAndRecover() {
+        // A bad event count is caught before copying. A short output array
+        // raises an exception in ART itself, which JNI must pass through.
+        val count = runCatching { NativeCore.lookup(longArrayOf(), 1) }.exceptionOrNull()
+        assertTrue(count is RuntimeException && count.message.orEmpty().contains("NativeCore.lookup"))
+        val output = runCatching { NativeCore.units(1.0, "km", "m", doubleArrayOf()) }.exceptionOrNull()
+        assertTrue(output is ArrayIndexOutOfBoundsException)
+        assertTrue(NativeCore.lookup(longArrayOf(), 0).isEmpty())
+        assertTrue(NativeCore.usageOrder(longArrayOf(0, 3)).contentEquals(intArrayOf(1, 0)))
+    }
+
     @Test fun omniboxAndSearch() {
         assertEquals(listOf("b", "a", "c"), DrawerRows.byUsage(
             listOf("a", "b", "c"), true, mapOf("b" to 10L), emptyMap(),

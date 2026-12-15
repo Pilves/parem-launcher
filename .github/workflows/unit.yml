@@ -55,6 +55,8 @@ jobs:
         run: node --test scripts/*.test.mjs scripts/test-inventory/*.test.mjs
       - name: Check the Rust core
         working-directory: app/src/main/rust
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/rust-tests
         run: |
           rustup component add rustfmt clippy
           cargo fmt --check

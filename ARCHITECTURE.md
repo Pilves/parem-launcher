@@ -121,6 +121,8 @@ listener/
 
 The Kotlin helpers keep their caller-facing APIs. Only `helper/NativeCore.kt` declares native methods. Its JNI names, array formats and enum ordinals must match `app/src/main/rust/src/lib.rs` and the corresponding modules. Each call owns its input for the duration of that call. Rust retains no Java references or user data.
 
+Keep JNI booleans as unsigned bytes at the boundary, including the return value of `ExceptionCheck`. An ARM64 caller cannot rely on the other register bits being zero. The smoke suite repeats `NativeCoreTest` with the ARM64 library on emulators that advertise ARM64 support. Check that run when changing JNI bindings or the compiler.
+
 - `gesture.rs` recognizes a completed stroke. `policy.rs` takes the facts for swipe, launch, app menu, grayscale and quiet-notification decisions. Android performs all effects.
 - `search.rs` ranks one packed UTF-16 snapshot per query and sorts usage weights. Kotlin keeps profile and hidden-app gates, Unicode normalization, raw ignore-case matches and platform collation. The drawer's label index must change under the same lock and generation as its gated rows.
 - `math.rs` handles numeric query classification, arithmetic, units and currency calculations. `action.rs` parses quick actions. Kotlin keeps the original title, localized text, rate cache and date objects.

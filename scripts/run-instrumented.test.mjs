@@ -13,6 +13,7 @@ function run(state, stress = false, hangDiagnostic = false, playResult = 1, sing
     mkdirSync(join(root, 'scripts/test-inventory'));
     writeFileSync(join(root, 'scripts/test-inventory/discover.sh'), '#!/bin/sh\necho inventory-$1 >> phases\nexit "$TEST_INVENTORY_RESULT"\n');
     copyFileSync(resolve('scripts/run-instrumented.sh'), join(root, 'scripts/run-instrumented.sh'));
+    copyFileSync(resolve('scripts/check-rust-emulator.sh'), join(root, 'scripts/check-rust-emulator.sh'));
     writeFileSync(join(root, 'gradlew'), '#!/bin/sh\necho "$*" >> phases\nif [ "$1" = connectedPlayDebugAndroidTest ]; then exit "$TEST_PLAY_RESULT"; fi\nexit 0\n');
     writeFileSync(join(root, 'bin/adb'), '#!/bin/sh\nif [ "$1" = get-state ]; then echo "$TEST_DEVICE_STATE"; fi\nif [ "$1 $2 $3" = "shell pm clear" ] && [ "$TEST_DEVICE_STATE" = offline ]; then exit 1; fi\nif [ "$TEST_HANG_DIAGNOSTIC" = yes ] && [ "$1 $2 $3" = "shell dumpsys dropbox" ] && [ ! -f hung ]; then touch hung; sleep 30; fi\n');
     writeFileSync(join(root, 'scripts/perf-compare.sh'), '#!/bin/sh\necho perf >> phases\n');
@@ -30,12 +31,13 @@ function run(state, stress = false, hangDiagnostic = false, playResult = 1, sing
   }
 }
 
-test('Play and Full have a 30 minute limit; performance remains at 22', () => {
+test('Play and Full have a 30 minute limit and ARM64 runs after the 22 minute performance phase', () => {
   const { result, timeouts } = run('device', false, false, 0);
   assert.equal(result.status, 0, result.stderr);
   assert.match(timeouts, /--kill-after=10s 30m \.\/gradlew connectedPlayDebugAndroidTest/);
   assert.match(timeouts, /--kill-after=10s 30m \.\/gradlew connectedFullDebugAndroidTest/);
   assert.match(timeouts, /--kill-after=10s 22m bash scripts\/perf-compare\.sh/);
+  assert.match(timeouts, /perf-compare\.sh[\s\S]*--kill-after=5s 2m bash scripts\/check-rust-emulator\.sh/);
 });
 
 test('a failed test remains failed; unavailable emulator skips later phases', () => {
@@ -44,6 +46,37 @@ test('a failed test remains failed; unavailable emulator skips later phases', ()
   assert.match(phases, /connectedPlayDebugAndroidTest/);
   assert.doesNotMatch(phases, /connectedFullDebugAndroidTest|perf/);
   assert.match(result.stderr, /Emulator unavailable/);
+});
+
+test('the ARM64 check requires the requested ABI and a non-empty successful run', () => {
+  const root = mkdtempSync(join(tmpdir(), 'parem-abi-'));
+  try {
+    mkdirSync(join(root, 'app/build/smoke-diagnostics'), { recursive: true });
+    writeFileSync(join(root, 'adb'), `#!/bin/sh
+case "$*" in
+  "shell getprop ro.product.cpu.abilist") echo "$AVAILABLE" ;;
+  "install "*"app-play-debug.apk") test "$*" = "install --no-incremental -r -t --abi arm64-v8a app/build/outputs/apk/play/debug/app-play-debug.apk" ;;
+  "install "*"androidTest.apk") exit 0 ;;
+  "shell dumpsys package "*) echo "primaryCpuAbi=$INSTALLED" ;;
+  "shell am instrument "*) echo "$REPORT" ;;
+  *) exit 2 ;;
+esac
+`, { mode: 0o755 });
+    function check(report, installed = 'arm64-v8a', available = 'x86_64,arm64-v8a') {
+      return spawnSync('bash', [resolve('scripts/check-rust-emulator.sh')], {
+        cwd: root,
+        env: { ...process.env, PATH: `${root}:${process.env.PATH}`, PAREM_INCIDENT_MONITORED: '1',
+          AVAILABLE: available, INSTALLED: installed, REPORT: report },
+      }).status;
+    }
+    assert.equal(check('OK (5 tests)'), 0);
+    assert.equal(check('OK (5 tests)', 'x86_64'), 1);
+    assert.equal(check('OK (0 tests)'), 1);
+    assert.equal(check('FAILURES!!!'), 1);
+    assert.equal(check('FAILURES!!!', 'x86_64', 'x86_64'), 0);
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
 });
 
 test('an online emulator continues full and performance checks after test failure', () => {

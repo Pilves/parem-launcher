@@ -38,7 +38,8 @@ object ShortcutMatcher {
             val appLabel = appLabels[r.appKey] ?: return@mapNotNull null
             Entry(r, appLabel, SearchMatcher.key(appLabel), SearchMatcher.key(r.shortLabel), SearchMatcher.key("$appLabel ${r.shortLabel}"))
         }
-        return SearchMatcher.Indexed(entries, keys(entries))
+        // Defer packing the three keys per shortcut until a filter can use them.
+        return SearchMatcher.Indexed(entries, lazy { SearchMatcher.Index(keys(entries)) })
     }
 
     private fun keys(entries: List<Entry>) = entries.flatMap { listOf(it.shortKey, it.combinedKey, it.appKey) }

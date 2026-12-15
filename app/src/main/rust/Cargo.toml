@@ -9,7 +9,9 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-jni = "0.22.5"
+# Keep jboolean byte-sized at the ABI, including ExceptionCheck. With jni 0.22
+# (jni-sys 0.4) the Rust bool can read unused register bits on Android ARM64.
+jni = "0.21.1"
 
 [profile.release]
 opt-level = "s"
