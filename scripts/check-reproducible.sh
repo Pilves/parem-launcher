@@ -17,12 +17,17 @@ signed=${2:-}
 [ -n "$signed" ] && signed=$(realpath "$signed")
 sha=$(git -C "$repo" rev-parse --verify "$ref^{commit}")
 work=$(mktemp -d)
-# Tags from before the flavour split have one release variant.
-if git -C "$repo" grep -q productFlavors "$sha" -- app/build.gradle; then
-    task=assembleFullRelease
+# Follow the release workflow at the requested commit. The Rust module
+# existed as an opt-in build before the published APK switched to it.
+if git -C "$repo" grep -Fq ':rust-launcher:assembleFullRelease' "$sha" -- .github/workflows/release.yml; then
+    args=(-PrustLauncher :rust-launcher:assembleFullRelease)
+    apk_path=rust-launcher/build/outputs/apk/full/release/rust-launcher-full-release-unsigned.apk
+elif git -C "$repo" grep -q productFlavors "$sha" -- app/build.gradle; then
+    args=(assembleFullRelease)
     apk_path=app/build/outputs/apk/full/release/app-full-release-unsigned.apk
 else
-    task=assembleRelease
+    # Tags from before the flavour split have one release variant.
+    args=(assembleRelease)
     apk_path=app/build/outputs/apk/release/app-release-unsigned.apk
 fi
 
@@ -34,7 +39,7 @@ build() {
     git clone --quiet --no-local "$repo" "$dir"
     git -C "$dir" checkout --quiet --detach "$sha"
     [ -f "$repo/local.properties" ] && cp "$repo/local.properties" "$dir/"
-    (cd "$dir" && ./gradlew --no-daemon --quiet "$task")
+    (cd "$dir" && ./gradlew --no-daemon --quiet "${args[@]}")
 }
 
 # Per-entry sha256 list of an APK, minus the v1 signature files.

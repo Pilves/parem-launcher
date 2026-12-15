@@ -2,7 +2,7 @@
 // Linux CI and local use. Requires Android build-tools 35+, unzip, zip and readelf.
 // Default to all four ABIs. Bundles always use the Gradle application ID.
 //   node tests/check-package.mjs play --abi x86_64 target/apk/parem-rust-debug.apk
-//   node tests/check-package.mjs full --gradle app-full-debug.apk app-full-release.aab
+//   node tests/check-package.mjs full --release rust-launcher-full-release-unsigned.apk
 import { execFileSync } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir, tmpdir } from 'node:os';
@@ -10,7 +10,7 @@ import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { parseArgs } from 'node:util';
 
-const USAGE = 'node tests/check-package.mjs play|full|isolated [--gradle] [--abi ABI] FILE.apk|FILE.aab ...';
+const USAGE = 'node tests/check-package.mjs play|full|isolated [--gradle] [--abi ABI] [--release [--tag TAG]] FILE.apk|FILE.aab ...';
 const MACHINES = new Map([
   ['arm64-v8a', ['ELF64', 'AArch64']],
   ['armeabi-v7a', ['ELF32', 'ARM']],
@@ -27,14 +27,20 @@ function check(ok, message) {
 
 export function options(args) {
   const { values, positionals: [edition, ...files] } = parseArgs({
-    args, allowPositionals: true, options: { gradle: { type: 'boolean' }, abi: { type: 'string' } },
+    args, allowPositionals: true,
+    options: {
+      gradle: { type: 'boolean' }, abi: { type: 'string' },
+      release: { type: 'boolean' }, tag: { type: 'string' },
+    },
   });
   check(['play', 'full', 'isolated'].includes(edition) && files.length &&
     files.every(f => /\.(apk|aab)$/.test(f)), USAGE);
   check(values.abi === undefined || MACHINES.has(values.abi), 'Expected --abi ' + [...MACHINES.keys()].join('|'));
+  check(values.tag === undefined || (values.release && /^v[0-9][0-9A-Za-z.-]*$/.test(values.tag)), 'Expected --release --tag v…');
+  check(!values.release || (!values.abi && edition !== 'isolated'), 'Release checks require all ABIs and a distribution edition');
   check(edition !== 'isolated' || !(values.gradle || files.some(f => f.endsWith('.aab'))),
     'The isolated build is a standalone APK only');
-  return { edition, files, gradle: values.gradle, abis: values.abi ? [values.abi] : [...MACHINES.keys()] };
+  return { edition, files, gradle: values.gradle || values.release, release: values.release, tag: values.tag, abis: values.abi ? [values.abi] : [...MACHINES.keys()] };
 }
 
 export function contents(names, abis, bundle, gradle = bundle) {
@@ -125,7 +131,7 @@ function xmlTree(xml) {
       nodes.push(node);
       stack.push(node);
     }
-    const attr = line.match(/^\s*A: (?:[^= ]+:)?(package|name|debuggable|extractNativeLibs|exported|resource|permission|packageNames|accessibilityEventTypes|accessibilityFlags)(?:\(0x[\da-f]+\))?=(?:"([^"]*)"|(\S+))/i);
+    const attr = line.match(/^\s*A: (?:[^= ]+:)?(package|versionCode|versionName|name|debuggable|testOnly|extractNativeLibs|exported|resource|permission|packageNames|accessibilityEventTypes|accessibilityFlags)(?:\(0x[\da-f]+\))?=(?:"([^"]*)"|(\S+))/i);
     if (attr && stack.length) stack.at(-1)[attr[1]] = attr[2] ?? attr[3];
   }
   return nodes;
@@ -155,12 +161,33 @@ export function lockFilter(xml, gradle) {
     !/canRetrieveWindowContent/.test(xml), 'Lock requires only view-click events and default flags');
 }
 
-export function manifest(xml, edition, gradle) {
+// Match both release artifacts to the same version the owner bumps before tagging.
+function releaseVersion(tag) {
+  const config = readFileSync(new URL('../../app/build.gradle', import.meta.url), 'utf8');
+  const code = Number(config.match(/^\s*versionCode\s+(\d+)\s*$/m)?.[1]);
+  const name = config.match(/^\s*versionName\s+"([^"]+)"\s*$/m)?.[1];
+  check(Number.isSafeInteger(code) && code > 0 && name, 'Missing release version in app/build.gradle');
+  if (tag !== undefined) {
+    check(code > 113 && tag === name, 'The release must update v6.3.1 (113) and match the tag ' + tag);
+    for (const path of ['docs/releases/' + name + '-notes.md', 'fastlane/metadata/android/en-US/changelogs/' + code + '.txt']) {
+      check(readFileSync(new URL('../../' + path, import.meta.url), 'utf8').trim(), 'Missing notes in ' + path);
+    }
+  }
+  return { code, name };
+}
+
+export function manifest(xml, edition, gradle, release) {
   const nodes = xmlTree(xml);
   const isolated = edition === 'isolated', full = edition === 'full';
   const has = (tag, name) => nodes.some(n => n.tag === tag && n.name === name);
   const app = nodes.find(n => n.tag === 'application');
-  const id = nodes.find(n => n.tag === 'manifest')?.package;
+  const root = nodes.find(n => n.tag === 'manifest');
+  const id = root?.package;
+  if (release) {
+    check(id === PKG && app?.debuggable !== 'true' && app?.testOnly !== 'true', 'Expected a production launcher');
+    check(Number(root.versionCode) === release.code && root.versionName === release.name,
+      'Expected ' + release.name + ' (' + release.code + '), found ' + root.versionName + ' (' + root.versionCode + ')');
+  }
   const expected = PKG + (gradle ? (app?.debuggable === 'true' ? '.debug' : '') : isolated ? '.rust.isolated' : '.rust');
   check(id === expected, 'Expected application ID ' + expected + ', found ' + id);
   check(app?.extractNativeLibs === 'false', 'Native libraries must load directly from the APK');
@@ -256,7 +283,7 @@ function inspect(file, opts, tools) {
       sdk('zipalign', '-c', '-P', '16', '4', file);
     }
     const xml = sdk('aapt2', 'dump', 'xmltree', '--file', 'AndroidManifest.xml', apk);
-    const id = manifest(xml, edition, gradle);
+    const id = manifest(xml, edition, gradle, opts.release && releaseVersion(opts.tag));
     const resources = sdk('aapt2', 'dump', 'resources', apk);
     if (edition !== 'isolated') {
       const path = lockResource(xml, resources);

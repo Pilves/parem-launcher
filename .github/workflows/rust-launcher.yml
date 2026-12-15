@@ -8,6 +8,11 @@ on:
       - 'app/src/full/res/**'
       - 'app/src/test/resources/fixtures/v6.0.2-settings.json'
       - 'scripts/perf-budget.mjs'
+      - 'scripts/sign-rust-release.sh'
+      - 'scripts/upgrade/run-rust.sh'
+      - '.github/workflows/release.yml'
+      - '.github/workflows/debug-build.yml'
+      - '.github/workflows/minified-release-smoke.yml'
       - 'app/build.gradle'
       - 'app/rust.gradle'
       - 'build.gradle'
@@ -34,6 +39,14 @@ jobs:
         working-directory: rust-launcher
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Check out the published v6.3.1 source
+        uses: actions/checkout@v4
+        with:
+          ref: 3d73308b3b1aac6c77b879da13acf04607f7004c
+          path: build/previous-v631
+          persist-credentials: false
       - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - uses: actions/setup-java@v4
         with:
@@ -71,9 +84,14 @@ jobs:
         working-directory: .
         run: |
           ./gradlew -PrustLauncher :rust-launcher:assemblePlayDebug :rust-launcher:assembleFullDebug :rust-launcher:assembleFullRelease :rust-launcher:bundlePlayRelease
+          (cd build/previous-v631 && ./gradlew :app:assemblePlayDebug)
+          scripts/sign-rust-release.sh --test full-apk
+          scripts/sign-rust-release.sh --test play-bundle
           cd rust-launcher
-          node tests/check-package.mjs play --gradle build/outputs/apk/play/debug/*.apk build/outputs/bundle/playRelease/*.aab
-          node tests/check-package.mjs full --gradle build/outputs/apk/full/debug/*.apk build/outputs/apk/full/release/*.apk
+          node tests/check-package.mjs play --gradle build/outputs/apk/play/debug/*.apk
+          node tests/check-package.mjs full --gradle build/outputs/apk/full/debug/*.apk
+          node tests/check-package.mjs play --release build/outputs/bundle/playRelease/*.aab ../build/test-signed/play.aab
+          node tests/check-package.mjs full --release build/outputs/apk/full/release/*.apk ../build/test-signed/full.apk
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
@@ -88,4 +106,6 @@ jobs:
           arch: x86_64
           disable-animations: true
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: node rust-launcher/tests/android-smoke.mjs --serial emulator-5554 --resize
+          script: |
+            node rust-launcher/tests/android-smoke.mjs --serial emulator-5554 --resize
+            bash scripts/upgrade/run-rust.sh --disposable-emulator emulator-5554 build/previous-v631/app/build/outputs/apk/play/debug/app-play-debug.apk rust-launcher/build/outputs/apk/play/debug/rust-launcher-play-debug.apk
