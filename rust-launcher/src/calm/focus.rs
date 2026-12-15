@@ -5,7 +5,7 @@ use super::{
     ID_FOCUS_WARNING, ID_FOCUS_WINDOWS, Prefs, button, clock, fill, grayscale, is_checked, line,
     set_visible, text_of, to_epoch,
 };
-use crate::{Obj, Result, Ui, prefs::Value, schedule, sheet::Row};
+use crate::{App, Obj, Result, Ui, prefs::Value, schedule, sheet::Row};
 use jni::JNIEnv;
 use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
 
@@ -387,9 +387,9 @@ pub(super) fn quick(ui: &mut Ui) -> Result {
 struct Draft {
     duration: i32,
     allowed: Vec<String>,
-    entries: Vec<(String, String)>,
-    /// Offered only by a Private Space app, so gone again once that space locks.
-    private: BTreeSet<String>,
+    /// Keep only public labels in the parent sheet. A private-only package
+    /// needs a fresh label from the unlocked profile whenever the picker opens.
+    entries: Vec<(String, Option<String>)>,
     windows: Vec<[i32; 3]>,
     schedule_on: bool,
     open: bool,
@@ -401,6 +401,7 @@ struct Offer {
     allowed: Vec<String>,
     offered: BTreeSet<String>,
     entries: Vec<(String, String)>,
+    contains_private: bool,
 }
 
 impl Draft {
@@ -408,47 +409,67 @@ impl Draft {
     /// while it is in the background). Such a package is not offered then: a tick for it
     /// is neither shown nor saved, and a stored entry for it survives the merge as one
     /// the picker could not offer. It comes back if the space is unlocked again.
-    fn offer(&self, present: impl Fn(&str) -> bool) -> Offer {
-        let here = |p: &str| !self.private.contains(p) || present(p);
+    fn offer(&self, private_label: impl Fn(&str) -> Option<String>) -> Offer {
+        let mut contains_private = false;
         let entries: Vec<(String, String)> = self
             .entries
             .iter()
-            .filter(|(p, _)| here(p))
-            .cloned()
+            .filter_map(|(package, label)| {
+                let label = match label {
+                    Some(label) => label.clone(),
+                    None => {
+                        let label = private_label(package)?;
+                        contains_private = true;
+                        label
+                    }
+                };
+                Some((package.clone(), label))
+            })
             .collect();
+        let offered: BTreeSet<_> = entries.iter().map(|(p, _)| p.clone()).collect();
         Offer {
-            allowed: self.allowed.iter().filter(|p| here(p)).cloned().collect(),
-            offered: entries.iter().map(|(p, _)| p.clone()).collect(),
+            allowed: self
+                .allowed
+                .iter()
+                .filter(|p| offered.contains(*p))
+                .cloned()
+                .collect(),
+            offered,
             entries,
+            contains_private,
         }
     }
 }
 
 fn offer(ui: &Ui, d: &Shared) -> Offer {
-    let apps = &ui.state.apps;
-    d.borrow().offer(|p| apps.iter().any(|a| a.package == p))
+    d.borrow().offer(|p| {
+        ui.state
+            .apps
+            .iter()
+            .find(|a| a.private && a.package == p)
+            .map(|a| a.label.clone())
+    })
+}
+
+/// The whitelist is keyed by package. Prefer a public label whenever
+/// possible, even when the private copy sorts first.
+fn draft_entries(apps: &[App], label: impl Fn(&App) -> String) -> Vec<(String, Option<String>)> {
+    let mut seen = std::collections::HashSet::new();
+    apps.iter()
+        .filter(|a| !a.private)
+        .chain(apps.iter().filter(|a| a.private))
+        .filter(|a| !a.package.is_empty() && seen.insert(&a.package))
+        .map(|a| (a.package.clone(), (!a.private).then(|| label(a))))
+        .collect()
 }
 
 pub(super) fn sheet(ui: &mut Ui) -> Result {
-    // Every launchable app, hidden and unlocked Private Space ones too, so anything focus
-    // can block can be allowed. The whitelist is by package, so profiles collapse.
-    let mut entries: Vec<(String, String)> = Vec::new();
-    for app in ui.state.apps.clone() {
-        if !app.package.is_empty() && !entries.iter().any(|(p, _)| *p == app.package) {
-            let label = ui.label(&app);
-            entries.push((app.package, label));
-        }
-    }
     if active(ui)? {
         return active_sheet(ui);
     }
-    let apps = &ui.state.apps;
-    let private = entries
-        .iter()
-        .map(|(p, _)| p)
-        .filter(|p| !apps.iter().any(|a| !a.private && a.package == **p))
-        .cloned()
-        .collect();
+    // Include hidden apps and unlocked Private Space apps so anything
+    // Focus can block can also be allowed.
+    let entries = draft_entries(&ui.state.apps, |app| ui.label(app));
     let current = whitelist(ui);
     let draft = Rc::new(RefCell::new(Draft {
         duration: 25,
@@ -458,7 +479,6 @@ pub(super) fn sheet(ui: &mut Ui) -> Result {
             .filter(|p| current.contains(p))
             .collect(),
         entries,
-        private,
         windows: windows(ui),
         schedule_on: ui.boolean(SCHEDULE_ENABLED, false),
         open: true,
@@ -660,6 +680,7 @@ fn pick_allowed(ui: &mut Ui, d: Shared) -> Result {
         .filter(|p| !offer.offered.contains(*p))
         .count();
     let list = crate::sheet::Checklist::new(&title, offer.entries)
+        .contains_private(offer.contains_private)
         .selected(offer.allowed)
         .max(MAX_WHITELIST.saturating_sub(hidden), &cap);
     ui.app_checklist(list, move |ui, ids| {
@@ -830,22 +851,47 @@ mod tests {
 
     #[test]
     fn locked_private_apps_leave_the_draft_but_not_the_stored_list() {
+        let app = |package: &str, label: &str, private| App {
+            package: package.to_owned(),
+            label: label.to_owned(),
+            private,
+            ..App::default()
+        };
+        let entries = draft_entries(
+            &[
+                app("com.mail", "Private mail", true),
+                app("com.bank", "Bank", true),
+                app("com.mail", "Mail", false),
+            ],
+            |app| {
+                assert!(!app.private);
+                app.label.clone()
+            },
+        );
+        assert_eq!(
+            entries,
+            [
+                ("com.mail".into(), Some("Mail".into())),
+                ("com.bank".into(), None)
+            ]
+        );
         let d = Draft {
             duration: 25,
             allowed: strings(&["com.mail", "com.bank"]),
-            entries: [("com.mail", "Mail"), ("com.bank", "Bank")]
-                .map(|(p, l)| (p.to_owned(), l.to_owned()))
-                .into(),
-            private: ["com.bank".to_owned()].into(),
+            entries,
             windows: Vec::new(),
             schedule_on: false,
             open: true,
         };
-        let unlocked = d.offer(|_| true);
+        let unlocked = d.offer(|_| Some("Bank".into()));
+        assert!(unlocked.contains_private);
         assert_eq!(unlocked.allowed, ["com.mail", "com.bank"]);
-        let locked = d.offer(|p| p != "com.bank");
+        let locked = d.offer(|_| None);
+        assert!(!locked.contains_private);
         assert_eq!(locked.allowed, ["com.mail"]);
         assert_eq!(locked.entries, [("com.mail".to_owned(), "Mail".to_owned())]);
+        let reopened = d.offer(|_| Some("Updated bank".into()));
+        assert_eq!(reopened.entries[1].1, "Updated bank");
         // Stored before the lock: kept as an entry the picker could not offer
         let saved = merge_whitelist(&locked.allowed, &strings(&["com.bank"]), &locked.offered);
         assert_eq!(saved, ["com.mail", "com.bank"]);

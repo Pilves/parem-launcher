@@ -19,6 +19,7 @@ use std::{
 const LIST: i32 = 9010;
 const SEARCH: i32 = 9011;
 const CLEAR: i32 = 9012;
+const PRIVATE_CHECKLIST: i32 = 9013;
 /// A tick moves its row to the other group, so a double tap would hit whatever took its place.
 const DOUBLE_TAP: Duration = Duration::from_millis(400);
 
@@ -33,6 +34,7 @@ pub(crate) struct Checklist {
     selected: Vec<String>,
     max: Option<(usize, String)>,
     single: bool,
+    contains_private: bool,
 }
 
 impl Checklist {
@@ -43,6 +45,7 @@ impl Checklist {
             selected: Vec::new(),
             max: None,
             single: false,
+            contains_private: false,
         }
     }
     pub(crate) fn selected(mut self, ids: Vec<String>) -> Self {
@@ -59,6 +62,10 @@ impl Checklist {
     /// One tap picks an app and closes the sheet. There are no ticks and no buttons.
     pub(crate) fn single(mut self) -> Self {
         self.single = true;
+        self
+    }
+    pub(crate) fn contains_private(mut self, private: bool) -> Self {
+        self.contains_private = private;
         self
     }
     fn sort(&mut self, env: &mut JNIEnv) -> Result {
@@ -457,6 +464,26 @@ fn focus_search(ui: &mut Ui) -> Result {
 }
 
 impl Ui<'_, '_> {
+    /// Cancel only the picker containing private labels. Its parent keeps
+    /// the draft, and reopening the picker reads the current profile state.
+    pub(crate) fn dismiss_private_checklist(&mut self) -> Result {
+        if let Some(dialog) = self.state.dialogs.last()
+            && !self
+                .env
+                .call_method(
+                    dialog,
+                    "findViewById",
+                    "(I)Landroid/view/View;",
+                    &[PRIVATE_CHECKLIST.into()],
+                )?
+                .l()?
+                .is_null()
+        {
+            self.dismiss()?;
+        }
+        Ok(())
+    }
+
     /// Opens over the current sheet. `done` gets the ticked ids; cancelling calls nothing.
     pub(crate) fn app_checklist(
         &mut self,
@@ -472,8 +499,12 @@ impl Ui<'_, '_> {
         self.child_modal(|ui| {
             ui.raise(true, |ui, sheet: &mut Sheet| {
                 sheet.title(ui, &list.title)?;
+                let private = list.contains_private;
                 let picker = Rc::new(RefCell::new(Picker::new(list, index)));
                 let search = search_row(ui, &picker)?;
+                if private {
+                    ui.set_id(&search, PRIVATE_CHECKLIST)?;
+                }
                 sheet.view(ui, &search)?;
                 let apps = self::list(ui, &picker, &done)?;
                 // All spare height goes to the list. Without any, it keeps one row and the
