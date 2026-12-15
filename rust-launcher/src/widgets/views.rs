@@ -144,7 +144,7 @@ pub(super) fn refresh(ui: &mut Ui) -> Result {
                             changed |= store.remember(id, component);
                             continue;
                         }
-                        Err(_) => ui.env.exception_clear()?,
+                        Err(e) => crate::bridge::report(ui.env, "attach widget", Some(&e)),
                     }
                 }
                 // Inaccessible work profiles and missing providers are recoverable.
@@ -403,11 +403,14 @@ fn update_size(ui: &mut Ui, view: &Obj, width: i32, height: i32) -> Result {
                 &[(&size).into()],
             )?
             .l()?;
+        // Android 12+ writes the size list into this Bundle. The older
+        // width/height overload below permits null options.
+        let options = ui.env.new_object("android/os/Bundle", "()V", &[])?;
         ui.env.call_method(
             view,
             "updateAppWidgetSize",
             "(Landroid/os/Bundle;Ljava/util/List;)V",
-            &[JValue::Object(&JObject::null()), (&sizes).into()],
+            &[(&options).into(), (&sizes).into()],
         )?;
     } else {
         ui.env.call_method(

@@ -214,8 +214,9 @@ impl<'j> Ui<'_, 'j> {
                             }
                         }
                         Page::Drawer | Page::Hidden | Page::Picker => drawer::apps_ready(ui)?,
-                        Page::Settings => crate::settings::resume(ui)?,
-                        _ => {}
+                        Page::Home => crate::widgets::profiles_ready(ui)?,
+                        Page::Settings => ui.screen(crate::settings::resume)?,
+                        Page::Onboarding => {}
                     }
                     Ok(())
                 },

@@ -37,6 +37,15 @@ pub(crate) fn height(ui: &Ui) -> i32 {
 
 pub(crate) use views::render;
 
+/// Profile enumeration and provider lookup are independent. If the
+/// provider arrived first, retry any work widget with the resolved users.
+pub(crate) fn profiles_ready(ui: &mut Ui) -> Result {
+    if ui.state.started && ui.state.page == Page::Home {
+        ui.screen(views::refresh)?;
+    }
+    Ok(())
+}
+
 fn host(ui: &mut Ui) -> Result<GlobalRef> {
     if let Some(host) = &ui.state.widgets.host {
         return Ok(host.clone());
