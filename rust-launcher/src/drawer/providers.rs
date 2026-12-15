@@ -642,7 +642,13 @@ pub(super) fn start(ui: &mut Ui) -> Result {
             },
         )?;
     }
-    if ui.state.loading_apps || ui.state.drawer.apps.is_empty() {
+    // Side-by-side installs can search contacts without holding Home. Avoid
+    // building a parent map and spawning a shortcut query that cannot run.
+    // Role changes already invalidate the drawer and reload the app list.
+    if ui.state.default_home == Some(false)
+        || ui.state.loading_apps
+        || ui.state.drawer.apps.is_empty()
+    {
         return Ok(());
     }
     let version = Version::current(ui);

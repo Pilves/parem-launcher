@@ -112,11 +112,11 @@ fn actions(ui: &mut Ui, view: &Obj, clock: bool) -> Result {
 
 pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
     let mode = ui.int("DATE_TIME_VISIBILITY", 1);
+    if ui.state.default_home.is_none() {
+        ui.state.default_home = ui.home_role();
+    }
     let role = !ui.boolean("HIDE_SET_DEFAULT_LAUNCHER", false)
-        && !ui
-            .state
-            .default_home
-            .unwrap_or_else(|| ui.is_default_home())
+        && ui.state.default_home != Some(true)
         && ui.can_be_home();
     ui.state.home.labels = Labels {
         visible: matches!(mode, 1 | 2),

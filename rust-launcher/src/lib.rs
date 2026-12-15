@@ -227,7 +227,13 @@ impl Ui<'_, '_> {
     fn resume(&mut self) -> Result {
         self.state.resumed = true;
         self.check_screen_time_access()?;
-        let role = self.home_role();
+        // A cold Home render has just checked the role for its prompt. Use
+        // that answer for the first resume only. Retry failed queries.
+        let role = if self.state.initialized {
+            self.home_role()
+        } else {
+            self.state.default_home.or_else(|| self.home_role())
+        };
         let cleared = self.reconcile_home_features(role)?;
         let default = role.unwrap_or(false);
         let role_changed = self
