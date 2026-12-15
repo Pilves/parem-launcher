@@ -383,13 +383,10 @@ impl Fitter {
         if last == Some(available) {
             return Ok(());
         }
-        // On Android 11 a replaced Home tree can stay unfocused. In that
-        // case Android consumes the first typed key before onKeyDown. Wait
-        // until the new children have bounds and respect any existing focus.
-        if last.is_none()
-            && ui.state.sdk <= 30
-            && !ui.env.call_method(&root, "hasFocus", "()Z", &[])?.z()?
-        {
+        // A replaced Home tree can stay unfocused after closing the drawer.
+        // Android can consume the first key (11) or every letter (16) before
+        // onKeyDown. Wait for the new children to have bounds first.
+        if last.is_none() && !ui.env.call_method(&root, "hasFocus", "()Z", &[])?.z()? {
             ui.env
                 .call_method(&root, "restoreDefaultFocus", "()Z", &[])?;
         }
@@ -695,6 +692,25 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
     }
     let root = ui.view("android/widget/FrameLayout")?;
     ui.set_id(&root, ROOT)?;
+    // Touch mode needs a focus target when the editor disappears. Prefer
+    // real controls for keyboard navigation and keep the fallback itself out
+    // of accessibility traversal without hiding any of its children.
+    const FOCUS_AFTER_DESCENDANTS: i32 = 0x40000;
+    const IMPORTANT_FOR_ACCESSIBILITY_NO: i32 = 2;
+    ui.env.call_method(
+        &root,
+        "setDescendantFocusability",
+        "(I)V",
+        &[FOCUS_AFTER_DESCENDANTS.into()],
+    )?;
+    ui.env.call_method(
+        &root,
+        "setImportantForAccessibility",
+        "(I)V",
+        &[IMPORTANT_FOR_ACCESSIBILITY_NO.into()],
+    )?;
+    ui.env
+        .call_method(&root, "setFocusableInTouchMode", "(Z)V", &[true.into()])?;
     let screen = ui.column()?;
     input::attach(ui, &screen, None)?;
     let clock_height = clock::render(ui, &screen)?;
