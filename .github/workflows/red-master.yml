@@ -10,7 +10,7 @@ on:
       - Debug APK
       - Handoff
       - Smoke tests
-      - Minified release smoke
+      - Rust release smoke
       - Quiet notification fixture
       - Widget provider fixture
       - Widget picker profile and captures
