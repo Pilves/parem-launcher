@@ -1,7 +1,8 @@
 //! Home uses one clock, date and battery subscription. Format labels only
 //! when their values change, including after a locale or time-zone change.
 use super::{alignment, option, shadow, slots::Link};
-use crate::{MATCH, Obj, Page, Result, Ui, WRAP, network, now_ms};
+use crate::{MATCH, Obj, Page, Result, Ui, WRAP, apps::java_string, calm::fill, network, now_ms};
+use jni::objects::JObjectArray;
 
 const WEATHER: i32 = 1001;
 const DATE: i32 = 1002;
@@ -218,6 +219,7 @@ pub(super) struct Labels {
     role_visible: bool,
     date: Option<(i64, i32)>,
     date_text: String,
+    zero: Option<u16>,
     time: Option<(i32, i32, bool)>,
     weather: Option<(String, bool)>,
     usage: Option<i64>,
@@ -231,6 +233,10 @@ fn time_text(hour: i32, minute: i32, full: bool, zero: u16) -> String {
     } else {
         format!("{}:{minute:02}", (hour + 11) % 12 + 1)
     };
+    local_digits(ascii, zero)
+}
+
+fn local_digits(ascii: String, zero: u16) -> String {
     if zero == b'0' as u16 {
         return ascii;
     }
@@ -242,6 +248,28 @@ fn time_text(hour: i32, minute: i32, full: bool, zero: u16) -> String {
                 .unwrap_or(ch)
         })
         .collect()
+}
+
+// Android replaces these labels on configuration changes, including locale.
+fn zero_digit(ui: &mut Ui) -> Result<u16> {
+    if let Some(zero) = ui.state.home.labels.zero {
+        return Ok(zero);
+    }
+    let digits = ui
+        .env
+        .call_static_method(
+            "java/time/format/DecimalStyle",
+            "ofDefaultLocale",
+            "()Ljava/time/format/DecimalStyle;",
+            &[],
+        )?
+        .l()?;
+    let zero = ui
+        .env
+        .call_method(&digits, "getZeroDigit", "()C", &[])?
+        .c()?;
+    ui.state.home.labels.zero = Some(zero);
+    Ok(zero)
 }
 
 fn update_time(ui: &mut Ui, now: &Obj) -> Result {
@@ -263,19 +291,7 @@ fn update_time(ui: &mut Ui, now: &Obj) -> Result {
     if ui.state.home.labels.time == Some(key) {
         return Ok(());
     }
-    let digits = ui
-        .env
-        .call_static_method(
-            "java/time/format/DecimalStyle",
-            "ofDefaultLocale",
-            "()Ljava/time/format/DecimalStyle;",
-            &[],
-        )?
-        .l()?;
-    let zero = ui
-        .env
-        .call_method(&digits, "getZeroDigit", "()C", &[])?
-        .c()?;
+    let zero = zero_digit(ui)?;
     let text = ui.js(&time_text(hour, minute, full, zero))?;
     let time = ui.find(TIME)?;
     for method in ["setText", "setContentDescription"] {
@@ -288,6 +304,49 @@ fn update_time(ui: &mut Ui, now: &Obj) -> Result {
     }
     ui.state.home.labels.time = Some(key);
     Ok(())
+}
+
+// DateFormatSymbols indexes weekdays from Sunday=1. The epoch was a Thursday.
+fn weekday_index(day: i64) -> i32 {
+    (day + 4).rem_euclid(7) as i32 + 1
+}
+
+// Read the two short names directly for the original "EEE, d MMM".
+// The pattern uses ASCII for the day number even with a localized time.
+fn short_date(ui: &mut Ui, today: &Obj, day: i64) -> Result<String> {
+    let env = &mut *ui.env;
+    let symbols = env
+        .call_static_method(
+            "java/text/DateFormatSymbols",
+            "getInstance",
+            "()Ljava/text/DateFormatSymbols;",
+            &[],
+        )?
+        .l()?;
+    let weekdays = JObjectArray::from(
+        env.call_method(&symbols, "getShortWeekdays", "()[Ljava/lang/String;", &[])?
+            .l()?,
+    );
+    let months = JObjectArray::from(
+        env.call_method(&symbols, "getShortMonths", "()[Ljava/lang/String;", &[])?
+            .l()?,
+    );
+    let number = env.call_method(today, "getDayOfMonth", "()I", &[])?.i()?;
+    let month = env.call_method(today, "getMonthValue", "()I", &[])?.i()?;
+    let weekday = env.get_object_array_element(&weekdays, weekday_index(day))?;
+    let month = env.get_object_array_element(&months, month - 1)?;
+    let weekday = java_string(env, weekday)?;
+    let month = java_string(env, month)?;
+    Ok(format!("{weekday}, {number} {month}"))
+}
+
+fn date_label(date: &str, battery: Option<(&str, i32, u16)>) -> String {
+    if let Some((template, level, zero)) = battery {
+        let value = local_digits(level.to_string(), zero);
+        fill(template, &[date, &value]).replace(".,", ",")
+    } else {
+        date.replace(".,", ",")
+    }
 }
 
 pub(super) fn update_date(ui: &mut Ui) -> Result {
@@ -322,35 +381,18 @@ pub(super) fn update_date(ui: &mut Ui) -> Result {
     }
     // A battery broadcast can change the suffix many times in one day.
     if ui.state.home.labels.date.is_none_or(|(old, _)| old != day) {
-        let pattern = ui.js("EEE, d MMM")?;
-        let formatter = ui
-            .env
-            .call_static_method(
-                "java/time/format/DateTimeFormatter",
-                "ofPattern",
-                "(Ljava/lang/String;)Ljava/time/format/DateTimeFormatter;",
-                &[(&pattern).into()],
-            )?
-            .l()?;
-        let date = ui
-            .env
-            .call_method(
-                today,
-                "format",
-                "(Ljava/time/format/DateTimeFormatter;)Ljava/lang/String;",
-                &[(&formatter).into()],
-            )?
-            .l()?;
-        ui.state.home.labels.date_text = ui.str(&date)?.replace(".,", ",");
+        ui.state.home.labels.date_text = short_date(ui, &today, day)?;
     }
-    let mut date = ui.state.home.labels.date_text.clone();
-    if (1..=100).contains(&level) {
-        date = ui
-            .s("day_battery")
-            .replace("%s", &date)
-            .replace("%d", &level.to_string())
-            .replace("%%", "%");
-    }
+    let date = if (1..=100).contains(&level) {
+        let zero = zero_digit(ui)?;
+        let template = ui.s("day_battery");
+        date_label(
+            &ui.state.home.labels.date_text,
+            Some((&template, level, zero)),
+        )
+    } else {
+        date_label(&ui.state.home.labels.date_text, None)
+    };
     let view = ui.find(DATE)?;
     ui.set_text(&view, &date)?;
     ui.state.home.labels.date = Some((day, level));
@@ -456,6 +498,29 @@ pub(crate) fn refresh_clock(ui: &mut Ui) -> Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn short_weekday_starts_at_sunday_even_before_the_epoch() {
+        assert_eq!(weekday_index(0), 5); // Thursday
+        assert_eq!(weekday_index(-4), 1);
+        assert_eq!(weekday_index(2), 7);
+        assert_eq!(weekday_index(3), 1);
+        assert_eq!(weekday_index(4), 2);
+    }
+
+    #[test]
+    fn date_abbreviations_and_battery_digits_match_the_original() {
+        let template = "%s, %d%%";
+        assert_eq!(date_label("Di., 15 Dez.", None), "Di, 15 Dez.");
+        assert_eq!(
+            date_label("Di., 15 Dez.", Some((template, 75, 48))),
+            "Di, 15 Dez, 75%"
+        );
+        assert_eq!(
+            date_label("الثلاثاء, 15 ديسمبر", Some((template, 81, 0x660))),
+            "الثلاثاء, 15 ديسمبر, ٨١%"
+        );
+    }
+
     #[test]
     fn clock_uses_the_system_hour_cycle_and_decimal_digits() {
         let latin = u16::from(b'0');
