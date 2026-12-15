@@ -158,6 +158,16 @@ fn sweep(ui: &mut Ui) -> Result {
     Ok(())
 }
 
+/// Run on the main thread with the current saved IDs and pending operation,
+/// even if a bind or a swap began before the first Home layout completed.
+pub(crate) fn sweep_once(ui: &mut Ui) -> Result {
+    if ui.state.started && !ui.state.widgets.swept && sweep(ui).is_err() {
+        // A later onStart can retry after a transient host failure.
+        ui.env.exception_clear()?;
+    }
+    Ok(())
+}
+
 fn listen(ui: &mut Ui) -> Result {
     if !ui.state.widgets.listening {
         let host = host(ui)?;
@@ -183,13 +193,15 @@ pub(crate) fn start(ui: &mut Ui) -> Result {
             _ => {}
         }
     }
-    // Even an empty installation can have an interrupted allocation to
-    // release. Sweeping once does not require subscribing for updates.
-    if !ui.state.widgets.swept && sweep(ui).is_err() {
-        ui.env.exception_clear()?;
-    }
     let pending = Pending::read(ui);
-    if !needs_host(&Store::read(ui).ids, pending) {
+    let active = needs_host(&Store::read(ui).ids, pending);
+    // On a cold start with no widgets, leave host construction and the
+    // orphan query to Home's existing post-layout callback. On restart
+    // the same screen may already be laid out, so retry here as needed.
+    if active || ui.state.initialized {
+        sweep_once(ui)?;
+    }
+    if !active {
         return stop(ui);
     }
     if listen(ui).is_err() {

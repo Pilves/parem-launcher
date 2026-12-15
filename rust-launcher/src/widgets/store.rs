@@ -1,6 +1,6 @@
 //! Widget IDs and size metadata outlive the Activity and its host views.
 //! Never reuse a list position as the identity of a swap target.
-use crate::{Result, Ui, home_rules, stored};
+use crate::{Result, Ui, home_rules, prefs::Value, stored};
 use std::collections::BTreeMap;
 
 pub(super) const PENDING: &str = "RUST_WIDGET_PENDING";
@@ -124,18 +124,23 @@ impl Store {
         true
     }
 
+    fn fields(&self) -> [(&'static str, Value); 3] {
+        let ids = self
+            .ids
+            .iter()
+            .map(i32::to_string)
+            .collect::<Vec<_>>()
+            .join(",");
+        [
+            ("WIDGET_HEIGHTS", Value::String(encode(&self.heights))),
+            ("WIDGET_PROVIDERS", Value::String(encode(&self.providers))),
+            ("WIDGET_IDS", Value::String(ids)),
+        ]
+    }
+
     pub fn save(&self, ui: &mut Ui) -> Result {
-        ui.set_string("WIDGET_HEIGHTS", &encode(&self.heights))?;
-        ui.set_string("WIDGET_PROVIDERS", &encode(&self.providers))?;
-        ui.set_string(
-            "WIDGET_IDS",
-            &self
-                .ids
-                .iter()
-                .map(i32::to_string)
-                .collect::<Vec<_>>()
-                .join(","),
-        )?;
+        // A swap must never publish new metadata with the old host IDs.
+        ui.set_group(self.fields())?;
         if ui.has("WIDGET_ID") {
             ui.remove("WIDGET_ID")?;
         }
@@ -248,8 +253,17 @@ mod tests {
         assert!(store.install(op, "d/D".to_owned()));
         assert_eq!(store.ids, [8, 5, 7]);
         assert_eq!(store.height(8), 240);
-        assert_eq!(encode(&store.providers), "5:a/A,7:c/C,8:d/D");
-        assert_eq!(encode(&store.heights), "5:160,8:240");
+        assert_eq!(
+            store.fields(),
+            [
+                ("WIDGET_HEIGHTS", Value::String("5:160,8:240".into())),
+                (
+                    "WIDGET_PROVIDERS",
+                    Value::String("5:a/A,7:c/C,8:d/D".into())
+                ),
+                ("WIDGET_IDS", Value::String("8,5,7".into())),
+            ]
+        );
         assert!(!store.install(op, "x/X".to_owned()));
     }
     #[test]

@@ -1,6 +1,6 @@
 //! Monitor the selected flash-equipped camera only. A Quick Settings change
 //! while Home is showing must affect the next gesture's toggle direction.
-use crate::{Obj, Result, Ui};
+use crate::{Obj, Page, Result, Ui};
 use jni::objects::{GlobalRef, JObjectArray, JValue};
 
 #[derive(Default)]
@@ -19,13 +19,11 @@ pub(crate) fn torch_changed(ui: &mut Ui, id: &str, enabled: bool) -> Result {
 }
 
 fn configured(ui: &Ui) -> bool {
-    [
-        "DOUBLE_TAP_ACTION",
-        "SWIPE_LEFT_ACTION",
-        "SWIPE_RIGHT_ACTION",
-    ]
-    .iter()
-    .any(|key| ui.int(key, -1) == 5)
+    const FLASHLIGHT: i32 = 5;
+    ui.int("DOUBLE_TAP_ACTION", -1) == FLASHLIGHT
+        || (ui.int("SWIPE_LEFT_ACTION", -1) == FLASHLIGHT && ui.boolean("SWIPE_LEFT_ENABLED", true))
+        || (ui.int("SWIPE_RIGHT_ACTION", -1) == FLASHLIGHT
+            && ui.boolean("SWIPE_RIGHT_ENABLED", true))
 }
 
 fn property<'j>(ui: &mut Ui<'_, 'j>, details: &Obj, key: &str) -> Result<Obj<'j>> {
@@ -86,7 +84,11 @@ fn register(ui: &mut Ui) -> Result {
     }
     let manager = ui.service("camera")?;
     let id = camera(ui, &manager)?;
-    if id.is_empty() {
+    if id != ui.state.home.torch.camera {
+        ui.state.home.torch.enabled = false;
+        ui.state.home.torch.camera = id;
+    }
+    if ui.state.home.torch.camera.is_empty() {
         return Ok(());
     }
     let listener = ui.env.new_object(
@@ -100,13 +102,15 @@ fn register(ui: &mut Ui) -> Result {
         "(Landroid/hardware/camera2/CameraManager$TorchCallback;Landroid/os/Handler;)V",
         &[(&listener).into(), JValue::Object(&Obj::null())],
     )?;
-    ui.state.home.torch.camera = id;
     ui.state.home.torch.listener = Some(ui.env.new_global_ref(listener)?);
     Ok(())
 }
 
 pub(crate) fn start(ui: &mut Ui) -> Result {
-    if configured(ui) && register(ui).is_err() {
+    if ui.state.page != Page::Home || !configured(ui) {
+        return stop(ui);
+    }
+    if register(ui).is_err() {
         ui.env.exception_clear()?;
     }
     Ok(())

@@ -412,6 +412,9 @@ impl Fitter {
         self.last.set(Some(available));
         ui.state.home.capacity = Some(new.capacity.clamp(1, 8));
         ui.state.home.widget_room = self.space.widget_room(available);
+        if last.is_none() && self.space.widgets == 0 {
+            widgets::sweep_once(ui)?;
+        }
         Ok(())
     }
 }
@@ -662,6 +665,11 @@ fn shortcut_rows(slots: &[Slot], locked: bool) -> [i32; slots::MAX_SLOTS] {
 pub(crate) fn render(ui: &mut Ui) -> Result {
     ui.state.home.touch.reset();
     input::configure(ui)?;
+    // Returning from Settings does not start a new Activity. Reconcile
+    // torch tracking before a gesture can toggle an already lit flashlight.
+    if ui.state.started {
+        torch::start(ui)?;
+    }
     let root = ui.view("android/widget/FrameLayout")?;
     ui.set_id(&root, ROOT)?;
     let screen = ui.column()?;
