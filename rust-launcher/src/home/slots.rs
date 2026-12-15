@@ -394,7 +394,7 @@ pub(super) fn web_url(input: &str, new_input: bool) -> Option<String> {
     Some(url)
 }
 
-pub(super) fn checked_url(ui: &mut Ui, input: &str, new_input: bool) -> Option<String> {
+pub(crate) fn checked_url(ui: &mut Ui, input: &str, new_input: bool) -> Option<String> {
     let url = web_url(input, new_input)?;
     // java.net.URI enforces Android's authority and escape syntax, including
     // malformed percent encodings, on typed and previously stored values.

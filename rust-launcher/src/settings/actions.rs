@@ -143,9 +143,9 @@ pub(super) fn click(ui: &mut Ui, row: Row) -> Result {
         Row::TextSize => text_size(ui),
         Row::Font => ui.pick_font(),
         Row::DailyWallpaper => ui.daily_wallpaper(),
-        Row::About => ui.open_url(table::URL_ABOUT),
-        Row::Github => ui.open_url(table::URL_GITHUB),
-        Row::Privacy => ui.open_url(table::URL_PRIVACY),
+        Row::About => ui.settings_link(table::URL_ABOUT),
+        Row::Github => ui.settings_link(table::URL_GITHUB),
+        Row::Privacy => ui.settings_link(table::URL_PRIVACY),
         Row::Export => ui.export_settings(),
         Row::Import => ui.import_settings(),
         Row::CrashReports => {
@@ -182,7 +182,7 @@ pub(super) fn clear_history(ui: &mut Ui) -> Result {
 
 pub(super) fn wallpaper_source(ui: &mut Ui) -> Result {
     let url = crate::network::wallpaper_url(ui)?;
-    ui.open_url(&url)
+    ui.settings_link(&url)
 }
 
 /// The omnibox's quiet sub-settings open what the quiet sheet offers, or the

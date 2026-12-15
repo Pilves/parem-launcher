@@ -329,6 +329,23 @@ impl<'j> Ui<'_, 'j> {
             ui.record_open(&record)
         })
     }
+    /// Settings links use the system browser chooser and do not increment
+    /// launcher open counts. Keep user shortcuts and searches on the gate.
+    pub(crate) fn settings_link(&mut self, url: &str) -> Result {
+        if url.is_empty() {
+            return Ok(());
+        }
+        if let Some(url) = crate::home::checked_url(self, url, false) {
+            let intent = self.with_data("android.intent.action.VIEW", Some(&url))?;
+            if self.start(&intent).is_ok() {
+                return Ok(());
+            }
+            self.env.exception_clear()?;
+        }
+        let text = self.s("unable_to_open_link");
+        self.toast(&text)
+    }
+
     pub fn open_url(&mut self, url: &str) -> Result {
         if !supported_web_url(url) {
             return self.missing();

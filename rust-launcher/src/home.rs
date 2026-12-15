@@ -14,8 +14,8 @@ use crate::sheet::{Row, Sheet};
 use crate::{MATCH, Obj, Page, Result, Ui, WRAP, home_rules, widgets};
 pub(crate) use clock::{pick_clock, refresh_clock, update_weather};
 use jni::objects::JValue;
-pub(crate) use slots::HomeCandidate;
 use slots::Slot;
+pub(crate) use slots::{HomeCandidate, checked_url};
 use std::{cell::Cell, rc::Rc};
 
 const START: i32 = 0x0080_0003;
