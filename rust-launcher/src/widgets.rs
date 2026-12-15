@@ -30,12 +30,12 @@ pub(crate) fn pick(ui: &mut Ui) -> Result {
     picker::open(ui, ADD)
 }
 
-pub(crate) fn height(ui: &Ui) -> i32 {
+pub(crate) fn height_px(ui: &Ui) -> i32 {
     let store = Store::read(ui);
-    store.ids.iter().map(|&id| store.height(id)).sum()
+    store.ids.iter().map(|&id| ui.dp(store.height(id))).sum()
 }
 
-pub(crate) use views::render;
+pub(crate) use views::{measure_width, render};
 
 /// Profile enumeration and provider lookup are independent. If the
 /// provider arrived first, retry any work widget with the resolved users.
@@ -111,11 +111,19 @@ fn profile<'j>(ui: &mut Ui<'_, 'j>, info: &Obj) -> Result<Obj<'j>> {
         .l()
 }
 
+fn needs_host(ids: &[i32], pending: Option<Pending>) -> bool {
+    !ids.is_empty() || pending.is_some()
+}
+
 fn delete(ui: &mut Ui, id: i32) -> Result {
-    if id <= 0 || Store::read(ui).ids.contains(&id) {
+    let store = Store::read(ui);
+    if id <= 0 || store.ids.contains(&id) {
         return Ok(());
     }
     ui.state.widgets.views.remove(&id);
+    if !needs_host(&store.ids, Pending::read(ui)) {
+        stop(ui)?;
+    }
     let host = host(ui)?;
     ui.env
         .call_method(host, "deleteAppWidgetId", "(I)V", &[JValue::Int(id)])?;
@@ -140,20 +148,18 @@ fn sweep(ui: &mut Ui) -> Result {
     Ok(())
 }
 
-pub(crate) fn start(ui: &mut Ui) -> Result {
-    views::refresh(ui)?;
+fn listen(ui: &mut Ui) -> Result {
     if !ui.state.widgets.listening {
-        if host(ui)
-            .and_then(|host| ui.env.call_method(host, "startListening", "()V", &[])?.v())
-            .is_ok()
-        {
-            ui.state.widgets.listening = true;
-        } else {
-            // Some profiles disallow widget hosting. Home must still launch.
-            ui.env.exception_clear()?;
-            return Ok(());
-        }
+        let host = host(ui)?;
+        ui.env
+            .call_method(host, "startListening", "()V", &[])?
+            .v()?;
+        ui.state.widgets.listening = true;
     }
+    Ok(())
+}
+
+pub(crate) fn start(ui: &mut Ui) -> Result {
     // Separate preference updates can be interrupted between storing the new
     // slot and clearing the operation. Forget a completed operation, never its
     // saved allocation. Also discard orphan results so the next add can start.
@@ -167,10 +173,21 @@ pub(crate) fn start(ui: &mut Ui) -> Result {
             _ => {}
         }
     }
+    // Even an empty installation can have an interrupted allocation to
+    // release. Sweeping once does not require subscribing for updates.
     if !ui.state.widgets.swept && sweep(ui).is_err() {
         ui.env.exception_clear()?;
     }
-    if let Some(op) = Pending::read(ui)
+    let pending = Pending::read(ui);
+    if !needs_host(&Store::read(ui).ids, pending) {
+        return stop(ui);
+    }
+    if listen(ui).is_err() {
+        // Some profiles disallow widget hosting. Home must still launch.
+        ui.env.exception_clear()?;
+    }
+    views::refresh(ui)?;
+    if let Some(op) = pending
         && ui.has(RESULT)
     {
         settle(ui, op, ui.boolean(RESULT, false))?;
@@ -219,7 +236,7 @@ fn bind(ui: &mut Ui, provider: &Obj, replace: i32) -> Result {
         if !home_rules::widget_fits(store.ids.len() as i32, None, 0) {
             return home::message(ui, "max_widgets_reached");
         }
-        let needed = store::DEFAULT_HEIGHT + if store.ids.is_empty() { 8 } else { 0 };
+        let needed = ui.dp(store::DEFAULT_HEIGHT + if store.ids.is_empty() { 8 } else { 0 });
         if !home_rules::widget_fits(store.ids.len() as i32, home::widget_room(ui), needed) {
             let text = ui
                 .s("widget_doesnt_fit")
@@ -229,7 +246,7 @@ fn bind(ui: &mut Ui, provider: &Obj, replace: i32) -> Result {
     } else if !store.ids.contains(&replace) {
         return Ok(());
     }
-    let id = match host(ui).and_then(|host| {
+    let id = match listen(ui).and_then(|_| host(ui)).and_then(|host| {
         ui.env
             .call_method(host, "allocateAppWidgetId", "()I", &[])?
             .i()
@@ -237,6 +254,9 @@ fn bind(ui: &mut Ui, provider: &Obj, replace: i32) -> Result {
         Ok(id) if id > 0 => id,
         _ => {
             ui.env.exception_clear()?;
+            if store.ids.is_empty() {
+                stop(ui)?;
+            }
             return home::message(ui, "widget_add_failed");
         }
     };
@@ -414,4 +434,24 @@ pub(crate) fn activity_result(ui: &mut Ui, request: i32, result: i32, data: &Obj
     }
     settle(ui, op, result == -1)?;
     Ok(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn listen_for_existing_widgets_or_an_unfinished_first_setup() {
+        assert!(!needs_host(&[], None));
+        assert!(needs_host(&[4], None));
+        for stage in [BIND, CONFIGURE] {
+            let op = Pending {
+                stage,
+                id: 8,
+                replace: ADD,
+            };
+            assert!(needs_host(&[], Some(op)));
+            assert!(needs_host(&[4], Some(op)));
+        }
+    }
 }

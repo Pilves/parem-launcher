@@ -114,10 +114,12 @@ fn actions(ui: &mut Ui, view: &Obj, clock: bool) -> Result {
 
 pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
     let mode = ui.int("DATE_TIME_VISIBILITY", 1);
-    let usage = matches!(mode, 1 | 2) && ui.usage_granted();
     let role = !ui.boolean("HIDE_SET_DEFAULT_LAUNCHER", false)
-        && ui.can_be_home()
-        && !ui.is_default_home();
+        && !ui
+            .state
+            .default_home
+            .unwrap_or_else(|| ui.is_default_home())
+        && ui.can_be_home();
     if !matches!(mode, 1 | 2) && !role {
         return Ok(0);
     }
@@ -128,7 +130,7 @@ pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
     let info = if inline { ui.row()? } else { ui.column()? };
     ui.gravity(&info, alignment(ui) | super::CENTER_VERTICAL)?;
     ui.add(&top, &info, MATCH, WRAP)?;
-    if mode == 1 || usage {
+    if matches!(mode, 1 | 2) {
         let row = ui.row()?;
         ui.gravity(&row, alignment(ui) | super::CENTER_VERTICAL)?;
         if mode == 1 {
@@ -149,14 +151,17 @@ pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
             actions(ui, &time, true)?;
             ui.add(&row, &time, WRAP, WRAP)?;
         }
-        if usage {
-            let text = ui.text("", 18.)?;
-            ui.set_id(&text, USAGE)?;
-            ui.pad(&text, if mode == 1 { 12 } else { 3 }, 8, 3, 8)?;
-            shadow(ui, &text)?;
-            ui.on_click(&text, |ui| ui.screen_time())?;
-            ui.add(&row, &text, WRAP, WRAP)?;
-        }
+        // The permission can change while this Home is in the background.
+        // Leave the label hidden until the resume check, then its actual
+        // height participates in the same post-layout fit as the date.
+        let text = ui.text("", 18.)?;
+        ui.set_id(&text, USAGE)?;
+        ui.env
+            .call_method(&text, "setVisibility", "(I)V", &[8.into()])?;
+        ui.pad(&text, if mode == 1 { 12 } else { 3 }, 8, 3, 8)?;
+        shadow(ui, &text)?;
+        ui.on_click(&text, |ui| ui.screen_time())?;
+        ui.add(&row, &text, WRAP, WRAP)?;
         ui.add(&info, &row, if inline { WRAP } else { MATCH }, WRAP)?;
     }
     if matches!(mode, 1 | 2) {
@@ -242,7 +247,7 @@ pub(crate) fn update_clock(ui: &mut Ui) -> Result {
         return Ok(());
     }
     let role = ui.find(ROLE)?;
-    if !role.is_null() && ui.is_default_home() {
+    if !role.is_null() && ui.state.default_home == Some(true) {
         ui.env
             .call_method(role, "setVisibility", "(I)V", &[8.into()])?;
     }
@@ -269,7 +274,11 @@ pub(crate) fn update_clock(ui: &mut Ui) -> Result {
     }
     let usage = ui.find(USAGE)?;
     if !usage.is_null() {
-        if ui.usage_granted() {
+        let granted = ui.usage_granted();
+        let visibility = if granted { 0 } else { 8 };
+        ui.env
+            .call_method(&usage, "setVisibility", "(I)V", &[visibility.into()])?;
+        if granted {
             let millis = ui.usage_total().unwrap_or_default().max(0);
             let short = ui.time_spent(millis)?;
             let spoken = ui.screen_time_description(millis)?;

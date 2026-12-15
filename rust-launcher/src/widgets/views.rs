@@ -18,7 +18,7 @@ pub(super) struct Cached {
     dimensions: (i32, i32),
 }
 
-pub(crate) fn render<'j>(ui: &mut Ui<'_, 'j>, width_px: i32) -> Result<Obj<'j>> {
+pub(crate) fn render<'j>(ui: &mut Ui<'_, 'j>) -> Result<Obj<'j>> {
     let column = ui.column()?;
     let store = Store::read(ui);
     // Persist the legacy ID before fetching its provider, even if the manager
@@ -30,7 +30,9 @@ pub(crate) fn render<'j>(ui: &mut Ui<'_, 'j>, width_px: i32) -> Result<Obj<'j>> 
         .widgets
         .views
         .retain(|id, _| store.ids.contains(id));
-    ui.state.widgets.width_dp = ((width_px as f32 / ui.state.density) as i32).max(1);
+    // A provider reply can race the first layout. In either order we
+    // report only an actual, positive wrapper width to Android.
+    ui.state.widgets.width_dp = 0;
     for (index, &id) in store.ids.iter().enumerate() {
         let frame = ui.view("android/widget/FrameLayout")?;
         let frame_id = FRAME + index as i32;
@@ -48,6 +50,51 @@ pub(crate) fn render<'j>(ui: &mut Ui<'_, 'j>, width_px: i32) -> Result<Obj<'j>> 
         refresh(ui)?;
     }
     ui.scroll(&column)
+}
+
+fn size_changed(last: Option<(i32, i32)>, width: i32, height: i32) -> bool {
+    width > 0 && height > 0 && last != Some((width, height))
+}
+
+pub(crate) fn measure_width(ui: &mut Ui) -> Result {
+    let first = ui.find(CONTENT)?;
+    if first.is_null() {
+        return Ok(());
+    }
+    let pixels = ui.env.call_method(&first, "getWidth", "()I", &[])?.i()?;
+    let width = (pixels as f32 / ui.state.density) as i32;
+    if width <= 0 || width == ui.state.widgets.width_dp {
+        return Ok(());
+    }
+    ui.state.widgets.width_dp = width;
+    let store = Store::read(ui);
+    for (index, &id) in store.ids.iter().enumerate() {
+        let height = store.height(id);
+        let Some(cached) = ui.state.widgets.views.get(&id) else {
+            continue;
+        };
+        if !size_changed(Some(cached.dimensions), width, height) {
+            continue;
+        }
+        let view = cached.view.clone();
+        let parent = ui
+            .env
+            .call_method(&view, "getParent", "()Landroid/view/ViewParent;", &[])?
+            .l()?;
+        let container = ui.find(CONTENT + index as i32)?;
+        // A retained view on a previous screen still needs provider/profile
+        // validation. Only resize widgets already attached to this screen.
+        if !parent.is_null() && ui.env.is_same_object(&parent, &container)? {
+            if let Err(error) = update_size(ui, view.as_obj(), width, height) {
+                crate::bridge::report(ui.env, "resize widget", Some(&error));
+                continue;
+            }
+            if let Some(cached) = ui.state.widgets.views.get_mut(&id) {
+                cached.dimensions = (width, height);
+            }
+        }
+    }
+    Ok(())
 }
 
 fn providers(env: &mut JNIEnv, context: &Obj, ids: &[i32]) -> Result<Vec<Option<GlobalRef>>> {
@@ -86,6 +133,23 @@ fn providers(env: &mut JNIEnv, context: &Obj, ids: &[i32]) -> Result<Vec<Option<
     Ok(entries)
 }
 
+#[derive(Debug, PartialEq, Eq)]
+enum ProviderReply {
+    Ignore,
+    Refresh,
+    Attach,
+}
+
+fn provider_reply(active: bool, queried: u64, current: u64, same_ids: bool) -> ProviderReply {
+    if !active {
+        ProviderReply::Ignore
+    } else if queried != current || !same_ids {
+        ProviderReply::Refresh
+    } else {
+        ProviderReply::Attach
+    }
+}
+
 /// Only the Android host-view work runs on the main thread. A package change,
 /// user switch or edit can invalidate a result while the provider IPC runs.
 pub(super) fn refresh(ui: &mut Ui) -> Result {
@@ -97,6 +161,7 @@ pub(super) fn refresh(ui: &mut Ui) -> Result {
         return Ok(());
     }
     let request = ids.clone();
+    let generation = ui.state.app_generation;
     ui.state.widgets.loading = true;
     ui.background_work(
         move |env, ctx| match providers(env, ctx, &request) {
@@ -109,8 +174,17 @@ pub(super) fn refresh(ui: &mut Ui) -> Result {
         move |ui, data| {
             ui.state.widgets.loading = false;
             let mut store = Store::read(ui);
-            if ui.state.page != Page::Home || store.ids != ids {
-                return Ok(());
+            // Avoid tagging an old provider with a new package generation.
+            // A refresh requested mid-query was coalesced by the loading guard.
+            match provider_reply(
+                ui.state.started && ui.state.page == Page::Home,
+                generation,
+                ui.state.app_generation,
+                store.ids == ids,
+            ) {
+                ProviderReply::Ignore => return Ok(()),
+                ProviderReply::Refresh => return refresh(ui),
+                ProviderReply::Attach => {}
             }
             let resources = ui
                 .env
@@ -368,9 +442,12 @@ fn attach(
             &[JValue::Object(ui.activity),id.into(),provider.into()])?.l()?;
         (view, None)
     };
-    if dimensions != Some((width, height)) {
+    let dimensions = if size_changed(dimensions, width, height) {
         update_size(ui, &view, width, height)?;
-    }
+        (width, height)
+    } else {
+        dimensions.unwrap_or_default()
+    };
     ui.clear(container)?;
     ui.add(container, &view, MATCH, MATCH)?;
     super::touch::observe(ui, container, id)?;
@@ -381,7 +458,7 @@ fn attach(
             signature,
             generation,
             configuration,
-            dimensions: (width, height),
+            dimensions,
         },
     );
     Ok(component)
@@ -432,6 +509,27 @@ fn update_size(ui: &mut Ui, view: &Obj, width: i32, height: i32) -> Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn discard_stopped_or_stale_provider_results_before_reusing_a_host_view() {
+        use super::{ProviderReply::*, provider_reply};
+        assert_eq!(provider_reply(false, 1, 2, false), Ignore);
+        assert_eq!(provider_reply(false, 1, 1, true), Ignore);
+        assert_eq!(provider_reply(true, 1, 2, true), Refresh);
+        assert_eq!(provider_reply(true, 1, 1, false), Refresh);
+        assert_eq!(provider_reply(true, 1, 1, true), Attach);
+    }
+
+    #[test]
+    fn report_once_per_measured_widget_size_in_either_callback_order() {
+        assert!(!super::size_changed(None, 0, 200));
+        assert!(super::size_changed(None, 340, 200));
+        let cached = Some((340, 200));
+        assert!(!super::size_changed(cached, 0, 200));
+        assert!(!super::size_changed(cached, 340, 200));
+        assert!(super::size_changed(cached, 320, 200));
+        assert!(super::size_changed(cached, 340, 220));
+    }
+
     #[test]
     fn unavailable_or_private_profiles_never_reuse_the_personal_copy() {
         assert!(allowed_profile("UserHandle{0}", 0, &[], &[]));
