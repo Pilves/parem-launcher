@@ -233,6 +233,11 @@ impl Ui<'_, '_> {
         if !self.boolean(ENABLED, false) {
             return self.reset_weather();
         }
+        // A hidden date line has no forecast consumer. Leave both clocks
+        // untouched so showing the line can fetch immediately.
+        if !crate::home::date_visible(self) {
+            return Ok(());
+        }
         let now = now_ms();
         if !due(now, self.state.network.weather_checked, THROTTLE_MS) {
             return Ok(());
@@ -260,9 +265,12 @@ impl Ui<'_, '_> {
                     }
                     match reading {
                         Some(temp) => {
-                            ui.set_string(CACHED, &temp)?;
-                            ui.set_long(FETCHED, now)?;
-                            ui.set_long(SUCCESS, now)?;
+                            use crate::prefs::Value as Pref;
+                            ui.set_group([
+                                (CACHED, Pref::String(temp)),
+                                (FETCHED, Pref::Long(now)),
+                                (SUCCESS, Pref::Long(now)),
+                            ])?;
                         }
                         // Retry in ten minutes, not an hour.
                         None => ui.set_long(FETCHED, now - HOUR_MS + RETRY_AFTER_MS)?,

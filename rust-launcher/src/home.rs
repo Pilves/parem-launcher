@@ -251,6 +251,10 @@ fn measured_in(ui: &mut Ui, child: &Obj, column_width: i32) -> Result<i32> {
     Ok(pixels)
 }
 
+pub(crate) fn date_visible(ui: &Ui) -> bool {
+    ui.state.home.labels.visible
+}
+
 /// Pixel heights are compared with the space Android actually laid out.
 /// The header may wrap after weather, usage or translated date text arrives.
 /// Each shortcut can take a second line. Measure only when building the view.
