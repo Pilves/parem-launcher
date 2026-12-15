@@ -1,7 +1,10 @@
 //! JNI resolves each generated native callback by name at first use. Check
 //! the actual D8 output against every packaged library before signing.
-use super::{Build, Command, Path, Result};
+use super::{Build, Command, Edition, Path, Result};
 use std::collections::BTreeSet;
+
+pub(super) const PAIRING: &str =
+    "Java_com_parem_launcher_helper_GrayscalePairing_00024Receiver_onReceive";
 
 fn output(command: &mut Command) -> Result<String> {
     let result = command.output()?;
@@ -16,8 +19,8 @@ fn output(command: &mut Command) -> Result<String> {
     Ok(String::from_utf8(result.stdout)?)
 }
 
-/// Our generated names are plain ASCII and native methods are never
-/// overloaded. Reject a future stub needing JNI's long name or escapes.
+/// These adapters only need JNI's short name, with slashes converted to
+/// underscores and the nested receiver's dollar sign escaped as U+0024.
 pub(super) fn declarations(dump: &str) -> Result<BTreeSet<String>> {
     let mut names = BTreeSet::new();
     let mut owner = "";
@@ -41,12 +44,13 @@ pub(super) fn declarations(dump: &str) -> Result<BTreeSet<String>> {
                     || method.is_empty()
                     || !owner
                         .bytes()
-                        .all(|c| c.is_ascii_alphanumeric() || c == b'/')
+                        .all(|c| c.is_ascii_alphanumeric() || matches!(c, b'/' | b'$'))
                     || !method.bytes().all(|c| c.is_ascii_alphanumeric())
                 {
                     return Err(format!("invalid JNI name {owner}.{method}").into());
                 }
-                let symbol = format!("Java_{}_{method}", owner.replace('/', "_"));
+                let class = owner.replace('/', "_").replace('$', "_00024");
+                let symbol = format!("Java_{class}_{method}");
                 if !names.insert(symbol) {
                     return Err(format!("overloaded native method {owner}.{method}").into());
                 }
@@ -74,6 +78,9 @@ impl Build {
     pub(super) fn verify_exports(&self, stage: &Path) -> Result {
         let dex = output(self.tool("dexdump").arg(stage.join("classes.dex")))?;
         let required = declarations(&dex)?;
+        if required.contains(PAIRING) != (self.edition == Edition::Full) {
+            return Err("DEX receiver does not match the requested edition".into());
+        }
         let mut errors = Vec::new();
         for &(abi, _) in &self.abis {
             let library = stage.join("lib").join(abi).join("libparem_launcher.so");
@@ -89,11 +96,14 @@ impl Build {
             )?;
             let absent = missing(&required, &symbols);
             if !absent.is_empty() {
-                errors.push(format!("{abi}: {}", absent.join(", ")));
+                errors.push(format!("{abi}: missing {}", absent.join(", ")));
+            }
+            if self.edition != Edition::Full && symbols.lines().any(|name| name == PAIRING) {
+                errors.push(format!("{abi}: unexpected Full-only export {PAIRING}"));
             }
         }
         if !errors.is_empty() {
-            return Err(format!("missing Rust JNI exports\n{}", errors.join("\n")).into());
+            return Err(format!("invalid Rust JNI exports\n{}", errors.join("\n")).into());
         }
         Ok(())
     }

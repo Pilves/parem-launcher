@@ -1,5 +1,5 @@
 //! Build the standalone Rust launcher with Cargo, Android SDK 36 and JDK 17.
-//! From rust-launcher: cargo run --locked --manifest-path tools/Cargo.toml -- [--abi x86_64] [--isolated] [--release]
+//! From rust-launcher: cargo run --locked --manifest-path tools/Cargo.toml -- [--abi x86_64] [--full | --isolated] [--release]
 mod adapters;
 mod exports;
 #[cfg(test)]
@@ -12,8 +12,9 @@ use std::path::{Path, PathBuf};
 use std::process::{self, Command};
 
 type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
-const HELP: &str = "parem-apk [--abi arm64-v8a|armeabi-v7a|x86|x86_64] [--isolated] [--release]\n\
-    Default: build all four ABIs. --isolated removes the Home role and all permissions.\n\
+const HELP: &str = "parem-apk [--abi arm64-v8a|armeabi-v7a|x86|x86_64] [--full | --isolated] [--release]\n\
+    Default: Play on all four ABIs. --full adds on-device grayscale setup.\n\
+    --isolated removes the Home role and all permissions.\n\
     --release disables Android debugging. All APKs use a local test key.";
 const ABIS: [(&str, &str); 4] = [
     ("arm64-v8a", "aarch64-linux-android"),
@@ -39,11 +40,39 @@ fn run(command: &mut Command) -> Result {
     Ok(())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+enum Edition {
+    Play,
+    Full,
+    Isolated,
+}
+
+impl Edition {
+    fn select(full: bool, isolated: bool) -> Result<Self> {
+        match (full, isolated) {
+            (false, false) => Ok(Self::Play),
+            (true, false) => Ok(Self::Full),
+            (false, true) => Ok(Self::Isolated),
+            (true, true) => Err("--full and --isolated cannot be combined".into()),
+        }
+    }
+
+    fn apk_name(self, release: bool) -> String {
+        let kind = if release { "release" } else { "debug" };
+        let suffix = match self {
+            Self::Play => "",
+            Self::Full => "-full",
+            Self::Isolated => "-isolated",
+        };
+        format!("parem-rust{suffix}-{kind}.apk")
+    }
+}
+
 struct Build {
     root: PathBuf,
     sdk: PathBuf,
     abis: Vec<(&'static str, &'static str)>,
-    isolated: bool,
+    edition: Edition,
     release: bool,
 }
 
@@ -63,11 +92,18 @@ impl Build {
 
     fn libraries(&self, stage: &Path) -> Result {
         let bin = self.ndk_bin();
-        let target = self.root.join("target");
+        // The two feature sets produce the same library filename. Separate
+        // their outputs so concurrent Play and Full builds cannot swap them.
+        let mut target = self.root.join("target");
         let mut cargo = Command::new("cargo");
+        cargo.arg("build").arg("--no-default-features");
+        if self.edition == Edition::Full {
+            target.push("full");
+            cargo.args(["--features", "full"]);
+        }
         cargo
             .current_dir(&self.root)
-            .args(["build", "--locked", "--release", "--lib", "--target-dir"])
+            .args(["--locked", "--release", "--lib", "--target-dir"])
             .arg(&target);
         let cargo_home = env::var_os("CARGO_HOME")
             .map(PathBuf::from)
@@ -125,7 +161,7 @@ impl Build {
             (adapters::LISTENER, adapters::listener()),
             (adapters::ADAPTER, adapters::adapter()),
         ];
-        if !self.isolated {
+        if self.edition != Edition::Isolated {
             classes.extend([
                 (adapters::FAKE_HOME, adapters::fake_home()),
                 (adapters::LOCK, adapters::lock()),
@@ -133,6 +169,9 @@ impl Build {
                 (adapters::QUIET, adapters::quiet()),
                 (adapters::JOBS, adapters::jobs()),
             ]);
+        }
+        if self.edition == Edition::Full {
+            classes.push((adapters::PAIRING, adapters::pairing()));
         }
         for (name, bytes) in classes {
             let path = stage.join(format!("{name}.class"));
@@ -176,7 +215,11 @@ impl Build {
         ] {
             copy_resource(&source, &res, file)?;
         }
-        for (dir, archive) in [(res, "shared.zip"), (self.root.join("res"), "launcher.zip")] {
+        let mut inputs = vec![(res, "shared.zip"), (self.root.join("res"), "launcher.zip")];
+        if self.edition == Edition::Full {
+            inputs.push((self.root.join("../app/src/full/res"), "full.zip"));
+        }
+        for (dir, archive) in &inputs {
             run(self
                 .tool("aapt2")
                 .args(["compile", "--dir"])
@@ -185,13 +228,9 @@ impl Build {
                 .arg(stage.join(archive)))?;
         }
         let manifest = fs::read_to_string(self.root.join("AndroidManifest.xml"))?;
-        let text = if self.isolated {
-            isolated_manifest(&manifest)?
-        } else {
-            manifest
-        };
+        let text = manifest_for(&manifest, self.edition)?;
         fs::write(stage.join("AndroidManifest.xml"), text)?;
-        let package = if self.isolated {
+        let package = if self.edition == Edition::Isolated {
             "com.parem.launcher.rust.isolated"
         } else {
             "com.parem.launcher.rust"
@@ -202,7 +241,7 @@ impl Build {
         if !self.release {
             link.arg("--debug-mode");
         }
-        run(link.arg("-I").arg(self.platform()).args([
+        link.arg("-I").arg(self.platform()).args([
             "--rename-manifest-package",
             package,
             "--rename-resources-package",
@@ -211,9 +250,13 @@ impl Build {
             "-o",
             "unsigned.apk",
             "shared.zip",
-            "-R",
-            "launcher.zip",
-        ]))
+        ]);
+        // Later Android resource overlays take priority, including localized
+        // overrides of the shared Play labels in app/src/full/res.
+        for (_, archive) in &inputs[1..] {
+            link.arg("-R").arg(archive);
+        }
+        run(&mut link)
     }
 
     fn sign(&self, stage: &Path, out: &Path) -> Result {
@@ -245,10 +288,13 @@ impl Build {
         // temporary staging tree so repeated installs use the same key.
         let key = out.join("debug.keystore");
         if !key.exists() {
+            // Concurrent first builds may both reach keytool. Publish a
+            // complete identity atomically and reuse whichever won.
+            let fresh = stage.join("debug.keystore");
             run(Command::new("keytool")
                 .arg("-genkeypair")
                 .arg("-keystore")
-                .arg(&key)
+                .arg(&fresh)
                 .args([
                     "-storepass",
                     "android",
@@ -265,6 +311,11 @@ impl Build {
                     "-validity",
                     "10000",
                 ]))?;
+            if let Err(e) = fs::hard_link(fresh, &key)
+                && e.kind() != std::io::ErrorKind::AlreadyExists
+            {
+                return Err(e.into());
+            }
         }
         run(self
             .tool("apksigner")
@@ -290,9 +341,7 @@ impl Build {
             .tool("zipalign")
             .current_dir(stage)
             .args(["-c", "-P", "16", "4", "signed.apk"]))?;
-        let kind = if self.release { "release" } else { "debug" };
-        let suffix = if self.isolated { "-isolated" } else { "" };
-        let apk = out.join(format!("parem-rust{suffix}-{kind}.apk"));
+        let apk = out.join(self.edition.apk_name(self.release));
         fs::rename(stage.join("signed.apk"), &apk)?;
         println!("{}", apk.display());
         Ok(())
@@ -314,18 +363,38 @@ fn copy_resource(source: &Path, res: &Path, name: &str) -> Result {
     Ok(())
 }
 
-// The isolated build has exactly one LAUNCHER filter and no permissions.
-// Fail closed if a later manifest edit puts a permission outside the markers.
-fn isolated_manifest(source: &str) -> Result<String> {
-    let mut result = String::new();
-    let mut parts = source.split("<!-- home-only -->");
-    result.push_str(parts.next().unwrap());
+fn remove_sections(source: &str, name: &str) -> Result<String> {
+    let start = format!("<!-- {name} -->");
+    let end = format!("<!-- end-{name} -->");
+    let mut parts = source.split(&start);
+    let mut result = parts.next().unwrap().to_owned();
     for block in parts {
         let (_, rest) = block
-            .split_once("<!-- end-home-only -->")
-            .ok_or("unfinished home-only block")?;
+            .split_once(&end)
+            .ok_or_else(|| format!("unfinished {name} block"))?;
         result.push_str(rest);
     }
+    if result.contains(&end) {
+        return Err(format!("unmatched end-{name} marker").into());
+    }
+    Ok(result)
+}
+
+fn manifest_for(source: &str, edition: Edition) -> Result<String> {
+    if edition == Edition::Full {
+        return Ok(source.to_owned());
+    }
+    let result = remove_sections(source, "full-only")?;
+    if result.contains("android.permission.POST_NOTIFICATIONS")
+        || result.contains("GrayscalePairing")
+    {
+        return Err("Full-only notification permission or receiver in a Play build".into());
+    }
+    if edition == Edition::Play {
+        return Ok(result);
+    }
+    // Fail closed on any permissions or activity filters outside the markers.
+    let result = remove_sections(&result, "home-only")?;
     if result.contains("<uses-permission")
         || result.contains("<service")
         || result.contains("<receiver")
@@ -349,6 +418,7 @@ fn isolated_manifest(source: &str) -> Result<String> {
 fn main() -> Result {
     let mut args = env::args().skip(1);
     let mut isolated = false;
+    let mut full = false;
     let mut release = false;
     let mut abis = ABIS.to_vec();
     while let Some(arg) = args.next() {
@@ -361,6 +431,7 @@ fn main() -> Result {
                 }
             }
             "--isolated" => isolated = true,
+            "--full" => full = true,
             "--release" => release = true,
             "-h" | "--help" => {
                 println!("{HELP}");
@@ -369,6 +440,7 @@ fn main() -> Result {
             _ => return Err(HELP.into()),
         }
     }
+    let edition = Edition::select(full, isolated)?;
     let sdk = env::var_os("ANDROID_HOME")
         .or_else(|| env::var_os("ANDROID_SDK_ROOT"))
         .ok_or("set ANDROID_HOME to the Android SDK")?;
@@ -379,7 +451,7 @@ fn main() -> Result {
             .into(),
         sdk: fs::canonicalize(sdk)?,
         abis,
-        isolated,
+        edition,
         release,
     };
     let out = build.root.join("target/apk");

@@ -12,6 +12,7 @@ pub const TORCH: &str = "com/parem/launcher/rust/Torch";
 pub const LOCK_TARGET: &str = "com/parem/launcher/rust/LockTarget";
 pub const LOCK: &str = "com/parem/launcher/helper/MyAccessibilityService";
 pub const ADMIN: &str = "com/parem/launcher/listener/DeviceAdmin";
+pub const PAIRING: &str = "com/parem/launcher/helper/GrayscalePairing$Receiver";
 pub const QUIET: &str = "com/parem/launcher/helper/notifications/QuietNotificationListener";
 pub const JOBS: &str = "com/parem/launcher/rust/Jobs";
 pub const ADAPTER: &str = "com/parem/launcher/rust/Adapter";
@@ -419,6 +420,16 @@ pub fn admin() -> Vec<u8> {
             "(Landroid/content/Context;Landroid/content/Intent;)V",
         );
     }
+    class.finish()
+}
+
+pub fn pairing() -> Vec<u8> {
+    let mut class = component(PAIRING, "android/content/BroadcastReceiver");
+    class.native(
+        PUBLIC,
+        "onReceive",
+        "(Landroid/content/Context;Landroid/content/Intent;)V",
+    );
     class.finish()
 }
 

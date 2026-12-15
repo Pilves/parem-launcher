@@ -17,6 +17,9 @@
     <uses-permission android:name="android.permission.READ_CONTACTS" />
     <uses-permission android:name="android.permission.ACCESS_HIDDEN_PROFILES" />
     <uses-permission android:name="android.permission.WRITE_SECURE_SETTINGS" />
+    <!-- full-only -->
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
+    <!-- end-full-only -->
     <!-- end-home-only -->
 
     <uses-feature android:name="android.hardware.camera" android:required="false" />
@@ -112,6 +115,12 @@
                 <action android:name="android.app.action.DEVICE_ADMIN_ENABLED" />
             </intent-filter>
         </receiver>
+
+        <!-- full-only -->
+        <receiver
+            android:name="com.parem.launcher.helper.GrayscalePairing$Receiver"
+            android:exported="false" />
+        <!-- end-full-only -->
 
         <service
             android:name="com.parem.launcher.helper.notifications.QuietNotificationListener"

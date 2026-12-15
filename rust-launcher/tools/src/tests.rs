@@ -4,9 +4,40 @@ use super::*;
 const MANIFEST: &str = include_str!("../../AndroidManifest.xml");
 const ACCESSIBILITY: &str = include_str!("../../res/xml/accessibility_service_config.xml");
 
+const EDITIONS: [Edition; 3] = [Edition::Play, Edition::Full, Edition::Isolated];
+
+#[test]
+fn editions_keep_their_own_outputs_and_reject_a_full_isolated_build() -> Result {
+    assert_eq!(Edition::select(false, false)?, Edition::Play);
+    assert_eq!(Edition::select(true, false)?, Edition::Full);
+    assert_eq!(Edition::select(false, true)?, Edition::Isolated);
+    assert!(Edition::select(true, true).is_err());
+    for (edition, prefix) in [
+        (Edition::Play, "parem-rust"),
+        (Edition::Full, "parem-rust-full"),
+        (Edition::Isolated, "parem-rust-isolated"),
+    ] {
+        assert_eq!(edition.apk_name(false), format!("{prefix}-debug.apk"));
+        assert_eq!(edition.apk_name(true), format!("{prefix}-release.apk"));
+    }
+    Ok(())
+}
+
+#[test]
+fn play_rejects_full_permissions_or_receivers_outside_the_markers() {
+    for leak in [
+        "android.permission.POST_NOTIFICATIONS",
+        "com.parem.launcher.helper.GrayscalePairing$Receiver",
+        "<!-- full-only -->",
+        "<!-- end-full-only -->",
+    ] {
+        assert!(manifest_for(&format!("{MANIFEST}\n{leak}"), Edition::Play).is_err());
+    }
+}
+
 #[test]
 fn isolated_has_one_activity_and_no_permissions_or_background_components() {
-    let isolated = isolated_manifest(MANIFEST).unwrap();
+    let isolated = manifest_for(MANIFEST, Edition::Isolated).unwrap();
     assert!(isolated.contains("com.parem.launcher.MainActivity"));
     assert!(isolated.contains(r#"android:allowBackup="false""#));
     assert!(isolated.contains("android.intent.category.LAUNCHER"));
@@ -30,13 +61,13 @@ fn isolated_has_one_activity_and_no_permissions_or_background_components() {
         "<intent-filter",
         "<!-- home-only -->",
     ] {
-        assert!(isolated_manifest(&format!("{MANIFEST}\n{leak}")).is_err());
+        assert!(manifest_for(&format!("{MANIFEST}\n{leak}"), Edition::Isolated).is_err());
     }
 }
 
 fn android_dump(
     part: &str,
-    isolated: bool,
+    edition: Edition,
     release: bool,
     dump: impl FnOnce(&Build, &Path) -> Result<process::Output>,
 ) -> Result<String> {
@@ -50,11 +81,11 @@ fn android_dump(
             .to_owned(),
         sdk: sdk.into(),
         abis: vec![],
-        isolated,
+        edition,
         release,
     };
     let stage = build.root.join(format!(
-        "tools/target/{part}-test-{}-{isolated}",
+        "tools/target/{part}-test-{}-{edition:?}-{release}",
         process::id()
     ));
     fs::create_dir_all(&stage)?;
@@ -70,33 +101,88 @@ fn android_dump(
 }
 
 #[test]
-fn linked_manifests_use_the_test_id_and_only_home_has_wallpaper_permissions() -> Result {
-    for (isolated, release) in [(false, false), (true, false), (false, true), (true, true)] {
-        let xml = android_dump("manifest", isolated, release, |build, stage| {
+fn linked_manifests_use_the_test_ids_and_only_the_expected_permissions() -> Result {
+    for edition in EDITIONS {
+        let isolated = edition == Edition::Isolated;
+        let full = edition == Edition::Full;
+        for release in [false, true] {
+            let xml = android_dump("manifest", edition, release, |build, stage| {
+                build.resources(stage)?;
+                Ok(build
+                    .tool("aapt2")
+                    .args(["dump", "xmltree"])
+                    .arg(stage.join("unsigned.apk"))
+                    .args(["--file", "AndroidManifest.xml"])
+                    .output()?)
+            })?;
+            let package = if isolated {
+                "com.parem.launcher.rust.isolated"
+            } else {
+                "com.parem.launcher.rust"
+            };
+            assert!(xml.contains(&format!(r#"package="{package}""#)));
+            assert_eq!(xml.contains("android:debuggable("), !release);
+            assert!(xml.contains("com.parem.launcher.MainActivity"));
+            assert!(xml.contains("android.intent.category.LAUNCHER"));
+            assert_eq!(xml.contains("android.intent.category.HOME"), !isolated);
+            assert_eq!(xml.contains("E: uses-permission"), !isolated);
+            assert_eq!(xml.contains("android.permission.POST_NOTIFICATIONS"), full);
+            let receiver = adapters::PAIRING.replace('/', ".");
+            assert_eq!(xml.contains(&receiver), full);
+            if full {
+                let (_, rest) = xml.split_once(&receiver).unwrap();
+                assert!(
+                    rest.lines()
+                        .skip(1)
+                        .take_while(|line| !line.trim_start().starts_with("E: "))
+                        .any(|line| line.contains("android:exported(") && line.ends_with("=false"))
+                );
+            }
+            // Network-constrained JobScheduler requests require network state
+            // access for apps targeting Android 14 or newer.
+            for permission in ["INTERNET", "ACCESS_NETWORK_STATE", "SET_WALLPAPER"] {
+                let name = format!("android.permission.{permission}");
+                assert_eq!(xml.contains(&name), !isolated, "{permission}");
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn full_resources_overlay_the_matching_shared_locales_only_in_full() -> Result {
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/src");
+    for edition in EDITIONS {
+        let full = edition == Edition::Full;
+        let resources = android_dump("resources", edition, false, |build, stage| {
             build.resources(stage)?;
             Ok(build
                 .tool("aapt2")
-                .args(["dump", "xmltree"])
+                .args(["dump", "resources"])
                 .arg(stage.join("unsigned.apk"))
-                .args(["--file", "AndroidManifest.xml"])
                 .output()?)
         })?;
-        let package = if isolated {
-            "com.parem.launcher.rust.isolated"
-        } else {
-            "com.parem.launcher.rust"
-        };
-        assert!(xml.contains(&format!(r#"package="{package}""#)));
-        assert_eq!(xml.contains("android:debuggable("), !release);
-        assert!(xml.contains("com.parem.launcher.MainActivity"));
-        assert!(xml.contains("android.intent.category.LAUNCHER"));
-        assert_eq!(xml.contains("android.intent.category.HOME"), !isolated);
-        assert_eq!(xml.contains("E: uses-permission"), !isolated);
-        // Network-constrained JobScheduler requests require network state
-        // access for apps targeting Android 14 or newer.
-        for permission in ["INTERNET", "ACCESS_NETWORK_STATE", "SET_WALLPAPER"] {
-            let name = format!("android.permission.{permission}");
-            assert_eq!(xml.contains(&name), !isolated, "{permission}");
+        for key in [
+            "grayscale_pair_",
+            "grayscale_grant_wifi",
+            "lock_consent_restricted",
+        ] {
+            assert_eq!(resources.contains(&format!("string/{key}")), full, "{key}");
+        }
+        for locale in ["values", "values-de", "values-et"] {
+            for layer in ["main", "full"] {
+                let text =
+                    fs::read_to_string(source.join(format!("{layer}/res/{locale}/strings.xml")))?;
+                let (_, after) = text
+                    .split_once(r#"<string name="onboarding_row_grayscale_caption">"#)
+                    .unwrap();
+                let (caption, _) = after.split_once("</string>").unwrap();
+                assert_eq!(
+                    resources.contains(caption),
+                    (layer == "full") == full,
+                    "{edition:?} {locale} {layer}"
+                );
+            }
         }
     }
     Ok(())
@@ -139,6 +225,7 @@ fn system_component_names_and_accessibility_scope_match_the_launcher() {
         adapters::LOCK,
         adapters::QUIET,
         adapters::JOBS,
+        adapters::PAIRING,
     ] {
         assert!(MANIFEST.contains(&class.replace('/', ".")), "{class}");
     }
@@ -156,9 +243,11 @@ fn system_component_names_and_accessibility_scope_match_the_launcher() {
 // D8 checks the hand-emitted class files while lowering them to DEX. Check
 // the actual result, including the mutable fields used by the Rust side.
 #[test]
-fn android_accepts_both_callback_sets() -> Result {
-    for isolated in [false, true] {
-        let dump = android_dump("dex", isolated, false, |build, stage| {
+fn android_accepts_the_callback_set_for_each_edition() -> Result {
+    for edition in EDITIONS {
+        let isolated = edition == Edition::Isolated;
+        let full = edition == Edition::Full;
+        let dump = android_dump("dex", edition, false, |build, stage| {
             build.dex(stage)?;
             Ok(build
                 .tool("dexdump")
@@ -169,6 +258,23 @@ fn android_accepts_both_callback_sets() -> Result {
         assert_eq!(required.len(), dump.matches("NATIVE)").count());
         assert!(required.contains("Java_com_parem_launcher_MainActivity_create"));
         assert!(required.contains("Java_com_parem_launcher_rust_LockTarget_initInfo"));
+        assert_eq!(required.contains(exports::PAIRING), full);
+        assert_eq!(dump.contains(adapters::PAIRING), full);
+        assert_eq!(dump.contains("'onReceive'"), full);
+        if full {
+            let (_, receiver) = dump.split_once(adapters::PAIRING).unwrap();
+            let class = receiver.split("Class descriptor").next().unwrap();
+            assert!(class.contains("'Landroid/content/BroadcastReceiver;'"));
+            let (_, receive) = class.split_once("'onReceive'").unwrap();
+            let mut lines = receive.lines().skip(1);
+            assert!(
+                lines
+                    .next()
+                    .unwrap()
+                    .ends_with("'(Landroid/content/Context;Landroid/content/Intent;)V'")
+            );
+            assert!(lines.next().unwrap().ends_with("(PUBLIC NATIVE)"));
+        }
         assert_eq!(
             required.contains("Java_com_parem_launcher_rust_Jobs_onStartJob"),
             !isolated
