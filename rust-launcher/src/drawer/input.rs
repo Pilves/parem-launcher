@@ -178,32 +178,68 @@ pub(super) fn post_launch(ui: &mut Ui, index: usize) -> Result {
     })
 }
 
+const DOWN: i32 = 0;
+const UP: i32 = 1;
+const MOVE: i32 = 2;
+const CANCEL: i32 = 3;
+const POINTER_DOWN: i32 = 5;
+
 #[derive(Default)]
 pub(super) struct Pull {
     anchor: Option<f32>,
     distance: f32,
-    start: f32,
+    start: Option<f32>,
     scrolling: bool,
 }
 
-impl Pull {
-    fn drag(&mut self, y: f32, at_top: bool, threshold: f32) -> bool {
-        let before = self.distance;
-        if !at_top {
-            self.anchor = None;
-            self.distance = 0.;
-        } else {
-            let start = self.anchor.get_or_insert(y);
-            self.distance = (y - *start).max(0.);
-            *start = y - self.distance;
-        }
-        home_rules::pull_threshold(before, self.distance, threshold, false)
-    }
+#[derive(Default, Debug, PartialEq)]
+struct Change {
+    hide_keyboard: bool,
+    haptic: bool,
+    translation: Option<f32>,
+    close: bool,
+}
 
-    fn release(&mut self, up: bool, threshold: f32) -> bool {
-        let close = up && home_rules::pull_threshold(self.distance, self.distance, threshold, true);
-        *self = Self::default();
-        close
+impl Pull {
+    fn step(&mut self, action: i32, y: f32, at_top: bool, slop: f32, threshold: f32) -> Change {
+        let before = self.distance;
+        let mut change = Change::default();
+        match (action, self.start) {
+            (DOWN, _) => {
+                *self = Self {
+                    start: Some(y),
+                    anchor: at_top.then_some(y),
+                    ..Self::default()
+                };
+            }
+            (MOVE, Some(start)) => {
+                if !self.scrolling && (y - start).abs() > slop {
+                    self.scrolling = true;
+                    change.hide_keyboard = true;
+                }
+                if at_top {
+                    let anchor = self.anchor.get_or_insert(y);
+                    self.distance = (y - *anchor).max(0.);
+                    *anchor = y - self.distance;
+                } else {
+                    self.anchor = None;
+                    self.distance = 0.;
+                }
+                change.haptic = home_rules::pull_threshold(before, self.distance, threshold, false);
+            }
+            (UP | CANCEL | POINTER_DOWN, Some(_)) => {
+                change.close =
+                    action == UP && home_rules::pull_threshold(before, before, threshold, true);
+                // A second finger cancels the entire stream. Android can keep
+                // delivering moves after one finger lifts, until the final UP.
+                *self = Self::default();
+            }
+            _ => return change,
+        }
+        if self.distance != before {
+            change.translation = Some(self.distance * 0.35);
+        }
+        change
     }
 }
 
@@ -228,69 +264,102 @@ fn translate(ui: &mut Ui, list: &Obj, pixels: f32) -> Result {
 }
 
 pub(super) fn touch(ui: &mut Ui, event: Touch) -> Result<bool> {
+    if event.action != DOWN && ui.state.drawer.pull.start.is_none() {
+        return Ok(false);
+    }
     let list = ui.find(LIST)?;
     if list.is_null() {
         return Ok(false);
     }
-    let threshold = ui.dp(64) as f32;
-    let top = matches!(event.action, 0 | 2)
+    let top = matches!(event.action, DOWN | MOVE)
         && !ui
             .env
             .call_method(&list, "canScrollVertically", "(I)Z", &[JValue::Int(-1)])?
             .z()?;
-    match event.action {
-        0 => {
-            ui.state.drawer.pull = Pull {
-                start: event.raw_y,
-                anchor: top.then_some(event.raw_y),
-                ..Pull::default()
-            };
-        }
-        2 => {
-            if !ui.state.drawer.pull.scrolling
-                && (event.raw_y - ui.state.drawer.pull.start).abs() > ui.dp(8) as f32
-            {
-                ui.state.drawer.pull.scrolling = true;
-                ui.hide_keyboard()?;
-            }
-            if ui.state.drawer.pull.drag(event.raw_y, top, threshold) {
-                ui.env
-                    .call_method(&list, "performHapticFeedback", "(I)Z", &[JValue::Int(3)])?;
-            }
-            if top {
-                translate(ui, &list, ui.state.drawer.pull.distance * 0.35)?;
-            }
-        }
-        1 | 3 | 5 => {
-            let close = ui.state.drawer.pull.release(event.action == 1, threshold);
-            translate(ui, &list, 0.)?;
-            if close {
-                ui.state.drawer.query.clear();
-                ui.back()?;
-                return Ok(true);
-            }
-        }
-        _ => (),
+    let slop = ui.dp(8) as f32;
+    let threshold = ui.dp(64) as f32;
+    let change = ui
+        .state
+        .drawer
+        .pull
+        .step(event.action, event.raw_y, top, slop, threshold);
+    if change.hide_keyboard {
+        ui.hide_keyboard()?;
     }
-    Ok(false)
+    if change.haptic {
+        ui.env
+            .call_method(&list, "performHapticFeedback", "(I)Z", &[JValue::Int(3)])?;
+    }
+    if let Some(pixels) = change.translation {
+        translate(ui, &list, pixels)?;
+    }
+    if change.close {
+        ui.state.drawer.query.clear();
+        ui.back()?;
+    }
+    Ok(change.close)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn step(pull: &mut Pull, action: i32, y: f32, top: bool) -> Change {
+        pull.step(action, y, top, 8., 64.)
+    }
+
     #[test]
-    fn only_a_released_top_pull_closes() {
-        let mut pull = Pull {
-            anchor: Some(50.),
-            ..Pull::default()
-        };
-        assert!(pull.drag(115., true, 64.));
-        assert!(!pull.drag(120., true, 64.));
-        assert!(!pull.release(false, 64.));
-        assert!(!pull.drag(500., false, 64.));
-        assert!(!pull.drag(800., true, 64.));
-        assert!(pull.drag(864., true, 64.));
-        assert!(pull.release(true, 64.));
-        assert!(!pull.release(true, 64.));
+    fn a_second_finger_or_cancel_blocks_the_rest_of_the_stream() {
+        const POINTER_UP: i32 = 6;
+        for cancel in [POINTER_DOWN, CANCEL] {
+            for pulling in [false, true] {
+                let mut pull = Pull::default();
+                step(&mut pull, DOWN, 50., true);
+                if pulling {
+                    assert!(step(&mut pull, MOVE, 115., true).haptic);
+                }
+                let reset = step(&mut pull, cancel, 115., true);
+                assert!(!reset.close);
+                assert_eq!(reset.translation, pulling.then_some(0.));
+                for (action, y) in [(MOVE, 130.), (POINTER_UP, 130.), (MOVE, 220.), (UP, 220.)] {
+                    assert_eq!(step(&mut pull, action, y, true), Change::default());
+                }
+                step(&mut pull, DOWN, 10., true);
+                let next = step(&mut pull, MOVE, 74., true);
+                assert!(next.haptic && next.hide_keyboard);
+                let release = step(&mut pull, UP, 74., true);
+                assert!(release.close);
+                assert_eq!(release.translation, Some(0.));
+                assert_eq!(step(&mut pull, UP, 74., true), Change::default());
+            }
+        }
+    }
+
+    #[test]
+    fn a_scroll_counts_only_the_distance_after_reaching_the_top() {
+        let mut pull = Pull::default();
+        step(&mut pull, DOWN, 20., false);
+        assert_eq!(step(&mut pull, MOVE, 28., false), Change::default());
+        assert!(step(&mut pull, MOVE, 29., false).hide_keyboard);
+        assert_eq!(step(&mut pull, MOVE, 500., true), Change::default());
+        let crossed = step(&mut pull, MOVE, 564., true);
+        assert!(crossed.haptic && !crossed.hide_keyboard);
+        assert_eq!(crossed.translation, Some(64. * 0.35));
+        assert_eq!(step(&mut pull, MOVE, 564., true), Change::default());
+        assert_eq!(step(&mut pull, MOVE, 570., false).translation, Some(0.));
+        assert_eq!(step(&mut pull, MOVE, 580., false), Change::default());
+        assert_eq!(step(&mut pull, UP, 580., false), Change::default());
+    }
+
+    #[test]
+    fn an_upward_move_or_retreat_never_dismisses_or_repeats_a_reset() {
+        let mut pull = Pull::default();
+        step(&mut pull, DOWN, 50., true);
+        assert_eq!(step(&mut pull, MOVE, 45., true), Change::default());
+        assert!(step(&mut pull, MOVE, 110., true).haptic);
+        assert!(!step(&mut pull, MOVE, 130., true).haptic);
+        assert_eq!(step(&mut pull, MOVE, 40., true).translation, Some(0.));
+        assert_eq!(step(&mut pull, MOVE, 30., true), Change::default());
+        assert_eq!(step(&mut pull, UP, 30., true), Change::default());
     }
 }
