@@ -3,11 +3,14 @@
 //! The numbers come from replaying UsageEvents (crate::usage), never from
 //! queryUsageStats, whose summaries are badly wrong. A scan takes hundreds of
 //! milliseconds, so it runs on a worker and is cached process-wide for a minute.
+mod reader;
+
 use crate::{Obj, Result, Ui, lookback, now_ms, usage as replay, wellbeing};
 use jni::{
     JNIEnv,
     objects::{JObject, JString},
 };
+use reader::Reader;
 use std::collections::{BTreeMap, HashMap};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -306,7 +309,7 @@ fn query_lookback(
     query_start: i64,
     require: bool,
 ) -> Result<Option<Lookback>> {
-    env.with_local_frame(4, |env| read_lookback(env, manager, query_start, require))
+    env.with_local_frame(8, |env| read_lookback(env, manager, query_start, require))
 }
 
 fn read_lookback(
@@ -315,17 +318,15 @@ fn read_lookback(
     query_start: i64,
     require: bool,
 ) -> Result<Option<Lookback>> {
-    let events = query_events(env, manager, query_start - DAY_MS, query_start)?;
-    if events.is_null() {
+    let Some(mut events) = Reader::query(env, manager, query_start - DAY_MS, query_start)? else {
         return if require {
             Err(missing("usage lookback"))
         } else {
             Ok(None)
         };
-    }
-    let event = env.new_object("android/app/usage/UsageEvents$Event", "()V", &[])?;
+    };
     let mut lookback = Lookback::new();
-    while let Some(e) = next_event(env, &events, &event)? {
+    while let Some(e) = events.next(env)? {
         lookback.add(e.kind, e.package, e.class.as_deref(), e.time)?;
     }
     Ok(Some(lookback))
@@ -343,51 +344,6 @@ fn tracks_session(kind: i32) -> bool {
         kind,
         RESUMED | PAUSED | STOPPED | END_OF_DAY | CONTINUE_PREVIOUS_DAY | SHUTDOWN | STARTUP
     )
-}
-
-/// The system refills a single Event. Filter while it is still on the Java
-/// side so notifications, configuration changes and other unrelated records
-/// cost no timestamp read or Java-to-Rust string copies.
-fn next_event(env: &mut JNIEnv, events: &Obj, event: &Obj) -> Result<Option<Event>> {
-    while env
-        .call_method(
-            events,
-            "getNextEvent",
-            "(Landroid/app/usage/UsageEvents$Event;)Z",
-            &[event.into()],
-        )?
-        .z()?
-    {
-        let kind = env.call_method(event, "getEventType", "()I", &[])?.i()?;
-        if !tracks_session(kind) {
-            continue;
-        }
-        return env.with_local_frame(4, |env| {
-            let package = env
-                .call_method(event, "getPackageName", "()Ljava/lang/String;", &[])?
-                .l()?;
-            let class = env
-                .call_method(event, "getClassName", "()Ljava/lang/String;", &[])?
-                .l()?;
-            Ok(Some(Event {
-                kind,
-                package: text(env, &package)?,
-                class: text(env, &class)?,
-                time: env.call_method(event, "getTimeStamp", "()J", &[])?.j()?,
-            }))
-        });
-    }
-    Ok(None)
-}
-
-fn query_events<'j>(env: &mut JNIEnv<'j>, manager: &Obj, start: i64, end: i64) -> Result<Obj<'j>> {
-    env.call_method(
-        manager,
-        "queryEvents",
-        "(JJ)Landroid/app/usage/UsageEvents;",
-        &[start.into(), end.into()],
-    )?
-    .l()
 }
 
 pub(super) fn text(env: &mut JNIEnv, value: &JObject) -> Result<Option<String>> {
@@ -451,17 +407,15 @@ impl EventLog {
     fn scan(&mut self, env: &mut JNIEnv, context: &Obj, start: i64, end: i64) -> Result<Usage> {
         let own = package_name(env, context)?;
         let manager = service(env, context, "usagestats")?;
-        let events = query_events(env, &manager, start, end)?;
-        if events.is_null() {
+        let Some(mut events) = Reader::query(env, &manager, start, end)? else {
             return if self.require {
                 Err(missing("usage events"))
             } else {
                 Ok(Usage::new())
             };
-        }
-        let event = env.new_object("android/app/usage/UsageEvents$Event", "()V", &[])?;
+        };
         let mut sessions = Sessions::new(start);
-        while let Some(e) = next_event(env, &events, &event)? {
+        while let Some(e) = events.next(env)? {
             let package = e.package.unwrap_or_default();
             if package == own || is_dream(e.class.as_deref()) {
                 continue;
