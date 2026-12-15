@@ -1,7 +1,5 @@
 package com.parem.launcher.helper
 
-import kotlin.math.roundToInt
-
 /**
  * Android-free comparison behind the screen-time sheet's weekly review: this
  * week (the 7 days the graph shows) against the 7 days before it.
@@ -20,9 +18,6 @@ object WeeklyReview {
 
     /** Fewer recorded days than this and last week isn't worth comparing against. */
     const val MIN_HISTORY_DAYS = 3
-
-    /** Per-app swings smaller than a minute a day are noise, not a riser or faller. */
-    const val MIN_APP_CHANGE_MS_PER_DAY = 60_000L
 
     data class AppChange(val pkg: String, val deltaMsPerDay: Long)
 
@@ -67,27 +62,20 @@ object WeeklyReview {
 
         val thisTotals = perAppTotals(thisWeek)
         val lastTotals = perAppTotals(recorded)
-        val thisDays = DAYS - 1 + todayFraction.coerceIn(0.0, 1.0)
-        val thisAvg = (thisTotals.values.sum() / thisDays).toLong()
-        val lastAvg = lastTotals.values.sum() / recorded.size
-        if (lastAvg <= 0L) return null
-
-        val changes = (thisTotals.keys + lastTotals.keys).map { pkg ->
-            AppChange(pkg, ((thisTotals[pkg] ?: 0L) / thisDays).toLong() - (lastTotals[pkg] ?: 0L) / recorded.size)
+        // A shared package order gives equal deltas the same UTF-16 tie-break as String.compareTo.
+        val names = (thisTotals.keys + lastTotals.keys).sorted()
+        val result = NativeCore.weekly(
+            LongArray(names.size) { thisTotals[names[it]] ?: 0L },
+            LongArray(names.size) { lastTotals[names[it]] ?: 0L },
+            recorded.size, todayFraction,
+        ) ?: return null
+        val risers = mutableListOf<AppChange>()
+        val fallers = mutableListOf<AppChange>()
+        for (i in 3 until result.size step 2) {
+            val change = AppChange(names[result[i].toInt()], result[i + 1])
+            (if (change.deltaMsPerDay > 0) risers else fallers).add(change)
         }
-
-        return Result(
-            thisWeekAvgMs = thisAvg,
-            lastWeekAvgMs = lastAvg,
-            lastWeekDays = recorded.size,
-            percentChange = ((thisAvg - lastAvg) * 100.0 / lastAvg).roundToInt(),
-            risers = changes
-                .filter { it.deltaMsPerDay >= MIN_APP_CHANGE_MS_PER_DAY }
-                .sortedWith(compareByDescending<AppChange> { it.deltaMsPerDay }.thenBy { it.pkg }),
-            fallers = changes
-                .filter { it.deltaMsPerDay <= -MIN_APP_CHANGE_MS_PER_DAY }
-                .sortedWith(compareBy<AppChange> { it.deltaMsPerDay }.thenBy { it.pkg }),
-        )
+        return Result(result[0], result[1], recorded.size, result[2].toInt(), risers, fallers)
     }
 
     private fun perAppTotals(days: List<Map<String, Long>>): Map<String, Long> {

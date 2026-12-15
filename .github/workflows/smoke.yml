@@ -91,6 +91,10 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      # Keep the first Cargo/NDK build outside the timed device inventory step.
+      - name: Build native libraries
+        run: ./gradlew :app:packageRust
+
       # The reference installs as com.parem.launcher.perfref, beside the candidate.
       - name: Build pinned performance reference
         if: matrix.perf

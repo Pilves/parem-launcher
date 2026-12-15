@@ -14,9 +14,10 @@ the current policy before submission. This is separate from F-Droid’s policy.
 
 ## What the repo already satisfies
 
-- **No proprietary dependencies.** The runtime deps are AndroidX, Material
-  Components and WorkManager (all Apache-2.0, from Google's Maven and Maven
-  Central). No Play Services, Firebase, analytics or crash SDKs.
+- **No proprietary dependencies.** The Android dependencies include AndroidX,
+  Material Components and WorkManager. The Rust library is compiled from
+  source with crates pinned by `app/src/main/rust/Cargo.lock`. No Play
+  Services, Firebase, analytics or crash SDKs.
 - **No dependency-info blob.** `dependenciesInfo { includeInApk = false }` in
   `app/build.gradle` keeps Google's encrypted dependency block out of the APK
   signing block (F-Droid's scanner rejects it). The Play bundle keeps it.
@@ -66,6 +67,10 @@ with `diffoscope` on the kept build directories.
 1. Select the published release tag to submit. Verify the chosen tag and APK
    before filling the draft recipe.
 2. Run the "Reproducible build" workflow with that tag. It must pass.
+   The draft recipe targets a release before the Rust port. For a tag that
+   contains `app/src/main/rust`, first adapt the recipe to provide the pinned
+   NDK, rustup toolchain, four targets and locked crates before the offline
+   Gradle build. See [the build requirements](../../CONTRIBUTING.md).
 3. Check `com.parem.launcher.yml` (here). The author name and the release
    certificate in `AllowedAPKSigningKeys` are filled in; confirm the
    certificate with `apksigner verify --print-certs ParemLauncher-<tag>.apk`.

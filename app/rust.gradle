@@ -1,0 +1,72 @@
+// Both channels ship the same library. Cargo controls incremental compilation,
+// Gradle tracks the final shared libraries and stages only those in jniLibs.
+def crate = file("src/main/rust")
+def targetDir = layout.buildDirectory.dir("cargo").get().asFile
+def targets = [
+    "arm64-v8a": "aarch64-linux-android",
+    "armeabi-v7a": "armv7-linux-androideabi",
+    "x86": "i686-linux-android",
+    "x86_64": "x86_64-linux-android",
+]
+def cargoHome = System.getenv("CARGO_HOME") ?: new File(System.getProperty("user.home"), ".cargo").path
+def ndk = androidComponents.sdkComponents.ndkDirectory
+def api = android.defaultConfig.minSdkVersion.apiLevel
+def os = System.getProperty("os.name")
+def host = os.startsWith("Mac") ? "darwin" : os.startsWith("Windows") ? "windows" : "linux"
+// Let Cargo check source, flags and toolchain freshness even when Gradle
+// would consider an Exec up to date. The consumers track the resulting files.
+def cargoBuild = { Exec task ->
+    task.workingDir crate
+    task.environment "CARGO_TARGET_DIR", targetDir
+    task.environment.remove("CARGO_BUILD_TARGET")
+    ["KEYSTORE_FILE", "KEYSTORE_PASSWORD", "KEY_ALIAS", "KEY_PASSWORD"].each {
+        task.environment.remove(it)
+    }
+    task.commandLine "cargo", "build", "--release", "--locked"
+}
+
+def androidLibs = tasks.register("buildRustAndroid", Exec) {
+    cargoBuild(it)
+    targets.values().each { args "--target", it }
+    // Source paths in Rust panic locations survive stripping. Keep both
+    // checkout and Cargo registry paths out of reproducible APKs.
+    environment "CARGO_ENCODED_RUSTFLAGS", [
+        "--remap-path-prefix=${cargoHome}=/cargo",
+        "--remap-path-prefix=${rootDir}=/parem",
+        "-C", "link-arg=-Wl,-soname,libparem_core.so,-z,max-page-size=16384",
+    ].join("\u001f")
+    doFirst {
+        def bin = ndk.get().dir("toolchains/llvm/prebuilt/${host}-x86_64/bin")
+        targets.values().each { triple ->
+            def key = triple.toUpperCase(Locale.ROOT).replace('-', '_')
+            def clang = triple.replace("armv7-", "armv7a-") + api + "-clang" + (host == "windows" ? ".cmd" : "")
+            environment "CARGO_TARGET_${key}_LINKER", bin.file(clang).asFile
+        }
+    }
+}
+
+def rustLibs = layout.buildDirectory.dir("generated/rust/jniLibs")
+def packageRust = tasks.register("packageRust", Sync) {
+    dependsOn androidLibs
+    targets.each { abi, triple ->
+        from(new File(targetDir, "$triple/release/libparem_core.so")) { into abi }
+    }
+    into rustLibs
+}
+android.sourceSets.main.jniLibs.srcDir(rustLibs)
+
+// AGP 8.9 resolves jniLibs to paths and drops the task dependency, even for
+// addGeneratedSourceDirectory. Depend on the producer at the JNI merge step
+// so ordinary Kotlin compilation and host tests don't invoke the NDK.
+tasks.configureEach {
+    if (name.startsWith("merge") && name.endsWith("JniLibFolders")) dependsOn packageRust
+}
+
+// Run the existing JVM suite against the host build of the same crate.
+def hostLib = new File(targetDir, "release/" + System.mapLibraryName("parem_core"))
+def buildRustHost = tasks.register("buildRustHost", Exec) { cargoBuild(it) }
+tasks.withType(Test).configureEach {
+    dependsOn buildRustHost
+    inputs.file(hostLib)
+    systemProperty "java.library.path", hostLib.parent
+}

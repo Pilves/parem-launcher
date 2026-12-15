@@ -14,6 +14,16 @@ class ContactMatcherTest {
         Contact("José García", "555 5000"),
     )
 
+    @Test
+    fun providerSnapshotKeepsDuplicatesAndRankingAcrossQueries() {
+        val rows = contacts + Contact("John Smith", "555 6000")
+        val prepared = ContactMatcher.prepared(rows)
+        for (query in listOf("js", "no", "jo", "jose g", " ", "john", "gar", "123", "jo")) {
+            assertEquals(ContactMatcher.match(query, rows), ContactMatcher.match(query, prepared))
+            assertEquals(ContactMatcher.best(query, rows), ContactMatcher.best(query, prepared))
+        }
+    }
+
     // --- query gate ---
 
     @Test

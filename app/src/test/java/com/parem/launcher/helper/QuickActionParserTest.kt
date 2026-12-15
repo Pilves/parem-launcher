@@ -59,6 +59,14 @@ class QuickActionParserTest {
     }
 
     @Test
+    fun labelsSurviveUnicodeCaseMappingAndNativeTokenOffsets() {
+        assertEquals(Timer(120, "Tee 🫖"), parse("taimer ２ min Tee 🫖"))
+        assertEquals(Alarm(7, 0, "İstanbul 🕖"), parse("ÄRATUS kell 7 İstanbul 🕖"))
+        assertEquals(Event(on(4), true, "KOHV ☕"), parse("SÜNDMUS homme KOHV ☕"))
+        assertEquals(Timer(10, "A\u0000B"), parse("timer 10s A\u0000B"))
+    }
+
+    @Test
     fun event_mustParse() {
         val cases = mapOf(
             "event friday 3pm dentist" to Event(on(9, 15), false, "dentist"),

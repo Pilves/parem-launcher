@@ -22,38 +22,40 @@ object SettingsSearch {
      * order ("keyboard" → "Auto-show keyboard"); ties keep [rows] order.
      */
     fun match(query: String, rows: List<Row>): Row? {
-        val tokens = SearchMatcher.key(query).words
-        val flat = tokens.joinToString("")
-        if (flat.length < MIN_QUERY_LENGTH) return null
-        var best: Row? = null
-        var bestScore = Int.MAX_VALUE
+        val prepared = SearchMatcher.Query(query)
+        if (prepared.key.normalized.length < MIN_QUERY_LENGTH || rows.isEmpty()) return null
+        val index = (rows as? SearchMatcher.Indexed)?.index ?: SearchMatcher.Index(keys(rows))
+        val ranks = index.ranks(prepared, settings = true)
+        var firstWordMatch: Row? = null
+        var position = 0
         for (row in rows) {
-            val score = row.keys.mapNotNull { key ->
-                when {
-                    key.normalized.startsWith(flat) -> 0
-                    SearchMatcher.wordsInOrder(tokens, key.words) -> 1
-                    else -> null
+            repeat(row.keys.size) {
+                when (ranks[position++]) {
+                    0 -> return row
+                    1 -> if (firstWordMatch == null) firstWordMatch = row
                 }
-            }.minOrNull() ?: continue
-            if (score < bestScore) {
-                best = row
-                bestScore = score
             }
         }
-        return best
+        return firstWordMatch
     }
 
+    private fun keys(rows: List<Row>) = rows.flatMap { it.keys }
+
+    // Leave title and alias normalization deferred until a query reaches the minimum length.
+    internal fun prepared(rows: List<Row>): List<Row> =
+        SearchMatcher.Indexed(rows, lazy { SearchMatcher.Index(keys(rows)) })
+
     /** Precompute the same title/alias keys used by match for the auto-launch guard. */
-    fun prefixKeys(rows: List<Row>): List<SearchMatcher.LabelKey> = rows.flatMap { it.keys }
+    fun prefixKeys(rows: List<Row>): List<SearchMatcher.LabelKey> =
+        keys(rows).let { SearchMatcher.Indexed(it, it) }
 
     /** Protect even short queries without changing the minimum length of visible suggestions. */
     fun isPrefix(query: String, keys: List<SearchMatcher.LabelKey>): Boolean {
         if (query.startsWith(" ")) return false
-        val tokens = SearchMatcher.key(query).words
-        val flat = tokens.joinToString("")
-        return flat.isNotEmpty() && keys.any { key ->
-            key.normalized.startsWith(flat) || SearchMatcher.wordsInOrder(tokens, key.words)
-        }
+        val prepared = SearchMatcher.Query(query)
+        if (prepared.key.normalized.isEmpty()) return false
+        val index = (keys as? SearchMatcher.Indexed)?.index ?: SearchMatcher.Index(keys)
+        return index.ranks(prepared, settings = true).any { it >= 0 }
     }
 
     /** Settings prefixes yield to a matching app's own label or word prefix. */

@@ -20,9 +20,6 @@ object ContactMatcher {
         internal val sortName: String = name.lowercase()
     }
 
-    // Stable: contacts that compare equal keep their list order
-    private val ORDER = compareBy<Pair<Contact, Int>>({ it.second }, { it.first.sortName })
-
     private val LETTER = Regex("\\p{L}")
 
     /**
@@ -36,34 +33,35 @@ object ContactMatcher {
     }
 
     /** Contacts whose name matches [query], best matches first, capped at [limit]. */
-    fun match(query: String, contacts: List<Contact>, limit: Int = 5): List<Contact> =
-        ranked(query, contacts).sortedWith(ORDER).map { it.first }.take(limit)
-
-    /**
-     * The first contact [match] would return, without sorting every match: the
-     * omnibox shows only one. minWith keeps the earliest of equal contacts, as
-     * the stable sort does.
-     */
-    fun best(query: String, contacts: List<Contact>): Contact? =
-        ranked(query, contacts).minWithOrNull(ORDER)?.first
-
-    private fun ranked(query: String, contacts: List<Contact>): List<Pair<Contact, Int>> {
-        if (!looksLikeContactQuery(query)) return emptyList()
-        val q = SearchMatcher.Query(query.trim())
-        val normalizedQuery = q.key.normalized
-        return contacts.mapNotNull { contact ->
-            val key = contact.searchKey
-            if (!SearchMatcher.matches(contact.name, key, q)) return@mapNotNull null
-            contact to rank(key, normalizedQuery)
-        }
+    fun match(query: String, contacts: List<Contact>, limit: Int = 5): List<Contact> {
+        val ranks = ranks(query, contacts)
+        return ranks.indices.filter { ranks[it] >= 0 }
+            .sortedWith(compareBy({ ranks[it] }, { contacts[it].sortName }))
+            .take(limit)
+            .map { contacts[it] }
     }
 
-    private fun rank(key: SearchMatcher.LabelKey, nq: String): Int {
-        return when {
-            key.normalized.startsWith(nq) -> 0        // whole name starts with the query
-            key.words.any { it.startsWith(nq) } -> 1  // some name word starts with the query
-            else -> 2                                 // looser: initials / substring / tokens
+    /** The omnibox needs just the first hit. Keep the earliest equal contact
+     * as the stable sort does, without building a list of pairs per keystroke. */
+    fun best(query: String, contacts: List<Contact>): Contact? {
+        val ranks = ranks(query, contacts)
+        var best = -1
+        for (i in ranks.indices) {
+            if (ranks[i] < 0) continue
+            if (best < 0 || ranks[i] < ranks[best] ||
+                (ranks[i] == ranks[best] && contacts[i].sortName < contacts[best].sortName)
+            ) best = i
         }
+        return contacts.getOrNull(best)
     }
 
+    /** Build the searchable snapshot alongside the provider query, off the main thread. */
+    internal fun prepared(contacts: List<Contact>): List<Contact> =
+        SearchMatcher.Indexed(contacts, contacts.map { it.searchKey })
+
+    private fun ranks(query: String, contacts: List<Contact>): IntArray {
+        if (!looksLikeContactQuery(query)) return IntArray(0)
+        val index = (contacts as? SearchMatcher.Indexed)?.index ?: SearchMatcher.Index(contacts.map { it.searchKey })
+        return index.ranks(SearchMatcher.Query(query.trim()))
+    }
 }

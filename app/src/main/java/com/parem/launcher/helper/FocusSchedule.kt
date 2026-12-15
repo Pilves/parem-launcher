@@ -24,51 +24,38 @@ object FocusSchedule {
 
     const val ALL_DAYS = 0b1111111
     private const val DAY = 1440
-    private const val HORIZON_DAYS = 7
 
     /** Format: "days,start,end;days,start,end". Malformed or out-of-range entries are dropped. */
-    fun parse(s: String?): List<Window> =
-        s.orEmpty().split(';').mapNotNull { entry ->
-            val parts = entry.split(',').map { it.trim().toIntOrNull() }
-            if (parts.size != 3 || parts.any { it == null }) return@mapNotNull null
-            val (days, start, end) = parts.map { it!! }
-            if (days !in 1..ALL_DAYS || start !in 0 until DAY || end !in 0 until DAY) null
-            else Window(days, start, end)
-        }
+    fun parse(s: String?): List<Window> {
+        if (s.isNullOrEmpty()) return emptyList()
+        val values = NativeCore.windows(s.asciiDigits())
+        return List(values.size / 3) { i -> Window(values[i * 3], values[i * 3 + 1], values[i * 3 + 2]) }
+    }
 
     fun serialize(windows: List<Window>): String =
         windows.joinToString(";") { "${it.days},${it.startMin},${it.endMin}" }
 
     fun isActive(windows: List<Window>, dayOfWeek: Int, minuteOfDay: Int): Boolean =
-        intervals(windows, dayOfWeek).any { minuteOfDay in it }
+        activeUntil(windows, dayOfWeek, minuteOfDay) != null
 
-    /**
-     * End of the merged run containing now, in minutes from today's 00:00
-     * (1860 = tomorrow 07:00); null when no window contains now; [NO_END] when
-     * the run lasts at least 7 days from now.
-     */
-    fun activeUntil(windows: List<Window>, dayOfWeek: Int, minuteOfDay: Int): Int? {
-        val sorted = intervals(windows, dayOfWeek).sortedBy { it.first }
-        var runStart = Int.MIN_VALUE
-        var runEnd = Int.MIN_VALUE // exclusive
-        for (r in sorted) {
-            val end = r.last + 1
-            if (r.first <= runEnd) {
-                runEnd = maxOf(runEnd, end)
-            } else {
-                // The run holding now has ended; break leaves it in runStart/runEnd
-                if (minuteOfDay in runStart until runEnd) break
-                runStart = r.first
-                runEnd = end
-            }
-        }
-        if (minuteOfDay !in runStart until runEnd) return null
-        return if (runEnd >= minuteOfDay + HORIZON_DAYS * DAY) NO_END else runEnd
-    }
+    /** End of the merged run in wall-clock minutes since midnight, or [NO_END] at the 7-day horizon. */
+    fun activeUntil(windows: List<Window>, dayOfWeek: Int, minuteOfDay: Int): Int? =
+        ends(windows, dayOfWeek, minuteOfDay)?.get(0)
 
-    /** Latest end among the single windows that contain now, same units as [activeUntil]. */
+    /** Latest end among the individual windows that contain now. */
     fun currentWindowEnd(windows: List<Window>, dayOfWeek: Int, minuteOfDay: Int): Int? =
-        intervals(windows, dayOfWeek).filter { minuteOfDay in it }.maxOfOrNull { it.last + 1 }
+        ends(windows, dayOfWeek, minuteOfDay)?.get(1)
+
+    private fun ends(windows: List<Window>, day: Int, minute: Int): IntArray? {
+        if (windows.isEmpty()) return null
+        val records = IntArray(windows.size * 3)
+        windows.forEachIndexed { index, window ->
+            records[index * 3] = window.days
+            records[index * 3 + 1] = window.startMin
+            records[index * 3 + 2] = window.endMin
+        }
+        return NativeCore.focus(records, day, minute).takeUnless { it[0] == Int.MIN_VALUE }
+    }
 
     /** Calendar → (0 = Monday … 6 = Sunday, wall-clock minute of day). */
     fun dayAndMinute(cal: Calendar): Pair<Int, Int> =
@@ -90,23 +77,5 @@ object FocusSchedule {
         c.set(Calendar.HOUR_OF_DAY, m / 60)
         c.set(Calendar.MINUTE, m % 60)
         return c.timeInMillis
-    }
-
-    /**
-     * Concrete intervals for day offsets -1 (yesterday's cross-midnight windows)
-     * through [HORIZON_DAYS], relative to today's 00:00. A fixed day range, so
-     * always-on schedules still terminate.
-     */
-    private fun intervals(windows: List<Window>, dayOfWeek: Int): List<IntRange> {
-        val out = ArrayList<IntRange>()
-        for (offset in -1..HORIZON_DAYS) {
-            val day = Math.floorMod(dayOfWeek + offset, 7)
-            for (w in windows) {
-                if (w.days and (1 shl day) == 0) continue
-                val start = offset * DAY + w.startMin
-                out += start until start + w.length
-            }
-        }
-        return out
     }
 }

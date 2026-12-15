@@ -29,15 +29,6 @@ sealed interface OmniboxMode {
  */
 object OmniboxResolver {
 
-    // Digits with optional leading + and spaces, at least 4 digits total.
-    // Hyphenated numbers lose to the calculator (they parse as subtraction).
-    private val DIAL_REGEX = Regex("^\\+?[0-9][0-9 ]{2,}[0-9]$")
-
-    // A digit-led query made of digits, spaces and operator characters only:
-    // a number or sum still being typed ("5", "+372 5", "2+2"). Letters make
-    // it an app query again ("1p" for 1Password).
-    private val NUMERIC_QUERY = Regex("^\\+?[0-9][0-9 +\\-*/.,%^()]*$")
-
     /**
      * Arabic-Indic and Persian digits and the Arabic decimal separator, as ASCII.
      * Every matcher below is ASCII, so without this a Persian keyboard's "٥+٥"
@@ -61,11 +52,7 @@ object OmniboxResolver {
      */
     fun blocksAutoLaunch(query: String): Boolean {
         val trimmed = normalizeDigits(query).trim()
-        if (trimmed.isEmpty()) return false
-        return NUMERIC_QUERY.matches(trimmed)
-            || ExpressionEvaluator.looksLikeExpression(trimmed)
-            || UnitConverter.looksLikeConversion(trimmed)
-            || CurrencyConverter.looksLikeCurrency(trimmed)
+        return NumericQuery.classify(trimmed) != NumericQuery.NONE || UnitConverter.parse(trimmed) != null
     }
 
     /**
@@ -86,29 +73,22 @@ object OmniboxResolver {
         val query = normalizeDigits(rawQuery)
         val trimmed = query.trim()
 
-        if (ExpressionEvaluator.looksLikeExpression(trimmed)) {
-            ExpressionEvaluator.evaluate(trimmed)?.let { value ->
+        when (NumericQuery.classify(trimmed)) {
+            NumericQuery.EXPRESSION -> ExpressionEvaluator.evaluate(trimmed)?.let { value ->
                 return OmniboxMode.Calc(ExpressionEvaluator.format(value))
             }
-        }
-        // Letters-only unit tokens keep this disjoint from both the calculator
-        // (digits/operators only) and the dial matcher below (digits/spaces
-        // only), so there's no ordering conflict between the three.
-        if (UnitConverter.looksLikeConversion(trimmed)) {
-            UnitConverter.convert(trimmed)?.let { result ->
-                return OmniboxMode.Conversion(result.format())
+            NumericQuery.DIAL -> return OmniboxMode.Dial(trimmed)
+            NumericQuery.PARTIAL -> Unit
+            NumericQuery.NONE -> UnitConverter.parse(trimmed)?.let { amount ->
+                // Unit aliases win over a currency code with the same spelling.
+                UnitConverter.convert(amount)?.let { return OmniboxMode.Conversion(it.format()) }
+                if (CurrencyConverter.isCurrency(amount)) {
+                    if (rates == null) return OmniboxMode.CurrencyNoRates
+                    CurrencyConverter.convert(amount, rates)?.let {
+                        return OmniboxMode.Currency(it.format(), it.date)
+                    }
+                }
             }
-        }
-        // After units so a unit alias always wins; ECB codes are letters too,
-        // so this is just as disjoint from calc and dial.
-        if (CurrencyConverter.looksLikeCurrency(trimmed)) {
-            if (rates == null) return OmniboxMode.CurrencyNoRates
-            CurrencyConverter.convert(trimmed, rates)?.let { result ->
-                return OmniboxMode.Currency(result.format(), result.date)
-            }
-        }
-        if (DIAL_REGEX.matches(trimmed) && trimmed.count { it.isDigit() } >= 4) {
-            return OmniboxMode.Dial(trimmed)
         }
         // Checked on the raw query: the leading space is the trigger.
         if (query.startsWith(" ") && trimmed.isNotEmpty()) {

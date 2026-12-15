@@ -8,48 +8,22 @@ import java.nio.charset.CodingErrorAction
 object SettingsImport {
     // 2 MiB exceeds a ~1.18 MB stress export with 2,000 renamed/hidden apps and large folders.
     const val MAX_IMPORT_BYTES = 2 * 1024 * 1024
-    // Exports are a flat object with optional string arrays. Bound nesting before
-    // Android's recursive JSON parser sees untrusted input.
-    private const val MAX_JSON_DEPTH = 16
 
-    fun requireSafeJsonDepth(text: String) {
-        val open = CharArray(MAX_JSON_DEPTH)
-        var depth = 0
-        var inString = false
-        var escaped = false
-        var previous = '\u0000'
-        for (index in text.indices) {
-            val ch = text[index]
-            // Android's JSONTokener accepts a single UTF-8 BOM at the start.
-            if (index == 0 && ch == '\uFEFF') continue
-            if (inString) {
-                when {
-                    escaped -> escaped = false
-                    ch == '\\' -> escaped = true
-                    ch == '"' -> { inString = false; previous = '"' }
-                }
-                continue
-            }
-            if (ch in " \t\r\n") continue
-            when (ch) {
-                '"' -> {
-                    require(previous == '\u0000' || previous in "{[:,") { "Unexpected quote" }
-                    inString = true
-                }
-                '{', '[' -> {
-                    require(depth < MAX_JSON_DEPTH) { "Settings are nested too deeply" }
-                    open[depth++] = ch
-                }
-                '}', ']' -> {
-                    require(depth > 0 && open[--depth] == if (ch == '}') '{' else '[') { "Invalid nesting" }
-                }
-                // Reject non-JSON comments, single quotes and unquoted strings:
-                // Android's lenient parser could interpret quotes in them differently.
-                else -> require(ch in ":,-+.0123456789eEtrufalsn") { "Invalid JSON character" }
-            }
-            if (ch != '"') previous = ch
+    // Folder JSON is already a string. Only ASCII syntax and an initial BOM
+    // affect the scan, so an unpaired surrogate's replacement is equivalent.
+    fun requireSafeJsonDepth(text: String) = requireSafeJsonDepth(text.toByteArray(Charsets.UTF_8))
+
+    private fun requireSafeJsonDepth(bytes: ByteArray) {
+        val message = when (NativeCore.scan(bytes)) {
+            0 -> return
+            1 -> "Unexpected quote"
+            2 -> "Settings are nested too deeply"
+            3 -> "Invalid nesting"
+            4 -> "Invalid JSON character"
+            5 -> "Incomplete settings"
+            else -> error("Unknown settings scan result")
         }
-        require(!inString && depth == 0) { "Incomplete settings" }
+        throw IllegalArgumentException(message)
     }
 
     fun readBounded(input: InputStream): String {
@@ -58,7 +32,9 @@ object SettingsImport {
             .onMalformedInput(CodingErrorAction.REPORT)
             .onUnmappableCharacter(CodingErrorAction.REPORT)
             .decode(ByteBuffer.wrap(bytes)).toString()
-        requireSafeJsonDepth(text)
+        // Report malformed UTF-8 before syntax errors. Reuse the bounded bytes
+        // to avoid another UTF-8 conversion of the entire settings file.
+        requireSafeJsonDepth(bytes)
         return text
     }
     private val booleans = setOf(

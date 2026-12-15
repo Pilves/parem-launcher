@@ -38,6 +38,33 @@ object DrawerRows {
         if (hiddenApps.isEmpty()) apps else apps.filterNot { !isPrivate(it) && hiddenKey(it) in hiddenApps }
 
     /**
+     * Order matched app rows before appending shortcuts. Use open counts only
+     * when the entire usage snapshot is empty. Only weights cross JNI.
+     */
+    internal inline fun <T> byUsage(
+        apps: List<T>,
+        enabled: Boolean,
+        usageStats: Map<String, Long>,
+        openCounts: Map<String, Int>,
+        packageName: (T) -> String,
+    ): MutableList<T> {
+        if (!enabled || apps.size < 2) return apps.toMutableList()
+        val source: Map<String, Number> = if (usageStats.isNotEmpty()) usageStats else openCounts
+        if (source.isEmpty()) return apps.toMutableList()
+
+        val weights = LongArray(apps.size)
+        var sorted = true
+        apps.forEachIndexed { i, app ->
+            weights[i] = source[packageName(app)]?.toLong() ?: 0L
+            if (i > 0 && weights[i - 1] < weights[i]) sorted = false
+        }
+        if (sorted) return apps.toMutableList()
+
+        val order = NativeCore.usageOrder(weights)
+        return MutableList(apps.size) { apps[order[it]] }
+    }
+
+    /**
      * Regular rows, then [header] (if any), then private rows, then shortcut
      * rows (private parents included), then [padding] (if any). The
      * splits are stable partitions, so a usage sort applied before them is

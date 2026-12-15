@@ -46,13 +46,8 @@ fun setPlainWallpaper(context: Context, color: Int) {
  * The largest power-of-two sample size that still leaves the decode at least as large as
  * the centre-crop to [width]x[height] needs, so sampling never makes the wallpaper softer.
  */
-internal fun wallpaperSampleSize(srcWidth: Int, srcHeight: Int, width: Int, height: Int): Int {
-    if (width <= 0 || height <= 0) return 1
-    var sample = 1
-    // Long, so a header claiming billions of pixels cannot overflow this into an endless loop
-    while (srcWidth >= sample * 2L * width && srcHeight >= sample * 2L * height) sample *= 2
-    return sample
-}
+internal fun wallpaperSampleSize(srcWidth: Int, srcHeight: Int, width: Int, height: Int): Int =
+    NativeCore.sample(srcWidth, srcHeight, width, height, 0L)
 
 // The worker decodes in the launcher's own process, so a hostile or broken image must not take Home down
 internal const val MAX_WALLPAPER_BYTES = 16 * 1024 * 1024
@@ -67,14 +62,8 @@ internal const val MAX_WALLPAPER_DECODE_PIXELS = 4096L * 4096L
  * both axes is never over four screens, so only an image more than twice the screen in one
  * direction can come out softer.
  */
-internal fun wallpaperDecodeSampleSize(srcWidth: Int, srcHeight: Int, width: Int, height: Int): Int {
-    val maxPixels = maxOf(MAX_WALLPAPER_DECODE_PIXELS, 4L * width * height)
-    var sample = wallpaperSampleSize(srcWidth, srcHeight, width, height)
-    // Rounded up, as the JPEG decoder may round a sampled edge up
-    fun decodedPixels(s: Int) = ((srcWidth.toLong() + s - 1) / s) * ((srcHeight.toLong() + s - 1) / s)
-    while (decodedPixels(sample) > maxPixels) sample *= 2
-    return sample
-}
+internal fun wallpaperDecodeSampleSize(srcWidth: Int, srcHeight: Int, width: Int, height: Int): Int =
+    NativeCore.sample(srcWidth, srcHeight, width, height, MAX_WALLPAPER_DECODE_PIXELS)
 
 /** The whole stream, or null as soon as it runs past [limit] bytes. */
 internal fun InputStream.readAtMost(limit: Int): ByteArray? {

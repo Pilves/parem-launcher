@@ -73,4 +73,31 @@ class SettingsImportTest {
         val folder = "{\"1\":{\"name\":\"[safe]\",\"apps\":[]}}"
         assertEquals(folder, validate(mapOf("FOLDER_DATA" to folder))["FOLDER_DATA"])
     }
+
+    @Test fun scanPreservesTheDepthBoundaryAndOriginalErrors() {
+        SettingsImport.requireSafeJsonDepth("[".repeat(16) + "]".repeat(16))
+        for ((text, expected) in listOf(
+            "\"x\" \t \"y\"" to "Unexpected quote",
+            "[".repeat(17) to "Settings are nested too deeply",
+            "[{]}" to "Invalid nesting",
+            " \uFEFF{}" to "Invalid JSON character",
+            "{}\u0000" to "Invalid JSON character",
+            "\"trailing\\" to "Incomplete settings",
+        )) {
+            val error = assertThrows(IllegalArgumentException::class.java) {
+                SettingsImport.requireSafeJsonDepth(text)
+            }
+            assertEquals(expected, error.message)
+        }
+    }
+
+    @Test fun quotedFolderTextSurvivesJniButInvalidUtf8IsRejectedBeforeScanning() {
+        // JSON escapes can produce lone UTF-16 surrogates in a decoded folder name.
+        val folder = "{\"name\":\"🗂\u0000\uD800[\uDFFF]\"}"
+        assertEquals(folder, validate(mapOf("FOLDER_DATA" to folder))["FOLDER_DATA"])
+        val malformed = byteArrayOf(']'.code.toByte(), 0xED.toByte(), 0xA0.toByte(), 0x80.toByte())
+        assertThrows(java.nio.charset.CharacterCodingException::class.java) {
+            SettingsImport.readBounded(ByteArrayInputStream(malformed))
+        }
+    }
 }

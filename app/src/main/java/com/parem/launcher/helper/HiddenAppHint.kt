@@ -23,8 +23,8 @@ object HiddenAppHint {
      */
     fun show(query: String, privateSpaceLocked: Boolean, hiddenLabels: List<Label>): Boolean {
         if (query.isBlank() || privateSpaceLocked) return false
-        val prepared = SearchMatcher.Query(query)
-        return hiddenLabels.any { SearchMatcher.matches(it.text, it.key, prepared) }
+        val index = (hiddenLabels as? SearchMatcher.Indexed)?.index ?: SearchMatcher.Index(hiddenLabels.map { it.key })
+        return index.ranks(SearchMatcher.Query(query)).any { it >= 0 }
     }
 }
 
@@ -52,6 +52,9 @@ class HiddenLabelLoad {
         if (currentKeys.isEmpty()) emptyList() else if (isStale(currentKeys, packageStamp)) null else labels
 
     fun complete(token: Long, currentKeys: Set<String>, result: List<String>?, packageStamp: Long = 0L) {
-        if (isCurrent(token) && !isStale(currentKeys, packageStamp)) labels = result?.map { HiddenAppHint.Label(it) }
+        if (!isCurrent(token) || isStale(currentKeys, packageStamp)) return
+        labels = result?.map { HiddenAppHint.Label(it) }?.let { rows ->
+            SearchMatcher.Indexed(rows, rows.map { it.key })
+        }
     }
 }

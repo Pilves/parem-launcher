@@ -1,5 +1,7 @@
 package com.parem.launcher.helper.notifications
 
+import com.parem.launcher.helper.NativeCore
+
 /**
  * Decides which notifications the quiet-notification listener moves out of
  * the shade. Android-free: the listener resolves the platform facts (launcher
@@ -51,10 +53,8 @@ object QuietFilter {
         allowed: () -> Set<String>,
         alwaysAllowed: () -> Set<String>,
     ): Boolean {
-        if (category != null && category in EXEMPT_CATEGORIES) return false
-        if (isMedia) return false
-        if (isOngoing || !isClearable) return false
-        if (isGroupSummary) return false
+        val exemptCategory = category != null && category in EXEMPT_CATEGORIES
+        if (NativeCore.quiet(exemptCategory, isOngoing, isClearable, isGroupSummary, isMedia)) return false
         if (pkg in allowed()) return false
         if (pkg in alwaysAllowed()) return false
         return hasLauncherActivity()

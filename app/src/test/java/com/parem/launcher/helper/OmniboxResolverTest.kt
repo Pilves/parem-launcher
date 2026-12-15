@@ -215,6 +215,37 @@ class OmniboxResolverTest {
         assertEquals(OmniboxMode.Calc("6"), OmniboxResolver.resolve("2*3", contacts, null, listOf(SettingsSearch.Row("2*3", 1))))
     }
 
+    @Test
+    fun numericModesKeepPhoneAndAutoLaunchBoundaries() {
+        val partial = Regex("""^\+?[0-9][0-9 +\-*/.,%^()]*$""")
+        val dial = Regex("""^\+?[0-9][0-9 ]{2,}[0-9]$""")
+        val expression = Regex("""^[0-9+\-*/%^().,\s]+$""")
+        val operator = Regex("""[*/%^]|(?<=.)[+-]""")
+        val random = kotlin.random.Random(485)
+        val alphabet = "00124567 +-*.,()%^/\t\n\r\u000b\u0085\u00a0\u2028\u0000x"
+        repeat(5_000) {
+            val text = buildString {
+                repeat(random.nextInt(1, 16)) { append(alphabet.random(random)) }
+            }.trim()
+            val expected = when {
+                text.length >= 3 && expression.matches(text) && text.any(Char::isDigit) &&
+                    operator.containsMatchIn(text) -> NumericQuery.EXPRESSION
+                dial.matches(text) && text.count(Char::isDigit) >= 4 -> NumericQuery.DIAL
+                partial.matches(text) -> NumericQuery.PARTIAL
+                else -> NumericQuery.NONE
+            }
+            assertEquals("query '$text'", expected, NumericQuery.classify(text))
+        }
+    }
+
+    @Test
+    fun signedUnitAmountsDoNotTriggerACurrencyDownload() {
+        assertEquals(OmniboxMode.Conversion("-1000 m"), resolve("-1 km to m"))
+        assertEquals(OmniboxMode.None, resolve("+1 usd to eur"))
+        assertEquals(OmniboxMode.CurrencyNoRates, resolve("1 usd to eur"))
+        assertEquals(OmniboxMode.WebSearch, resolve(" +1 usd to eur"))
+    }
+
     // --- single-match auto-launch guard ---
 
     @Test

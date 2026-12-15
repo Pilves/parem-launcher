@@ -46,7 +46,13 @@ class SettingsSearchTest {
         assertEquals(false, SettingsSearch.holdsAutoLaunch("zzz", "Zzz", keys))
     }
 
-    private fun match(q: String) = SettingsSearch.match(q, rows)?.anchor
+    private val prepared = SettingsSearch.prepared(rows)
+
+    private fun match(q: String): Int? {
+        val result = SettingsSearch.match(q, prepared)
+        assertEquals(SettingsSearch.match(q, rows), result)
+        return result?.anchor
+    }
 
     @Test
     fun fullTitle_findsEveryRow() {

@@ -22,9 +22,7 @@ object ShortcutMatcher {
         val appKey: SearchMatcher.LabelKey,
         val shortKey: SearchMatcher.LabelKey,
         val combinedKey: SearchMatcher.LabelKey,
-    ) {
-        val combinedLabel: String get() = "$appLabel ${raw.shortLabel}"
-    }
+    )
 
     private const val MIN_QUERY = 3
 
@@ -35,20 +33,27 @@ object ShortcutMatcher {
      * [appKey]. A shortcut whose app isn't listed (hidden, locked private,
      * other user) is dropped.
      */
-    fun entries(raw: List<Raw>, appLabels: Map<String, String>): List<Entry> = raw.mapNotNull { r ->
-        val appLabel = appLabels[r.appKey] ?: return@mapNotNull null
-        Entry(r, appLabel, SearchMatcher.key(appLabel), SearchMatcher.key(r.shortLabel), SearchMatcher.key("$appLabel ${r.shortLabel}"))
+    fun entries(raw: List<Raw>, appLabels: Map<String, String>): List<Entry> {
+        val entries = raw.mapNotNull { r ->
+            val appLabel = appLabels[r.appKey] ?: return@mapNotNull null
+            Entry(r, appLabel, SearchMatcher.key(appLabel), SearchMatcher.key(r.shortLabel), SearchMatcher.key("$appLabel ${r.shortLabel}"))
+        }
+        return SearchMatcher.Indexed(entries, keys(entries))
     }
 
+    private fun keys(entries: List<Entry>) = entries.flatMap { listOf(it.shortKey, it.combinedKey, it.appKey) }
+
     fun filter(entries: List<Entry>, query: String, limit: Int = 5): List<Entry> {
-        val queryKey = SearchMatcher.key(query)
-        if (queryKey.normalized.length < MIN_QUERY) return emptyList()
-        val multiToken = queryKey.words.size >= 2
+        val prepared = SearchMatcher.Query(query)
+        if (prepared.key.normalized.length < MIN_QUERY || entries.isEmpty()) return emptyList()
+        val multiToken = prepared.key.words.size >= 2
+        val index = (entries as? SearchMatcher.Indexed)?.index ?: SearchMatcher.Index(keys(entries))
+        val ranks = index.ranks(prepared)
         return entries.asSequence()
-            .filter { e ->
-                (SearchMatcher.matches(e.raw.shortLabel, e.shortKey, query) ||
-                    (multiToken && SearchMatcher.matches(e.combinedLabel, e.combinedKey, query))) &&
-                    !SearchMatcher.matches(e.appLabel, e.appKey, query)
+            .filterIndexed { i, _ ->
+                // Per shortcut: its own text, the combined label, and the parent veto.
+                val base = i * 3
+                (ranks[base] >= 0 || (multiToken && ranks[base + 1] >= 0)) && ranks[base + 2] < 0
             }
             .sortedWith(compareBy<Entry, String>(String.CASE_INSENSITIVE_ORDER) { it.appLabel }.thenBy { it.raw.rank })
             .take(limit)

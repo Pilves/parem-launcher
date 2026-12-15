@@ -1,0 +1,344 @@
+use std::sync::LazyLock;
+
+const SAMPLES: usize = 64;
+const MAX_DISTANCE: f64 = 0.14;
+const MIN_MARGIN: f64 = 0.025;
+
+type Point = [f64; 2];
+type Path = [Point; SAMPLES];
+
+fn arc(from: f64, to: f64) -> [Point; 33] {
+    std::array::from_fn(|i| {
+        let angle = (from + (to - from) * i as f64 / 32.0).to_radians();
+        [0.5 + 0.5 * angle.cos(), 0.5 + 0.5 * angle.sin()]
+    })
+}
+
+// A, C and M each have two forms. They compete as one letter when deciding
+// whether the best match is sufficiently far ahead of the next one.
+static TEMPLATES: LazyLock<Vec<(char, Path)>> = LazyLock::new(|| {
+    let path = |points: &[Point]| normalize(points, 0.0).expect("nondegenerate letter template");
+    vec![
+        ('A', path(&[[0., 1.], [0.5, 0.], [1., 1.]])),
+        (
+            'A',
+            path(&[[0., 1.], [0.5, 0.], [1., 1.], [0.8, 0.6], [0.2, 0.6]]),
+        ),
+        ('C', path(&arc(-45., -315.))),
+        (
+            'C',
+            path(&[
+                [1., 0.],
+                [0.25, 0.],
+                [0., 0.25],
+                [0., 0.75],
+                [0.25, 1.],
+                [1., 1.],
+            ]),
+        ),
+        ('L', path(&[[0., 0.], [0., 1.], [1., 1.]])),
+        (
+            'M',
+            path(&[[0., 1.], [0., 0.], [0.5, 0.65], [1., 0.], [1., 1.]]),
+        ),
+        (
+            'M',
+            path(&[[0., 1.], [0.25, 0.], [0.5, 0.7], [0.75, 0.], [1., 1.]]),
+        ),
+        ('N', path(&[[0., 1.], [0., 0.], [1., 1.], [1., 0.]])),
+        ('O', path(&arc(0., 360.))),
+        (
+            'S',
+            path(&[
+                [1., 0.1],
+                [0.75, 0.],
+                [0.25, 0.],
+                [0., 0.2],
+                [0.1, 0.4],
+                [0.4, 0.5],
+                [0.8, 0.6],
+                [1., 0.8],
+                [0.75, 1.],
+                [0.25, 1.],
+                [0., 0.9],
+            ]),
+        ),
+        ('V', path(&[[0., 0.], [0.5, 1.], [1., 0.]])),
+        (
+            'W',
+            path(&[[0., 0.], [0.25, 1.], [0.5, 0.3], [0.75, 1.], [1., 0.]]),
+        ),
+        ('Z', path(&[[0., 0.], [1., 0.], [0., 1.], [1., 1.]])),
+    ]
+});
+
+/// Recognize a single stroke of interleaved x,y coordinates in screen order.
+/// Reject swipes, degenerate strokes and ambiguous matches before launching.
+pub(crate) fn recognize(coords: &[f64]) -> Option<char> {
+    let (points, tail) = coords.as_chunks::<2>();
+    if !tail.is_empty() || points.len() < 3 || coords.iter().any(|v| !v.is_finite()) {
+        return None;
+    }
+    let [width, height] = dimensions(points);
+    let size = width.max(height);
+    if size <= 0.0 || width.min(height) / size < 0.18 {
+        return None;
+    }
+    // A diagonal swipe spans both axes but barely exceeds the endpoint distance.
+    let gap = distance(points[0], points[points.len() - 1]);
+    let stroke = normalize(points, gap * 1.15)?;
+    let mut best = [f64::INFINITY; 26];
+    // Keep letters upright so e.g. M and W cannot rotate into one another.
+    for degrees in [-15.0_f64, -7.5, 0.0, 7.5, 15.0] {
+        let (sin, cos) = degrees.to_radians().sin_cos();
+        let rotated = stroke.map(|[x, y]| [x * cos - y * sin, x * sin + y * cos]);
+        for &(letter, ref path) in TEMPLATES.iter() {
+            if letter == 'O' && gap > size * 0.3 {
+                continue;
+            }
+            let sum = &mut best[letter as usize - 'A' as usize];
+            // Only a loop may start away from the template's first sample.
+            let end = if letter == 'O' { SAMPLES } else { 1 };
+            for offset in (0..end).step_by(4) {
+                improve(rotated.iter(), path, offset, sum);
+                improve(rotated.iter().rev(), path, offset, sum);
+            }
+        }
+    }
+    winner(best.map(|sum| sum / SAMPLES as f64))
+}
+
+fn winner(scores: [f64; 26]) -> Option<char> {
+    let (mut best, mut second) = (f64::INFINITY, f64::INFINITY);
+    let mut result = None;
+    for (letter, score) in ('A'..='Z').zip(scores) {
+        if score < best {
+            second = best;
+            best = score;
+            result = Some(letter);
+        } else {
+            second = second.min(score);
+        }
+    }
+    if best > MAX_DISTANCE || second - best < MIN_MARGIN {
+        return None;
+    }
+    result
+}
+
+fn improve<'a>(
+    points: impl Iterator<Item = &'a Point>,
+    path: &Path,
+    offset: usize,
+    best: &mut f64,
+) {
+    // A path worse than even the weakest eligible winner plus the margin
+    // cannot affect acceptance. Keep equality for the exact threshold case.
+    let limit = best.min((MAX_DISTANCE + MIN_MARGIN) * SAMPLES as f64);
+    let mut sum = 0.0;
+    for (i, &[x, y]) in points.enumerate() {
+        let [u, v] = path[(i + offset) % SAMPLES];
+        let (dx, dy) = (x - u, y - v);
+        // Normalized coordinates keep the squares small. All remaining
+        // distances are nonnegative, so a losing path can stop here.
+        sum += (dx * dx + dy * dy).sqrt();
+        if sum > limit {
+            return;
+        }
+    }
+    *best = sum;
+}
+
+fn distance(a: Point, b: Point) -> f64 {
+    (a[0] - b[0]).hypot(a[1] - b[1])
+}
+
+fn dimensions(points: &[Point]) -> Point {
+    let [mut left, mut top] = points[0];
+    let [mut right, mut bottom] = points[0];
+    for &[x, y] in &points[1..] {
+        left = left.min(x);
+        top = top.min(y);
+        right = right.max(x);
+        bottom = bottom.max(y);
+    }
+    [right - left, bottom - top]
+}
+
+// Equal arc-length samples following the $1 family's approach
+// (https://depts.washington.edu/acelab/proj/dollar/), centered and scaled
+// by the longest side of the sampled bounding box.
+fn normalize(points: &[Point], min_length: f64) -> Option<Path> {
+    let lengths: Vec<_> = points.windows(2).map(|p| distance(p[0], p[1])).collect();
+    let total: f64 = lengths.iter().sum();
+    // Reject even finite coordinates if computing the last target would overflow.
+    if total <= 0.0 || total < min_length || !(total * (SAMPLES - 1) as f64).is_finite() {
+        return None;
+    }
+
+    let mut segment = 0;
+    let mut traversed = 0.0;
+    let sampled: Path = std::array::from_fn(|i| {
+        let target = total * i as f64 / (SAMPLES - 1) as f64;
+        while segment + 1 < lengths.len() && traversed + lengths[segment] < target {
+            traversed += lengths[segment];
+            segment += 1;
+        }
+        let ratio = if lengths[segment] == 0.0 {
+            0.0
+        } else {
+            ((target - traversed) / lengths[segment]).clamp(0.0, 1.0)
+        };
+        let [x, y] = points[segment];
+        let [u, v] = points[segment + 1];
+        [x + (u - x) * ratio, y + (v - y) * ratio]
+    });
+
+    let [width, height] = dimensions(&sampled);
+    let scale = width.max(height);
+    if scale <= 0.0 {
+        return None;
+    }
+    let cx = sampled.iter().map(|p| p[0]).sum::<f64>() / SAMPLES as f64;
+    let cy = sampled.iter().map(|p| p[1]).sum::<f64>() / SAMPLES as f64;
+    if !cx.is_finite() || !cy.is_finite() {
+        return None;
+    }
+    Some(sampled.map(|[x, y]| [(x - cx) / scale, (y - cy) / scale]))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn handwritten_strokes_work_in_either_direction() {
+        let strokes: &[(char, &[f64])] = &[
+            (
+                'A',
+                &[12., 190., 38., 136., 91., 10., 131., 79., 185., 190.],
+            ),
+            (
+                'C',
+                &[
+                    173., 28., 136., 11., 66., 19., 22., 56., 10., 105., 22., 155., 65., 188.,
+                    126., 191., 181., 165.,
+                ],
+            ),
+            (
+                'L',
+                &[
+                    15., 11., 19., 78., 13., 177., 23., 189., 78., 192., 171., 186.,
+                ],
+            ),
+            (
+                'M',
+                &[10., 188., 13., 14., 91., 132., 175., 15., 181., 190.],
+            ),
+            ('N', &[10., 190., 16., 12., 64., 68., 172., 188., 177., 12.]),
+            (
+                'S',
+                &[
+                    178., 25., 147., 10., 58., 15., 14., 47., 21., 76., 67., 99., 143., 122., 178.,
+                    157., 145., 185., 51., 192., 12., 168.,
+                ],
+            ),
+            (
+                'V',
+                &[
+                    12., 10., 39., 69., 87., 184., 102., 187., 147., 76., 180., 12.,
+                ],
+            ),
+            ('W', &[10., 12., 52., 187., 93., 69., 138., 190., 179., 16.]),
+            (
+                'Z',
+                &[
+                    13., 13., 89., 16., 183., 11., 107., 98., 13., 182., 89., 186., 180., 182.,
+                ],
+            ),
+        ];
+        let (sin, cos) = 12.0_f64.to_radians().sin_cos();
+        for &(letter, stroke) in strokes {
+            assert_eq!(recognize(stroke), Some(letter));
+            let (points, _) = stroke.as_chunks::<2>();
+            let reversed: Vec<_> = points
+                .iter()
+                .rev()
+                .map(|[x, y]| [x * 0.3 + 420., y * 0.3 - 73.])
+                .collect();
+            assert_eq!(recognize(reversed.as_flattened()), Some(letter));
+            let mut dense = Vec::new();
+            for pair in points.windows(2) {
+                let [x, y] = pair[0];
+                let [u, v] = pair[1];
+                for i in 0..=24 {
+                    let t = i as f64 / 24.;
+                    let (a, b) = (x + (u - x) * t, y + (v - y) * t);
+                    dense.push([a * cos - b * sin, a * sin + b * cos]);
+                }
+            }
+            assert_eq!(recognize(dense.as_flattened()), Some(letter));
+        }
+    }
+
+    #[test]
+    fn rejects_finite_coordinates_that_overflow_resampling() {
+        let stroke = [
+            4.23e307, -6.94e306, 4.356e307, -1.69e306, 4.479e307, -5.23e306, 4.614e307, -1.6e306,
+            4.737e307, -6.82e306,
+        ];
+        assert_eq!(recognize(&stroke), None);
+    }
+
+    #[test]
+    fn loops_allow_arbitrary_start_points_and_repeated_samples() {
+        for start in [0., 37., 91., 213.] {
+            let mut points: Vec<_> = (0..=512)
+                .map(|i| {
+                    let a = (start + (i / 2) as f64 * 360. / 256.).to_radians();
+                    [80. * a.cos(), 100. * a.sin()]
+                })
+                .collect();
+            assert_eq!(recognize(points.as_flattened()), Some('O'));
+            points.reverse();
+            assert_eq!(recognize(points.as_flattened()), Some('O'));
+        }
+    }
+
+    #[test]
+    fn rejects_swipes_scribbles_and_invalid_coordinates() {
+        for stroke in [
+            &[][..],
+            &[0.; 60],
+            &[0., 0., 1., 1.],
+            &[0., 0., 1., 1., 0., 2., 3.],
+            &[0., 0., 40., 41., 100., 100.],
+            &[0., 0., 2., 80., 0., 200.],
+            &[0., 0., 100., 100., 0., 0.],
+            &[
+                0., 0., 100., 100., 0., 100., 100., 0., 0., 0., 50., 100., 100., 50.,
+            ],
+            &[f64::NAN, 0., 1., 1., 2., 0.],
+            &[0., 0., 1., 1., 2., f64::INFINITY],
+            &[f64::MAX, 0., 0., 1., -f64::MAX, 0.],
+        ] {
+            assert_eq!(recognize(stroke), None, "{stroke:?}");
+        }
+    }
+
+    #[test]
+    fn enforces_distance_and_margin_thresholds_inclusively() {
+        let mut scores = [f64::INFINITY; 26];
+        scores[0] = MAX_DISTANCE;
+        assert_eq!(winner(scores), Some('A'));
+        scores[0] += 1e-9;
+        assert_eq!(winner(scores), None);
+        scores[0] = 0.0;
+        scores[2] = MIN_MARGIN;
+        assert_eq!(winner(scores), Some('A'));
+        scores[2] -= 1e-9;
+        assert_eq!(winner(scores), None);
+        scores[2] = 0.0;
+        assert_eq!(winner(scores), None);
+    }
+}

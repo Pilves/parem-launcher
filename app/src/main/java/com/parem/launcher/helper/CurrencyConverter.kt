@@ -48,32 +48,28 @@ object CurrencyConverter {
 
     private val NO_DECIMALS = setOf("JPY", "HUF", "KRW", "ISK", "IDR")
 
-    // amount, source code, optional "to"/"in", target code — UnitConverter's shape
-    // narrowed to three-letter codes.
-    private val CURRENCY_REGEX = Regex(
-        "^(\\d+(?:[.,]\\d+)?)\\s*([a-zA-Z]{3})\\s+(?:(?:to|in)\\s+)?([a-zA-Z]{3})$",
-        RegexOption.IGNORE_CASE
-    )
-
     private val DATE_REGEX = Regex("\\d{4}-\\d{2}-\\d{2}")
     private val TIME_ATTR = Regex("time=['\"](\\d{4}-\\d{2}-\\d{2})['\"]")
     private val RATE_ATTRS = Regex("currency=['\"]([A-Z]{3})['\"]\\s+rate=['\"]([0-9.]+)['\"]")
 
-    fun looksLikeCurrency(input: String): Boolean {
-        val match = CURRENCY_REGEX.matchEntire(input.trim()) ?: return false
-        return match.groupValues[2].uppercase() in KNOWN_CODES &&
-            match.groupValues[3].uppercase() in KNOWN_CODES
-    }
+    // A unit query can have a leading sign. An exchange-rate query cannot.
+    internal fun isCurrency(query: UnitConverter.Amount): Boolean =
+        query.text.first() !in "+-" && query.from.length == 3 && query.to.length == 3 &&
+            query.from.uppercase() in KNOWN_CODES && query.to.uppercase() in KNOWN_CODES
 
-    fun convert(input: String, rates: Rates): Result? {
-        val match = CURRENCY_REGEX.matchEntire(input.trim()) ?: return null
-        val from = match.groupValues[2].uppercase()
-        val to = match.groupValues[3].uppercase()
-        if (from !in KNOWN_CODES || to !in KNOWN_CODES) return null
-        val amount = TypedNumber.parse(match.groupValues[1]) ?: return null
+    fun looksLikeCurrency(input: String): Boolean =
+        UnitConverter.parse(input.trim())?.let(::isCurrency) == true
+
+    fun convert(input: String, rates: Rates): Result? =
+        UnitConverter.parse(input.trim())?.takeIf(::isCurrency)?.let { convert(it, rates) }
+
+    internal fun convert(query: UnitConverter.Amount, rates: Rates): Result? {
+        val from = query.from.uppercase()
+        val to = query.to.uppercase()
         val fromRate = rateOf(from, rates) ?: return null
         val toRate = rateOf(to, rates) ?: return null
-        return Result(amount / fromRate * toRate, to, rates.date)
+        val value = NativeCore.currency(query.value ?: return null, fromRate, toRate)
+        return Result(value, to, rates.date)
     }
 
     private fun rateOf(code: String, rates: Rates): Double? =

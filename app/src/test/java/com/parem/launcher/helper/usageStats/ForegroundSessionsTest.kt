@@ -96,7 +96,10 @@ private fun replay(start: Long, events: List<LogEvent>, guardian: (LogEvent, Lon
         current = e
         sessions.add(e.type, e.packageName, e.className, e.timestamp)
     }
-    return sessions.stats
+    val spans = sessions.stats
+    val expected = spans.groupBy { it.packageName }.mapValues { (_, rows) -> rows.sumOf { it.endTime - it.beginTime } }
+    assertEquals(expected.entries.toList(), sessions.usageByPackage().entries.toList())
+    return spans
 }
 
 private fun stat(begin: Long, end: Long, pkg: String) = ComponentForegroundStat(begin, end, pkg)
@@ -156,6 +159,27 @@ class ForegroundSessionsTest {
             assertEquals(g.name, g.expected, LegacyEventLogScan.scan(START, g.events, g.guardian))
             assertEquals(g.name, g.expected, replay(START, g.events, g.guardian))
         }
+    }
+
+    @Test
+    fun packedRecords_keepSharedClassNamesSeparateAcrossGrowthAndReboots() {
+        val events = buildList {
+            repeat(150) { i ->
+                add(opened("pkg$i", 1_100L + i, "shared.Main"))
+                add(closed("pkg$i", 1_150L + i, "shared.Main"))
+            }
+            repeat(16) { i -> add(opened("pkg7", 1_300L + i, "shared.View$i")) }
+            add(opened("pkg149", 1_320, "shared.View1"))
+            add(closed("pkg7", 1_350, "shared.View1"))
+            add(shutdown(1_400))
+            add(boot(1_500))
+            add(closed("pkg7", 1_520, "shared.View1"))
+            add(opened("pkg149", 1_550, null))
+            add(opened("pkg7", 1_580, null))
+            add(shutdown(1_600))
+        }
+        val expected = LegacyEventLogScan.scan(START, events) { _, since -> since == 1_500L }
+        assertEquals(expected, replay(START, events) { _, since -> since == 1_500L })
     }
 
     @Test

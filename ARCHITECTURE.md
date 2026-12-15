@@ -1,6 +1,6 @@
 # Architecture
 
-Parem Launcher is an Android app in one module, `app`: Kotlin, classic Views with ViewBinding (no Compose), one main activity + Navigation-component fragments, no database and no DI framework. A second module, `release-smoke-driver`, is included only with `-PreleaseSmoke` (`minified-release-smoke.yml`). Main code lives under `app/src/main/java/com/parem/launcher/`; JVM tests live in `app/src/test/` (plus `app/src/testFull/` for the `full`-only adb code) and instrumented tests in `app/src/androidTest/`.
+The `app` module contains a Kotlin Android launcher and a Rust core. It uses classic Views with ViewBinding, one main activity and Navigation-component fragments. It has no database or DI framework. A second module, `release-smoke-driver`, is included only with `-PreleaseSmoke` (`minified-release-smoke.yml`). Android code lives under `app/src/main/java/com/parem/launcher/`. JVM tests live in `app/src/test/` (plus `app/src/testFull/` for the `full`-only adb code) and instrumented tests in `app/src/androidTest/`.
 
 ## Code map
 
@@ -117,6 +117,18 @@ listener/
   OnSwipeTouchListener (gesture detection), DeviceAdmin.
 ```
 
+## Rust core
+
+The Kotlin helpers keep their caller-facing APIs. Only `helper/NativeCore.kt` declares native methods. Its JNI names, array formats and enum ordinals must match `app/src/main/rust/src/lib.rs` and the corresponding modules. Each call owns its input for the duration of that call. Rust retains no Java references or user data.
+
+- `gesture.rs` recognizes a completed stroke. `policy.rs` takes the facts for swipe, launch, app menu, grayscale and quiet-notification decisions. Android performs all effects.
+- `search.rs` ranks one packed UTF-16 snapshot per query and sorts usage weights. Kotlin keeps profile and hidden-app gates, Unicode normalization, raw ignore-case matches and platform collation. The drawer's label index must change under the same lock and generation as its gated rows.
+- `math.rs` handles numeric query classification, arithmetic, units and currency calculations. `action.rs` parses quick actions. Kotlin keeps the original title, localized text, rate cache and date objects.
+- `schedule.rs` evaluates weekly focus windows and solar times. Kotlin supplies local wall time and the date's offset at noon.
+- `usage.rs` replays each query in log order, aggregates foreground spans and compares weeks. `lookback.rs` folds the guardian's history by package. Only query-local IDs and times cross JNI. Run the guardian before Android reuses its event object.
+- `wallpaper.rs` picks a sample size from the source and screen dimensions before Android decodes an image.
+- `import.rs` checks JSON nesting on the bounded bytes. Kotlin owns strict UTF-8 decoding, preference types, validation and storage.
+
 ## Conventions
 
 - **Storage**: core launcher state is in SharedPreferences `"com.parem.launcher"` (`Prefs.PREFS_NAME`), through `data/Prefs.kt` or feature managers in `helper/`. Search history and quiet-notification keys use separate SharedPreferences files, excluded from settings export and backup. Opt-in crash reports are files in `noBackupFilesDir`. When adding a key that must survive settings export/import with a specific type, register it in `Prefs.LONG_PREF_KEYS`/`FLOAT_PREF_KEYS`; `PrefsRegistrationTest` fails on an unregistered Long or Float key. Add device-specific keys to `exportExcludeKeys`, and keys that describe this phone's current state to `deviceOnlyKeys` instead: they are excluded from export too, and `ParemBackupAgent` clears them after a restore or device transfer. A new SharedPreferences file must also be excluded in `res/xml/backup_rules.xml` and `res/xml/data_extraction_rules.xml`, or cloud backup takes it.
@@ -161,7 +173,8 @@ Compiling is not verification for a UI change. Install the debug APK and use the
 - Every behavior-changing PR adds an entry under `## [Unreleased]` in CHANGELOG.md; at release time, rename that section to the version and prepend a fresh `## [Unreleased]`.
 - Privacy page: every master push that touches `web/**` publishes `web/privacy.html`, so it must describe the build users run. A change to what Parem stores, which hosts it contacts or a settings path the page names goes into `web/privacy.html` and `docs/play/data-flows.md` in that version's release-prep PR, not earlier. Release builds keep `Log.*` calls, so anything logged counts as data handled.
 - Release: run the device pass in [`docs/RELEASE_CHECKLIST.md`](docs/RELEASE_CHECKLIST.md) first. Then bump `versionCode`/`versionName` in `app/build.gradle`, add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` and a CHANGELOG.md entry, add `docs/releases/<tag>-notes.md`, then push a tag matching `v*` → `.github/workflows/release.yml` builds the `full` APK signed with the release key (secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`) and the Play bundle signed with the upload key (`UPLOAD_KEYSTORE_BASE64`, `UPLOAD_KEYSTORE_PASSWORD`, `UPLOAD_KEY_ALIAS`). It uploads the AAB and R8 `mapping.txt` as the run's `play-<tag>` artifact for 90 days before attaching the APK to a GitHub release; the AAB and mappings are not public release assets. The AAB carries the same mapping as `BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map`, so a Play upload needs no separate file.
-- Dependency versions live in `gradle/libs.versions.toml`. AGP 8.9.1 / Gradle 8.11.1 / Kotlin 2.1.20; JDK 17+ (21 works).
+- `app/rust.gradle` runs Cargo with `--locked` in `app/src/main/rust`. The toolchain file pins Rust and targets, `Cargo.lock` pins crates and `app/build.gradle` pins the NDK. `buildRustHost` supplies the JVM test library. `packageRust` stages only the arm64-v8a, armeabi-v7a, x86 and x86_64 libraries before AGP merges JNI inputs. A debug APK also uses optimized Rust. The APK check in `scripts/check-rust-apk.sh` covers the four binaries, exports and 16 KiB alignment. `NativeCoreTest` exercises the calls on ART.
+- Android dependency versions live in `gradle/libs.versions.toml`. The build uses AGP 8.9.1, Gradle 8.11.1, Kotlin 2.1.20 and JDK 17+ (21 works).
 
 ### Play App Signing
 

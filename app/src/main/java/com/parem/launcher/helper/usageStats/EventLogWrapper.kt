@@ -22,13 +22,13 @@ class EventLogWrapper(context: Context, private val requireEvents: Boolean = fal
      * @param end   Last point in time to include in results
      * @return A list of foreground stats for the specified period
      */
-    fun getForegroundStatsByTimestamps(start: Long, end: Long): List<ComponentForegroundStat> {
+    private fun query(start: Long, end: Long): ForegroundSessions? {
         // Assumption: events are ordered chronologically
         val events = usageStatsManager.queryEvents(start, end)
         if (events == null) {
             Log.w("EventLogWrapper", "queryEvents returned null for range $start..$end")
             if (requireEvents) throw IllegalStateException("Usage events unavailable")
-            return emptyList()
+            return null
         }
 
         val event = UsageEvents.Event()
@@ -46,12 +46,13 @@ class EventLogWrapper(context: Context, private val requireEvents: Boolean = fal
          * close event. The old check against foreground processes could not tell them apart:
          * runningAppProcesses lists only the caller's own processes since API 22.
          */
-        return sessions.stats
+        return sessions
     }
+
+    fun getForegroundStatsByTimestamps(start: Long, end: Long): List<ComponentForegroundStat> =
+        query(start, end)?.stats.orEmpty()
 
     /** Foreground time per package from [start] to [end]. */
     fun usageByPackage(start: Long, end: Long): Map<String, Long> =
-        getForegroundStatsByTimestamps(start, end)
-            .groupBy { it.packageName }
-            .mapValues { (_, stats) -> stats.sumOf { it.endTime - it.beginTime } }
+        query(start, end)?.usageByPackage().orEmpty()
 }

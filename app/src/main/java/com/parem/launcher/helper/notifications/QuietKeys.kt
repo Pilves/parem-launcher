@@ -1,5 +1,7 @@
 package com.parem.launcher.helper.notifications
 
+import com.parem.launcher.helper.NativeCore
+
 /**
  * What the quiet filter remembers about the notifications it hid, and the
  * decisions that rest on it. Android-free: the listener and the manager do the
@@ -36,6 +38,7 @@ object QuietKeys {
      */
     data class Tracked(val snoozedAt: Map<String, Long>, val dismissed: Map<String, Long>)
 
+    // policy.rs returns these ordinals from posted().
     enum class Posted {
         /** Released by us a moment ago: snoozing it again would undo the release. */
         PASS_THROUGH,
@@ -52,10 +55,13 @@ object QuietKeys {
      * releasing forgets the mark; a mark only counts while the app has not posted
      * a newer version under that key.
      */
-    fun postedAction(passThroughUntil: Long?, now: Long, dismissedWhen: Long?, postedWhen: Long): Posted = when {
-        passThroughUntil != null && now <= passThroughUntil -> Posted.PASS_THROUGH
-        dismissedWhen != null && dismissedWhen == postedWhen -> Posted.CANCEL
-        else -> Posted.FILTER
+    fun postedAction(passThroughUntil: Long?, now: Long, dismissedWhen: Long?, postedWhen: Long): Posted {
+        // A notification's timestamp can be zero, so pass presence separately.
+        val action = NativeCore.posted(
+            passThroughUntil != null, passThroughUntil ?: 0L, now,
+            dismissedWhen != null, dismissedWhen ?: 0L, postedWhen,
+        )
+        return Posted.entries[action]
     }
 
     /**

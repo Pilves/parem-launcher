@@ -2,68 +2,73 @@ package com.parem.launcher.helper
 
 import java.text.Normalizer
 
-/**
- * Matching logic for the app drawer omnibox. Pure functions, no Android deps.
- *
- * An app label matches a query when any of these hold:
- *  - the raw label contains the query (case-insensitive)
- *  - the normalized label (diacritics and separators stripped) contains the
- *    normalized query, so "clock work" matches "clockwork" and "café" matches "cafe"
- *  - the query (2+ chars) is a prefix of the label's word initials, so
- *    "gm" matches "Google Maps"
- *  - each space-separated query token prefix-matches the label's words in
- */
+/** Keep Android's Unicode normalization and case folding. Rust ranks a whole snapshot at a time. */
 object SearchMatcher {
+    data class LabelKey(val text: String, val normalized: String, val words: List<String>) {
+        internal val ascii = text.all { it.code < 128 }
+        val initials get() = words.joinToString("") { it.first().toString() }
+    }
 
-    /** Precomputed per-label matching key. Build once per app list. */
-    data class LabelKey(val normalized: String, val initials: String, val words: List<String>)
-
-    /** A query normalised once per keystroke instead of once per label it is matched against. */
     class Query(val text: String) {
-        internal val key: LabelKey = SearchMatcher.key(text)
+        internal val key = SearchMatcher.key(text)
+        internal val packed = pack(listOf(key))
     }
 
     private val DIACRITICS = Regex("\\p{InCombiningDiacriticalMarks}+")
     private val SEPARATORS = Regex("[-_+,.·:&()\\s]+")
 
-    private fun stripDiacritics(s: String): String =
-        Normalizer.normalize(s, Normalizer.Form.NFD).replace(DIACRITICS, "")
-
     fun key(label: String): LabelKey {
-        val flat = stripDiacritics(label).lowercase()
+        val flat = Normalizer.normalize(label, Normalizer.Form.NFD).replace(DIACRITICS, "").lowercase()
         val words = flat.split(SEPARATORS).filter { it.isNotEmpty() }
-        return LabelKey(
-            normalized = words.joinToString(""),
-            initials = words.joinToString("") { it.first().toString() },
-            words = words
-        )
+        return LabelKey(label, words.joinToString(""), words)
     }
 
-    // A plain contains hit needs no normalising, as before Query existed
+    // Lengths preserve embedded NUL, lone surrogates, and Kotlin's UTF-16 word initials.
+    private fun pack(keys: List<LabelKey>): IntArray {
+        val data = IntArray(keys.sumOf { 2 + it.words.size + it.normalized.length })
+        var i = 0
+        for (key in keys) {
+            data[i++] = key.normalized.length
+            data[i++] = key.words.size
+            for (word in key.words) data[i++] = word.length
+            for (c in key.normalized) data[i++] = c.code
+        }
+        return data
+    }
+
+    /** One rank per input row, including duplicate labels in different profiles. */
+    internal class Index(private val keys: List<LabelKey>) {
+        private val data = pack(keys)
+
+        fun ranks(query: Query, settings: Boolean = false): IntArray {
+            if (keys.isEmpty()) return IntArray(0)
+            val hits = NativeCore.ranks(data, query.packed, settings)
+            check(hits.size == keys.size)
+            if (settings) return hits
+            // A raw ASCII hit implies a normalized hit. Unicode ignoreCase can
+            // still match when lowercase() differs, e.g. final sigma or dotless i.
+            val rawMayMatchAscii = !query.key.ascii &&
+                query.text.all { it.code < 128 || it.uppercaseChar().lowercaseChar().code < 128 }
+            for (i in hits.indices) {
+                val key = keys[i]
+                if (hits[i] < 0 && (!key.ascii || rawMayMatchAscii) &&
+                    key.text.contains(query.text, ignoreCase = true)) hits[i] = 2
+            }
+            return hits
+        }
+    }
+
+    /** An index lives exactly as long as the immutable list it describes. */
+    internal class Indexed<T>(private val rows: List<T>, index: Lazy<Index>) : AbstractList<T>(), RandomAccess {
+        constructor(rows: List<T>, keys: List<LabelKey>) : this(rows, lazyOf(Index(keys)))
+        val index by index
+        override val size get() = rows.size
+        override fun get(index: Int) = rows[index]
+    }
+
     fun matches(label: String, key: LabelKey, query: String): Boolean =
         label.contains(query, ignoreCase = true) || matches(label, key, Query(query))
 
-    fun matches(label: String, key: LabelKey, query: Query): Boolean {
-        if (label.contains(query.text, ignoreCase = true)) return true
-        // A query's key is exactly what this used to derive per call: the
-        // separator-free form and the words between separators
-        val q = query.key.normalized
-        if (q.isEmpty()) return true
-        if (key.normalized.contains(q)) return true
-        if (q.length >= 2 && key.initials.startsWith(q)) return true
-
-        // each query token prefix-matches a label word, in order
-        val tokens = query.key.words
-        return tokens.size >= 2 && wordsInOrder(tokens, key.words)
-    }
-
-    internal fun wordsInOrder(tokens: List<String>, words: List<String>): Boolean {
-        var i = 0
-        for (token in tokens) {
-            while (i < words.size && !words[i].startsWith(token)) i++
-            if (i == words.size) return false
-            i++
-        }
-        return true
-    }
+    fun matches(label: String, key: LabelKey, query: Query): Boolean =
+        label.contains(query.text, ignoreCase = true) || Index(listOf(key)).ranks(query)[0] >= 0
 }
