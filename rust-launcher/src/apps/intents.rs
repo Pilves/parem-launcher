@@ -443,6 +443,9 @@ impl<'j> Ui<'_, 'j> {
                         let msg = ui.s("app_not_found");
                         return ui.toast(&msg);
                     };
+                    if !ui.focus_allows_retry(&target.package)? {
+                        return Ok(());
+                    }
                     let app = App {
                         activity,
                         ..target.clone()

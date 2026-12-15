@@ -186,6 +186,15 @@ impl<'j> Ui<'_, 'j> {
             std::rc::Rc::new(f),
         )
     }
+    /// A scheduled Focus window can start while Android resolves a renamed
+    /// activity. The original tap already passed any app limit and pause.
+    pub(crate) fn focus_allows_retry(&mut self, package: &str) -> Result<bool> {
+        if focus::allowed(self, package)? {
+            return Ok(true);
+        }
+        focus::show_blocked(self)?;
+        Ok(false)
+    }
     pub(crate) fn focus_active(&mut self) -> bool {
         let active = focus::active(self);
         or_clear(self.env, active, false)
