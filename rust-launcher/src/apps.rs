@@ -376,7 +376,11 @@ impl<'j> Ui<'_, 'j> {
                     };
                     match ui.state.page {
                         // Text changes need a new Home even when app icons are off.
-                        Page::Home if cleared || (changed && ui.boolean("SHOW_ICONS", false)) => {
+                        Page::Home
+                            if cleared
+                                || ((changed || !ui.state.icons.is_current())
+                                    && ui.boolean("SHOW_ICONS", false)) =>
+                        {
                             if ui.state.dialogs.is_empty() {
                                 ui.refresh()?;
                             } else {

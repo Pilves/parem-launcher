@@ -115,6 +115,9 @@ pub(crate) fn activity_result(ui: &mut Ui, request: i32, result: i32) -> Result<
     }
     if result == -1 {
         ui.state.drawer.auto_launch = false;
+        // Some installers omit the package-changed callback. Invalidate
+        // the same caches even if the result arrives before onResume.
+        ui.invalidate_apps()?;
         ui.reload_apps()?;
     }
     Ok(true)

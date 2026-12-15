@@ -106,6 +106,7 @@ struct State {
     home: home::State,
     widgets: widgets::State,
     drawer: drawer::State,
+    shortcuts: drawer::ShortcutCache,
     settings: settings::State,
     onboarding: onboarding::State,
     services: services::State,

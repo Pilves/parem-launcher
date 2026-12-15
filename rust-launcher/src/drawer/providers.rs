@@ -6,7 +6,7 @@ use jni::{
     JNIEnv,
     objects::{JString, JValue},
 };
-use std::collections::{HashMap, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 
 const ENABLED: &str = "CONTACT_SEARCH_ENABLED";
 const CONTACTS: &str = "android.permission.READ_CONTACTS";
@@ -261,6 +261,63 @@ pub(super) struct Shortcut {
     pub label: String,
 }
 
+// Activity-scoped, memory only. Never retain app indices or display names
+// across drawer opens. They can change independently of the OS shortcuts.
+#[derive(Default)]
+pub(crate) struct ShortcutCache {
+    pub(super) revision: u64,
+    saved: Option<Snapshot>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct Version {
+    package_stamp: i64,
+    app_generation: u64,
+    revision: u64,
+}
+
+impl Version {
+    fn current(ui: &Ui) -> Self {
+        Self {
+            package_stamp: crate::apps::package_stamp(),
+            app_generation: ui.state.app_generation,
+            revision: ui.state.shortcuts.revision,
+        }
+    }
+}
+
+impl ShortcutCache {
+    pub(super) fn invalidate(&mut self) {
+        self.revision = self.revision.wrapping_add(1);
+        self.saved = None;
+    }
+
+    fn take(&mut self, version: Version, hidden: &BTreeSet<String>, reusable: bool) -> Profiles {
+        // Moving it into the worker also drops the old data on a failed
+        // permission check, a partial read or a discarded screen callback.
+        self.saved
+            .take()
+            .filter(|s| reusable && s.version == version && &s.hidden == hidden)
+            .map(|s| s.profiles)
+            .unwrap_or_default()
+    }
+}
+
+type Profiles = HashMap<String, Vec<Raw>>;
+
+struct Snapshot {
+    version: Version,
+    hidden: BTreeSet<String>,
+    profiles: Profiles,
+}
+
+struct Raw {
+    package: String,
+    id: String,
+    label: String,
+    rank: i32,
+}
+
 #[derive(Default)]
 pub(super) struct Shortcuts {
     rows: Vec<Shortcut>,
@@ -284,14 +341,21 @@ impl Shortcuts {
 
 // Match the exact UserHandle text used for app keys. A hash is not a
 // profile identifier, and an unavailable profile has no fallback parent.
-type Parents = HashMap<String, HashMap<String, (usize, String)>>;
+#[derive(Default)]
+struct Profile {
+    private: bool,
+    apps: HashMap<String, (usize, String)>,
+}
+
+type Parents = HashMap<String, Profile>;
 
 fn parent_rows<'a>(apps: impl Iterator<Item = (&'a App, &'a str)>) -> Parents {
     let mut parents = Parents::new();
     for (i, (app, label)) in apps.enumerate() {
-        parents
-            .entry(app.user_string())
-            .or_default()
+        let profile = parents.entry(app.user_string()).or_default();
+        profile.private |= app.private;
+        profile
+            .apps
             .entry(app.package.clone())
             .or_insert_with(|| (i, label.to_owned()));
     }
@@ -301,26 +365,10 @@ fn parent_rows<'a>(apps: impl Iterator<Item = (&'a App, &'a str)>) -> Parents {
 fn for_user(
     env: &mut JNIEnv,
     launcher: &Obj,
-    users: &Obj,
     user: &Obj,
     query: &Obj,
-    parents: &Parents,
-) -> Result<Vec<(Shortcut, i32)>> {
-    let profile = crate::bridge::to_string(env, user)?;
-    let Some(parents) = parents.get(&profile) else {
-        return Ok(Vec::new());
-    };
-    if env
-        .call_method(
-            users,
-            "isQuietModeEnabled",
-            "(Landroid/os/UserHandle;)Z",
-            &[JValue::Object(user)],
-        )?
-        .z()?
-    {
-        return Ok(Vec::new());
-    }
+    parents: &Profile,
+) -> Result<Vec<Raw>> {
     let list = env.call_method(launcher, "getShortcuts",
        "(Landroid/content/pm/LauncherApps$ShortcutQuery;Landroid/os/UserHandle;)Ljava/util/List;",
        &[JValue::Object(query), JValue::Object(user)])?.l()?;
@@ -339,9 +387,10 @@ fn for_user(
             let package = env
                 .call_method(&item, "getPackage", "()Ljava/lang/String;", &[])?
                 .l()?;
-            let Some(&(app, _)) = parents.get(&string(env, package)?) else {
+            let package = string(env, package)?;
+            if !parents.apps.contains_key(&package) {
                 return Ok(());
-            };
+            }
             let text = env
                 .call_method(&item, "getShortLabel", "()Ljava/lang/CharSequence;", &[])?
                 .l()?;
@@ -360,7 +409,12 @@ fn for_user(
                 .l()?;
             let id = string(env, id)?;
             let rank = env.call_method(&item, "getRank", "()I", &[])?.i()?;
-            rows.push((Shortcut { app, id, label }, rank));
+            rows.push(Raw {
+                package,
+                id,
+                label,
+                rank,
+            });
             Ok(())
         })?;
     }
@@ -378,14 +432,47 @@ fn service<'j>(env: &mut JNIEnv<'j>, ctx: &Obj, name: &str) -> Result<Obj<'j>> {
     .l()
 }
 
-fn load_shortcuts(env: &mut JNIEnv, ctx: &Obj, parents: &Parents) -> Result<Shortcuts> {
+impl Profile {
+    fn read(
+        &self,
+        key: &str,
+        unavailable: bool,
+        previous: &mut Profiles,
+        query: impl FnOnce() -> Result<Vec<Raw>>,
+    ) -> Result<Option<Vec<Raw>>> {
+        if unavailable {
+            return Ok(None);
+        }
+        if !self.private
+            && let Some(rows) = previous.remove(key)
+        {
+            return Ok(Some(rows));
+        }
+        query().map(Some)
+    }
+
+    fn remember(&self, key: String, rows: Vec<Raw>, fresh: &mut Profiles) {
+        if !self.private {
+            fresh.insert(key, rows);
+        }
+    }
+}
+
+fn load_shortcuts(
+    env: &mut JNIEnv,
+    ctx: &Obj,
+    parents: &Parents,
+    mut previous: Profiles,
+) -> Result<(Shortcuts, Option<Profiles>)> {
     let mut shortcuts = Shortcuts::default();
     let launcher = service(env, ctx, "launcherapps")?;
+    // No callbacks are guaranteed while another launcher holds the role.
+    // Always recheck the grant and active profiles before reading the cache.
     if !env
         .call_method(&launcher, "hasShortcutHostPermission", "()Z", &[])?
         .z()?
     {
-        return Ok(shortcuts);
+        return Ok((shortcuts, None));
     }
     let users = service(env, ctx, "user")?;
     let profiles = env
@@ -399,44 +486,87 @@ fn load_shortcuts(env: &mut JNIEnv, ctx: &Obj, parents: &Parents) -> Result<Shor
         "(I)Landroid/content/pm/LauncherApps$ShortcutQuery;",
         &[JValue::Int(1 | 2 | 8)],
     )?;
-    let by_index: HashMap<_, _> = parents
-        .values()
-        .flat_map(HashMap::values)
-        .map(|(i, name)| (*i, name))
-        .collect();
+    let mut fresh = Profiles::new();
+    let mut complete = true;
     let mut order = Vec::new();
     for i in 0..env.call_method(&profiles, "size", "()I", &[])?.i()? {
         let profile = env
             .call_method(&profiles, "get", "(I)Ljava/lang/Object;", &[JValue::Int(i)])?
             .l()?;
-        // A locked profile or a lost home role must not fail the whole drawer.
-        let rows = match for_user(env, &launcher, &users, &profile, &query, parents) {
-            Ok(rows) => rows,
+        let key = crate::bridge::to_string(env, &profile)?;
+        let Some(parent) = parents.get(&key) else {
+            continue;
+        };
+        let read = env.with_local_frame(8, |env| {
+            let quiet = env
+                .call_method(
+                    &users,
+                    "isQuietModeEnabled",
+                    "(Landroid/os/UserHandle;)Z",
+                    &[JValue::Object(&profile)],
+                )?
+                .z()?;
+            // A stopped work profile can report quiet=false. A live
+            // getShortcuts call would reject it, so check before reuse.
+            let unavailable = quiet
+                || (previous.contains_key(&key)
+                    && !env
+                        .call_method(
+                            &users,
+                            "isUserUnlocked",
+                            "(Landroid/os/UserHandle;)Z",
+                            &[JValue::Object(&profile)],
+                        )?
+                        .z()?);
+            parent.read(&key, unavailable, &mut previous, || {
+                for_user(env, &launcher, &profile, &query, parent)
+            })
+        });
+        // A stopped profile cannot poison future reads or hide healthy ones.
+        let rows = match read {
+            Ok(Some(rows)) => rows,
+            Ok(None) => continue,
             Err(_) => {
                 env.exception_clear()?;
+                complete = false;
                 continue;
             }
         };
-        for (row, rank) in rows {
-            let app_label = by_index[&row.app];
+        for row in &rows {
+            let Some((app, app_label)) = parent.apps.get(&row.package) else {
+                continue;
+            };
             shortcuts.keys.push(env, &row.label)?;
             shortcuts
                 .keys
                 .push(env, &format!("{app_label} {}", row.label))?;
             shortcuts.keys.push(env, app_label)?;
-            order.push((fold(app_label).encode_utf16().collect::<Vec<_>>(), rank));
-            shortcuts.rows.push(row);
+            order.push((fold(app_label).encode_utf16().collect::<Vec<_>>(), row.rank));
+            shortcuts.rows.push(Shortcut {
+                app: *app,
+                id: row.id.clone(),
+                label: row.label.clone(),
+            });
         }
+        parent.remember(key, rows, &mut fresh);
     }
     shortcuts.order = (0..shortcuts.rows.len() as i32).collect();
     shortcuts
         .order
         .sort_by(|&a, &b| order[a as usize].cmp(&order[b as usize]));
-    Ok(shortcuts)
+    Ok((shortcuts, complete.then_some(fresh)))
+}
+
+fn monitored(ui: &Ui) -> bool {
+    ui.state.monitor.is_some() && ui.state.default_home == Some(true) && ui.state.apps_ready
 }
 
 pub(super) fn start(ui: &mut Ui) -> Result {
     if ui.state.page != Page::Drawer {
+        return Ok(());
+    }
+    if !ui.state.resumed {
+        ui.state.drawer.shortcuts_stale = true;
         return Ok(());
     }
     ui.state.drawer.shortcuts_stale = false;
@@ -460,6 +590,9 @@ pub(super) fn start(ui: &mut Ui) -> Result {
             },
         )?;
     }
+    if ui.state.loading_apps || ui.state.drawer.apps.is_empty() {
+        return Ok(());
+    }
     let parents = parent_rows(
         ui.state
             .drawer
@@ -467,23 +600,40 @@ pub(super) fn start(ui: &mut Ui) -> Result {
             .iter()
             .map(|item| (&item.app, item.title.as_str())),
     );
-    if parents.is_empty() {
-        return Ok(());
-    }
+    let version = Version::current(ui);
+    let reusable = monitored(ui);
+    let previous = ui
+        .state
+        .shortcuts
+        .take(version, &ui.state.drawer.hidden_keys, reusable);
     ui.background_work(
         move |env, ctx| {
-            let rows = load_shortcuts(env, ctx, &parents).unwrap_or_else(|_| {
+            let rows = load_shortcuts(env, ctx, &parents, previous).unwrap_or_else(|_| {
                 let _ = env.exception_clear();
-                Shortcuts::default()
+                (Shortcuts::default(), None)
             });
             Ok(rows)
         },
-        move |ui, shortcuts| {
-            if ui.state.page == Page::Drawer && ui.state.drawer.generation == generation {
-                ui.state.drawer.shortcuts = shortcuts;
-                super::rerun(ui)?;
+        move |ui, (shortcuts, profiles)| {
+            if ui.state.page != Page::Drawer
+                || ui.state.drawer.generation != generation
+                || Version::current(ui) != version
+            {
+                return Ok(());
             }
-            Ok(())
+            if !ui.state.resumed {
+                ui.state.drawer.shortcuts_stale = true;
+                return Ok(());
+            }
+            if reusable && monitored(ui) {
+                ui.state.shortcuts.saved = profiles.map(|profiles| Snapshot {
+                    version,
+                    hidden: ui.state.drawer.hidden_keys.clone(),
+                    profiles,
+                });
+            }
+            ui.state.drawer.shortcuts = shortcuts;
+            super::rerun(ui)
         },
     )
 }
@@ -491,6 +641,93 @@ pub(super) fn start(ui: &mut Ui) -> Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn raw(label: &str) -> Raw {
+        Raw {
+            package: "maps".into(),
+            id: "route".into(),
+            label: label.to_owned(),
+            rank: 0,
+        }
+    }
+
+    #[test]
+    fn shortcuts_retry_after_a_change_lost_monitor_or_interrupted_read() {
+        let version = Version {
+            package_stamp: 3,
+            app_generation: 6,
+            revision: 1,
+        };
+        let hidden = BTreeSet::from(["weather".into()]);
+        let cache = || ShortcutCache {
+            revision: version.revision,
+            saved: Some(Snapshot {
+                version,
+                hidden: hidden.clone(),
+                profiles: Profiles::from([("UserHandle{0}".into(), vec![raw("Route")])]),
+            }),
+        };
+        let mut current = cache();
+        assert_eq!(current.take(version, &hidden, true).len(), 1);
+        assert!(current.take(version, &hidden, true).is_empty());
+        assert!(cache().take(version, &hidden, false).is_empty());
+        assert!(cache().take(version, &BTreeSet::new(), true).is_empty());
+        for updated in [
+            Version {
+                package_stamp: 4,
+                ..version
+            },
+            Version {
+                app_generation: 7,
+                ..version
+            },
+            Version {
+                revision: 2,
+                ..version
+            },
+        ] {
+            assert!(cache().take(updated, &hidden, true).is_empty());
+        }
+        let mut changed = cache();
+        changed.invalidate();
+        assert_eq!(changed.revision, 2);
+        assert!(changed.saved.is_none());
+    }
+
+    #[test]
+    fn shortcuts_only_reuse_unlocked_non_private_profiles() {
+        let key = "UserHandle{10}";
+        let previous = || Profiles::from([(key.to_owned(), vec![raw("Old")])]);
+        let public = Profile::default();
+        let cached = public
+            .read(key, false, &mut previous(), || panic!("cache miss"))
+            .unwrap()
+            .unwrap();
+        assert_eq!(cached[0].label, "Old");
+        let private = Profile {
+            private: true,
+            ..Default::default()
+        };
+        for profile in [&public, &private] {
+            assert!(
+                profile
+                    .read(key, true, &mut previous(), || panic!("quiet profile"))
+                    .unwrap()
+                    .is_none()
+            );
+        }
+        let fresh = private
+            .read(key, false, &mut previous(), || Ok(vec![raw("Fresh")]))
+            .unwrap()
+            .unwrap();
+        assert_eq!(fresh[0].label, "Fresh");
+        let mut saved = Profiles::new();
+        private.remember(key.into(), fresh, &mut saved);
+        assert!(saved.is_empty());
+        public.remember(key.into(), cached, &mut saved);
+        assert_eq!(saved[key][0].label, "Old");
+    }
+
     #[test]
     fn shortcuts_join_only_the_first_visible_row_in_the_exact_profile() {
         let app = App {
@@ -502,8 +739,14 @@ mod tests {
             ..app.clone()
         };
         let parents = parent_rows([(&app, "Alpha"), (&work, "Work"), (&app, "Zeta")].into_iter());
-        assert_eq!(parents["UserHandle{0}"]["maps"], (0, "Alpha".to_owned()));
-        assert_eq!(parents["UserHandle{10}"]["maps"], (1, "Work".to_owned()));
+        assert_eq!(
+            parents["UserHandle{0}"].apps["maps"],
+            (0, "Alpha".to_owned())
+        );
+        assert_eq!(
+            parents["UserHandle{10}"].apps["maps"],
+            (1, "Work".to_owned())
+        );
         assert!(!parents.contains_key("UserHandle{11}"));
     }
 

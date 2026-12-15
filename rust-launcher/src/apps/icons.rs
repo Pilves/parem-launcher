@@ -7,9 +7,19 @@ use std::collections::{HashMap, VecDeque};
 const LIMIT: usize = 96;
 #[derive(Default)]
 pub(crate) struct Icons {
+    stamp: Option<i64>,
     requested: String,
     pack: Option<Pack>,
     cache: VecDeque<(String, GlobalRef)>,
+}
+impl Icons {
+    pub(crate) fn is_current(&self) -> bool {
+        self.stamp == Some(super::package_stamp())
+    }
+
+    fn accepts(&self, requested: &str, stamp: i64) -> bool {
+        self.stamp == Some(stamp) && self.requested == requested && self.is_current()
+    }
 }
 struct Pack {
     resources: GlobalRef,
@@ -158,10 +168,12 @@ impl<'j> Ui<'_, 'j> {
         } else {
             String::new()
         };
-        if self.state.icons.requested == name {
+        let stamp = super::package_stamp();
+        if self.state.icons.accepts(&name, stamp) {
             return Ok(());
         }
         self.state.icons = Icons {
+            stamp: Some(stamp),
             requested: name.clone(),
             ..Default::default()
         };
@@ -179,12 +191,13 @@ impl<'j> Ui<'_, 'j> {
                     }
                 },
                 move |ui, pack| {
-                    if ui.state.icons.requested == requested {
+                    if pack.is_some() && ui.state.icons.accepts(&requested, stamp) {
                         ui.state.icons.pack = pack;
                         ui.state.icons.cache.clear();
                         match ui.state.page {
-                            Page::Drawer | Page::Hidden | Page::Picker => drawer::apps_ready(ui)?,
+                            Page::Drawer | Page::Hidden | Page::Picker => drawer::icons_ready(ui)?,
                             Page::Home if ui.state.dialogs.is_empty() => ui.refresh()?,
+                            Page::Home => ui.state.refresh_pending = true,
                             _ => {}
                         }
                     }
@@ -360,6 +373,26 @@ impl<'j> Ui<'_, 'j> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn icon_pack_completion_must_match_name_and_package_snapshot() {
+        let stamp = super::super::package_stamp();
+        let old = stamp.wrapping_sub(1);
+        let icons = Icons {
+            requested: "pack".into(),
+            stamp: Some(stamp),
+            ..Default::default()
+        };
+        assert!(icons.accepts("pack", stamp));
+        assert!(!icons.accepts("replaced", stamp));
+        assert!(!icons.accepts("pack", old));
+        let obsolete = Icons {
+            stamp: Some(old),
+            ..icons
+        };
+        assert!(!obsolete.accepts("pack", old));
+        assert!(!Icons::default().is_current());
+    }
+
     #[test]
     fn pack_prefers_the_activity_then_the_first_package_icon() {
         let mut names = HashMap::new();

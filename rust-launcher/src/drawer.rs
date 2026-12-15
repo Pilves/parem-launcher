@@ -12,7 +12,7 @@ mod views;
 pub(crate) use history::{clear_history, record_launch};
 pub(crate) use index::{Index, Term};
 pub(crate) use menu::{activity_result, app_rows};
-pub(crate) use providers::{contact_search, permission_result};
+pub(crate) use providers::{ShortcutCache, contact_search, permission_result};
 pub(crate) use results::implicit_allowed;
 
 use crate::{
@@ -148,9 +148,17 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
 /// A system settings trip can change grants without changing packages.
 /// The profile refresh itself is owned by the activity's app monitor.
 pub(crate) fn resume(ui: &mut Ui) -> Result {
+    if ui.state.default_home != Some(true) {
+        ui.state.shortcuts.invalidate();
+        if ui.state.page == Page::Drawer {
+            ui.state.drawer.shortcuts = Shortcuts::default();
+            ui.state.drawer.shortcuts_stale = true;
+        }
+    }
     if !matches!(ui.state.page, Page::Drawer | Page::Hidden | Page::Picker) {
         return Ok(());
     }
+    prepare_icons(ui)?;
     let usage = usage_access(ui, false)?;
     let contacts = ui.state.page == Page::Drawer && providers::active(ui)?;
     if usage != ui.state.drawer.usage_allowed || contacts != ui.state.drawer.contacts_started {
@@ -162,7 +170,10 @@ pub(crate) fn resume(ui: &mut Ui) -> Result {
         }
         ui.screen(|ui| rebuild(ui, usage))?;
     } else if ui.state.drawer.shortcuts_stale {
-        ui.screen(providers::start)?;
+        ui.screen(|ui| {
+            rerun(ui)?;
+            providers::start(ui)
+        })?;
     }
     results::load_usage(ui)
 }
@@ -170,11 +181,13 @@ pub(crate) fn resume(ui: &mut Ui) -> Result {
 /// Chat apps update dynamic shortcuts frequently. No package enumeration,
 /// icon invalidation or screen-time replay is needed for these callbacks.
 pub(crate) fn shortcuts_changed(ui: &mut Ui) -> Result {
+    ui.state.shortcuts.invalidate();
     if ui.state.page != Page::Drawer {
         return Ok(());
     }
     let drawer = &mut ui.state.drawer;
-    drawer.generation = drawer.generation.wrapping_add(1);
+    // Shortcut changes cannot invalidate an app-only singleton launch.
+    let revision = ui.state.shortcuts.revision;
     let at = drawer.generation;
     drawer.shortcuts = Shortcuts::default();
     drawer.shortcuts_stale = true;
@@ -187,6 +200,7 @@ pub(crate) fn shortcuts_changed(ui: &mut Ui) -> Result {
             if ui.state.page == Page::Drawer
                 && ui.state.resumed
                 && ui.state.drawer.generation == at
+                && ui.state.shortcuts.revision == revision
                 && ui.state.drawer.shortcuts_stale
             {
                 providers::start(ui)?;
@@ -208,7 +222,26 @@ pub(crate) fn apps_ready(ui: &mut Ui) -> Result {
     Ok(())
 }
 
+/// A finished icon pack only changes how existing rows look.
+pub(crate) fn icons_ready(ui: &mut Ui) -> Result {
+    if ui.state.drawer.show_icons {
+        let list = ui.find(LIST)?;
+        if !list.is_null() {
+            ui.update_adapter(&list, ui.state.drawer.rows.len() as i32)?;
+        }
+    }
+    Ok(())
+}
+
+fn prepare_icons(ui: &mut Ui) -> Result {
+    if ui.state.resumed && ui.state.drawer.show_icons && !ui.state.icons.is_current() {
+        ui.prepare_icons()?;
+    }
+    Ok(())
+}
+
 fn rebuild(ui: &mut Ui, usage: bool) -> Result {
+    prepare_icons(ui)?;
     ui.state.drawer.generation = ui.state.drawer.generation.wrapping_add(1);
     ui.state.drawer.shortcuts = Shortcuts::default();
     ui.state.drawer.dirty = true;
