@@ -316,6 +316,31 @@ impl<'j> Ui<'_, 'j> {
         }
         Ok(v)
     }
+    /// One compound TextView keeps the Home label and icon in the same focus
+    /// target and lets Android wrap long labels around the drawable.
+    pub(crate) fn text_icon(&mut self, text: &Obj, app: &App) -> Result {
+        let icon = self.drawable(app)?;
+        if icon.is_null() {
+            return Ok(());
+        }
+        let edge = self.dp(20);
+        self.env.call_method(
+            &icon,
+            "setBounds",
+            "(IIII)V",
+            &[0.into(), 0.into(), edge.into(), edge.into()],
+        )?;
+        let empty = Obj::null();
+        self.env.call_method(text, "setCompoundDrawablesRelative", "(Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;Landroid/graphics/drawable/Drawable;)V", &[(&icon).into(), (&empty).into(), (&empty).into(), (&empty).into()])?;
+        self.env
+            .call_method(
+                text,
+                "setCompoundDrawablePadding",
+                "(I)V",
+                &[self.dp(8).into()],
+            )?
+            .v()
+    }
     pub fn icon(&mut self, image: &Obj, app: &App) -> Result {
         let drawable = self.drawable(app).unwrap_or_else(|_| {
             let _ = self.env.exception_clear();

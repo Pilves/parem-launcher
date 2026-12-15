@@ -117,7 +117,8 @@ impl<'j> Ui<'_, 'j> {
             .get_field(&config, "smallestScreenWidthDp", "I")?
             .i()?;
         // A fold can cross the tablet boundary without recreating the Activity.
-        let orientation = if smallest < 600 { 1 } else { -1 };
+        self.state.tablet = smallest >= 600;
+        let orientation = if self.state.tablet { -1 } else { 1 };
         let previous = self
             .env
             .call_method(self.activity, "getRequestedOrientation", "()I", &[])?

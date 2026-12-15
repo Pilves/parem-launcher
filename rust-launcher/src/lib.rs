@@ -140,6 +140,7 @@ struct State {
     width: i32,
     height: i32,
     density: f32,
+    tablet: bool,
     dark: bool,
     night_mode: i32,
     eink: bool,

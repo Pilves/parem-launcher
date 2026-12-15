@@ -121,7 +121,10 @@ pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
             .unwrap_or_else(|| ui.is_default_home())
         && ui.can_be_home();
     if !matches!(mode, 1 | 2) && !role {
-        return Ok(0);
+        let gap = ui.dp(56);
+        let spacer = ui.view("android/view/View")?;
+        ui.add(parent, &spacer, MATCH, gap)?;
+        return Ok(gap);
     }
     let top = ui.column()?;
     let compact = ui.state.height < ui.dp(500);
@@ -146,7 +149,16 @@ pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
             }
             // TextClock keeps Android's automatic time and locale changes.
             // Use the same main face as ui.title while preserving its type.
-            ui.apply_type(&time, if compact { 42. } else { 64. })?;
+            ui.apply_type(
+                &time,
+                if compact {
+                    42.
+                } else if ui.state.tablet {
+                    88.
+                } else {
+                    64.
+                },
+            )?;
             shadow(ui, &time)?;
             actions(ui, &time, true)?;
             ui.add(&row, &time, WRAP, WRAP)?;
@@ -168,8 +180,9 @@ pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
         let row = ui.row()?;
         ui.pad(&row, if inline { 16 } else { 3 }, 0, 3, 0)?;
         ui.gravity(&row, alignment(ui) | super::CENTER_VERTICAL)?;
+        let size = if ui.state.tablet { 22. } else { 18. };
         for id in [WEATHER, DATE] {
-            let text = ui.text("", 18.)?;
+            let text = ui.text("", size)?;
             ui.set_id(&text, id)?;
             shadow(ui, &text)?;
             ui.add(&row, &text, WRAP, WRAP)?;

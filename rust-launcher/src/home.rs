@@ -127,34 +127,7 @@ fn shadow(ui: &mut Ui, view: &Obj) -> Result {
     Ok(())
 }
 
-fn shortcuts<'j>(
-    ui: &mut Ui<'_, 'j>,
-    root: &Obj<'j>,
-    slot: usize,
-    item: &Slot,
-    height: i32,
-    hidden: bool,
-) -> Result {
-    let row = ui.row()?;
-    ui.set_id(&row, FIRST_SLOT + slot as i32 - 1)?;
-    if hidden {
-        ui.env
-            .call_method(&row, "setVisibility", "(I)V", &[8.into()])?;
-    }
-    ui.pad(&row, 20, 0, 20, 0)?;
-    ui.gravity(&row, alignment(ui) | CENTER_VERTICAL)?;
-    if item.folder.is_none()
-        && ui.boolean("SHOW_ICONS", false)
-        && let Some(app) = item.link.resolve(ui)
-    {
-        let icon = ui.view("android/widget/ImageView")?;
-        if ui.icon(&icon, &app).is_ok() {
-            ui.pad(&icon, 0, 0, 8, 0)?;
-            ui.add(&row, &icon, ui.dp(28), ui.dp(20))?;
-        } else {
-            ui.env.exception_clear()?;
-        }
-    }
+fn shortcut<'j>(ui: &mut Ui<'_, 'j>, slot: usize, item: &Slot, sp: f32) -> Result<Obj<'j>> {
     let empty = !item.occupied();
     let label = if empty {
         ui.s(if locked(ui) {
@@ -165,17 +138,26 @@ fn shortcuts<'j>(
     } else {
         item.title().to_owned()
     };
-    let text = if empty {
-        ui.text(&label, 21.)?
-    } else {
-        ui.title(&label, 28.)?
-    };
+    let text = ui.title(&label, sp)?;
+    ui.set_id(&text, FIRST_SLOT + slot as i32 - 1)?;
+    ui.gravity(&text, alignment(ui) | CENTER_VERTICAL)?;
     if empty {
         ui.color(&text, ui.state.muted)?;
+    } else if item.folder.is_none()
+        && ui.boolean("SHOW_ICONS", false)
+        && let Some(app) = item.link.resolve(ui)
+        && ui.text_icon(&text, &app).is_err()
+    {
+        ui.env.exception_clear()?;
     }
     shadow(ui, &text)?;
+    ui.touchable(&text)?;
+    let padding = if ui.state.tablet { 14 } else { 12 };
+    ui.pad(&text, 20, padding, 20, padding)?;
     ui.env
-        .call_method(&text, "setSingleLine", "(Z)V", &[true.into()])?;
+        .call_method(&text, "setMaxLines", "(I)V", &[2.into()])?;
+    ui.env
+        .call_method(&text, "setFocusable", "(Z)V", &[true.into()])?;
     let end = ui
         .env
         .get_static_field(
@@ -190,16 +172,17 @@ fn shortcuts<'j>(
         "(Landroid/text/TextUtils$TruncateAt;)V",
         &[JValue::Object(&end)],
     )?;
-    ui.add(&row, &text, WRAP, WRAP)?;
-    ui.describe(&row, &label)?;
-    input::attach(ui, &row, Some(slot))?;
-    ui.add(root, &row, MATCH, height)
+    input::attach(ui, &text, Some(slot))?;
+    Ok(text)
 }
 
 fn measured_height(ui: &mut Ui, child: &Obj) -> Result<i32> {
-    // Match the exact-width parent and let TextView account for Android's
-    // font scale, script metrics and a user-supplied typeface.
-    let width = 0x4000_0000 | ui.state.width;
+    measured_in(ui, child, ui.state.width)
+}
+
+fn measured_in(ui: &mut Ui, child: &Obj, column_width: i32) -> Result<i32> {
+    // Let Android account for system font scaling, scripts and custom fonts.
+    let width = 0x4000_0000 | column_width;
     ui.env
         .call_method(child, "measure", "(II)V", &[width.into(), 0.into()])?;
     let pixels = ui
@@ -210,12 +193,14 @@ fn measured_height(ui: &mut Ui, child: &Obj) -> Result<i32> {
 }
 
 /// Pixel heights are compared with the space Android actually laid out.
-/// The shortcut row and footer have fixed pixel heights. The header may
-/// wrap after weather, usage or translated date text arrives.
+/// The header may wrap after weather, usage or translated date text arrives.
+/// Each shortcut can take a second line. Measure only when building the view.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 struct Space {
     rows: usize,
     row: i32,
+    // Occupied shortcuts in display order, then the optional empty-slot hint.
+    extra: [i32; slots::MAX_SLOTS],
     widgets: i32,
     min_widget: i32,
     bottom: i32,
@@ -229,7 +214,11 @@ impl Space {
     }
 
     fn minimum(self) -> i32 {
-        let shortcut = if self.rows == 0 { 0 } else { self.row };
+        let shortcut = if self.rows == 0 {
+            0
+        } else {
+            self.row + self.extra[0]
+        };
         match (self.widgets > 0, self.landscape) {
             (false, _) => shortcut,
             (true, false) => shortcut + self.min_widget,
@@ -238,17 +227,38 @@ impl Space {
     }
 
     fn fitted(self, available: i32) -> Layout {
-        layout(
-            available.max(self.minimum()),
-            self.rows,
-            self.row,
-            if self.landscape { 0 } else { self.widgets },
-        )
+        let room = available.max(self.minimum());
+        let reserve = if self.rows == 0 {
+            0
+        } else {
+            self.row + self.extra[0]
+        };
+        let widget_height = if self.landscape {
+            0
+        } else {
+            self.widgets.min((room - reserve).max(0))
+        };
+        let mut left = room - widget_height;
+        let mut capacity = 0;
+        for extra in &self.extra[..self.rows] {
+            left -= self.row + extra;
+            if left < 0 {
+                break;
+            }
+            capacity += 1;
+        }
+        capacity += home_rules::fitting(left, self.row);
+        Layout {
+            capacity,
+            widget_height,
+        }
     }
 
     fn widget_room(self, available: i32) -> Option<i32> {
-        (!self.landscape)
-            .then(|| home_rules::widget_room(available - self.widgets, self.row, self.rows as i32))
+        (!self.landscape).then(|| {
+            home_rules::widget_room(available - self.widgets, self.row, self.rows as i32)
+                - self.extra[..self.rows].iter().sum::<i32>()
+        })
     }
 }
 
@@ -414,17 +424,6 @@ fn wrap_screen(ui: &mut Ui, root: &Obj, content: &Obj, fixed: Option<i32>) -> Re
 struct Layout {
     capacity: i32,
     widget_height: i32,
-}
-
-fn layout(room: i32, rows: usize, row_height: i32, widget_height: i32) -> Layout {
-    // Tall widget stacks scroll. Keep a shortcut reachable even after a
-    // resize leaves too little room for the original arrangement.
-    let reserve = if rows == 0 { 0 } else { row_height };
-    let widget_height = widget_height.min((room - reserve).max(0));
-    Layout {
-        capacity: home_rules::fitting(room - widget_height, row_height),
-        widget_height,
-    }
 }
 
 /// Keep occupied shortcuts ahead of the empty-slot hint. A change in the
@@ -604,7 +603,7 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
         CENTER_VERTICAL
     };
     ui.gravity(&column, vertical | alignment(ui))?;
-    ui.pad(&column, 0, 0, 0, 12)?;
+    ui.pad(&column, 0, 0, 0, 16)?;
     ui.weight(&content, &column, 0, MATCH, 1.)?;
 
     let slots = Slot::all(ui);
@@ -614,14 +613,45 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
         .collect();
     home_rules::render_slots(&mut rows, locked(ui));
     let visible = rows.iter().filter(|&&row| row != 2).count();
-    let sample = ui.title("Ag", 28.)?;
-    let row_height = (measured_height(ui, &sample)? + ui.dp(20)).max(ui.dp(48));
+    let sp = if ui.state.tablet { 32. } else { 28. };
+    let padding = if ui.state.tablet { 14 } else { 12 };
+    let width = if wide {
+        ui.state.width / 2
+    } else {
+        ui.state.width
+    };
+    let sample = ui.title("Ag", sp)?;
+    let row_height = (measured_in(ui, &sample, width)? + 2 * ui.dp(padding)).max(ui.dp(48));
+    let mut shortcuts = Vec::with_capacity(visible);
+    let mut extra = [0; slots::MAX_SLOTS];
+    let mut filled = 0;
+    for (index, &kind) in rows.iter().enumerate() {
+        if kind == 2 {
+            continue;
+        }
+        let view = shortcut(ui, index + 1, &slots[index], sp)?;
+        let height = measured_in(ui, &view, width)?.max(row_height);
+        let rank = if kind == 0 {
+            filled += 1;
+            filled - 1
+        } else {
+            visible - 1
+        };
+        extra[rank] = height - row_height;
+        shortcuts.push((index, view, height));
+    }
+    let gap = if !wide && widget_height > 0 {
+        ui.dp(8)
+    } else {
+        0
+    };
     let space = Space {
         rows: visible,
         row: row_height,
+        extra,
         widgets: widget_height,
         min_widget: ui.dp(96),
-        bottom: ui.dp(12),
+        bottom: ui.dp(16) + gap,
         footer: footer_height,
         landscape,
     };
@@ -649,17 +679,23 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
             ui.weight(&content, widget, 0, MATCH, 1.)?;
         } else if above {
             ui.add(&column, widget, MATCH, layout.widget_height)?;
+            let spacer = ui.view("android/view/View")?;
+            ui.add(&column, &spacer, MATCH, gap)?;
         }
     }
-    for (i, &row) in rows.iter().enumerate() {
-        if row != 2 {
-            shortcuts(ui, &column, i + 1, &slots[i], row_height, fitted[i] == 2)?;
+    for (index, view, height) in shortcuts {
+        if fitted[index] == 2 {
+            ui.env
+                .call_method(&view, "setVisibility", "(I)V", &[8.into()])?;
         }
+        ui.add(&column, &view, MATCH, height)?;
     }
     if !wide
         && !above
         && let Some(widget) = &widgets
     {
+        let spacer = ui.view("android/view/View")?;
+        ui.add(&column, &spacer, MATCH, gap)?;
         ui.add(&column, widget, MATCH, layout.widget_height)?;
     }
     if let Some(footer) = &footer {
@@ -704,6 +740,7 @@ mod tests {
         Space {
             rows: 4,
             row: 71,
+            extra: [0; slots::MAX_SLOTS],
             widgets: 133,
             min_widget: 96,
             bottom: 12,
@@ -749,11 +786,36 @@ mod tests {
 
     #[test]
     fn preserve_one_row_beside_a_large_scrollable_widget_stack() {
+        let layout = |room, rows, row, widgets| {
+            Space {
+                rows,
+                row,
+                widgets,
+                min_widget: 0,
+                ..column()
+            }
+            .fitted(room)
+        };
         let result = layout(300, 8, 50, 900);
         assert_eq!((result.widget_height, result.capacity), (250, 1));
         assert_eq!(layout(480, 8, 60, 0).capacity, 8);
         assert_eq!(layout(80, 8, 64, 250).capacity, 1);
         assert_eq!(layout(300, 0, 50, 200).capacity, 2);
+    }
+
+    #[test]
+    fn charge_second_lines_to_the_row_that_uses_them_before_a_hint() {
+        let mut space = column();
+        space.extra[1] = 31;
+        space.extra[3] = 17;
+        let all = 4 * space.row + space.widgets + 48;
+        assert_eq!(space.widget_room(all), Some(0));
+        assert_eq!(space.fitted(all).capacity, 4);
+        assert_eq!(space.fitted(all - 1).capacity, 3);
+        assert_eq!(space.fitted(all - space.row - 18).capacity, 2);
+        space.extra[0] = 32;
+        assert_eq!(space.minimum(), space.min_widget + 103);
+        assert_eq!(space.fitted(10).capacity, 1);
     }
 
     #[test]
