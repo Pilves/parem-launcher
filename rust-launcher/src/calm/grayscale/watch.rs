@@ -28,7 +28,40 @@ struct Scan {
     event: GlobalRef,
     pm: GlobalRef,
     usage: GlobalRef,
+    apps: AppCache,
+}
+
+// Package callbacks end with the Activity. Bound the cache even when a
+// background watch outlives it, and stop if Parem is no longer Home.
+const RECHECK_MS: i64 = 60_000;
+
+struct AppCache {
+    stamp: i64,
+    checked_at: i64,
     launchable: HashMap<String, bool>,
+}
+
+impl AppCache {
+    fn new(stamp: i64, now: i64) -> Self {
+        Self {
+            stamp,
+            checked_at: now,
+            launchable: HashMap::new(),
+        }
+    }
+
+    fn ready(&mut self, stamp: i64, now: i64, home: impl FnOnce() -> Result<bool>) -> Result<bool> {
+        if stamp == self.stamp && (0..RECHECK_MS).contains(&now.saturating_sub(self.checked_at)) {
+            return Ok(true);
+        }
+        if !home()? {
+            return Ok(false);
+        }
+        self.launchable.clear();
+        self.stamp = stamp;
+        self.checked_at = now;
+        Ok(true)
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -59,6 +92,18 @@ fn service<'j>(env: &mut JNIEnv<'j>, context: &Obj, name: &str) -> Result<Obj<'j
     .l()
 }
 
+fn home_held(env: &mut JNIEnv, context: &Obj) -> Result<bool> {
+    let roles = service(env, context, "role")?;
+    let home = env.new_string("android.app.role.HOME")?;
+    env.call_method(
+        &roles,
+        "isRoleHeld",
+        "(Ljava/lang/String;)Z",
+        &[(&home).into()],
+    )?
+    .z()
+}
+
 fn usage_allowed(env: &mut JNIEnv, context: &Obj) -> Result<bool> {
     let ops = service(env, context, "appops")?;
     let op = env.new_string("android:get_usage_stats")?;
@@ -80,13 +125,13 @@ fn usage_allowed(env: &mut JNIEnv, context: &Obj) -> Result<bool> {
 }
 
 impl Scan {
-    fn foreground(&mut self, env: &mut JNIEnv, context: &Obj) -> Result<Option<bool>> {
+    fn foreground(&mut self, env: &mut JNIEnv, context: &Obj, now: i64) -> Result<Option<bool>> {
         let events = env
             .call_method(
                 self.usage.as_obj(),
                 "queryEvents",
                 "(JJ)Landroid/app/usage/UsageEvents;",
-                &[self.since.into(), crate::now_ms().into()],
+                &[self.since.into(), now.into()],
             )?
             .l()?;
         let event = self.event.as_obj();
@@ -116,7 +161,7 @@ impl Scan {
             if package == self.own {
                 continue;
             }
-            let entry = match self.launchable.get(&package) {
+            let entry = match self.apps.launchable.get(&package) {
                 Some(&known) => known,
                 None => {
                     let p = env.new_string(&package)?;
@@ -131,7 +176,7 @@ impl Scan {
                     let known = !intent.is_null();
                     env.delete_local_ref(intent)?;
                     env.delete_local_ref(p)?;
-                    self.launchable.insert(package.clone(), known);
+                    self.apps.launchable.insert(package.clone(), known);
                     known
                 }
             };
@@ -202,7 +247,8 @@ impl Watch {
                 event: env.new_global_ref(event)?,
                 pm: env.new_global_ref(pm)?,
                 usage: env.new_global_ref(usage)?,
-                launchable: HashMap::new(),
+                // The caller checked the role immediately before starting.
+                apps: AppCache::new(crate::apps::package_stamp(), crate::now_ms()),
             }),
         };
         // Both actions are protected system broadcasts. API 33 added
@@ -264,11 +310,16 @@ impl Watch {
             Tick::Stop => return Ok(false),
             Tick::Poll => {}
         }
-        let marked = self
-            .scan
-            .lock()
-            .unwrap_or_else(|e| e.into_inner())
-            .foreground(env, context)?;
+        let marked = {
+            let mut scan = self.scan.lock().unwrap_or_else(|e| e.into_inner());
+            let now = crate::now_ms();
+            if !scan.apps.ready(crate::apps::package_stamp(), now, || {
+                home_held(env, context)
+            })? {
+                return Ok(false);
+            }
+            scan.foreground(env, context, now)?
+        };
         let current = WATCH.lock().unwrap_or_else(|e| e.into_inner());
         if !current
             .as_ref()
@@ -374,6 +425,31 @@ pub extern "system" fn run<'j>(env: JNIEnv<'j>, receiver: Obj<'j>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn app_cache_checks_home_only_when_it_expires_or_packages_change() {
+        let mut apps = AppCache::new(1, 100);
+        apps.launchable.insert("app".into(), true);
+        assert!(apps.ready(1, 99 + RECHECK_MS, || panic!("fresh")).unwrap());
+        assert_eq!(apps.launchable.get("app"), Some(&true));
+        assert!(apps.ready(2, 99 + RECHECK_MS, || Ok(true)).unwrap());
+        assert!(apps.launchable.is_empty());
+        apps.launchable.insert("app".into(), false);
+        assert!(apps.ready(2, 99 + 2 * RECHECK_MS, || Ok(true)).unwrap());
+        assert!(apps.launchable.is_empty());
+        assert!(!apps.ready(2, 50, || Ok(false)).unwrap());
+    }
+
+    #[test]
+    fn a_lost_role_or_failed_lookup_never_extends_the_watch() {
+        let mut apps = AppCache::new(1, 0);
+        assert!(!apps.ready(1, RECHECK_MS, || Ok(false)).unwrap());
+        assert!(
+            apps.ready(1, RECHECK_MS, || Err(jni::errors::Error::NullPtr("role")))
+                .is_err()
+        );
+        assert_eq!(apps.checked_at, 0);
+    }
 
     #[test]
     fn screen_off_never_queries_usage_and_only_a_granted_resume_polls() {
