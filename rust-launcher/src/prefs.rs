@@ -1,7 +1,10 @@
 //! Preserve the original typed SharedPreferences contract. The history file
 //! is intentionally separate, excluded from both transfer and settings JSON.
-use crate::{App, Obj, Result, Ui, bridge, now_ms};
-use jni::{JNIEnv, objects::JValue};
+use crate::{App, Obj, Result, Ui, apps::java_string, now_ms};
+use jni::{
+    JNIEnv,
+    objects::{JObjectArray, JString, JValue},
+};
 use std::collections::{BTreeMap, BTreeSet};
 
 pub(crate) const NAME: &str = "com.parem.launcher";
@@ -93,25 +96,20 @@ pub(crate) fn open<'j>(env: &mut JNIEnv<'j>, ctx: &Obj, name: &str) -> Result<Ob
     )?
     .l()
 }
-fn iter<'j>(env: &mut JNIEnv<'j>, collection: &Obj) -> Result<Obj<'j>> {
-    env.call_method(collection, "iterator", "()Ljava/util/Iterator;", &[])?
-        .l()
-}
-fn next<'j>(env: &mut JNIEnv<'j>, iterator: &Obj) -> Result<Option<Obj<'j>>> {
-    if !env.call_method(iterator, "hasNext", "()Z", &[])?.z()? {
-        return Ok(None);
-    }
-    Ok(Some(
-        env.call_method(iterator, "next", "()Ljava/lang/Object;", &[])?
-            .l()?,
-    ))
+// One Java call per collection. The array also bounds local references
+// independently of how many apps or hidden-profile keys the user has.
+fn array<'j>(env: &mut JNIEnv<'j>, collection: &Obj) -> Result<JObjectArray<'j>> {
+    let objects = env
+        .call_method(collection, "toArray", "()[Ljava/lang/Object;", &[])?
+        .l()?;
+    Ok(JObjectArray::from(objects))
 }
 fn decode(env: &mut JNIEnv, obj: &Obj) -> Result<Option<Value>> {
     if obj.is_null() {
         return Ok(None);
     }
     Ok(Some(if env.is_instance_of(obj, "java/lang/String")? {
-        Value::String(bridge::to_string(env, obj)?)
+        Value::String(env.get_string(obj.into())?.into())
     } else if env.is_instance_of(obj, "java/lang/Boolean")? {
         Value::Boolean(env.call_method(obj, "booleanValue", "()Z", &[])?.z()?)
     } else if env.is_instance_of(obj, "java/lang/Integer")? {
@@ -121,11 +119,16 @@ fn decode(env: &mut JNIEnv, obj: &Obj) -> Result<Option<Value>> {
     } else if env.is_instance_of(obj, "java/lang/Float")? {
         Value::Float(env.call_method(obj, "floatValue", "()F", &[])?.f()?)
     } else if env.is_instance_of(obj, "java/util/Set")? {
-        let iterator = iter(env, obj)?;
+        let items = array(env, obj)?;
         let mut values = BTreeSet::new();
-        while let Some(value) = next(env, &iterator)? {
-            let value = env.auto_local(value);
-            values.insert(bridge::to_string(env, &value)?);
+        for index in 0..env.get_array_length(&items)? {
+            let value = env.get_object_array_element(&items, index)?;
+            let value = env.auto_local(JString::from(value));
+            values.insert(if value.is_null() {
+                String::new()
+            } else {
+                env.get_string(&value)?.into()
+            });
         }
         Value::Strings(values)
     } else {
@@ -141,14 +144,15 @@ pub(crate) fn read(env: &mut JNIEnv, ctx: &Obj) -> Result<BTreeMap<String, Value
     let entries = env
         .call_method(&all, "entrySet", "()Ljava/util/Set;", &[])?
         .l()?;
-    let iterator = iter(env, &entries)?;
+    let entries = array(env, &entries)?;
     let mut values = BTreeMap::new();
-    while let Some(entry) = next(env, &iterator)? {
+    for index in 0..env.get_array_length(&entries)? {
         env.with_local_frame(20, |env| -> Result {
+            let entry = env.get_object_array_element(&entries, index)?;
             let key = env
                 .call_method(&entry, "getKey", "()Ljava/lang/Object;", &[])?
                 .l()?;
-            let key = bridge::to_string(env, &key)?;
+            let key = java_string(env, key)?;
             let value = env
                 .call_method(&entry, "getValue", "()Ljava/lang/Object;", &[])?
                 .l()?;
@@ -159,7 +163,6 @@ pub(crate) fn read(env: &mut JNIEnv, ctx: &Obj) -> Result<BTreeMap<String, Value
             }
             Ok(())
         })?;
-        env.delete_local_ref(entry)?;
     }
     Ok(values)
 }
@@ -248,8 +251,10 @@ macro_rules! typed {
 }
 impl Ui<'_, '_> {
     pub fn read_prefs(&mut self) -> Result {
-        let values = read(self.env, self.activity)?;
+        // The application already started loading the main file. Let Android
+        // load history while we decode the main preferences.
         let prefs = open(self.env, self.activity, HISTORY_NAME)?;
+        let values = read(self.env, self.activity)?;
         let key = self.js(HISTORY)?;
         let raw = self
             .env
@@ -260,7 +265,7 @@ impl Ui<'_, '_> {
                 &[(&key).into(), (&Obj::null()).into()],
             )?
             .l()?;
-        let history = self.str(&raw)?;
+        let history = java_string(self.env, raw)?;
         self.state.prefs = Store { values, history };
         if !self.boolean("OMNIBOX_HISTORY_ENABLED", false) && !self.state.prefs.history.is_empty() {
             self.remove(HISTORY)?;
