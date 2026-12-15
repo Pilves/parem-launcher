@@ -55,6 +55,7 @@ pub(super) fn gate(
     own_profile: bool,
     open: Action,
 ) -> Result {
+    ui.cancel_launch();
     let allowed = focus::allowed(ui, package)?;
     // Usage is readable only for this profile, so another profile's copy keeps its pause
     let limit = limits::limit(ui, package).filter(|_| own_profile);
@@ -78,10 +79,17 @@ pub(super) fn gate(
         // A pause-only app has no limit to measure against
         return measured(ui, &launch, None);
     }
-    // Like Kotlin's viewLifecycleOwner scope: leaving the page drops the answer (see `alive`),
-    // leaving the launcher does not. Not screen-scoped: a new app list redraws the page, and
-    // the tap would be lost
-    ui.persistent(|ui| ui.read_usage(move |ui, reading| measured(ui, &launch, Some(reading))))
+    // A redraw of this page can keep the tap. A newer launch or a pause
+    // must discard an in-flight answer, even after returning to the same page.
+    let epoch = ui.state.launch_epoch;
+    ui.persistent(|ui| {
+        ui.read_usage(move |ui, reading| {
+            if !ui.state.resumed || epoch != ui.state.launch_epoch {
+                return Ok(());
+            }
+            measured(ui, &launch, Some(reading))
+        })
+    })
 }
 
 fn measured(ui: &mut Ui, launch: &Rc<Launch>, reading: Option<Reading>) -> Result {

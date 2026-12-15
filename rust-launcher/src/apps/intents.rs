@@ -350,12 +350,10 @@ impl<'j> Ui<'_, 'j> {
     }
 
     pub fn launch(&mut self, app: &App) -> Result {
-        self.cancel_launch();
         let selected = app.clone();
         self.gate_app(app, move |ui| ui.launch_direct(&selected))
     }
     pub fn launch_shortcut(&mut self, app: &App, id: &str) -> Result {
-        self.cancel_launch();
         let selected = app.clone();
         let id = id.to_owned();
         self.gate_app(app, move |ui| ui.launch_target(&selected, Some(&id)))
