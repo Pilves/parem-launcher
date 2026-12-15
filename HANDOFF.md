@@ -93,6 +93,10 @@ per package; the rest of each of those fragments is still in
   On Android 14 the direct update from v6.3.1 kept Home, a slot, a working widget, icons and timed Focus. Both scheduled jobs survived reboot without duplicate WorkManager jobs.
   Check the default and WorkManager scheduler namespaces when changing the migration. See the Rust build guide and the owner checklist for tests and release steps.
   Test keys cannot update published installs. Production signatures, live pairing, OEM checks and the unplugged battery pass remain open.
+- **M7-WP21:** Responsive widgets can adjust their contents before the resize handle is released. Home lays out shortcuts and widgets together on every change.
+  Provider previews use the latest height at most once every 100 ms. Release saves the final height. Cancellation restores the provider and the original layout.
+  Android shares one widget callback for host 1024. An older activity stopping after Home starts must leave the new callback connected.
+  Tested with the Android 14 emulator’s analog and digital clocks and an activity change from the app icon to Home. Third-party widgets and physical devices still need a pass.
 - **M7-WP22:** The repository has no Kotlin app. `:rust-launcher` is the only app module and holds its own version and SDK settings (`rust-launcher/build.gradle`), Android-free algorithms (`src/core/`), translated strings and icons (`shared-res/`), Full overrides (`res-full/`) and the Gradle lock filter (`gradle/accessibility_service_config.xml`). v6.3.1's Kotlin source is on `release/6.3`, kept only for a hotfix.
   Contract: `unit` runs the harness and every Rust test; `smoke gate` runs `tests/android-smoke.mjs --resize` and the in-place update from a v6.3.1 build on one emulator. Both names stay, because branch protection requires them.
   Gone with the Kotlin app: its JVM and instrumented suites, the v5.5.1 upgrade, fixture and capture workflows, and the emulator performance gate. The Rust tests (360 Play, 372 Full, 11 generator) pass with the same counts as before.

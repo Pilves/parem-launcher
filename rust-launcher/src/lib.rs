@@ -225,6 +225,7 @@ impl Ui<'_, '_> {
     }
     fn resume(&mut self) -> Result {
         self.state.resumed = true;
+        widgets::resume(self)?;
         self.check_screen_time_access()?;
         // A cold Home render has just checked the role for its prompt. Use
         // that answer for the first resume only. Retry failed queries.

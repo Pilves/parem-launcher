@@ -9,6 +9,9 @@ use jni::objects::JValue;
 use std::{cell::Cell, rc::Rc};
 
 const HANDLE: i32 = 24;
+// A provider can rebuild its entire RemoteViews on every size change. Keep
+// layout synchronous, but coalesce provider work while the finger moves.
+const PREVIEW_INTERVAL_MS: i64 = 100;
 
 fn placement(ui: &mut Ui, child: &Obj, gravity: i32) -> Result {
     let lp = ui
@@ -37,6 +40,7 @@ struct Resize {
     saved: i32,
     height: i32,
     dragging: bool,
+    queued: bool,
 }
 
 impl Resize {
@@ -47,6 +51,7 @@ impl Resize {
             saved: height,
             height,
             dragging: false,
+            queued: false,
         }
     }
 
@@ -58,9 +63,24 @@ impl Resize {
         }
     }
 
+    fn queue_preview(&mut self) -> bool {
+        self.dragging && !std::mem::replace(&mut self.queued, true)
+    }
+
+    fn take_preview(&mut self) -> Option<i32> {
+        self.queued = false;
+        self.dragging.then_some(self.height)
+    }
+
     fn finish(&mut self, commit: bool) -> bool {
         let changed = commit && self.height != self.saved;
-        *self = Self::new(if commit { self.height } else { self.saved });
+        if commit {
+            self.saved = self.height;
+        } else {
+            self.height = self.saved;
+        }
+        // A pending post reads the live gesture, never a captured height.
+        self.dragging = false;
         changed
     }
 }
@@ -99,7 +119,10 @@ pub(super) fn attach(
     let bar = ui.view("android/view/View")?;
     ui.background(&bar, ui.state.muted)?;
     ui.add(&handle, &bar, ui.dp(40), ui.dp(3))?;
-    placement(ui, &bar, 17)?;
+    // Keep the grab bar inside Android's bottom widget padding. Centering
+    // it in the entire touch target crossed the date on short clock widgets.
+    ui.pad(&handle, 0, 0, 0, 2)?;
+    placement(ui, &bar, 81)?; // BOTTOM | CENTER_HORIZONTAL
     ui.add(frame, &handle, MATCH, ui.dp(HANDLE))?;
     placement(ui, &handle, 80)?;
     let description = ui.s("widget_options");
@@ -115,7 +138,7 @@ pub(super) fn attach(
         }
         Ok(())
     })?;
-    let resize = Cell::new(Resize::new(initial));
+    let resize = Rc::new(Cell::new(Resize::new(initial)));
     ui.on_motion(&handle, move |ui, action| {
         let mut drag = resize.get();
         let from = drag.height;
@@ -146,6 +169,19 @@ pub(super) fn attach(
             2 => {
                 pending.set(Some(drag.scroll_y));
                 fitter.resize_widget(ui, &wrapper, from, drag.height, false)?;
+                if drag.queue_preview() {
+                    let latest = resize.clone();
+                    ui.after(PREVIEW_INTERVAL_MS, move |ui| {
+                        let mut drag = latest.get();
+                        let height = drag.take_preview();
+                        latest.set(drag);
+                        if let Some(height) = height {
+                            report_size(ui, index, id, height)?;
+                        }
+                        Ok(())
+                    })?;
+                    resize.set(drag);
+                }
             }
             1 | 3 => {
                 ui.env.call_method(
@@ -161,14 +197,14 @@ pub(super) fn attach(
                     let changed = drag.finish(action == 1);
                     resize.set(drag);
                     fitter.resize_widget(ui, &wrapper, from, drag.height, true)?;
-                    // Android lays out the actual host while dragging. Send one
-                    // provider size change and one preferences edit on release.
                     if changed {
                         let mut store = Store::read(ui);
                         store.resize(id, drag.height);
                         store.save(ui)?;
-                        report_size(ui, index, id, drag.height)?;
                     }
+                    // Restore the provider too on cancel or a round trip.
+                    // report_size skips dimensions it has already sent.
+                    report_size(ui, index, id, drag.height)?;
                 } else if action == 1 {
                     options(ui, id)?;
                 }
@@ -182,6 +218,42 @@ pub(super) fn attach(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_burst_reports_only_the_latest_height_without_saving_it() {
+        let mut drag = Resize::new(200);
+        assert!(!drag.queue_preview());
+        drag.preview(44., 2.);
+        assert!(drag.queue_preview());
+        drag.preview(132., 2.);
+        assert!(!drag.queue_preview());
+        assert_eq!(drag.take_preview(), Some(266));
+        assert_eq!(drag.saved, 200);
+        drag.preview(146., 2.);
+        assert!(drag.queue_preview());
+        assert!(drag.finish(true));
+        assert_eq!(drag.take_preview(), None);
+        assert_eq!(drag.saved, 273);
+    }
+
+    #[test]
+    fn a_late_callback_cannot_reapply_a_cancelled_preview() {
+        let mut drag = Resize::new(200);
+        drag.preview(-40., 1.);
+        assert!(drag.queue_preview());
+        assert_eq!(drag.take_preview(), Some(160));
+        drag.preview(-50., 1.);
+        assert!(drag.queue_preview());
+        assert!(!drag.finish(false));
+        assert_eq!(drag.height, 200);
+        assert_eq!(drag.take_preview(), None);
+        drag.preview(35., 1.);
+        assert!(drag.queue_preview());
+        assert!(!drag.finish(false));
+        drag.preview(52., 1.);
+        assert!(!drag.queue_preview());
+        assert_eq!(drag.take_preview(), Some(252));
+    }
 
     #[test]
     fn only_scroll_as_far_as_the_active_handle_needs() {

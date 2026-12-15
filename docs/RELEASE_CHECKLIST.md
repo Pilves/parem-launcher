@@ -104,6 +104,9 @@ device keys. Complete the physical restore and upgrade tests below.
       Check the live preview while holding the handle. Shortcuts move as
       each row fits or stops fitting. Releasing keeps that layout and shows
       the usual notice for hidden apps. A cancelled drag restores the size.
+- [ ] Open Parem from its app icon and press Home. Resize a digital clock
+      that adjusts its text to fit. Hold the handle still and check that
+      the text adjusts before release. Cancel and check the original size.
 - [ ] Resize both widgets in a stack. Keep the handle visible when the
       stack scrolls, then reorder the widgets and remove one.
 - [ ] Rotate: widgets survive, landscape widgets start just below the clock
@@ -445,7 +448,7 @@ spare devices and accounts; if unavailable, leave those boxes open.
 
 These were written for one release each and no result is on record.
 
-- [ ] On a spare phone with the published, signed v5.5.1 full APK, configure home slots, a folder, a bound widget and a non-default theme; install this release's signed full APK over it without clearing data. Home opens and all four survive. The v5.5.1 CI test uses the Kotlin comparison app and a debug key. It cannot verify this Rust upgrade or the release key.
+- [ ] On a spare phone with the published, signed v5.5.1 full APK, configure home slots, a folder, a bound widget and a non-default theme; install this release's signed full APK over it without clearing data. Home opens and all four survive. No CI test covers this upgrade, and only a release-signed build can verify the key.
 - [ ] Existing and newly added widgets render after resize, rotation and a process restart.
 - [ ] Hidden-only searches offer the hint; locked Private Space never exposes a hidden-app hint; unlock refreshes the list
 - [ ] App-limit and Focus gates work for home, folders, gestures, notification opens and web routes; test default browser, blocked default, and no default
