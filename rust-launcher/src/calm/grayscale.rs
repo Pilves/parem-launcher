@@ -3,9 +3,7 @@
 //! grant. [reconcile] is the only writer and is idempotent: launcher start, every resume,
 //! each trigger change, the focus-end job and the app watch all call it, so a crash or a
 //! missed callback heals on the next Home press. Parem only undoes what it did itself.
-use super::{
-    ID_GRAY_TOGGLE, ID_GRAY_URL, Prefs, Raw, caught, check, clock, focus, is_checked, line,
-};
+use super::{ID_GRAY_TOGGLE, ID_GRAY_URL, Prefs, Raw, caught, clock, focus, is_checked, line};
 use crate::{
     Obj, Result, Ui,
     network::{self, Job},
@@ -882,13 +880,10 @@ fn toggles(ui: &mut Ui, over_parent: bool) -> Result {
     }
     super::open_sheet(ui, over_parent, |ui, sheet| {
         sheet.title(ui, &title)?;
-        let column = ui.column()?;
         for (i, (text, key, on)) in labels.iter().enumerate() {
             let id = ID_GRAY_TOGGLE + i as i32;
-            let view = check(ui, id, text, *on, false)?;
-            ui.pad(&view, 24, 0, 24, 0)?;
             let key = *key;
-            ui.on_click(&view, move |ui| {
+            let row = sheet.row(ui, Row::new(text).checked(*on).keep_open(), move |ui| {
                 let on = is_checked(ui, id)?;
                 match key {
                     MANUAL => {
@@ -904,9 +899,8 @@ fn toggles(ui: &mut Ui, over_parent: bool) -> Result {
                     }
                 }
             })?;
-            ui.add(&column, &view, crate::MATCH, crate::WRAP)?;
+            ui.set_id(&row, id)?;
         }
-        sheet.view(ui, &column)?;
         sheet.message(ui, &hint)?;
         Ok(())
     })

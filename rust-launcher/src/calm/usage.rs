@@ -805,6 +805,36 @@ fn cached_csv(usage: &Usage) -> String {
         .join(",")
 }
 
+/// The usage-access sheet, or one stacked over the open sheet (the limit picker's).
+pub(super) fn usage_access(ui: &mut Ui, over_parent: bool) -> Result {
+    use crate::sheet::Row;
+    let granted = ui.usage_granted();
+    let title = ui.s("usage_access");
+    let body = ui.s(if granted {
+        "usage_access_granted_body"
+    } else {
+        "usage_access_limits_body"
+    });
+    let open = ui.s("usage_access_open_settings");
+    let later = ui.s("not_now");
+    super::open_sheet(ui, over_parent, |ui, sheet| {
+        sheet.title(ui, &title)?;
+        sheet.message(ui, &body)?;
+        sheet.row(ui, Row::new(&open).primary(), super::open_usage_settings)?;
+        sheet.row(ui, Row::new(&later).dimmed(), |_| Ok(()))?;
+        Ok(())
+    })
+}
+
+/// perAppScreenTime, else getCachedUsageStats: the last reading this activity got, or
+/// the stored one before any has landed.
+pub(super) fn last_reading(ui: &mut Ui) -> Usage {
+    match &ui.state.calm.usage.today {
+        Some(today) => today.clone(),
+        None => parse_cached(&ui.string("CACHED_USAGE_STATS")),
+    }
+}
+
 /// An argument for a string resource's %n$s or %n$d.
 pub(super) enum Arg<'a> {
     Text(&'a str),
@@ -925,51 +955,10 @@ impl<'j> Ui<'_, 'j> {
         self.format("a11y_screen_time_today", &[Arg::Text(&duration)])
     }
 
-    /// The usage-access explanation with a way into Android's settings.
+    /// BadHabitDialogs.showUsageAccessSheet. Without the grant it says what limits
+    /// need, with it what revoking in Android switches off.
     pub(crate) fn usage_access_sheet(&mut self) -> Result {
-        use crate::sheet::Row;
-        let granted = self.usage_granted();
-        let title = self.s("usage_access");
-        let body = self.s(if granted {
-            "usage_access_granted_body"
-        } else {
-            "usage_access_limits_body"
-        });
-        let open = self.s("usage_access_open_settings");
-        let not_now = self.s("not_now");
-        self.sheet(|ui, sheet| {
-            sheet.title(ui, &title)?;
-            sheet.message(ui, &body)?;
-            sheet.row(ui, Row::new(&open).primary(), |ui| {
-                ui.open_usage_access_settings()
-            })?;
-            sheet.row(ui, Row::new(&not_now).dimmed(), |_| Ok(()))?;
-            Ok(())
-        })
-    }
-
-    pub(crate) fn open_usage_access_settings(&mut self) -> Result {
-        let started = self.env.with_local_frame(4, |env| {
-            let action = env.new_string("android.settings.USAGE_ACCESS_SETTINGS")?;
-            let intent = env.new_object(
-                "android/content/Intent",
-                "(Ljava/lang/String;)V",
-                &[(&action).into()],
-            )?;
-            env.call_method(
-                self.activity,
-                "startActivity",
-                "(Landroid/content/Intent;)V",
-                &[(&intent).into()],
-            )?;
-            Ok::<_, jni::errors::Error>(())
-        });
-        if started.is_err() {
-            clear(self.env);
-            let text = self.s("limit_settings_unavailable");
-            self.toast(&text)?;
-        }
-        Ok(())
+        usage_access(self, false)
     }
 
     pub(super) fn locale(&mut self) -> Result<Obj<'j>> {

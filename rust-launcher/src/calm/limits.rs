@@ -1,10 +1,12 @@
 //! Daily app limits and the mindful pause (helper/AppLimitManager, AppOpenCounter,
 //! ui/ScreenTimeLimitDialog and the limit picker of ui/BadHabitDialogs).
 use super::{
-    ID_LIMIT_LIST, ID_LIMIT_ROW, bidi, call_int, duration, fill, line, parse_numbers, parse_set,
-    serialize_numbers, serialize_set, tappable, usage::Reading,
+    ID_LIMIT_LIST, ID_LIMIT_ROW, bidi, button, call_int, duration, fill, line, parse_numbers,
+    parse_set, serialize_numbers, serialize_set,
 };
-use crate::{Obj, Result, Ui, sheet::Row};
+use super::{Prefs, Raw};
+use crate::{Obj, Result, Ui, prefs::Value, sheet::Row};
+use jni::JNIEnv;
 use std::{
     cell::RefCell,
     collections::{BTreeMap, HashMap},
@@ -122,12 +124,11 @@ pub(super) fn row(ui: &mut Ui) -> (String, bool) {
 
 // ---- Open counts ----
 
-fn today(ui: &mut Ui) -> Result<i64> {
-    let date = ui
-        .env
+fn today(env: &mut JNIEnv) -> Result<i64> {
+    let date = env
         .call_static_method("java/time/LocalDate", "now", "()Ljava/time/LocalDate;", &[])?
         .l()?;
-    ui.env.call_method(&date, "toEpochDay", "()J", &[])?.j()
+    env.call_method(&date, "toEpochDay", "()J", &[])?.j()
 }
 
 /// The first launch of a new day starts the counts over.
@@ -139,56 +140,56 @@ fn counted(mut counts: Vec<(String, i32)>, package: &str) -> Vec<(String, i32)> 
     counts
 }
 
+/// AppOpenCounter.increment: the stored OPEN_COUNTS after one more launch of `package`.
+fn next_counts(prefs: &mut impl Prefs, day: i64, package: &str) -> Result<String> {
+    let counts = if prefs.read_long(COUNTS_DAY, -1)? == day {
+        parse_numbers(&prefs.read_string(COUNTS)?, false)
+    } else {
+        Vec::new()
+    };
+    Ok(serialize_numbers(&counted(counts, package)))
+}
+
 pub(super) fn record_open(ui: &mut Ui, package: &str) -> Result {
     if super::blank(package) {
         return Ok(());
     }
-    let day = today(ui)?;
-    let counts = if ui.long(COUNTS_DAY, -1) == day {
-        parse_numbers(&ui.string(COUNTS), false)
-    } else {
-        Vec::new()
-    };
-    let counts = counted(counts, package);
+    let day = today(ui.env)?;
+    // From the file, not the snapshot: record_open_env may have counted meanwhile
+    let counts = next_counts(&mut Raw::open(ui.env, ui.activity)?, day, package)?;
     ui.set_long(COUNTS_DAY, day)?;
-    ui.set_string(COUNTS, &serialize_numbers(&counts))
+    ui.set_string(COUNTS, &counts)
+}
+
+/// The same count from a context with no activity, straight into the prefs file.
+pub(super) fn record_open_env(env: &mut JNIEnv, context: &Obj, package: &str) -> Result {
+    if super::blank(package) {
+        return Ok(());
+    }
+    let day = today(env)?;
+    let mut raw = Raw::open(env, context)?;
+    let counts = next_counts(&mut raw, day, package)?;
+    raw.write(
+        &[
+            (COUNTS_DAY, Some(Value::Long(day))),
+            (COUNTS, Some(Value::String(counts))),
+        ],
+        false,
+    )
 }
 
 pub(super) fn open_counts(ui: &mut Ui) -> Result<BTreeMap<String, i32>> {
-    if ui.long(COUNTS_DAY, -1) != today(ui)? {
+    let day = today(ui.env)?;
+    let mut raw = Raw::open(ui.env, ui.activity)?;
+    if raw.read_long(COUNTS_DAY, -1)? != day {
         return Ok(BTreeMap::new());
     }
-    Ok(parse_numbers(&ui.string(COUNTS), false)
+    Ok(parse_numbers(&raw.read_string(COUNTS)?, false)
         .into_iter()
         .collect())
 }
 
 // ---- Sheets ----
-
-/// Named as the permission it is: without the grant it says what limits need,
-/// with it what revoking in Android switches off.
-pub(super) fn usage_access_sheet(ui: &mut Ui) -> Result {
-    usage_access(ui, false)
-}
-
-fn usage_access(ui: &mut Ui, over_parent: bool) -> Result {
-    let granted = ui.usage_granted();
-    let title = ui.s("usage_access");
-    let body = ui.s(if granted {
-        "usage_access_granted_body"
-    } else {
-        "usage_access_limits_body"
-    });
-    let open = ui.s("usage_access_open_settings");
-    let later = ui.s("not_now");
-    super::open_sheet(ui, over_parent, |ui, sheet| {
-        sheet.title(ui, &title)?;
-        sheet.message(ui, &body)?;
-        sheet.row(ui, Row::new(&open).primary(), super::open_usage_settings)?;
-        sheet.row(ui, Row::new(&later).dimmed(), |_| Ok(()))?;
-        Ok(())
-    })
-}
 
 pub(super) fn from_menu(ui: &mut Ui, package: &str) -> Result {
     picker(ui, package.to_owned(), false, Rc::new(|_| Ok(())))
@@ -203,7 +204,7 @@ fn picker(
     on_set: Rc<dyn Fn(&mut Ui) -> Result>,
 ) -> Result {
     if !ui.usage_granted() {
-        return usage_access(ui, over_parent);
+        return super::usage::usage_access(ui, over_parent);
     }
     let title = ui.s("select_time_limit");
     let current = limit(ui, &package);
@@ -259,24 +260,14 @@ fn picker(
     })
 }
 
-/// ScreenTimeLimitDialog: the most-used apps today with their limits.
+/// ScreenTimeLimitDialog: the most-used apps today with their limits. Like Kotlin it
+/// opens at once on the last reading, or on the stored one before any has landed.
 pub(super) fn sheet(ui: &mut Ui) -> Result {
     if !ui.usage_granted() {
-        return usage_access_sheet(ui);
+        return ui.usage_access_sheet();
     }
-    let page = ui.state.page;
-    ui.persistent(|ui| {
-        ui.read_usage(move |ui, reading| {
-            if ui.state.page != page {
-                return Ok(());
-            }
-            let usage = match reading {
-                Reading::Available(usage) => usage,
-                _ => BTreeMap::new(),
-            };
-            show(ui, usage)
-        })
-    })
+    let usage = super::usage::last_reading(ui);
+    show(ui, usage)
 }
 
 /// Rows already shown, by package, so "Add another app" never offers one twice.
@@ -306,9 +297,8 @@ fn show(ui: &mut Ui, usage: BTreeMap<String, i64>) -> Result {
         ui.pad(&column, 16, 0, 16, 0)?;
         // Access can be revoked while the usage map is still cached
         if let Some(body) = &needs_access {
-            let note = line(ui, body, true)?;
+            let note = button(ui, body, true)?;
             ui.pad(&note, 0, 8, 0, 8)?;
-            tappable(ui, &note)?;
             ui.on_click(&note, |ui| {
                 ui.dismiss()?;
                 super::open_usage_settings(ui)
@@ -323,11 +313,9 @@ fn show(ui: &mut Ui, usage: BTreeMap<String, i64>) -> Result {
         let list = ui.column()?;
         ui.set_id(&list, ID_LIMIT_LIST)?;
         ui.add(&column, &list, crate::MATCH, crate::WRAP)?;
-        let add = line(ui, &add_text, false)?;
-        ui.env
-            .call_method(&add, "setTextSize", "(F)V", &[15.0f32.into()])?;
-        ui.gravity(&add, 0x10)?;
-        tappable(ui, &add)?;
+        let add = ui.button(&add_text, 15.0)?;
+        let fg = ui.state.fg;
+        ui.color(&add, fg)?;
         let (l, u) = (listed.clone(), usage.clone());
         ui.on_click(&add, move |ui| add_app(ui, l.clone(), u.clone()))?;
         ui.add(&column, &add, crate::MATCH, crate::WRAP)?;
@@ -369,7 +357,7 @@ fn add_row(ui: &mut Ui, index: usize, package: &str, usage: &BTreeMap<String, i6
     ui.pad(&used_view, 8, 0, 8, 0)?;
     call_int(ui, &used_view, "setImportantForAccessibility", 2)?;
     ui.add(&row, &used_view, crate::WRAP, crate::WRAP)?;
-    let limit_view = ui.text("", 14.0)?;
+    let limit_view = ui.button("", 14.0)?;
     ui.color(&limit_view, fg)?;
     ui.set_id(&limit_view, id)?;
     bold(ui, &limit_view)?;
@@ -377,7 +365,6 @@ fn add_row(ui: &mut Ui, index: usize, package: &str, usage: &BTreeMap<String, i6
     ui.gravity(&limit_view, 0x11)?;
     let min_width = ui.dp(72);
     call_int(ui, &limit_view, "setMinWidth", min_width)?;
-    tappable(ui, &limit_view)?;
     let refresh: Rc<dyn Fn(&mut Ui) -> Result> = {
         let (package, name, used) = (package.to_owned(), name.clone(), used.clone());
         Rc::new(move |ui| {
@@ -435,9 +422,8 @@ fn add_app(ui: &mut Ui, listed: Listed, usage: Rc<BTreeMap<String, i64>>) -> Res
         }
     }
     let title = ui.s("select_app");
-    let one = super::number(ui, 1);
-    let cap = fill(&ui.s("a11y_picker_cap"), &[&one]);
-    let list = crate::sheet::Checklist::new(&title, entries).max(1, &cap);
+    // Single choice: a tap picks the app, closes the list and opens its limit choices
+    let list = crate::sheet::Checklist::new(&title, entries).single();
     ui.app_checklist(list, move |ui, ids| {
         let Some(package) = ids.into_iter().next() else {
             return Ok(());
@@ -460,6 +446,32 @@ fn add_app(ui: &mut Ui, listed: Listed, usage: Rc<BTreeMap<String, i64>>) -> Res
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    struct Stored(i64, &'static str);
+    impl Prefs for Stored {
+        fn read_bool(&mut self, _: &str, fallback: bool) -> Result<bool> {
+            Ok(fallback)
+        }
+        fn read_int(&mut self, _: &str, fallback: i32) -> Result<i32> {
+            Ok(fallback)
+        }
+        fn read_long(&mut self, key: &str, _: i64) -> Result<i64> {
+            assert_eq!(key, COUNTS_DAY);
+            Ok(self.0)
+        }
+        fn read_string(&mut self, key: &str) -> Result<String> {
+            assert_eq!(key, COUNTS);
+            Ok(self.1.to_owned())
+        }
+    }
+
+    #[test]
+    fn a_new_day_starts_the_counts_over() {
+        let same = next_counts(&mut Stored(20_000, "a=2,b=1"), 20_000, "b");
+        assert_eq!(same.ok().as_deref(), Some("a=2,b=2"));
+        let next = next_counts(&mut Stored(19_999, "a=2,b=1"), 20_000, "b");
+        assert_eq!(next.ok().as_deref(), Some("b=1"));
+    }
 
     #[test]
     fn counts_add_one_and_keep_order() {

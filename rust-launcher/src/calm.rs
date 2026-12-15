@@ -54,6 +54,12 @@ pub(crate) fn focus_ended(env: &mut JNIEnv, context: &Obj) -> Result {
     grayscale::focus_ended(env, context)
 }
 
+/// AppOpenCounter.increment for callers without an activity. Same file, same day
+/// rollover as `Ui::record_open`, which reads the file too, so neither loses a count.
+pub(crate) fn record_open(env: &mut JNIEnv, context: &Obj, package: &str) -> Result {
+    limits::record_open_env(env, context, package)
+}
+
 impl<'j> Ui<'_, 'j> {
     /// Home's "Focus for 25 min" action and gesture.
     pub(crate) fn quick_focus(&mut self) -> Result {
@@ -76,10 +82,6 @@ impl<'j> Ui<'_, 'j> {
     }
     pub(crate) fn limit_settings(&mut self) -> Result {
         limits::sheet(self)
-    }
-    /// The usage-access sheet of the settings card's screen-time row.
-    pub(crate) fn usage_access(&mut self) -> Result {
-        limits::usage_access_sheet(self)
     }
     /// Values of the Calm settings rows. The bool asks for the accent colour.
     pub(crate) fn focus_row(&mut self) -> String {
@@ -827,60 +829,18 @@ pub(crate) fn text_of(ui: &mut Ui, id: i32, text: &str) -> Result {
     Ok(())
 }
 
-/// A touch target of at least 48dp with the platform's pressed feedback.
+/// A touch target of at least 48dp with the app's touch feedback.
 pub(crate) fn tappable(ui: &mut Ui, view: &Obj) -> Result {
     let min = ui.dp(48);
     call_int(ui, view, "setMinimumHeight", min)?;
-    let env = &mut *ui.env;
-    let value = env.new_object("android/util/TypedValue", "()V", &[])?;
-    let theme = env
-        .call_method(
-            ui.activity,
-            "getTheme",
-            "()Landroid/content/res/Resources$Theme;",
-            &[],
-        )?
-        .l()?;
-    // android.R.attr.selectableItemBackground
-    let found = env
-        .call_method(
-            &theme,
-            "resolveAttribute",
-            "(ILandroid/util/TypedValue;Z)Z",
-            &[0x0101_030e.into(), (&value).into(), JValue::Bool(1)],
-        )?
-        .z()?;
-    if found {
-        let res = env.get_field(&value, "resourceId", "I")?.i()?;
-        env.call_method(view, "setBackgroundResource", "(I)V", &[res.into()])?;
-    }
-    Ok(())
+    ui.touchable(view)
 }
 
-/// A check box or radio button that keeps its own state while the sheet stays open,
-/// with the platform's role and state for TalkBack.
-pub(crate) fn check<'j>(
-    ui: &mut Ui<'_, 'j>,
-    id: i32,
-    text: &str,
-    on: bool,
-    radio: bool,
-) -> Result<Obj<'j>> {
-    let class = if radio {
-        "android/widget/RadioButton"
-    } else {
-        "android/widget/CheckBox"
-    };
-    let view = ui.view(class)?;
-    ui.set_id(&view, id)?;
-    ui.set_text(&view, text)?;
-    let fg = ui.state.fg;
-    ui.color(&view, fg)?;
-    call_bool(ui, &view, "setChecked", on)?;
-    let min = ui.dp(48);
-    call_int(ui, &view, "setMinimumHeight", min)?;
-    ui.env
-        .call_method(&view, "setTextSize", "(F)V", &[16.0f32.into()])?;
+/// A tappable line of a sheet's own layout, which TalkBack calls a button.
+pub(crate) fn button<'j>(ui: &mut Ui<'_, 'j>, text: &str, caption: bool) -> Result<Obj<'j>> {
+    let view = ui.button(text, if caption { 14.0 } else { 16.0 })?;
+    let color = if caption { ui.state.muted } else { ui.state.fg };
+    ui.color(&view, color)?;
     Ok(view)
 }
 
@@ -897,12 +857,13 @@ pub(crate) fn open_sheet<'a, 'j>(
     }
 }
 
+/// Whether the check row with this id is on; false once its sheet is gone.
 pub(crate) fn is_checked(ui: &mut Ui, id: i32) -> Result<bool> {
     let view = ui.find(id)?;
     if view.is_null() {
         return Ok(false);
     }
-    ui.env.call_method(&view, "isChecked", "()Z", &[])?.z()
+    ui.is_checked(&view)
 }
 
 /// A body or caption line of a sheet's own layout.

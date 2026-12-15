@@ -2,8 +2,8 @@
 //! unlimited session and weekly windows, both judged from the wall clock at check time.
 use super::{
     Clock, ID_FOCUS_ALLOWED, ID_FOCUS_DAY, ID_FOCUS_DURATION, ID_FOCUS_HINT, ID_FOCUS_TOGGLE,
-    ID_FOCUS_WARNING, ID_FOCUS_WINDOWS, Prefs, check, clock, fill, grayscale, is_checked, line,
-    set_visible, tappable, text_of, to_epoch,
+    ID_FOCUS_WARNING, ID_FOCUS_WINDOWS, Prefs, button, clock, fill, grayscale, is_checked, line,
+    set_visible, text_of, to_epoch,
 };
 use crate::{Result, Ui, schedule, sheet::Row};
 use jni::JNIEnv;
@@ -360,14 +360,47 @@ pub(super) fn quick(ui: &mut Ui) -> Result {
 struct Draft {
     duration: i32,
     allowed: Vec<String>,
-    offered: BTreeSet<String>,
     entries: Vec<(String, String)>,
-    hidden: usize,
+    /// Offered only by a Private Space app, so gone again once that space locks.
+    private: BTreeSet<String>,
     windows: Vec<[i32; 3]>,
     schedule_on: bool,
     open: bool,
 }
 type Shared = Rc<RefCell<Draft>>;
+
+/// What the draft may show and save now.
+struct Offer {
+    allowed: Vec<String>,
+    offered: BTreeSet<String>,
+    entries: Vec<(String, String)>,
+}
+
+impl Draft {
+    /// A locked Private Space takes its apps out of the list (Parem also drops them
+    /// while it is in the background). Such a package is not offered then: a tick for it
+    /// is neither shown nor saved, and a stored entry for it survives the merge as one
+    /// the picker could not offer. It comes back if the space is unlocked again.
+    fn offer(&self, present: impl Fn(&str) -> bool) -> Offer {
+        let here = |p: &str| !self.private.contains(p) || present(p);
+        let entries: Vec<(String, String)> = self
+            .entries
+            .iter()
+            .filter(|(p, _)| here(p))
+            .cloned()
+            .collect();
+        Offer {
+            allowed: self.allowed.iter().filter(|p| here(p)).cloned().collect(),
+            offered: entries.iter().map(|(p, _)| p.clone()).collect(),
+            entries,
+        }
+    }
+}
+
+fn offer(ui: &Ui, d: &Shared) -> Offer {
+    let apps = &ui.state.apps;
+    d.borrow().offer(|p| apps.iter().any(|a| a.package == p))
+}
 
 pub(super) fn sheet(ui: &mut Ui) -> Result {
     // Every launchable app, hidden and unlocked Private Space ones too, so anything focus
@@ -382,8 +415,14 @@ pub(super) fn sheet(ui: &mut Ui) -> Result {
     if active(ui)? {
         return active_sheet(ui);
     }
+    let apps = &ui.state.apps;
+    let private = entries
+        .iter()
+        .map(|(p, _)| p)
+        .filter(|p| !apps.iter().any(|a| !a.private && a.package == **p))
+        .cloned()
+        .collect();
     let current = whitelist(ui);
-    let offered: BTreeSet<String> = entries.iter().map(|(p, _)| p.clone()).collect();
     let draft = Rc::new(RefCell::new(Draft {
         duration: 25,
         allowed: entries
@@ -391,9 +430,8 @@ pub(super) fn sheet(ui: &mut Ui) -> Result {
             .map(|(p, _)| p.clone())
             .filter(|p| current.contains(p))
             .collect(),
-        hidden: current.iter().filter(|p| !offered.contains(*p)).count(),
-        offered,
         entries,
+        private,
         windows: windows(ui),
         schedule_on: ui.boolean(SCHEDULE_ENABLED, false),
         open: true,
@@ -468,33 +506,35 @@ fn inactive_sheet(ui: &mut Ui, d: Shared) -> Result {
     let enable_text = ui.s("enable_focus");
     ui.sheet(|ui, sheet| {
         sheet.title(ui, &title)?;
-        let column = ui.column()?;
-        ui.pad(&column, 16, 0, 16, 0)?;
-
         let caption = line(ui, &duration_text, true)?;
-        ui.pad(&caption, 0, 8, 0, 4)?;
-        ui.add(&column, &caption, crate::MATCH, crate::WRAP)?;
-        let group = ui.view("android/widget/RadioGroup")?;
-        ui.set_id(&group, ID_FOCUS_DURATION)?;
+        ui.pad(&caption, 16, 8, 16, 4)?;
+        sheet.view(ui, &caption)?;
         for (i, (key, minutes)) in DURATIONS.iter().enumerate() {
             let text = ui.s(key);
             let on = *minutes == d.borrow().duration;
-            let radio = check(ui, ID_FOCUS_DURATION + 1 + i as i32, &text, on, true)?;
+            let id = ID_FOCUS_DURATION + 1 + i as i32;
             let draft = d.clone();
             let minutes = *minutes;
-            ui.on_click(&radio, move |_| {
+            let row = sheet.row(ui, Row::new(&text).choice(on).keep_open(), move |ui| {
                 draft.borrow_mut().duration = minutes;
+                for other in 0..DURATIONS.len() as i32 {
+                    let other = ID_FOCUS_DURATION + 1 + other;
+                    let view = ui.find(other)?;
+                    if other != id && !view.is_null() {
+                        ui.set_checked(&view, false)?;
+                    }
+                }
                 Ok(())
             })?;
-            ui.add(&group, &radio, crate::MATCH, crate::WRAP)?;
+            ui.set_id(&row, id)?;
         }
-        ui.add(&column, &group, crate::MATCH, crate::WRAP)?;
+        let column = ui.column()?;
+        ui.pad(&column, 16, 0, 16, 0)?;
 
         if !d.borrow().entries.is_empty() {
-            let allowed = line(ui, "", false)?;
+            let allowed = button(ui, "", false)?;
             ui.set_id(&allowed, ID_FOCUS_ALLOWED)?;
             ui.pad(&allowed, 8, 10, 0, 10)?;
-            tappable(ui, &allowed)?;
             let draft = d.clone();
             ui.on_click(&allowed, move |ui| pick_allowed(ui, draft.clone()))?;
             ui.add(&column, &allowed, crate::MATCH, crate::WRAP)?;
@@ -505,12 +545,11 @@ fn inactive_sheet(ui: &mut Ui, d: Shared) -> Result {
         let caption = line(ui, &schedule_text, true)?;
         ui.pad(&caption, 0, 8, 0, 4)?;
         ui.weight(&header, &caption, 0, crate::WRAP, 1.0)?;
-        let toggle = line(ui, "", true)?;
+        let toggle = button(ui, "", true)?;
         let fg = ui.state.fg;
         ui.color(&toggle, fg)?;
         ui.set_id(&toggle, ID_FOCUS_TOGGLE)?;
         ui.pad(&toggle, 8, 8, 0, 8)?;
-        tappable(ui, &toggle)?;
         let draft = d.clone();
         ui.on_click(&toggle, move |ui| {
             let on = !draft.borrow().schedule_on;
@@ -528,9 +567,8 @@ fn inactive_sheet(ui: &mut Ui, d: Shared) -> Result {
         ui.pad(&hint, 8, 0, 0, 8)?;
         ui.add(&column, &hint, crate::MATCH, crate::WRAP)?;
 
-        let add = line(ui, &add_text, false)?;
+        let add = button(ui, &add_text, false)?;
         ui.pad(&add, 8, 10, 0, 10)?;
-        tappable(ui, &add)?;
         let draft = d.clone();
         ui.on_click(&add, move |ui| edit_window(ui, draft.clone(), None))?;
         ui.add(&column, &add, crate::MATCH, crate::WRAP)?;
@@ -564,8 +602,8 @@ fn inactive_sheet(ui: &mut Ui, d: Shared) -> Result {
 
 fn merged(ui: &mut Ui, d: &Shared) -> Vec<String> {
     let current = whitelist(ui);
-    let d = d.borrow();
-    merge_whitelist(&d.allowed, &current, &d.offered)
+    let offer = offer(ui, d);
+    merge_whitelist(&offer.allowed, &current, &offer.offered)
 }
 
 fn update_count(ui: &mut Ui, d: &Shared) -> Result {
@@ -588,17 +626,14 @@ fn pick_allowed(ui: &mut Ui, d: Shared) -> Result {
     let title = ui.s("focus_allowed_apps");
     let max_text = super::number(ui, MAX_WHITELIST as i64);
     let cap = fill(&ui.s("a11y_picker_cap"), &[&max_text]);
-    let (entries, selected, max) = {
-        let d = d.borrow();
-        (
-            d.entries.clone(),
-            d.allowed.clone(),
-            MAX_WHITELIST.saturating_sub(d.hidden),
-        )
-    };
-    let list = crate::sheet::Checklist::new(&title, entries)
-        .selected(selected)
-        .max(max, &cap);
+    let offer = offer(ui, &d);
+    let hidden = whitelist(ui)
+        .iter()
+        .filter(|p| !offer.offered.contains(*p))
+        .count();
+    let list = crate::sheet::Checklist::new(&title, offer.entries)
+        .selected(offer.allowed)
+        .max(MAX_WHITELIST.saturating_sub(hidden), &cap);
     ui.app_checklist(list, move |ui, ids| {
         if !d.borrow().open {
             return Ok(());
@@ -621,9 +656,8 @@ fn render_schedule(ui: &mut Ui, d: &Shared) -> Result {
     let windows = d.borrow().windows.clone();
     for (index, window) in windows.iter().enumerate() {
         let text = format_window(ui, *window)?;
-        let row = line(ui, &text, false)?;
+        let row = button(ui, &text, false)?;
         ui.pad(&row, 8, 10, 0, 10)?;
-        tappable(ui, &row)?;
         let draft = d.clone();
         ui.on_click(&row, move |ui| edit_window(ui, draft.clone(), Some(index)))?;
         let draft = d.clone();
@@ -651,14 +685,11 @@ fn edit_window(ui: &mut Ui, d: Shared, index: Option<usize>) -> Result {
     let cancel = super::android_string(ui, super::ANDROID_CANCEL)?;
     ui.child_sheet(|ui, sheet| {
         sheet.title(ui, &title)?;
-        let column = ui.column()?;
         for (day, name) in names.iter().enumerate() {
             let on = initial.is_none_or(|w| w[0] & (1 << day) != 0);
-            let view = check(ui, ID_FOCUS_DAY + day as i32, name, on, false)?;
-            ui.pad(&view, 16, 0, 16, 0)?;
-            ui.add(&column, &view, crate::MATCH, crate::WRAP)?;
+            let row = sheet.row(ui, Row::new(name).checked(on).keep_open(), |_| Ok(()))?;
+            ui.set_id(&row, ID_FOCUS_DAY + day as i32)?;
         }
-        sheet.view(ui, &column)?;
         let draft = d.clone();
         sheet.row(ui, Row::new(&ok).keep_open(), move |ui| {
             if !draft.borrow().open {
@@ -724,29 +755,6 @@ fn pick_times(
     })
 }
 
-// Stand-in until sheet.rs's Ui::pick_time (same signature) is merged. An inherent method
-// takes precedence over a trait method, so this goes unused then and must be deleted.
-trait PickTime {
-    fn pick_time(
-        &mut self,
-        title: &str,
-        minute_of_day: i32,
-        is_24h: bool,
-        done: impl Fn(&mut Ui, i32) -> Result + 'static,
-    ) -> Result;
-}
-impl PickTime for Ui<'_, '_> {
-    fn pick_time(
-        &mut self,
-        _: &str,
-        _: i32,
-        _: bool,
-        _: impl Fn(&mut Ui, i32) -> Result + 'static,
-    ) -> Result {
-        Ok(())
-    }
-}
-
 fn save(ui: &mut Ui, d: &Shared) -> Result {
     // Entries the picker could not offer survive a save instead of being blocked from then on
     let list = merged(ui, d);
@@ -778,6 +786,34 @@ mod tests {
             &offered,
         );
         assert_eq!(merged, ["com.mail", "com.private.bank"]);
+    }
+
+    #[test]
+    fn locked_private_apps_leave_the_draft_but_not_the_stored_list() {
+        let d = Draft {
+            duration: 25,
+            allowed: strings(&["com.mail", "com.bank"]),
+            entries: [("com.mail", "Mail"), ("com.bank", "Bank")]
+                .map(|(p, l)| (p.to_owned(), l.to_owned()))
+                .into(),
+            private: ["com.bank".to_owned()].into(),
+            windows: Vec::new(),
+            schedule_on: false,
+            open: true,
+        };
+        let unlocked = d.offer(|_| true);
+        assert_eq!(unlocked.allowed, ["com.mail", "com.bank"]);
+        let locked = d.offer(|p| p != "com.bank");
+        assert_eq!(locked.allowed, ["com.mail"]);
+        assert_eq!(locked.entries, [("com.mail".to_owned(), "Mail".to_owned())]);
+        // Stored before the lock: kept as an entry the picker could not offer
+        let saved = merge_whitelist(&locked.allowed, &strings(&["com.bank"]), &locked.offered);
+        assert_eq!(saved, ["com.mail", "com.bank"]);
+        // Ticked only in this draft: not saved
+        assert_eq!(
+            merge_whitelist(&locked.allowed, &[], &locked.offered),
+            ["com.mail"]
+        );
     }
 
     #[test]

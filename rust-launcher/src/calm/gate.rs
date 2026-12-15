@@ -76,8 +76,9 @@ pub(super) fn gate(
         // A pause-only app has no limit to measure against
         return measured(ui, &launch, None);
     }
-    // Activity-scoped, so a sheet that closes meanwhile does not drop the answer
-    ui.persistent(|ui| ui.read_usage(move |ui, reading| measured(ui, &launch, Some(reading))))
+    // Screen-scoped like Kotlin's viewLifecycleOwner scope: leaving the page drops the
+    // answer, leaving the launcher does not, and a sheet closing meanwhile does not either
+    ui.screen(|ui| ui.read_usage(move |ui, reading| measured(ui, &launch, Some(reading))))
 }
 
 fn measured(ui: &mut Ui, launch: &Rc<Launch>, reading: Option<Reading>) -> Result {
