@@ -888,7 +888,8 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
             ui.env
                 .call_method(&view, "setVisibility", "(I)V", &[8.into()])?;
         }
-        ui.add(&column, &view, MATCH, height)?;
+        // Only the label takes taps, so double tap still works beside it.
+        ui.add(&column, &view, WRAP, height)?;
     }
     if !wide
         && !above
