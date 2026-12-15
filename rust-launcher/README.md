@@ -133,6 +133,28 @@ debugging off. Every standalone APK uses a **local test key** under
 `target/apk/`. Keep that directory if you intend to update a test install.
 A new key cannot update it. Keep keys out of version control.
 
+## Runtime behavior
+
+Home has one page. If the shortcuts and widgets do not fit, Home shows the
+original notice with the hidden names. The default launcher prompt takes
+priority over first-run tips. When Android recreates the activity, the drawer
+restores its search and Settings restores the scroll position.
+
+A visible Home listens for clock, date, battery and format changes. Entering
+Home, returning from another app and crossing midnight refresh screen time.
+Minute ticks alone do not request the usage history again. In split screen,
+the total may lag until the next refresh. Hiding the date line also skips
+weather downloads.
+
+On Android 15 and later, changing the private profile invalidates the app
+list. Leaving the launcher removes private rows, closes menus containing
+private labels and cancels pending automatic launches. Private icons stay
+out of the reusable icon cache.
+
+Closing the drawer stops pending shortcut reads between Android calls.
+Settings refreshes the rows whose visible or spoken values changed.
+Turning off icons releases cached drawables, including Android’s stock icons.
+
 ## Verify the build
 
 Run these from `rust-launcher/`. The tools tests also require the Android SDK.
