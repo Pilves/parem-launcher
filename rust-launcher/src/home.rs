@@ -383,6 +383,16 @@ impl Fitter {
         if last == Some(available) {
             return Ok(());
         }
+        // On Android 11 a replaced Home tree can stay unfocused. In that
+        // case Android consumes the first typed key before onKeyDown. Wait
+        // until the new children have bounds and respect any existing focus.
+        if last.is_none()
+            && ui.state.sdk <= 30
+            && !ui.env.call_method(&root, "hasFocus", "()Z", &[])?.z()?
+        {
+            ui.env
+                .call_method(&root, "restoreDefaultFocus", "()Z", &[])?;
+        }
         let before = last.unwrap_or(self.initial);
         let old = self.space.fitted(before);
         let new = self.space.fitted(available);
