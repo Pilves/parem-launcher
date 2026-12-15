@@ -377,8 +377,12 @@ impl<'j> Ui<'_, 'j> {
         if self.state.page == Page::Drawer {
             drawer::record_launch(self, app)?;
         }
-        if app.user == self.state.user && !app.private {
+        // Device transfers include counts. Keep private package names out of them.
+        if !app.private {
             self.record_open(&app.package)?;
+        }
+        if shortcut.is_none() {
+            self.app_started(&app.package)?;
         }
         if matches!(self.state.page, Page::Drawer | Page::Hidden) {
             self.go(Page::Home)?;

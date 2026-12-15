@@ -111,6 +111,7 @@ impl<'j> Ui<'_, 'j> {
                 &[],
             )?
             .l()?;
+        self.state.night_mode = self.env.get_field(&config, "uiMode", "I")?.i()? & 0x30;
         let smallest = self
             .env
             .get_field(&config, "smallestScreenWidthDp", "I")?
@@ -186,14 +187,13 @@ impl<'j> Ui<'_, 'j> {
                 &[],
             )?
             .l()?;
-        let ui_mode = self.env.get_field(&config, "uiMode", "I")?.i()?;
         let system = self.env.get_field(&config, "fontScale", "F")?.f()?;
         self.state.scale = scale(system, self.float("TEXT_SIZE_SCALE", 1.0));
         let dark = network::theme(self)?.unwrap_or_else(|| {
             match self.int("APP_THEME", if self.state.eink { 1 } else { 2 }) {
                 1 => false,
                 2 => true,
-                _ => ui_mode & 0x30 == 0x20,
+                _ => self.state.night_mode == 0x20,
             }
         });
         let (fg, muted, accent, surface, scrim): (u32, u32, u32, u32, u32) = if self.state.eink {
@@ -213,16 +213,29 @@ impl<'j> Ui<'_, 'j> {
         self.state.accent = accent as i32;
         self.state.surface = surface as i32;
         self.state.bg = scrim as i32;
-        self.state.font = self.typeface()?;
+        let choice = self.int("FONT_CHOICE", i32::from(self.boolean("BOLD_FONT", false)));
+        let custom = if choice == 5 {
+            documents::font(self)?
+        } else {
+            None
+        };
+        let custom_loaded = custom.is_some();
+        let face = match custom {
+            Some(font) => font,
+            None => self.typeface(choice)?,
+        };
+        // Light affects titles and sheets. Body copy keeps the platform's
+        // regular sans-serif weight. Explicit families apply throughout.
+        let regular = match choice {
+            1..=4 => face.clone(),
+            5 if custom_loaded => face.clone(),
+            _ => self.typeface(1)?,
+        };
+        self.state.font = Some(face);
+        self.state.body_font = Some(regular);
         Ok(())
     }
-    fn typeface(&mut self) -> Result<Option<GlobalRef>> {
-        let choice = self.int("FONT_CHOICE", i32::from(self.boolean("BOLD_FONT", false)));
-        if choice == 5
-            && let Some(font) = documents::font(self)?
-        {
-            return Ok(Some(font));
-        }
+    fn typeface(&mut self, choice: i32) -> Result<GlobalRef> {
         let family = self.js(match choice {
             1 => "sans-serif",
             2 => "sans-serif-condensed",
@@ -239,13 +252,21 @@ impl<'j> Ui<'_, 'j> {
                 &[(&family).into(), 0.into()],
             )?
             .l()?;
-        Ok(Some(self.env.new_global_ref(face)?))
+        self.env.new_global_ref(face)
     }
     pub(crate) fn apply_type(&mut self, v: &Obj, sp: f32) -> Result {
+        self.apply_font(v, sp, true)
+    }
+    pub(super) fn apply_font(&mut self, v: &Obj, sp: f32, title: bool) -> Result {
         self.color(v, self.state.fg)?;
         self.env
             .call_method(v, "setTextSize", "(F)V", &[(sp * self.state.scale).into()])?;
-        if let Some(face) = &self.state.font {
+        let face = if title {
+            &self.state.font
+        } else {
+            &self.state.body_font
+        };
+        if let Some(face) = face {
             self.env.call_method(
                 v,
                 "setTypeface",

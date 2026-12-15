@@ -84,14 +84,12 @@ fn composing(ui: &mut Ui, edit: &Obj) -> Result<bool> {
         .env
         .call_method(edit, "getText", "()Landroid/text/Editable;", &[])?
         .l()?;
-    let connection = "android/view/inputmethod/BaseInputConnection";
-    let signature = "(Landroid/text/Spannable;)I";
     let start = ui
         .env
         .call_static_method(
-            connection,
+            "android/view/inputmethod/BaseInputConnection",
             "getComposingSpanStart",
-            signature,
+            "(Landroid/text/Spannable;)I",
             &[JValue::Object(&text)],
         )?
         .i()?;
@@ -101,9 +99,9 @@ fn composing(ui: &mut Ui, edit: &Obj) -> Result<bool> {
     let end = ui
         .env
         .call_static_method(
-            connection,
+            "android/view/inputmethod/BaseInputConnection",
             "getComposingSpanEnd",
-            signature,
+            "(Landroid/text/Spannable;)I",
             &[JValue::Object(&text)],
         )?
         .i()?;

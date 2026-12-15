@@ -200,15 +200,22 @@ pub(super) fn parse(ui: &mut Ui, text: &str) -> Result<Option<(String, Quick)>> 
     if all_day {
         date = format_hint(&ui.s("event_all_day"), &[&date])
     }
-    let end = ui
-        .env
-        .call_method(
-            start,
-            if all_day { "plusDays" } else { "plusHours" },
+    let end = if all_day {
+        ui.env.call_method(
+            &start,
+            "plusDays",
             "(J)Ljava/time/LocalDateTime;",
             &[JValue::Long(1)],
         )?
-        .l()?;
+    } else {
+        ui.env.call_method(
+            &start,
+            "plusHours",
+            "(J)Ljava/time/LocalDateTime;",
+            &[JValue::Long(1)],
+        )?
+    }
+    .l()?;
     let end = millis(ui, &end)?;
     let hint = format_hint(&ui.s("event_hint"), &[&date, &label]);
     Ok(Some((
@@ -224,18 +231,33 @@ pub(super) fn parse(ui: &mut Ui, text: &str) -> Result<Option<(String, Quick)>> 
 
 fn put(ui: &mut Ui, intent: &Obj, name: &str, value: JValue) -> Result {
     let key = ui.js(name)?;
-    let signature = match value {
-        JValue::Long(_) => "(Ljava/lang/String;J)Landroid/content/Intent;",
-        JValue::Int(_) => "(Ljava/lang/String;I)Landroid/content/Intent;",
-        JValue::Bool(_) => "(Ljava/lang/String;Z)Landroid/content/Intent;",
-        _ => "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;",
-    };
-    ui.env.call_method(
-        intent,
-        "putExtra",
-        signature,
-        &[JValue::Object(&key), value],
-    )?;
+    let args = [JValue::Object(&key), value];
+    match args[1] {
+        JValue::Long(_) => ui.env.call_method(
+            intent,
+            "putExtra",
+            "(Ljava/lang/String;J)Landroid/content/Intent;",
+            &args,
+        ),
+        JValue::Int(_) => ui.env.call_method(
+            intent,
+            "putExtra",
+            "(Ljava/lang/String;I)Landroid/content/Intent;",
+            &args,
+        ),
+        JValue::Bool(_) => ui.env.call_method(
+            intent,
+            "putExtra",
+            "(Ljava/lang/String;Z)Landroid/content/Intent;",
+            &args,
+        ),
+        _ => ui.env.call_method(
+            intent,
+            "putExtra",
+            "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;",
+            &args,
+        ),
+    }?;
     Ok(())
 }
 

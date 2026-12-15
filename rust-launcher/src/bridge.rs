@@ -36,8 +36,20 @@ pub(super) fn guard<'j, R: Default>(
 /// contain search terms, document names, contact data and app labels.
 pub(super) fn report(env: &mut JNIEnv, method: &str, error: Option<&jni::errors::Error>) {
     let kind = if matches!(env.exception_check(), Ok(true)) {
+        let pending = env.exception_occurred();
         let _ = env.exception_clear();
-        "Android exception".to_string()
+        pending
+            .and_then(|exception| {
+                let class = env.get_object_class(exception)?;
+                let name = env
+                    .call_method(class, "getName", "()Ljava/lang/String;", &[])?
+                    .l()?;
+                to_string(env, &name)
+            })
+            .unwrap_or_else(|_| {
+                let _ = env.exception_clear();
+                "Android exception".to_string()
+            })
     } else {
         error.map_or_else(
             || "Rust panic".into(),
@@ -125,7 +137,14 @@ activity!(start(ui)->(){ui.state.started=true; ui.start_calm()?; crate::home::st
 activity!(resume(ui)->(){ui.resume()});
 activity!(pause(ui)->(){ui.pause()});
 activity!(stop(ui)->(){ui.state.started=false; ui.stop_calm()?; crate::home::stop(ui)?; services::stop(ui)?; widgets::stop(ui)});
-activity!(destroy(ui)->(){ui.unmonitor_apps()?;ui.dismiss_all()?;widgets::destroy(ui)});
+activity!(destroy(ui)->(){
+    // Failure in one Android service must not prevent the others releasing
+    // references to this Activity.
+    if let Err(e) = ui.unmonitor_apps() { report(ui.env, "unregister apps", Some(&e)); }
+    if let Err(e) = ui.dismiss_all() { report(ui.env, "dismiss dialogs", Some(&e)); }
+    if let Err(e) = widgets::destroy(ui) { report(ui.env, "release widgets", Some(&e)); }
+    ui.cancel_callbacks()
+});
 activity!(configurationChanged(ui,_config:Obj<'j>)->(){ui.configuration_changed()});
 activity!(newIntent(ui,_intent:Obj<'j>)->(){ui.new_intent()});
 activity!(onBackPressed(ui)->(){ui.back()});

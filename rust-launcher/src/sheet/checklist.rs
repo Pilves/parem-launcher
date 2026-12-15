@@ -3,7 +3,7 @@ use super::{
     Check, SIDE, Sheet, body, call, check_widget, configuration, feedback, heading, set_drawable,
     widget,
 };
-use crate::{MATCH, Obj, Result, Ui, WRAP, home_rules};
+use crate::{Obj, Result, Ui, WRAP, home_rules};
 use std::{
     cell::RefCell,
     rc::Rc,
@@ -427,8 +427,7 @@ impl Ui<'_, '_> {
                 let apps = self::list(ui, &picker, &done)?;
                 // All spare height goes to the list. Without any, it keeps one row and the
                 // whole sheet scrolls.
-                let row = ui.dp(48);
-                ui.weight(&sheet.column, &apps, MATCH, row, 1.)?;
+                sheet.weighted(ui, &apps)?;
                 if !picker.borrow().single {
                     let actions = actions(ui, &picker, done)?;
                     sheet.view(ui, &actions)?;

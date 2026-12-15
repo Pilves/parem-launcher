@@ -87,7 +87,11 @@ fn request_home(ui: &mut Ui) -> Result {
 
 fn label(ui: &mut Ui, parent: &Obj, key: &str, sp: f32, top: i32) -> Result {
     let value = ui.s(key);
-    let text = ui.text(&value, sp)?;
+    let text = if sp >= 24.0 {
+        ui.title(&value, sp)?
+    } else {
+        ui.text(&value, sp)?
+    };
     if sp >= 24.0 {
         ui.env
             .call_method(&text, "setAccessibilityHeading", "(Z)V", &[true.into()])?;

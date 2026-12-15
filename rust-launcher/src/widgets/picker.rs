@@ -7,6 +7,9 @@ use jni::{
 use std::{cell::RefCell, rc::Rc};
 
 const LIST: i32 = 3001;
+const SPINNER: i32 = 3002;
+const SEARCH: i32 = 3003;
+const CLEAR: i32 = 3004;
 
 struct Provider {
     info: GlobalRef,
@@ -16,6 +19,13 @@ struct Provider {
     app: String,
     label: String,
     cells: (i32, i32),
+}
+
+impl Provider {
+    fn visible(&self, ui: &Ui) -> bool {
+        (self.profile == ui.state.user || ui.state.profiles.contains(&self.profile))
+            && !ui.state.private_users.contains(&self.profile)
+    }
 }
 
 fn cells(target: i32, pixels: i32, density: f32) -> i32 {
@@ -217,11 +227,16 @@ pub(super) fn open(ui: &mut Ui, replace: i32) -> Result {
     let sdk = ui.state.sdk;
     ui.state.widgets.picker_generation = ui.state.widgets.picker_generation.wrapping_add(1);
     let generation = ui.state.widgets.picker_generation;
-    ui.modal(|ui| {
-        let title = ui.s("add_widget");
+    ui.sheet(|ui, sheet| {
+        let title = ui.s(if replace == ADD {
+            "add_widget"
+        } else {
+            "swap_widget"
+        });
+        sheet.title(ui, &title)?;
         let spinner = ui.view("android/widget/ProgressBar")?;
-        ui.set_id(&spinner, 3002)?;
-        ui.dialog(&title, &spinner)?;
+        ui.set_id(&spinner, SPINNER)?;
+        sheet.view(ui, &spinner)?;
         ui.background_work(
             move |env, ctx| match load(env, ctx, users, density, sdk) {
                 Ok(items) => Ok(items),
@@ -233,10 +248,11 @@ pub(super) fn open(ui: &mut Ui, replace: i32) -> Result {
             move |ui, mut providers| {
                 if ui.state.widgets.picker_generation != generation
                     || ui.state.dialogs.is_empty()
-                    || ui.find(3002)?.is_null()
+                    || ui.find(SPINNER)?.is_null()
                 {
                     return Ok(());
                 }
+                providers.retain(|entry| entry.visible(ui));
                 for entry in &mut providers {
                     entry.app = ui
                         .state
@@ -325,13 +341,13 @@ fn rows(ui: &mut Ui, list: &Obj, items: &Items, providers: &Rc<Vec<Provider>>) -
             return ui.text("", 16.);
         };
         let Some(i) = item.provider else {
-            let label = ui.text(&item.label, 14.)?;
+            let label = ui.title(&item.label, 14.)?;
             ui.pad(&label, 4, 20, 4, 6)?;
             ui.color(&label, ui.state.muted)?;
             return Ok(label);
         };
         let column = ui.column()?;
-        let label = ui.text(&item.label, 18.)?;
+        let label = ui.title(&item.label, 18.)?;
         ui.pad(&label, 4, 12, 4, 12)?;
         ui.add(&column, &label, MATCH, WRAP)?;
         // Resolve previews lazily for visible rows. An unavailable preview
@@ -441,49 +457,163 @@ fn preview(ui: &mut Ui, column: &Obj, info: &Obj) -> Result {
 
 fn show(ui: &mut Ui, providers: Vec<Provider>, replace: i32) -> Result {
     ui.modal(|ui| {
-        let root = ui.column()?;
-        let hint = ui.s("search_widgets");
-        let edit = ui.edit(&hint, "")?;
-        let list = ui.view("android/widget/ListView")?;
-        ui.set_id(&list, LIST)?;
-        let providers = Rc::new(providers);
-        let items = Rc::new(RefCell::new(filtered(ui, &providers, "")));
-        rows(ui, &list, &items, &providers)?;
-        let choices = items.clone();
-        let data = providers.clone();
-        ui.on_change(&edit, move |ui, query| {
-            *choices.borrow_mut() = filtered(ui, &data, &query);
-            let list = ui.find(LIST)?;
-            if list.is_null() {
-                return Ok(());
-            }
-            ui.rows(|ui| rows(ui, &list, &choices, &data))
+        ui.raise(true, |ui, sheet| {
+            let title = ui.s(if replace == ADD {
+                "add_widget"
+            } else {
+                "swap_widget"
+            });
+            sheet.title(ui, &title)?;
+            let providers = Rc::new(providers);
+            let items = Rc::new(RefCell::new(filtered(ui, &providers, "")));
+            let search = search_row(ui, &providers, &items)?;
+            sheet.view(ui, &search)?;
+            let list = ui.view("android/widget/ListView")?;
+            ui.set_id(&list, LIST)?;
+            ui.rows(|ui| rows(ui, &list, &items, &providers))?;
+            ui.on_item_click(&list, move |ui, index| {
+                let choice = items
+                    .borrow()
+                    .get(index as usize)
+                    .and_then(|item| item.provider);
+                if let Some(i) = choice {
+                    ui.dismiss()?;
+                    if !providers[i].visible(ui) {
+                        return home::message(ui, "widget_unavailable");
+                    }
+                    bind(ui, providers[i].info.as_obj(), replace)?;
+                }
+                Ok(())
+            })?;
+            sheet.weighted(ui, &list)
         })?;
-        ui.on_item_click(&list, move |ui, index| {
-            let choice = items
-                .borrow()
-                .get(index as usize)
-                .and_then(|item| item.provider);
-            if let Some(i) = choice {
-                ui.dismiss()?;
-                bind(ui, providers[i].info.as_obj(), replace)?;
-            }
-            Ok(())
-        })?;
-        ui.add(&root, &edit, MATCH, WRAP)?;
-        ui.add(
-            &root,
-            &list,
-            MATCH,
-            (ui.state.height * 55 / 100).min(ui.dp(560)),
-        )?;
-        let title = ui.s(if replace == ADD {
-            "add_widget"
-        } else {
-            "swap_widget"
-        });
-        ui.dialog(&title, &root)
+        focus_search(ui)
     })
+}
+
+fn search_row<'j>(
+    ui: &mut Ui<'_, 'j>,
+    providers: &Rc<Vec<Provider>>,
+    items: &Items,
+) -> Result<Obj<'j>> {
+    let row = ui.row()?;
+    ui.gravity(&row, 16)?;
+    let hint = ui.s("search_widgets");
+    let edit = ui.edit(&hint, "")?;
+    ui.set_id(&edit, SEARCH)?;
+    ui.pad(&edit, 24, 4, 12, 8)?;
+    ui.weight(&row, &edit, 0, WRAP, 1.)?;
+    let title = ui.s("search_history_clear");
+    let clear = ui.button(&title, 16.)?;
+    ui.set_id(&clear, CLEAR)?;
+    ui.pad(&clear, 8, 0, 24, 0)?;
+    ui.env
+        .call_method(&clear, "setVisibility", "(I)V", &[8.into()])?;
+    ui.add(&row, &clear, WRAP, ui.dp(48))?;
+    let seq = Rc::new(std::cell::Cell::new(0u64));
+    let choices = items.clone();
+    let data = providers.clone();
+    let queued = seq.clone();
+    ui.on_change(&edit, move |ui, query| {
+        filter_list(ui, &data, &choices, &query, &queued)
+    })?;
+    let choices = items.clone();
+    let data = providers.clone();
+    ui.on_click(&clear, move |ui| {
+        let field = ui.find(SEARCH)?;
+        if !field.is_null() {
+            ui.set_text(&field, "")?;
+            filter_list(ui, &data, &choices, "", &seq)?;
+        }
+        Ok(())
+    })?;
+    Ok(row)
+}
+
+fn filter_list(
+    ui: &mut Ui,
+    providers: &Rc<Vec<Provider>>,
+    items: &Items,
+    query: &str,
+    serial: &Rc<std::cell::Cell<u64>>,
+) -> Result {
+    let list = ui.find(LIST)?;
+    let clear = ui.find(CLEAR)?;
+    if list.is_null() || clear.is_null() {
+        return Ok(());
+    }
+    ui.env.call_method(
+        &clear,
+        "setVisibility",
+        "(I)V",
+        &[if query.is_empty() { 8 } else { 0 }.into()],
+    )?;
+    *items.borrow_mut() = filtered(ui, providers, query);
+    ui.rows(|ui| rows(ui, &list, items, providers))?;
+    let version = serial.get().wrapping_add(1);
+    serial.set(version);
+    let serial = serial.clone();
+    let count = items
+        .borrow()
+        .iter()
+        .filter(|item| item.provider.is_some())
+        .count();
+    ui.after(400, move |ui| {
+        if serial.get() != version {
+            return Ok(());
+        }
+        let edit = ui.find(SEARCH)?;
+        if !edit.is_null() {
+            let message = ui
+                .s("widget_picker_result_count")
+                .replace("%1$d", &count.to_string());
+            let text = ui.js(&message)?;
+            ui.env.call_method(
+                &edit,
+                "announceForAccessibility",
+                "(Ljava/lang/CharSequence;)V",
+                &[(&text).into()],
+            )?;
+        }
+        Ok(())
+    })
+}
+
+fn focus_search(ui: &mut Ui) -> Result {
+    let manager = ui.service("accessibility")?;
+    let exploring = ui
+        .env
+        .call_method(manager, "isTouchExplorationEnabled", "()Z", &[])?
+        .z()?;
+    let resources = ui
+        .env
+        .call_method(
+            ui.activity,
+            "getResources",
+            "()Landroid/content/res/Resources;",
+            &[],
+        )?
+        .l()?;
+    let config = ui
+        .env
+        .call_method(
+            resources,
+            "getConfiguration",
+            "()Landroid/content/res/Configuration;",
+            &[],
+        )?
+        .l()?;
+    let hardware = ui.env.get_field(&config, "keyboard", "I")?.i()? != 1
+        && ui.env.get_field(&config, "hardKeyboardHidden", "I")?.i()? != 2;
+    let mode =
+        home_rules::picker_keyboard(exploring, ui.boolean("AUTO_SHOW_KEYBOARD", true), hardware);
+    if mode != 0 {
+        let edit = ui.find(SEARCH)?;
+        if !edit.is_null() {
+            ui.focus(&edit, mode == 2)?;
+        }
+    }
+    Ok(())
 }
 
 #[cfg(test)]

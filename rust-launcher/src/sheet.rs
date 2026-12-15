@@ -480,6 +480,10 @@ impl<'j> Sheet<'j> {
         })
     }
 
+    /// Give an inner list at least one row and all spare height in a full sheet.
+    pub(crate) fn weighted(&mut self, ui: &mut Ui<'_, 'j>, list: &Obj) -> Result {
+        ui.weight(&self.column, list, MATCH, ui.dp(48), 1.)
+    }
     pub(crate) fn title(&mut self, ui: &mut Ui<'_, 'j>, text: &str) -> Result {
         let size = if tablet(ui)? { 32. } else { 28. };
         let title = ui.text(text, size)?;
@@ -763,7 +767,7 @@ impl<'j> Ui<'_, 'j> {
     }
 
     /// `fill` gives the sheet the whole height, for a list that scrolls inside it.
-    fn raise(
+    pub(crate) fn raise(
         &mut self,
         fill: bool,
         build: impl FnOnce(&mut Self, &mut Sheet<'j>) -> Result,

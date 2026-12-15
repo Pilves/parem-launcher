@@ -282,16 +282,45 @@ impl Shortcuts {
     }
 }
 
-type Parents = HashMap<(String, i32), (usize, String)>;
+// Match the exact UserHandle text used for app keys. A hash is not a
+// profile identifier, and an unavailable profile has no fallback parent.
+type Parents = HashMap<String, HashMap<String, (usize, String)>>;
+
+fn parent_rows<'a>(apps: impl Iterator<Item = (&'a App, &'a str)>) -> Parents {
+    let mut parents = Parents::new();
+    for (i, (app, label)) in apps.enumerate() {
+        parents
+            .entry(app.user_string())
+            .or_default()
+            .entry(app.package.clone())
+            .or_insert_with(|| (i, label.to_owned()));
+    }
+    parents
+}
 
 fn for_user(
     env: &mut JNIEnv,
     launcher: &Obj,
+    users: &Obj,
     user: &Obj,
     query: &Obj,
     parents: &Parents,
 ) -> Result<Vec<(Shortcut, i32)>> {
-    let profile = env.call_method(user, "hashCode", "()I", &[])?.i()?;
+    let profile = crate::bridge::to_string(env, user)?;
+    let Some(parents) = parents.get(&profile) else {
+        return Ok(Vec::new());
+    };
+    if env
+        .call_method(
+            users,
+            "isQuietModeEnabled",
+            "(Landroid/os/UserHandle;)Z",
+            &[JValue::Object(user)],
+        )?
+        .z()?
+    {
+        return Ok(Vec::new());
+    }
     let list = env.call_method(launcher, "getShortcuts",
        "(Landroid/content/pm/LauncherApps$ShortcutQuery;Landroid/os/UserHandle;)Ljava/util/List;",
        &[JValue::Object(query), JValue::Object(user)])?.l()?;
@@ -310,7 +339,7 @@ fn for_user(
             let package = env
                 .call_method(&item, "getPackage", "()Ljava/lang/String;", &[])?
                 .l()?;
-            let Some(&(app, _)) = parents.get(&(string(env, package)?, profile)) else {
+            let Some(&(app, _)) = parents.get(&string(env, package)?) else {
                 return Ok(());
             };
             let text = env
@@ -370,25 +399,18 @@ fn load_shortcuts(env: &mut JNIEnv, ctx: &Obj, parents: &Parents) -> Result<Shor
         "(I)Landroid/content/pm/LauncherApps$ShortcutQuery;",
         &[JValue::Int(1 | 2 | 8)],
     )?;
-    let by_index: HashMap<_, _> = parents.values().map(|(i, name)| (*i, name)).collect();
+    let by_index: HashMap<_, _> = parents
+        .values()
+        .flat_map(HashMap::values)
+        .map(|(i, name)| (*i, name))
+        .collect();
     let mut order = Vec::new();
     for i in 0..env.call_method(&profiles, "size", "()I", &[])?.i()? {
         let profile = env
             .call_method(&profiles, "get", "(I)Ljava/lang/Object;", &[JValue::Int(i)])?
             .l()?;
-        if env
-            .call_method(
-                &users,
-                "isQuietModeEnabled",
-                "(Landroid/os/UserHandle;)Z",
-                &[JValue::Object(&profile)],
-            )?
-            .z()?
-        {
-            continue;
-        }
         // A locked profile or a lost home role must not fail the whole drawer.
-        let rows = match for_user(env, &launcher, &profile, &query, parents) {
+        let rows = match for_user(env, &launcher, &users, &profile, &query, parents) {
             Ok(rows) => rows,
             Err(_) => {
                 env.exception_clear()?;
@@ -437,13 +459,13 @@ pub(super) fn start(ui: &mut Ui) -> Result {
             },
         )?;
     }
-    let mut parents = Parents::new();
-    for (i, app) in ui.state.drawer.apps.iter().enumerate() {
-        let App { package, user, .. } = &app.app;
-        parents
-            .entry((package.clone(), *user))
-            .or_insert_with(|| (i, app.title.clone()));
-    }
+    let parents = parent_rows(
+        ui.state
+            .drawer
+            .apps
+            .iter()
+            .map(|item| (&item.app, item.title.as_str())),
+    );
     if parents.is_empty() {
         return Ok(());
     }
@@ -468,6 +490,22 @@ pub(super) fn start(ui: &mut Ui) -> Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn shortcuts_join_only_the_first_visible_row_in_the_exact_profile() {
+        let app = App {
+            package: "maps".into(),
+            ..App::default()
+        };
+        let work = App {
+            user: 10,
+            ..app.clone()
+        };
+        let parents = parent_rows([(&app, "Alpha"), (&work, "Work"), (&app, "Zeta")].into_iter());
+        assert_eq!(parents["UserHandle{0}"]["maps"], (0, "Alpha".to_owned()));
+        assert_eq!(parents["UserHandle{10}"]["maps"], (1, "Work".to_owned()));
+        assert!(!parents.contains_key("UserHandle{11}"));
+    }
+
     #[test]
     fn only_a_shortcut_label_or_two_word_query_can_offer_a_shortcut() {
         let shortcuts = Shortcuts {

@@ -82,8 +82,14 @@ impl<'j> Ui<'_, 'j> {
         Ok(v)
     }
     pub fn text(&mut self, text: &str, sp: f32) -> Result<Obj<'j>> {
+        self.text_view(text, sp, self.state.bindings.in_dialog())
+    }
+    pub fn title(&mut self, text: &str, sp: f32) -> Result<Obj<'j>> {
+        self.text_view(text, sp, true)
+    }
+    fn text_view(&mut self, text: &str, sp: f32, title: bool) -> Result<Obj<'j>> {
         let v = self.view("android/widget/TextView")?;
-        self.apply_type(&v, sp)?;
+        self.apply_font(&v, sp, title)?;
         self.set_text(&v, text)?;
         Ok(v)
     }

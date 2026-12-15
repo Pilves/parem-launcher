@@ -2,7 +2,6 @@
 //! refresh together on resume, fresh data, and visible minute boundaries.
 use super::{alignment, option, shadow, slots::Link};
 use crate::{MATCH, Obj, Page, Result, Ui, WRAP, network, now_ms};
-use jni::objects::JValue;
 
 const WEATHER: i32 = 1001;
 const DATE: i32 = 1002;
@@ -143,21 +142,9 @@ pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
                     &[(&pattern).into()],
                 )?;
             }
-            ui.env.call_method(
-                &time,
-                "setTextSize",
-                "(F)V",
-                &[((if compact { 42.0 } else { 64.0 }) * ui.state.scale).into()],
-            )?;
-            if let Some(font) = &ui.state.font {
-                ui.env.call_method(
-                    &time,
-                    "setTypeface",
-                    "(Landroid/graphics/Typeface;)V",
-                    &[JValue::Object(font.as_obj())],
-                )?;
-            }
-            ui.color(&time, ui.state.fg)?;
+            // TextClock keeps Android's automatic time and locale changes.
+            // Use the same main face as ui.title while preserving its type.
+            ui.apply_type(&time, if compact { 42. } else { 64. })?;
             shadow(ui, &time)?;
             actions(ui, &time, true)?;
             ui.add(&row, &time, WRAP, WRAP)?;

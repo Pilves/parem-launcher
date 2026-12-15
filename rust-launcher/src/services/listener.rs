@@ -67,7 +67,7 @@ fn elapsed(env: &mut JNIEnv) -> Result<i64> {
         .j()
 }
 
-pub(super) fn allowed(env: &mut JNIEnv, context: &Obj) -> Result<HashSet<String>> {
+fn allowlist(env: &mut JNIEnv, context: &Obj) -> Result<String> {
     let store = prefs::open(env, context, prefs::NAME)?;
     let name = env.new_string(ALLOWED)?;
     let value = env
@@ -78,10 +78,20 @@ pub(super) fn allowed(env: &mut JNIEnv, context: &Obj) -> Result<HashSet<String>
             &[(&name).into(), (&Obj::null()).into()],
         )?
         .l()?;
-    Ok(bridge::to_string(env, &value)?
-        .split(',')
-        .map(str::trim)
-        .filter(|s| !s.is_empty())
+    bridge::to_string(env, &value)
+}
+
+// Match Kotlin's Char.isWhitespace. Iterate over borrowed rows so one post
+// never needs to allocate a set or copy a string for each allowed app.
+fn packages(csv: &str) -> impl Iterator<Item = &str> {
+    let white = |c: char| u16::try_from(u32::from(c)).is_ok_and(crate::preferences::whitespace);
+    csv.split(',')
+        .map(move |pkg| pkg.trim_matches(white))
+        .filter(|pkg| !pkg.is_empty())
+}
+
+pub(super) fn allowed(env: &mut JNIEnv, context: &Obj) -> Result<HashSet<String>> {
+    Ok(packages(&allowlist(env, context)?)
         .map(str::to_owned)
         .collect())
 }
@@ -175,7 +185,7 @@ fn eligible(
     }
     let package = string(env, sbn, "getPackageName")?;
     if exempt(&package_name(env, listener)?, &package)
-        || allowed(env, listener)?.contains(&package)
+        || packages(&allowlist(env, listener)?).any(|app| app == package)
         || is_default(env, listener, &package, now)?
     {
         return Ok(false);
@@ -520,6 +530,17 @@ impl Item {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn package_rows_preserve_exact_names_and_android_whitespace() {
+        let csv = " , com.app,  ,com.app.beta\u{1f},\u{a0}com.app,\u{85}keep";
+        let entries = packages(csv).collect::<HashSet<_>>();
+        assert_eq!(
+            entries,
+            HashSet::from(["com.app", "com.app.beta", "\u{85}keep"])
+        );
+        assert!(!packages(csv).any(|name| name == "com"));
+    }
+
     #[test]
     fn short_default_cache_and_profile_specific_launcher_entries_expire() {
         let mut apps = AppFacts::default();

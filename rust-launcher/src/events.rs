@@ -1,7 +1,10 @@
 //! Listeners carry an owner and an opaque number. A binding can never outlive
 //! its screen, list update, or dialog. Late worker replies simply miss the map.
 use crate::{Obj, Result, Ui};
-use jni::{JNIEnv, objects::JValue};
+use jni::{
+    JNIEnv,
+    objects::{GlobalRef, JValue},
+};
 use std::{
     collections::HashMap,
     rc::Rc,
@@ -84,6 +87,22 @@ impl Bindings {
     pub fn clear(&mut self, group: Group) {
         self.actions.retain(|_, (g, _)| *g != group);
         self.adapters.retain(|_, (g, _)| *g != group);
+    }
+    pub fn in_dialog(&self) -> bool {
+        matches!(self.current, Group::Dialog(_) | Group::Rows(1..))
+    }
+    pub fn close_dialog(&mut self, depth: usize) {
+        self.clear(Group::Dialog(depth));
+        self.clear(Group::Rows(depth));
+        // A row may dismiss its own dialog and then post work. Keep that
+        // work with the surviving parent instead of the next dialog.
+        if matches!(self.current, Group::Dialog(n) | Group::Rows(n) if n == depth) {
+            self.current = if depth > 1 {
+                Group::Dialog(depth - 1)
+            } else {
+                Group::Screen
+            };
+        }
     }
     pub fn new_screen(&mut self) {
         self.actions.retain(|_, (g, _)| *g == Group::Activity);
@@ -320,7 +339,10 @@ impl<'j> Ui<'_, 'j> {
             },
         )
     }
-    fn handler(&mut self) -> Result<Obj<'j>> {
+    fn handler(&mut self) -> Result<GlobalRef> {
+        if let Some(handler) = &self.state.main_handler {
+            return Ok(handler.clone());
+        }
         let looper = self
             .env
             .call_static_method(
@@ -330,11 +352,25 @@ impl<'j> Ui<'_, 'j> {
                 &[],
             )?
             .l()?;
-        self.env.new_object(
+        let handler = self.env.new_object(
             "android/os/Handler",
             "(Landroid/os/Looper;)V",
             &[(&looper).into()],
-        )
+        )?;
+        let handler = self.env.new_global_ref(handler)?;
+        self.state.main_handler = Some(handler.clone());
+        Ok(handler)
+    }
+    pub fn cancel_callbacks(&mut self) -> Result {
+        if let Some(handler) = self.state.main_handler.take() {
+            self.env.call_method(
+                &handler,
+                "removeCallbacksAndMessages",
+                "(Ljava/lang/Object;)V",
+                &[(&Obj::null()).into()],
+            )?;
+        }
+        Ok(())
     }
     pub fn after(&mut self, ms: i64, f: impl Fn(&mut Ui) -> Result + 'static) -> Result {
         let token = self.state.bindings.insert(Rc::new(move |ui, _| {
@@ -371,19 +407,22 @@ impl<'j> Ui<'_, 'j> {
             .l()?;
         let context = self.env.new_global_ref(context)?;
         let handler = self.handler()?;
-        let handler = self.env.new_global_ref(handler)?;
-        let data = Arc::new(Mutex::new(None::<T>));
-        let output = Arc::clone(&data);
-        let token = self.state.bindings.insert(Rc::new(move |ui, _| {
-            let value = data.lock().ok().and_then(|mut slot| slot.take());
+        let token = self.state.bindings.token();
+        let listener = self.listener(token)?;
+        // Only the binding owns the Activity reference. A long-running
+        // download must not hold its former Activity after it is destroyed.
+        let data = Arc::new((self.env.new_global_ref(listener)?, Mutex::new(None::<T>)));
+        let destination = Arc::downgrade(&data);
+        let group = self.state.bindings.current;
+        let callback: Handler = Rc::new(move |ui, _| {
+            let value = data.1.lock().ok().and_then(|mut slot| slot.take());
             if let Some(value) = value {
                 finish(ui, value)?;
             }
             Ok(true)
-        }));
-        let listener = self.listener(token)?;
-        let listener = self.env.new_global_ref(listener)?;
-        std::thread::Builder::new()
+        });
+        self.state.bindings.actions.insert(token, (group, callback));
+        let thread = std::thread::Builder::new()
             .name("Parem work".into())
             .spawn(move || {
                 let Ok(mut env) = vm.attach_current_thread() else {
@@ -392,14 +431,23 @@ impl<'j> Ui<'_, 'j> {
                 let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
                     work(&mut env, context.as_obj())
                 }));
-                match result {
-                    Ok(Ok(value)) => {
-                        if let Ok(mut slot) = output.lock() {
-                            *slot = Some(value);
-                        }
+                let answer = match result {
+                    Ok(Ok(value)) => Some(value),
+                    Ok(Err(err)) => {
+                        crate::bridge::report(&mut env, "background", Some(&err));
+                        None
                     }
-                    Ok(Err(err)) => crate::bridge::report(&mut env, "background", Some(&err)),
-                    Err(_) => crate::bridge::report(&mut env, "background", None),
+                    Err(_) => {
+                        crate::bridge::report(&mut env, "background", None);
+                        None
+                    }
+                };
+                let Some(target) = destination.upgrade() else {
+                    return;
+                };
+                let (listener, output) = &*target;
+                if let Ok(mut slot) = output.lock() {
+                    *slot = answer;
                 }
                 if let Err(err) = env.call_method(
                     &handler,
@@ -409,8 +457,11 @@ impl<'j> Ui<'_, 'j> {
                 ) {
                     crate::bridge::report(&mut env, "return to main thread", Some(&err));
                 }
-            })
-            .map_err(|_| jni::errors::Error::NullPtr("worker thread"))?;
+            });
+        if thread.is_err() {
+            self.state.bindings.actions.remove(&token);
+            return Err(jni::errors::Error::NullPtr("worker thread"));
+        }
         Ok(())
     }
 }
@@ -418,6 +469,26 @@ impl<'j> Ui<'_, 'j> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn closing_a_child_sheet_keeps_follow_up_callbacks_with_the_parent() {
+        let mut b = Bindings::default();
+        let cb: Handler = Rc::new(|_, _| Ok(true));
+        b.current = Group::Rows(2);
+        let gone = b.insert(cb.clone());
+        b.close_dialog(2);
+        assert!(b.in_dialog());
+        assert_eq!(b.current, Group::Dialog(1));
+        assert!(!b.actions.contains_key(&gone));
+        let next = b.insert(cb.clone());
+        b.close_dialog(2);
+        assert!(b.actions.contains_key(&next));
+        b.close_dialog(1);
+        assert!(!b.actions.contains_key(&next));
+        assert_eq!(b.current, Group::Screen);
+        let follow = b.insert(cb);
+        b.close_dialog(1);
+        assert!(b.actions.contains_key(&follow));
+    }
     #[test]
     fn new_screen_drops_handlers_and_preserves_pending_app_query() {
         let mut b = Bindings::default();

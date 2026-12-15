@@ -654,7 +654,7 @@ fn link(
 /// A card heading: TextLarge, an accessibility heading.
 fn title(ui: &mut Ui, parent: &Obj, key: &str, sizes: &Sizes) -> Result {
     let text = ui.s(key);
-    let view = ui.text(&text, sizes.large)?;
+    let view = ui.title(&text, sizes.large)?;
     ui.env
         .call_method(&view, "setAccessibilityHeading", "(Z)V", &[true.into()])?;
     place(ui, parent, &view, WRAP, WRAP, 0.0, [8, 12, 0, 0])

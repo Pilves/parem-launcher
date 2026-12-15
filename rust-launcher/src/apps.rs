@@ -194,7 +194,6 @@ impl<'j> Ui<'_, 'j> {
                     if epoch != ui.state.app_generation {
                         return Ok(());
                     }
-                    let previous = ui.state.apps_ready;
                     ui.state.profiles = snapshot.profiles;
                     ui.state.private_users = snapshot.private;
                     if !ui.state.resumed {
@@ -205,7 +204,9 @@ impl<'j> Ui<'_, 'j> {
                     ui.state.apps_ready = snapshot.complete;
                     ui.state.stale = !snapshot.complete;
                     match ui.state.page {
-                        Page::Home if changed || (!previous && snapshot.complete) => {
+                        // Home stores the shortcut text. Only its optional icons
+                        // depend on this snapshot, and taps resolve at launch time.
+                        Page::Home if changed && ui.boolean("SHOW_ICONS", false) => {
                             if ui.state.dialogs.is_empty() {
                                 ui.refresh()?;
                             } else {
@@ -213,6 +214,7 @@ impl<'j> Ui<'_, 'j> {
                             }
                         }
                         Page::Drawer | Page::Hidden | Page::Picker => drawer::apps_ready(ui)?,
+                        Page::Settings => crate::settings::resume(ui)?,
                         _ => {}
                     }
                     Ok(())

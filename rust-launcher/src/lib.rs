@@ -68,7 +68,7 @@ mod wallpaper;
 mod wellbeing;
 
 use apps::App;
-use events::{Bindings, Group, Touch};
+use events::{Bindings, Touch};
 use jni::{
     JNIEnv,
     objects::{GlobalRef, JObject},
@@ -110,6 +110,7 @@ struct State {
     prefs: prefs::Store,
     strings: HashMap<String, String>,
     bindings: Bindings,
+    main_handler: Option<GlobalRef>,
     dialogs: Vec<GlobalRef>,
     on_dismiss: HashMap<usize, Dismiss>,
     package: String,
@@ -132,6 +133,7 @@ struct State {
     height: i32,
     density: f32,
     dark: bool,
+    night_mode: i32,
     eink: bool,
     fg: i32,
     bg: i32,
@@ -140,6 +142,7 @@ struct State {
     surface: i32,
     scale: f32,
     font: Option<GlobalRef>,
+    body_font: Option<GlobalRef>,
     started: bool,
     resumed: bool,
     initialized: bool,
@@ -198,7 +201,15 @@ impl Ui<'_, '_> {
 
     fn configuration_changed(&mut self) -> Result {
         self.state.strings.clear();
+        let previous = self.state.night_mode;
         self.configure_window()?;
+        if home_rules::night_change(
+            previous,
+            self.state.night_mode,
+            self.int("APP_THEME", 2) == -1,
+        ) {
+            self.night_mode_changed(self.state.night_mode == 0x20)?;
+        }
         if self.state.dialogs.is_empty() {
             self.refresh()?;
         } else {
@@ -284,7 +295,11 @@ impl Ui<'_, '_> {
             self.state.picker_include_hidden = false;
             self.state.picker_current = None;
         }
+        let returning_home = page == Page::Home && self.state.page != Page::Home;
         self.state.page = page;
+        if returning_home {
+            self.home_calm()?;
+        }
         if matches!(page, Page::Drawer | Page::Hidden | Page::Picker) {
             drawer::reset(self)?;
         }

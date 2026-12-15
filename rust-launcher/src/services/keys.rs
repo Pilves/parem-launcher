@@ -72,8 +72,11 @@ pub(super) fn read(env: &mut JNIEnv, ctx: &Obj) -> Result<Tracked> {
         let name = env.auto_local(name);
         let value = env.auto_local(value);
         let name = bridge::to_string(env, &name)?;
-        if name == LEGACY && env.is_instance_of(&value, "java/util/Set")? {
+        if name == LEGACY {
             migrate = true;
+            if value.is_null() || !env.is_instance_of(&value, "java/util/Set")? {
+                continue;
+            }
             let old = JObjectArray::from(
                 env.call_method(&value, "toArray", "()[Ljava/lang/Object;", &[])?
                     .l()?,
@@ -81,10 +84,13 @@ pub(super) fn read(env: &mut JNIEnv, ctx: &Obj) -> Result<Tracked> {
             for i in 0..env.get_array_length(&old)? {
                 let key = env.get_object_array_element(&old, i)?;
                 let key = env.auto_local(key);
+                if key.is_null() || !env.is_instance_of(&key, "java/lang/String")? {
+                    continue;
+                }
                 let key = bridge::to_string(env, &key)?;
                 tracked.snoozed.entry(key).or_insert(now);
             }
-        } else if env.is_instance_of(&value, "java/lang/Long")? {
+        } else if !value.is_null() && env.is_instance_of(&value, "java/lang/Long")? {
             let time = env.call_method(&value, "longValue", "()J", &[])?.j()?;
             if let Some(key) = name.strip_prefix(SNOOZED) {
                 tracked.snoozed.insert(key.to_owned(), time);

@@ -142,7 +142,7 @@ pub(super) fn build(ui: &mut Ui) -> Result {
             _ if !ui.state.picker_title.is_empty() => ui.state.picker_title.clone(),
             _ => ui.s("select_app"),
         };
-        let title = ui.text(&title, large(ui))?;
+        let title = ui.title(&title, large(ui))?;
         ui.env.call_method(
             &title,
             "setAccessibilityHeading",
@@ -449,7 +449,7 @@ fn new_row<'j>(ui: &mut Ui<'_, 'j>) -> Result<Obj<'j>> {
     let icon = ui.view("android/widget/ImageView")?;
     ui.pad(&icon, 0, 0, 8, 0)?;
     ui.add(&root, &icon, ui.dp(28), ui.dp(20))?;
-    let title = ui.text("", large(ui))?;
+    let title = ui.title("", large(ui))?;
     ui.gravity(&title, ui.state.drawer.align | 16)?;
     ellipsize(
         ui,

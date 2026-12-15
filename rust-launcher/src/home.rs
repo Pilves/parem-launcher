@@ -158,7 +158,11 @@ fn shortcuts<'j>(
     } else {
         item.title().to_owned()
     };
-    let text = ui.text(&label, if empty { 21. } else { 28. })?;
+    let text = if empty {
+        ui.text(&label, 21.)?
+    } else {
+        ui.title(&label, 28.)?
+    };
     if empty {
         ui.color(&text, ui.state.muted)?;
     }
@@ -344,7 +348,7 @@ fn prompt<'j>(ui: &mut Ui<'_, 'j>) -> Result<Option<Obj<'j>>> {
     }
     if accessibility::enabled(ui) {
         let title = ui.s("a11y_all_apps");
-        let view = ui.text(&title, 21.)?;
+        let view = ui.title(&title, 21.)?;
         ui.gravity(&view, CENTER)?;
         ui.on_click(&view, drawer)?;
         ui.on_long(&view, home_menu)?;
@@ -407,7 +411,7 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
         .enumerate()
         .filter(|(_, row)| **row != 2)
         .collect();
-    let sample = ui.text("Ag", 28.)?;
+    let sample = ui.title("Ag", 28.)?;
     let row_height = (measured_height(ui, &sample)? + 20).max(48);
     let system = system_height(ui).unwrap_or_else(|_| {
         let _ = ui.env.exception_clear();

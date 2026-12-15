@@ -35,6 +35,45 @@ fn isolated_has_one_activity_and_no_permissions_or_background_components() {
 }
 
 #[test]
+fn only_the_launcher_requests_permissions_for_wallpaper_jobs() {
+    // Network-constrained JobScheduler requests require network state access
+    // for apps targeting Android 14 or newer.
+    let isolated = isolated_manifest(MANIFEST).unwrap();
+    for permission in ["INTERNET", "ACCESS_NETWORK_STATE", "SET_WALLPAPER"] {
+        let declaration =
+            format!(r#"<uses-permission android:name="android.permission.{permission}""#);
+        assert!(MANIFEST.contains(&declaration), "{permission}");
+        assert!(!isolated.contains(&declaration), "{permission}");
+    }
+}
+
+#[test]
+fn launcher_window_keeps_cutouts_clear_and_uses_the_original_fade() {
+    assert!(MANIFEST.contains(r#"android:theme="@style/LauncherTheme""#));
+    let styles = include_str!("../../res/values/styles.xml");
+    let (theme, animation) = styles
+        .split_once(r#"<style name="WindowAnimationTransition">"#)
+        .unwrap();
+    for (attr, value) in [
+        ("windowLayoutInDisplayCutoutMode", "shortEdges"),
+        ("enforceNavigationBarContrast", "false"),
+        ("colorEdgeEffect", "@android:color/transparent"),
+        ("windowAnimationStyle", "@style/WindowAnimationTransition"),
+    ] {
+        assert!(
+            theme.contains(&format!(r#"name="android:{attr}">{value}</item>"#)),
+            "{attr}"
+        );
+    }
+    assert!(
+        animation.contains(r#"name="android:windowEnterAnimation">@android:anim/fade_in</item>"#)
+    );
+    assert!(
+        animation.contains(r#"name="android:windowExitAnimation">@android:anim/fade_out</item>"#)
+    );
+}
+
+#[test]
 fn system_component_names_and_accessibility_scope_match_the_launcher() {
     for class in [
         adapters::APP,

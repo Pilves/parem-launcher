@@ -198,13 +198,11 @@ fn disclosure(ui: &mut Ui) -> Result {
 
 // Hidden apps may post too. Across profiles the allowlist stores one entry
 // per package. A private profile must never leak its packages into exports.
-fn choices(ui: &Ui) -> Vec<(String, String)> {
+fn choices(apps: &[App], label: impl Fn(&App) -> String) -> Vec<(String, String)> {
     let mut seen = HashSet::new();
-    ui.state
-        .apps
-        .iter()
+    apps.iter()
         .filter(|app| !app.private && !app.package.is_empty() && seen.insert(&app.package))
-        .map(|app| (app.package.clone(), ui.label(app)))
+        .map(|app| (app.package.clone(), label(app)))
         .collect()
 }
 
@@ -217,7 +215,7 @@ fn pick_allowed(ui: &mut Ui, starting: bool) -> Result {
             Err(err) => bridge::report(ui.env, "quiet.defaults", Some(&err)),
         }
     }
-    let entries = choices(ui);
+    let entries = choices(&ui.state.apps, |app| ui.label(app));
     if entries.is_empty() {
         let message = ui.s("no_apps_found");
         return ui.toast(&message);
@@ -414,5 +412,36 @@ impl Ui<'_, '_> {
             sheet.row(ui, Row::new(&off).dimmed(), turn_off)?;
             Ok(())
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn picker_is_one_row_per_public_package_even_across_profiles() {
+        let app = |package: &str, user: i32, private: bool| App {
+            package: package.into(),
+            label: format!("profile {user}"),
+            user,
+            private,
+            ..App::default()
+        };
+        let items = [
+            app("", 0, false),
+            app("shared", 15, true),
+            app("private", 15, true),
+            app("shared", 0, false),
+            app("shared", 10, false),
+            app("work", 10, false),
+        ];
+        let visible = choices(&items, |app| app.label.clone());
+        assert_eq!(
+            visible,
+            [
+                ("shared".into(), "profile 0".into()),
+                ("work".into(), "profile 10".into())
+            ]
+        );
     }
 }
