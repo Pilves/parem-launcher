@@ -134,8 +134,12 @@ pub(crate) fn should_be_dark(s: &Schedule, now: &Now) -> bool {
     }
 }
 
-/// ThemeScheduleWorker: only a fixed light or dark choice flips.
-pub(crate) fn flipped(app_theme: i32, dark: bool) -> Option<i32> {
+/// Only a fixed light or dark choice can change on a schedule.
+fn scheduled_change(schedule: &Schedule, now: &Now, app_theme: i32) -> Option<i32> {
+    if !matches!(schedule.mode, SCHEDULED | SUNRISE_SUNSET) {
+        return None;
+    }
+    let dark = should_be_dark(schedule, now);
     match app_theme {
         DARK if !dark => Some(LIGHT),
         LIGHT if dark => Some(DARK),
@@ -145,9 +149,16 @@ pub(crate) fn flipped(app_theme: i32, dark: bool) -> Option<i32> {
 
 /// The theme job's work, on any thread.
 pub(super) fn run(env: &mut JNIEnv, prefs: &Prefs, token: u64) -> Result {
+    apply_if_due(env, prefs, Some(token)).map(|_| ())
+}
+
+/// Home has no job token. Both callers use the current preferences so a
+/// delayed worker and a returning activity agree without another wake-up.
+pub(super) fn apply_if_due(env: &mut JNIEnv, prefs: &Prefs, token: Option<u64>) -> Result<i32> {
+    let stored = prefs.int(env, "APP_THEME", DARK)?;
     let mode = prefs.int(env, "THEME_SCHEDULE_MODE", MANUAL)?;
-    if mode == MANUAL {
-        return Ok(());
+    if mode == MANUAL || !matches!(stored, LIGHT | DARK) {
+        return Ok(stored);
     }
     let schedule = Schedule {
         mode,
@@ -156,20 +167,23 @@ pub(super) fn run(env: &mut JNIEnv, prefs: &Prefs, token: u64) -> Result {
         lat: &prefs.string(env, "WEATHER_LAT", "")?,
         lng: &prefs.string(env, "WEATHER_LNG", "")?,
     };
-    let dark = should_be_dark(&schedule, &now(env)?);
-    if let Some(theme) = flipped(prefs.int(env, "APP_THEME", DARK)?, dark)
-        // The schedule, place or manual theme can change while this job runs.
-        && prefs.int(env, "THEME_SCHEDULE_MODE", MANUAL)? == mode
+    let Some(theme) = scheduled_change(&schedule, &now(env)?, stored) else {
+        return Ok(stored);
+    };
+    // A settings change or the other caller can win while we read the clock.
+    if prefs.int(env, "THEME_SCHEDULE_MODE", MANUAL)? == mode
         && prefs.string(env, "THEME_LIGHT_TIME", "07:00")? == schedule.light
         && prefs.string(env, "THEME_DARK_TIME", "19:00")? == schedule.dark
         && prefs.string(env, "WEATHER_LAT", "")? == schedule.lat
         && prefs.string(env, "WEATHER_LNG", "")? == schedule.lng
-        && jobs::current(Job::Theme, token)
+        && prefs.int(env, "APP_THEME", DARK)? == stored
+        && token.is_none_or(|t| jobs::current(Job::Theme, t))
     {
         prefs.put_int(env, "APP_THEME", theme)?;
         wallpaper::invalidate();
+        return Ok(theme);
     }
-    Ok(())
+    prefs.int(env, "APP_THEME", DARK)
 }
 
 fn hhmm(minute_of_day: i32) -> String {
@@ -384,8 +398,10 @@ mod tests {
         assert!(!should_be_dark(&sun, &at(12, 0, 0)));
         assert!(!should_be_dark(&sun, &at(21, 0, 0)));
         assert!(should_be_dark(&sun, &at(1, 0, 0)));
+        assert_eq!(scheduled_change(&sun, &at(21, 0, 0), DARK), Some(LIGHT));
         let nowhere = Schedule { lat: "", ..sun };
         assert!(should_be_dark(&nowhere, &at(21, 0, 0)));
+        assert_eq!(scheduled_change(&nowhere, &at(21, 0, 0), LIGHT), Some(DARK));
         let manual = Schedule {
             mode: MANUAL,
             ..scheduled("07:00", "19:00")
@@ -394,12 +410,25 @@ mod tests {
     }
 
     #[test]
-    fn only_fixed_choices_flip() {
-        assert_eq!(flipped(DARK, false), Some(LIGHT));
-        assert_eq!(flipped(LIGHT, true), Some(DARK));
-        assert_eq!(flipped(DARK, true), None);
-        assert_eq!(flipped(FOLLOW_SYSTEM, true), None);
-        assert_eq!(flipped(3, false), None);
+    fn returning_after_a_switch_catches_up_once_in_either_direction() {
+        let s = scheduled("07:00", "19:00");
+        let morning = at(7, 0, 0);
+        let evening = at(19, 0, 1);
+        assert_eq!(scheduled_change(&s, &morning, DARK), Some(LIGHT));
+        assert_eq!(scheduled_change(&s, &morning, LIGHT), None);
+        assert_eq!(scheduled_change(&s, &evening, LIGHT), Some(DARK));
+        assert_eq!(scheduled_change(&s, &evening, DARK), None);
+    }
+
+    #[test]
+    fn only_fixed_choices_on_an_active_schedule_can_change() {
+        let s = scheduled("07:00", "19:00");
+        assert_eq!(scheduled_change(&s, &at(20, 0, 0), FOLLOW_SYSTEM), None);
+        assert_eq!(scheduled_change(&s, &at(12, 0, 0), 3), None);
+        for mode in [MANUAL, 99] {
+            let off = Schedule { mode, ..s };
+            assert_eq!(scheduled_change(&off, &at(12, 0, 0), DARK), None);
+        }
     }
 
     #[test]
