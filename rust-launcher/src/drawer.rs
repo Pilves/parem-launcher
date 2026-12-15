@@ -186,13 +186,6 @@ fn rebuild(ui: &mut Ui) -> Result {
         ui.state.drawer.private_menu = None;
         ui.dismiss()?;
     }
-    // A redraw (for example a newly loaded icon pack) is not a failed
-    // enumeration while the actual app snapshot is still in flight.
-    if ui.state.drawer.pending_submit && !ui.state.apps_ready && ui.state.stale {
-        ui.state.drawer.pending_submit = false;
-        let message = ui.s("hidden_apps_check_failed");
-        ui.toast(&message)?;
-    }
     update(ui)?;
     providers::start(ui)
 }
@@ -279,7 +272,7 @@ fn update(ui: &mut Ui) -> Result {
     let (tip, mode) = results::hint(ui, &text, &term, result.empty)?;
     ui.state.drawer.mode = mode;
     views::publish(ui, &tip)?;
-    if ui.state.drawer.pending_submit && ui.state.apps_ready {
+    if ui.state.drawer.pending_submit && !ui.state.loading_apps {
         ui.state.drawer.pending_submit = false;
         if ui.state.resumed
             && ui.state.dialogs.is_empty()
@@ -288,8 +281,17 @@ fn update(ui: &mut Ui) -> Result {
                 Mode::Apps | Mode::Setting(_) | Mode::Search | Mode::Duck
             )
         {
+            if !ui.state.apps_ready && !local_submission(ui.state.page, &ui.state.drawer) {
+                let message = ui.s("hidden_apps_check_failed");
+                return ui.toast(&message);
+            }
             return submit(ui, false);
         }
+    }
+    // A failed profile read must not leave an automatic launch armed for
+    // an unrelated later package update.
+    if !ui.state.loading_apps && !ui.state.apps_ready {
+        ui.state.drawer.auto_launch = false;
     }
     if ui.state.drawer.auto_launch && ui.state.apps_ready {
         ui.state.drawer.auto_launch = false;
@@ -298,6 +300,22 @@ fn update(ui: &mut Ui) -> Result {
         }
     }
     Ok(())
+}
+
+/// Enter can use a displayed local result even when a different profile
+/// failed. An implicit web search always needs the complete hidden-app list.
+fn local_submission(page: Page, drawer: &State) -> bool {
+    match drawer.mode {
+        Mode::Setting(_) => true,
+        // An incomplete list has no web hints yet. A bang is still a web
+        // request in the normal drawer, even if an app happens to match.
+        Mode::Apps if page == Page::Drawer && drawer.query.starts_with('!') => false,
+        Mode::Apps => matches!(
+            drawer.rows.first(),
+            Some(Row::App(_) | Row::Shortcut { .. } | Row::Space { .. })
+        ),
+        _ => false,
+    }
 }
 
 fn submit(ui: &mut Ui, tip: bool) -> Result {
@@ -313,18 +331,19 @@ fn submit(ui: &mut Ui, tip: bool) -> Result {
         return mode.run(ui, &text);
     }
     let first = ui.state.drawer.rows.first().cloned();
-    // Never use pending/partial rows to authorize a web query or choose a
-    // target. A leading space is an explicit web command, independent of rows.
+    // Wait for any in-flight app enumeration before choosing a row. A
+    // leading space is an explicit web command, independent of the list.
     if !ui.state.apps_ready
+        && (ui.state.loading_apps || !local_submission(ui.state.page, &ui.state.drawer))
         && matches!(
             mode,
             Mode::Apps | Mode::Duck | Mode::Search | Mode::Setting(_)
         )
     {
-        if ui.state.drawer.pending_submit && !ui.state.stale {
+        ui.state.drawer.pending_submit = true;
+        if ui.state.loading_apps {
             return Ok(());
         }
-        ui.state.drawer.pending_submit = true;
         let message = ui.s("checking_hidden_apps");
         ui.toast(&message)?;
         return ui.reload_apps();
@@ -390,5 +409,59 @@ fn choose(ui: &mut Ui, row: Row, long: bool) -> Result {
         ui.launch_shortcut(&app, &id)
     } else {
         ui.launch(&app)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn partial_list_permits_explicit_local_results_only() {
+        let mut drawer = State::default();
+        assert!(!local_submission(Page::Drawer, &drawer));
+        drawer.mode = Mode::Setting("font");
+        assert!(local_submission(Page::Drawer, &drawer));
+        drawer.mode = Mode::Apps;
+        for row in [
+            Row::App(1),
+            Row::Shortcut {
+                app: 1,
+                id: "phone".into(),
+                label: "Call".into(),
+            },
+            Row::Space {
+                user: 12,
+                locked: true,
+            },
+        ] {
+            drawer.rows = vec![row];
+            assert!(local_submission(Page::Drawer, &drawer));
+        }
+        for mode in [Mode::Duck, Mode::Search, Mode::Hidden] {
+            drawer.mode = mode;
+            assert!(!local_submission(Page::Drawer, &drawer));
+        }
+    }
+
+    #[test]
+    fn a_bang_waits_for_hidden_labels_in_the_normal_drawer_only() {
+        let drawer = State {
+            query: "!news".into(),
+            rows: vec![Row::App(0)],
+            ..Default::default()
+        };
+        assert!(!local_submission(Page::Drawer, &drawer));
+        assert!(local_submission(Page::Picker, &drawer));
+        assert!(local_submission(Page::Hidden, &drawer));
+    }
+
+    #[test]
+    fn partial_list_never_submits_a_history_query() {
+        let drawer = State {
+            rows: vec![Row::Query("secret".into())],
+            ..Default::default()
+        };
+        assert!(!local_submission(Page::Drawer, &drawer));
     }
 }

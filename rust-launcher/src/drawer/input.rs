@@ -51,7 +51,8 @@ pub(super) fn focus(ui: &mut Ui, root: &Obj) -> Result {
     let picker = ui.state.page != Page::Drawer;
     let mode = if picker {
         home_rules::picker_keyboard(screen_reader(ui)?, auto, hardware(ui)?)
-    } else if auto && !hardware(ui)? {
+    } else if auto {
+        // Android decides whether to show an implicit IME alongside hardware keys.
         2
     } else {
         1

@@ -261,7 +261,11 @@ pub(super) fn build(ui: &mut Ui) -> Result {
     let clear = ui.text("×", 22.)?;
     ui.gravity(&clear, 17)?;
     ui.set_id(&clear, CLEAR)?;
-    let meaning = ui.s("picker_clear_search");
+    let meaning = ui.s(if launch {
+        "drawer_clear_query"
+    } else {
+        "picker_clear_search"
+    });
     ui.describe(&clear, &meaning)?;
     ui.on_click(&clear, |ui| {
         set_query(ui, "", false)?;
