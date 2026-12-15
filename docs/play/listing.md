@@ -2,8 +2,9 @@
 
 The listing text lives in `fastlane/metadata/android/<locale>/`: `title.txt`,
 `short_description.txt` and `full_description.txt` for `en-US`, `de` and `et`,
-plus `en-US/changelogs/<versionCode>.txt`. Play and F-Droid read the same files.
-This file holds the decisions behind that text and what still has to change.
+plus `en-US/changelogs/<versionCode>.txt`. F-Droid reads the files from the
+release tag. Patric updates the Play listing by copying the text into Play
+Console.
 
 Limits: Play allows a title of 30 characters, a short description of 80 and a
 full description of 4000, counted in Unicode characters including `<b>` tags;
@@ -54,11 +55,11 @@ no native review.
   tanujnotes" and links the repository, but does not name the upstream app: it
   is a live competitor, and Play warns against misleading references to other
   apps.
-- **Claims kept out:** "nothing leaves your phone" or "collects no data" (false,
-  see `docs/play/data-flows.md`); donations or a coffee link (none exist);
-  battery or speed figures (no device results on record); e-ink support (never
-  checked on a device); a full German UI (`values-de` is partial). "App blocker"
-  is not targeted: Focus only guards launches through Parem.
+- Keep “nothing leaves your phone” and “collects no data” out of the listing
+  (see [data flows](data-flows.md)). The app has no donation or coffee link.
+  Isolated startup tests cannot support general battery or speed claims.
+  E-ink support still needs a device check and `values-de` is partial.
+  Avoid “app blocker” because Focus guards only launches through Parem.
 - **Locale folder.** `de/` works for F-Droid, but Play's code is `de-DE`, so
   `fastlane supply` would need that name. Pasting into Console is unaffected.
 
@@ -87,13 +88,13 @@ F-Droid reads.
 |---|---|---|
 | `icon.png` | 512×512 RGBA PNG, the green `>_` launcher icon | Keep |
 | `featureGraphic.png` | 1024×500 PNG, "No ads. No accounts. No catch." beside the icon | Keep |
-| `phoneScreenshots/01.png` to `06.png` | 1080×1920 PNG, captured from the 6.0 release candidate on 2026-11-06 with fixture apps | Keep until the UI they show changes |
+| `phoneScreenshots/01.png` to `06.png` | 1080×1920 PNG, captured from the 6.0 release candidate on 2026-11-06 with fixture apps | Compare each screen with the Rust Play build and replace outdated shots |
 
-These are the files the Play listing uses (read from Play Console on
-2026-12-09). The six shots are numbers 1 to 6 of the list below. Their captions
-as published: "You go first.", "It answers. Then it stops.", "Everything starts
-off. You decide.", "Five seconds to change your mind.", "Notifications wait
-their turn.", "Pick the time. Pick the apps." Shots 7 and 8 were never made.
+These were the files in Play Console on 2026-12-09. The six shots correspond
+to numbers 1 to 6 below. Their published captions were "You go first.",
+"It answers. Then it stops.", "Everything starts off. You decide.",
+"Five seconds to change your mind.", "Notifications wait their turn.",
+"Pick the time. Pick the apps." Shots 7 and 8 were never made.
 
 Play requirements: icon 512×512 32-bit PNG with alpha, max 1024 KB. Feature
 graphic 1024×500 JPEG or 24-bit PNG, no alpha, key elements away from the edges;
@@ -113,7 +114,9 @@ Upstream branding stays out of all assets.
 - **Size:** exactly 1080×1920 (9:16). A stock 20:9 emulator (1080×2400) breaks
   Play's 2:1 limit, so use a 1080×1920 AVD at 420 dpi, or
   `adb shell wm size 1080x1920`.
-- **Build:** release, not debug: the debug build is labelled "Parem Debug".
+- Capture the Play release from `:rust-launcher`. Check the installed package
+  is `com.parem.launcher` and the edition is Play. The debug label alone no
+  longer identifies the build. Full has a different grayscale setup screen.
 - **Status bar:** Android demo mode (`sysui_demo_allowed`), full battery and
   signal, no notifications, no carrier.
 - **Fixture apps:** no real brands. Install a stub with launcher activities
@@ -169,12 +172,14 @@ What the GPL does require:
    would make it unarguable.
 3. Section 5(d): interactive interfaces display Appropriate Legal Notices
    (copyright, no warranty, how to view the licence). The app's About row opens
-   the GitHub repository (`Constants.URL_ABOUT_PAREM`); there is no licence row.
+   the GitHub repository (`URL_ABOUT` in `rust-launcher/src/settings/table.rs`).
+   There is no licence row.
    The clause exempts Parem if upstream's interface did not show them, which is
    unchecked. A short licence row settles it.
 4. Section 6: each Play upload needs corresponding source. `release.yml` builds
-   the Play bundle from the pushed `v*` tag, so upload only bundles from a
-   public tag.
+   the Rust Play bundle from the public `v*` tag. Use the bundle signed
+   with the upload key from the `play-<tag>` run artifact. The `play-check`
+   artifact is for testing.
 
 ## 6. Policy pages
 

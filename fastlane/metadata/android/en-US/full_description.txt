@@ -22,7 +22,7 @@ All off until you turn them on, and each says what it needs first.
 • App limits: a daily allowance per app, then a warning you can override.
 • Mindful pause: choose any app for a question and a five-second wait before it opens. All three need usage access.
 • Focus mode: timed sessions or weekly schedules. Up to 5 allowed apps; your phone app is never blocked.
-• Quiet notifications: apps you haven't allowed move out of the shade into a quiet list. Calls, alarms, media, navigation and emergency alerts stay visible; hidden items return within 8 hours. A short sound or vibration may still play unless you choose Make silent. Needs notification access.
+• Quiet notifications: apps you haven't allowed move out of the shade into a quiet list. Calls, alarms, media, navigation and emergency alerts stay visible. A hidden notification can be snoozed again after eight hours. A short sound or vibration may still play unless you choose Make silent. Needs notification access.
 • Grayscale: now, during focus, after a limit, or per app. Needs a one-time developer-tools permission, granted from a computer.
 
 Straight talk: limits, pause and focus only cover apps opened through Parem. They are speed bumps, not a lock. You can always get past them.
