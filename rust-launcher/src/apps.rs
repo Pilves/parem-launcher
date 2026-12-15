@@ -6,7 +6,7 @@ mod list;
 
 use crate::{Obj, Page, Result, Ui, bridge, drawer, home::HomeCandidate};
 pub(crate) use icons::Icons;
-use jni::JNIEnv;
+use jni::{JNIEnv, objects::JString};
 pub(crate) use list::{collator, sort_key};
 use std::sync::atomic::{AtomicI64, Ordering};
 
@@ -33,8 +33,17 @@ impl App {
         format!("UserHandle{{{}}}", self.user)
     }
     pub fn key(&self) -> String {
-        format!("{}|{}", self.package, self.user_string())
+        format!("{}|UserHandle{{{}}}", self.package, self.user)
     }
+}
+
+/// For JNI methods declared to return String. CharSequence and other
+/// objects still need toString before reading the characters.
+pub(crate) fn java_string(env: &mut JNIEnv, value: Obj) -> Result<String> {
+    if value.is_null() {
+        return Ok(String::new());
+    }
+    Ok(env.get_string(&JString::from(value))?.into())
 }
 
 /// Keep the stored identity until the visible picker rows are known. A stale

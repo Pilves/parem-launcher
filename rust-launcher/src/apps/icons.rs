@@ -163,7 +163,7 @@ fn parse(env: &mut JNIEnv, parser: &Obj) -> Result<HashMap<String, String>> {
             let tag = env
                 .call_method(parser, "getName", "()Ljava/lang/String;", &[])?
                 .l()?;
-            if bridge::to_string(env, &tag)? != "item" {
+            if super::java_string(env, tag)? != "item" {
                 return Ok(());
             }
             let mut field = |key: &Obj| -> Result<String> {
@@ -175,7 +175,7 @@ fn parse(env: &mut JNIEnv, parser: &Obj) -> Result<HashMap<String, String>> {
                         &[(&Obj::null()).into(), key.into()],
                     )?
                     .l()?;
-                bridge::to_string(env, &attr)
+                super::java_string(env, attr)
             };
             index_item(&mut names, &field(&component)?, field(&drawable)?);
             Ok(())

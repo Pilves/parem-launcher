@@ -52,8 +52,12 @@ fn push(previous: &[Entry], new: Entry) -> Option<String> {
     )
 }
 
+fn enabled(ui: &Ui) -> bool {
+    ui.state.page == Page::Drawer && ui.boolean(ENABLED, false)
+}
+
 pub(super) fn read(ui: &mut Ui) -> Result<Vec<Entry>> {
-    if ui.state.page != Page::Drawer || !ui.boolean(ENABLED, false) {
+    if !enabled(ui) {
         return Ok(Vec::new());
     }
     Ok(decode(&ui.string(KEY)))
@@ -65,10 +69,14 @@ pub fn clear_history(ui: &mut Ui) -> Result {
 }
 
 pub(super) fn record(ui: &mut Ui, entry: Entry) -> Result {
-    if ui.state.page == Page::Drawer
-        && ui.boolean(ENABLED, false)
-        && let Some(encoded) = push(&ui.state.drawer.recent, entry)
-    {
+    if enabled(ui) {
+        save(ui, entry)?;
+    }
+    Ok(())
+}
+
+fn save(ui: &mut Ui, entry: Entry) -> Result {
+    if let Some(encoded) = push(&ui.state.drawer.recent, entry) {
         ui.set_string(KEY, &encoded)?;
         ui.state.drawer.recent = decode(&encoded);
     }
@@ -76,8 +84,10 @@ pub(super) fn record(ui: &mut Ui, entry: Entry) -> Result {
 }
 
 pub fn record_launch(ui: &mut Ui, app: &App) -> Result {
-    if !app.private && !app.package.is_empty() && !super::hidden(ui, app) {
-        record(ui, Entry::App(app.key()))?;
+    // Avoid copying the hidden set and building a profile key on the
+    // default path where history is off.
+    if !app.private && !app.package.is_empty() && enabled(ui) && !super::hidden(ui, app) {
+        save(ui, Entry::App(app.key()))?;
     }
     Ok(())
 }

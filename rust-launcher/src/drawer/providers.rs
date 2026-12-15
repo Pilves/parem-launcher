@@ -1,12 +1,12 @@
 //! Optional, drawer-scoped sources. Only visible parents can contribute a
 //! shortcut. Contact data stays in memory and phone numbers are never indexed.
 use super::index::{Index, Term, fold};
-use crate::{App, Obj, Page, Result, Ui, search, sheet::Row};
-use jni::{
-    JNIEnv,
-    objects::{JString, JValue},
+use crate::{App, Obj, Page, Result, Ui, apps::java_string, search, sheet::Row};
+use jni::{JNIEnv, objects::JValue};
+use std::{
+    collections::{BTreeSet, HashMap, HashSet},
+    sync::{Arc, Weak},
 };
-use std::collections::{BTreeSet, HashMap, HashSet};
 
 const ENABLED: &str = "CONTACT_SEARCH_ENABLED";
 const CONTACTS: &str = "android.permission.READ_CONTACTS";
@@ -99,12 +99,19 @@ pub fn permission_result(ui: &mut Ui, request: i32, allowed: bool) -> Result<boo
 
 #[derive(Default)]
 pub(super) struct People {
+    loading: Option<Arc<()>>,
     rows: Vec<(String, String)>,
     keys: Index,
     order: Vec<i32>,
 }
 
 impl People {
+    // Closing the drawer or revoking contacts drops the only strong
+    // reference, including while the worker is still reading the cursor.
+    fn begin(&mut self) -> Weak<()> {
+        Arc::downgrade(self.loading.insert(Arc::new(())))
+    }
+
     pub(super) fn best(&self, query: &Term, trimmed: &str) -> Option<(String, String)> {
         if self.rows.is_empty()
             || trimmed.encode_utf16().count() < 2
@@ -143,14 +150,6 @@ pub(super) fn contains_letter(env: &mut JNIEnv, query: &str) -> Result<bool> {
     Ok(false)
 }
 
-fn string(env: &mut JNIEnv, object: Obj) -> Result<String> {
-    if object.is_null() {
-        return Ok(String::new());
-    }
-    let text = JString::from(object);
-    Ok(env.get_string(&text)?.into())
-}
-
 fn column(env: &mut JNIEnv, cursor: &Obj, index: i32) -> Result<String> {
     let value = env
         .call_method(
@@ -160,36 +159,62 @@ fn column(env: &mut JNIEnv, cursor: &Obj, index: i32) -> Result<String> {
             &[JValue::Int(index)],
         )?
         .l()?;
-    string(env, value)
+    java_string(env, value)
 }
 
-fn scan_contacts(env: &mut JNIEnv, cursor: &Obj) -> Result<People> {
+fn contact_row(
+    seen: &mut HashSet<String>,
+    lookup: String,
+    fields: impl FnOnce() -> Result<(String, String)>,
+) -> Result<Option<(String, String)>> {
+    // The provider returns a row per number. Keep the first usable one,
+    // avoiding two more cursor reads for each additional number.
+    if !lookup.is_empty() && seen.contains(&lookup) {
+        return Ok(None);
+    }
+    let (name, phone) = fields()?;
+    let trimmed = |value: String| {
+        let text = value.trim();
+        if text.len() == value.len() {
+            value
+        } else {
+            text.to_owned()
+        }
+    };
+    let (name, phone) = (trimmed(name), trimmed(phone));
+    if name.is_empty() || phone.is_empty() {
+        return Ok(None);
+    }
+    let key = if lookup.is_empty() {
+        format!("{name}|{phone}")
+    } else {
+        lookup
+    };
+    Ok(seen.insert(key).then_some((name, phone)))
+}
+
+fn scan_contacts(env: &mut JNIEnv, cursor: &Obj, ticket: &Weak<()>) -> Result<People> {
     let mut people = People::default();
     let mut seen = HashSet::new();
     let mut names = Vec::new();
-    while people.rows.len() < 2000 && env.call_method(cursor, "moveToNext", "()Z", &[])?.z()? {
-        let (lookup, name, phone) = env.with_local_frame(12, |env| -> Result<_> {
-            Ok((
-                column(env, cursor, 0)?,
-                column(env, cursor, 1)?,
-                column(env, cursor, 2)?,
-            ))
+    while people.rows.len() < 2000 {
+        if ticket.strong_count() == 0 {
+            return Ok(People::default());
+        }
+        if !env.call_method(cursor, "moveToNext", "()Z", &[])?.z()? {
+            break;
+        }
+        let row = env.with_local_frame(12, |env| {
+            contact_row(&mut seen, column(env, cursor, 0)?, || {
+                Ok((column(env, cursor, 1)?, column(env, cursor, 2)?))
+            })
         })?;
-        let (name, phone) = (name.trim(), phone.trim());
-        if name.is_empty() || phone.is_empty() {
+        let Some((name, phone)) = row else {
             continue;
-        }
-        let key = if lookup.is_empty() {
-            format!("{name}|{phone}")
-        } else {
-            lookup
         };
-        if !seen.insert(key) {
-            continue;
-        }
-        people.keys.push(env, name)?;
+        people.keys.push(env, &name)?;
         names.push(name.to_lowercase().encode_utf16().collect::<Vec<_>>());
-        people.rows.push((name.into(), phone.into()));
+        people.rows.push((name, phone));
     }
     people.order = (0..people.rows.len() as i32).collect();
     people
@@ -198,10 +223,10 @@ fn scan_contacts(env: &mut JNIEnv, cursor: &Obj) -> Result<People> {
     Ok(people)
 }
 
-fn load_contacts(env: &mut JNIEnv, ctx: &Obj) -> Result<People> {
+fn load_contacts(env: &mut JNIEnv, ctx: &Obj, ticket: &Weak<()>) -> Result<People> {
     // Re-check the OS grant and opt-in on the worker, not only when the
     // drawer opens. A revoked permission must prevent a provider read.
-    if !granted(env, ctx)? {
+    if ticket.strong_count() == 0 || !granted(env, ctx)? {
         return Ok(People::default());
     }
     let prefs = crate::prefs::open(env, ctx, crate::prefs::NAME)?;
@@ -245,7 +270,7 @@ fn load_contacts(env: &mut JNIEnv, ctx: &Obj) -> Result<People> {
     if cursor.is_null() {
         return Ok(People::default());
     }
-    let result = scan_contacts(env, &cursor);
+    let result = scan_contacts(env, &cursor, ticket);
     // Always close after OEM database errors, including a mid-query revocation.
     if result.is_err() {
         env.exception_clear()?
@@ -349,29 +374,62 @@ struct Profile {
 
 type Parents = HashMap<String, Profile>;
 
-fn parent_rows<'a>(apps: impl Iterator<Item = (&'a App, &'a str)>) -> Parents {
-    let mut parents = Parents::new();
+fn parent_rows<'a>(
+    apps: impl ExactSizeIterator<Item = (&'a App, &'a str)>,
+    previous: &Profiles,
+) -> Parents {
+    let count = apps.len();
+    let mut users = HashMap::new();
     for (i, (app, label)) in apps.enumerate() {
-        let profile = parents.entry(app.user_string()).or_default();
+        // A live query needs every visible package. On a warm drawer only
+        // copy shortcut parents, unless indexing them costs a full list too.
+        let (_, profile, needed) = users.entry(app.user).or_insert_with(|| {
+            let key = app.user_string();
+            let needed = previous
+                .get(&key)
+                .filter(|rows| rows.len() < count)
+                .map(|rows| {
+                    rows.iter()
+                        .map(|row| row.package.as_str())
+                        .collect::<HashSet<_>>()
+                });
+            let mut profile = Profile::default();
+            if let Some(packages) = &needed {
+                profile.apps.reserve(packages.len());
+            }
+            (key, profile, needed)
+        });
         profile.private |= app.private;
+        if !profile.private
+            && needed
+                .as_ref()
+                .is_some_and(|set| !set.contains(app.package.as_str()))
+        {
+            continue;
+        }
         profile
             .apps
             .entry(app.package.clone())
             .or_insert_with(|| (i, label.to_owned()));
     }
-    parents
+    users
+        .into_values()
+        .map(|(key, profile, _)| (key, profile))
+        .collect()
 }
 
-fn for_user(
-    env: &mut JNIEnv,
-    launcher: &Obj,
-    user: &Obj,
-    query: &Obj,
-    parents: &Profile,
-) -> Result<Vec<Raw>> {
+fn for_user(env: &mut JNIEnv, launcher: &Obj, user: &Obj, parents: &Profile) -> Result<Vec<Raw>> {
+    let query = env.new_object("android/content/pm/LauncherApps$ShortcutQuery", "()V", &[])?;
+    // FLAG_MATCH_DYNAMIC | FLAG_MATCH_PINNED | FLAG_MATCH_MANIFEST
+    env.call_method(
+        &query,
+        "setQueryFlags",
+        "(I)Landroid/content/pm/LauncherApps$ShortcutQuery;",
+        &[JValue::Int(1 | 2 | 8)],
+    )?;
     let list = env.call_method(launcher, "getShortcuts",
        "(Landroid/content/pm/LauncherApps$ShortcutQuery;Landroid/os/UserHandle;)Ljava/util/List;",
-       &[JValue::Object(query), JValue::Object(user)])?.l()?;
+       &[JValue::Object(&query), JValue::Object(user)])?.l()?;
     let mut rows = Vec::new();
     if list.is_null() {
         return Ok(rows);
@@ -387,7 +445,7 @@ fn for_user(
             let package = env
                 .call_method(&item, "getPackage", "()Ljava/lang/String;", &[])?
                 .l()?;
-            let package = string(env, package)?;
+            let package = java_string(env, package)?;
             if !parents.apps.contains_key(&package) {
                 return Ok(());
             }
@@ -400,14 +458,14 @@ fn for_user(
             let label = env
                 .call_method(&text, "toString", "()Ljava/lang/String;", &[])?
                 .l()?;
-            let label = string(env, label)?;
+            let label = java_string(env, label)?;
             if label.trim().is_empty() {
                 return Ok(());
             }
             let id = env
                 .call_method(&item, "getId", "()Ljava/lang/String;", &[])?
                 .l()?;
-            let id = string(env, id)?;
+            let id = java_string(env, id)?;
             let rank = env.call_method(&item, "getRank", "()I", &[])?.i()?;
             rows.push(Raw {
                 package,
@@ -478,14 +536,6 @@ fn load_shortcuts(
     let profiles = env
         .call_method(&users, "getUserProfiles", "()Ljava/util/List;", &[])?
         .l()?;
-    let query = env.new_object("android/content/pm/LauncherApps$ShortcutQuery", "()V", &[])?;
-    // FLAG_MATCH_DYNAMIC | FLAG_MATCH_PINNED | FLAG_MATCH_MANIFEST
-    env.call_method(
-        &query,
-        "setQueryFlags",
-        "(I)Landroid/content/pm/LauncherApps$ShortcutQuery;",
-        &[JValue::Int(1 | 2 | 8)],
-    )?;
     let mut fresh = Profiles::new();
     let mut complete = true;
     let mut order = Vec::new();
@@ -519,7 +569,7 @@ fn load_shortcuts(
                         )?
                         .z()?);
             parent.read(&key, unavailable, &mut previous, || {
-                for_user(env, &launcher, &profile, &query, parent)
+                for_user(env, &launcher, &profile, parent)
             })
         });
         // A stopped profile cannot poison future reads or hide healthy ones.
@@ -573,16 +623,18 @@ pub(super) fn start(ui: &mut Ui) -> Result {
     let generation = ui.state.drawer.generation;
     if !ui.state.drawer.contacts_started && active(ui)? {
         ui.state.drawer.contacts_started = true;
+        let loading = ui.state.drawer.people.begin();
+        let current = loading.clone();
         ui.background_work(
-            |env, ctx| {
-                let rows = load_contacts(env, ctx).unwrap_or_else(|_| {
+            move |env, ctx| {
+                let rows = load_contacts(env, ctx, &loading).unwrap_or_else(|_| {
                     let _ = env.exception_clear();
                     People::default()
                 });
                 Ok(rows)
             },
             move |ui, people| {
-                if ui.state.page == Page::Drawer && active(ui)? {
+                if current.strong_count() > 0 && ui.state.page == Page::Drawer && active(ui)? {
                     ui.state.drawer.people = people;
                     super::rerun(ui)?;
                 }
@@ -593,19 +645,20 @@ pub(super) fn start(ui: &mut Ui) -> Result {
     if ui.state.loading_apps || ui.state.drawer.apps.is_empty() {
         return Ok(());
     }
-    let parents = parent_rows(
-        ui.state
-            .drawer
-            .apps
-            .iter()
-            .map(|item| (&item.app, item.title.as_str())),
-    );
     let version = Version::current(ui);
     let reusable = monitored(ui);
     let previous = ui
         .state
         .shortcuts
         .take(version, &ui.state.drawer.hidden_keys, reusable);
+    let parents = parent_rows(
+        ui.state
+            .drawer
+            .apps
+            .iter()
+            .map(|item| (&item.app, item.title.as_str())),
+        &previous,
+    );
     ui.background_work(
         move |env, ctx| {
             let rows = load_shortcuts(env, ctx, &parents, previous).unwrap_or_else(|_| {
@@ -738,7 +791,10 @@ mod tests {
             user: 10,
             ..app.clone()
         };
-        let parents = parent_rows([(&app, "Alpha"), (&work, "Work"), (&app, "Zeta")].into_iter());
+        let parents = parent_rows(
+            [(&app, "Alpha"), (&work, "Work"), (&app, "Zeta")].into_iter(),
+            &Profiles::new(),
+        );
         assert_eq!(
             parents["UserHandle{0}"].apps["maps"],
             (0, "Alpha".to_owned())
@@ -748,6 +804,53 @@ mod tests {
             (1, "Work".to_owned())
         );
         assert!(!parents.contains_key("UserHandle{11}"));
+    }
+
+    #[test]
+    fn warm_shortcut_parents_keep_current_names_positions_and_live_profiles() {
+        let mut apps: Vec<_> = (0..512)
+            .map(|i| App {
+                package: format!("org.app.{i}"),
+                ..App::default()
+            })
+            .collect();
+        let maps = App {
+            package: "maps".into(),
+            label: "Renamed".into(),
+            ..App::default()
+        };
+        apps.push(maps.clone());
+        apps.push(App {
+            label: "Second".into(),
+            ..maps
+        });
+        for (user, private) in [(10, false), (11, true), (12, false)] {
+            apps.push(App {
+                user,
+                private,
+                ..apps[0].clone()
+            });
+        }
+        let saved = Profiles::from([
+            ("UserHandle{0}".into(), vec![raw("Route"), raw("Work")]),
+            ("UserHandle{11}".into(), vec![raw("Never reuse")]),
+            ("UserHandle{12}".into(), Vec::new()),
+        ]);
+        let parents = parent_rows(apps.iter().map(|app| (app, app.label.as_str())), &saved);
+        assert_eq!(parents["UserHandle{0}"].apps.len(), 1);
+        assert_eq!(
+            parents["UserHandle{0}"].apps["maps"],
+            (512, "Renamed".into())
+        );
+        assert!(parents["UserHandle{10}"].apps.contains_key("org.app.0"));
+        assert!(parents["UserHandle{11}"].private);
+        assert!(parents["UserHandle{11}"].apps.contains_key("org.app.0"));
+        assert!(parents["UserHandle{12}"].apps.is_empty());
+        let removed = parent_rows(
+            apps[..512].iter().map(|app| (app, app.label.as_str())),
+            &saved,
+        );
+        assert!(removed["UserHandle{0}"].apps.is_empty());
     }
 
     #[test]
@@ -772,6 +875,7 @@ mod tests {
     #[test]
     fn contact_results_require_letters_and_prefer_name_prefixes() {
         let people = People {
+            loading: None,
             rows: vec![
                 ("Amy Jane".into(), "123".into()),
                 ("Jane Doe".into(), "234".into()),
@@ -784,5 +888,38 @@ mod tests {
         }
         assert_eq!(people.best(&Term::plain("ja"), "ja").unwrap().1, "234");
         assert_eq!(people.best(&Term::plain("aj"), "aj").unwrap().1, "123");
+    }
+
+    #[test]
+    fn replacing_or_dropping_the_contact_search_cancels_the_old_scan() {
+        let mut people = People::default();
+        let first = people.begin();
+        assert_eq!(first.strong_count(), 1);
+        let next = people.begin();
+        assert_eq!(first.strong_count(), 0);
+        assert_eq!(next.strong_count(), 1);
+        drop(people);
+        assert_eq!(next.strong_count(), 0);
+    }
+
+    #[test]
+    fn duplicate_numbers_skip_reads_only_after_a_usable_contact() {
+        let mut seen = HashSet::new();
+        let empty = contact_row(&mut seen, "a".into(), || Ok(("Jane".into(), " ".into()))).unwrap();
+        assert!(empty.is_none());
+        let valid = contact_row(&mut seen, "a".into(), || {
+            Ok(("  Jane ".into(), " 123".into()))
+        })
+        .unwrap();
+        assert_eq!(valid, Some(("Jane".into(), "123".into())));
+        let duplicate = contact_row(&mut seen, "a".into(), || panic!("duplicate read")).unwrap();
+        assert!(duplicate.is_none());
+        for (phone, unique) in [("123", true), (" 123 ", false), ("456", true)] {
+            let row = contact_row(&mut seen, String::new(), || {
+                Ok(("Jane".into(), phone.into()))
+            })
+            .unwrap();
+            assert_eq!(row.is_some(), unique);
+        }
     }
 }

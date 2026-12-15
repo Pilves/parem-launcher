@@ -1,6 +1,9 @@
-use super::{App, service};
+use super::{App, java_string, service};
 use crate::{Obj, Result, bridge, home_rules};
-use jni::{JNIEnv, objects::JByteArray};
+use jni::{
+    JNIEnv,
+    objects::{JByteArray, JString},
+};
 
 #[derive(Default)]
 pub(super) struct Snapshot {
@@ -106,13 +109,13 @@ pub(super) fn latest_activity(
     let actual = env
         .call_method(&component, "getPackageName", "()Ljava/lang/String;", &[])?
         .l()?;
-    if bridge::to_string(env, &actual)? != package {
+    if java_string(env, actual)? != package {
         return Ok(None);
     }
     let class = env
         .call_method(&component, "getClassName", "()Ljava/lang/String;", &[])?
         .l()?;
-    Ok(Some(bridge::to_string(env, &class)?))
+    Ok(Some(java_string(env, class)?))
 }
 
 fn entry(
@@ -142,15 +145,25 @@ fn entry(
     let name = env
         .call_method(info, "getLabel", "()Ljava/lang/CharSequence;", &[])?
         .l()?;
+    // getLabel can return a styled CharSequence. Share its plain String
+    // between Rust and the collator within this entry's local frame.
+    let label = if name.is_null() {
+        env.new_string("")?
+    } else {
+        JString::from(
+            env.call_method(&name, "toString", "()Ljava/lang/String;", &[])?
+                .l()?,
+        )
+    };
     let app = App {
-        package: bridge::to_string(env, &package)?,
-        activity: bridge::to_string(env, &class)?,
-        label: bridge::to_string(env, &name)?,
+        package: java_string(env, package)?,
+        activity: java_string(env, class)?,
+        label: env.get_string(&label)?.into(),
         installed,
         user,
         private,
     };
-    Ok((sort_key(env, collator, &app.label)?, app))
+    Ok((collation_bytes(env, collator, &label)?, app))
 }
 
 /// Orders names as the phone's language does.
@@ -168,17 +181,21 @@ pub(crate) fn collator<'j>(env: &mut JNIEnv<'j>) -> Result<Obj<'j>> {
 pub(crate) fn sort_key(env: &mut JNIEnv, collator: &Obj, label: &str) -> Result<Vec<u8>> {
     env.with_local_frame(4, |env| {
         let label = env.new_string(label)?;
-        let key = env
-            .call_method(
-                collator,
-                "getCollationKey",
-                "(Ljava/lang/String;)Ljava/text/CollationKey;",
-                &[(&label).into()],
-            )?
-            .l()?;
-        let bytes = env.call_method(&key, "toByteArray", "()[B", &[])?.l()?;
-        env.convert_byte_array(JByteArray::from(bytes))
+        collation_bytes(env, collator, &label)
     })
+}
+
+fn collation_bytes(env: &mut JNIEnv, collator: &Obj, label: &JString) -> Result<Vec<u8>> {
+    let key = env
+        .call_method(
+            collator,
+            "getCollationKey",
+            "(Ljava/lang/String;)Ljava/text/CollationKey;",
+            &[label.into()],
+        )?
+        .l()?;
+    let bytes = env.call_method(&key, "toByteArray", "()[B", &[])?.l()?;
+    env.convert_byte_array(JByteArray::from(bytes))
 }
 
 // A disabled launcher entry or a temporarily hidden activity is not an
@@ -362,7 +379,9 @@ impl Snapshot {
                     return Ok(());
                 }
                 let list = activities(env, &launcher, &Obj::null(), &profile)?;
-                for j in 0..size(env, &list)? {
+                let count = size(env, &list)?;
+                rows.reserve(count.max(0) as usize);
+                for j in 0..count {
                     let row = env.with_local_frame(28, |env| {
                         let info = get(env, &list, j)?;
                         entry(env, &info, &collator, user, private)
