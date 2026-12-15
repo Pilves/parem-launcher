@@ -307,6 +307,14 @@ pub(super) fn build(ui: &mut Ui) -> Result {
     }
     let list = ui.view("android/widget/ListView")?;
     ui.set_id(&list, LIST)?;
+    // The drawer already fades the edges. ListView's extra scrollbar
+    // starts a fade animation even after a search leaves one result.
+    ui.env.call_method(
+        &list,
+        "setVerticalScrollBarEnabled",
+        "(Z)V",
+        &[JValue::Bool(0)],
+    )?;
     ui.env.call_method(
         &list,
         "setDivider",
