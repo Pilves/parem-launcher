@@ -1,7 +1,19 @@
 #!/usr/bin/env bash
-if [[ ${PAREM_INCIDENT_MONITORED:-} != 1 ]]; then exec bash scripts/ci-emulator-run.sh com.parem.launcher bash "$0" "$@"; fi
 set -uo pipefail
-flavour=$1
+# One argument keeps the legacy R8 smoke. An explicit APK is the signed
+# :rust-launcher release for this matrix leg, with the same production ID.
+if [[ $# -lt 1 || $# -gt 2 || ! ${1:-} =~ ^(play|full)$ ]]; then
+  echo "Usage: $0 play|full [signed-rust.apk]" >&2
+  exit 2
+fi
+launcher=kotlin
+apk="app/build/outputs/apk/$1/release/app-$1-release.apk"
+if [[ $# == 2 ]]; then
+  launcher=rust
+  apk=$2
+fi
+[[ -f $apk ]] || { echo "Missing $launcher release APK: $apk" >&2; exit 1; }
+if [[ ${PAREM_INCIDENT_MONITORED:-} != 1 ]]; then exec bash scripts/ci-emulator-run.sh com.parem.launcher bash "$0" "$@"; fi
 out=app/build/reports/minified-release
 mkdir -p "$out"
 # This Google emulator process is not needed for the test and can SIGILL on
@@ -10,11 +22,11 @@ adb shell pm disable-user --user 0 com.google.android.googlequicksearchbox || ex
 adb shell am force-stop com.google.android.googlequicksearchbox || exit 1
 adb logcat -b main -b system -b crash -c
 status=0
-adb install -r "app/build/outputs/apk/$flavour/release/app-$flavour-release.apk" || status=1
+adb install -r "$apk" || status=1
 adb install -r "release-smoke-driver/build/outputs/apk/debug/release-smoke-driver-debug.apk" || status=1
 adb install -r "release-smoke-driver/build/outputs/apk/androidTest/debug/release-smoke-driver-debug-androidTest.apk" || status=1
 if [ "$status" = 0 ]; then
-  adb shell am instrument -w -e class com.parem.smokedriver.ReleaseSmokeTest com.parem.smokedriver.test/androidx.test.runner.AndroidJUnitRunner >"$out/instrumentation.txt" 2>&1 || status=1
+  adb shell am instrument -w -e launcher "$launcher" -e class com.parem.smokedriver.ReleaseSmokeTest com.parem.smokedriver.test/androidx.test.runner.AndroidJUnitRunner >"$out/instrumentation.txt" 2>&1 || status=1
   for file in settings-row-failure.xml settings-row-failure.png; do
     adb pull "/sdcard/Android/data/com.parem.smokedriver/files/$file" "$out/$file" 2>/dev/null || true
   done

@@ -2,7 +2,7 @@
 // Run: node --test scripts/perf-budget.test.mjs
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { drawerScrollGesture, compare, enoughFrames, hasScreen, interleavedTimings, measurementProblems, median, overBudget, parseAmStart, parseGfxinfo } from './perf-budget.mjs';
+import { drawerScrollGesture, compare, enoughFrames, hasScreen, interleavedTimings, measurementProblems, median, overBudget, parseAmStart, parseGfxinfo, searchTarget } from './perf-budget.mjs';
 
 test('parses am start -W output', () => {
   const out = 'Starting: Intent { act=android.intent.action.MAIN }\nStatus: ok\nLaunchState: COLD\n'
@@ -80,6 +80,49 @@ test('screen guard requires the requested resource inside the measured package',
     'com.parem.launcher.debug', 'search_src_text'), false);
   assert.equal(hasScreen('<node package="com.parem.launcher.debug" /><node resource-id="com.parem.launcher:id/search_src_text" />',
     'com.parem.launcher.debug', 'search_src_text'), false);
+});
+
+const rustHome = '<node package="app" class="android.widget.LinearLayout" long-clickable="true" clickable="false" />';
+const field = '<node package="app" class="android.widget.EditText" content-desc="Apps suchen…" focused="true" bounds="[10,120][810,240]" />';
+const rustDrawer = (rows = '') => field + '<node package="app" class="android.widget.ListView" long-clickable="true" bounds="[0,500][1080,1500]">'
+  + rows + '</node>';
+
+test('Rust Home and drawer checks stay inside one package and exclude pickers', () => {
+  assert.ok(hasScreen(rustHome, 'app', 'homeAppsLayout'));
+  assert.ok(!hasScreen(rustHome, 'other', 'homeAppsLayout'));
+  assert.ok(!hasScreen(rustHome.replace('clickable="false"', 'clickable="true"'), 'app', 'homeAppsLayout'));
+  assert.ok(!hasScreen(rustDrawer(), 'app', 'homeAppsLayout'));
+  assert.ok(hasScreen(rustDrawer(), 'app', 'search_src_text'));
+  for (const other of [field, rustDrawer().replace('long-clickable="true"', 'long-clickable="false"'),
+    rustDrawer().replace('package="app"', 'package="outside"'), rustDrawer().replace('focused="true"', 'enabled="false"'),
+    '<node package="app" class="android.widget.TextView" text="Select app" />' + rustDrawer()]) {
+    assert.ok(!hasScreen(other, 'app', 'search_src_text'));
+  }
+});
+
+test('typing targets the real drawer input and rechecks focus in the measured app', () => {
+  const kotlin = '<node package="app" resource-id="foo:id/search_src_text" focused="true" bounds="[10,120][810,240]" />';
+  const foreign = kotlin.replace('package="app"', 'package="outside"').replace('[10,120]', '[0,0]');
+  for (const xml of [kotlin, rustDrawer()]) {
+    assert.deepEqual(searchTarget(foreign + xml, 'app'), { x: 410, y: 180, focused: true });
+    assert.equal(searchTarget(foreign + xml.replace('focused="true"', 'focused="false"'), 'app').focused, false);
+    assert.throws(() => searchTarget(xml.replace('[810,240]', '[810,120]'), 'app'), /bounds/);
+  }
+});
+
+test('Rust scroll gestures use the outer row in plain and icon layouts', () => {
+  const plain = '<node package="app" class="android.widget.TextView" text="Clock" bounds="[0,500][1080,660]" />';
+  const icon = '<node package="app" class="android.widget.LinearLayout" content-desc="Clock" bounds="[0,500][1080,660]">'
+    + plain.replace('[1080,660]', '[1080,600]') + '</node>';
+  const hint = '<node package="app" class="android.widget.TextView" text="Hint" bounds="[0,240][890,500]" />';
+  for (const row of [plain, icon]) {
+    const xml = rustDrawer(row).replace(field, field + hint);
+    assert.deepEqual(drawerScrollGesture(xml, 'app', 'Clock', true, 2400),
+      { firstLabel: 'Clock', x: 540, from: 1440, to: 720 });
+    assert.deepEqual(drawerScrollGesture(xml, 'app', 'Agenda', true, 2400),
+      { firstLabel: 'Clock', x: 540, from: 720, to: 800 });
+  }
+  assert.throws(() => drawerScrollGesture(rustDrawer() + plain, 'app', null, false, 2400), /no measurable/);
 });
 
 test('invalid screen or insufficient frames cannot become a valid measurement', () => {

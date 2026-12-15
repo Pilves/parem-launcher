@@ -124,24 +124,72 @@ export function summaryTable(baseline, current) {
 const sleepMs = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 const adb = (...args) => execFileSync('adb', ['shell', ...args], { encoding: 'utf8' });
 
-// Require visible app content, not a stale package name behind System UI.
+// Kotlin exposes resource names. Rust builds the views in code, so identify
+// its controls by their structure, independent of the current translation.
+function appNodes(xml, pkg) {
+  const nodes = [];
+  let depth = 0;
+  for (const [tag] of xml.matchAll(/<\/?node\b[^>]*>/g)) {
+    if (tag.startsWith('</')) {
+      depth--;
+      continue;
+    }
+    const node = Object.fromEntries([...tag.matchAll(/([\w-]+)="([^"]*)"/g)].map(([, k, v]) => [k, v]));
+    if (node.package === pkg) nodes.push({ ...node, depth });
+    if (!tag.endsWith('/>')) depth++;
+  }
+  return nodes;
+}
+
+const named = (n, name) => n['resource-id']?.endsWith(':id/' + name);
+const rustView = (n, type) => n?.class === 'android.widget.' + type && !n['resource-id'] && n.enabled !== 'false';
+const bounds = (n) => n?.bounds?.match(/^\[(\d+),(\d+)\]\[(\d+),(\d+)\]$/)?.slice(1).map(Number);
+
+function rustDrawer(nodes) {
+  // The picker and hidden apps have a title before the field. Widget and
+  // checklist searches have no long-clickable list of app rows.
+  const field = nodes.find((n) => rustView(n, 'TextView') || rustView(n, 'EditText'));
+  const list = nodes.find((n) => rustView(n, 'ListView') && n['long-clickable'] === 'true');
+  if (list && rustView(field, 'EditText') && field['content-desc']) return { field, list };
+}
+
+function screenNode(xml, pkg, resource) {
+  const nodes = appNodes(xml, pkg);
+  const target = nodes.find((n) => named(n, resource));
+  if (target) return target;
+  if (resource === 'search_src_text') return rustDrawer(nodes)?.field;
+  if (resource === 'homeAppsLayout') {
+    return nodes.find((n) => rustView(n, 'LinearLayout') && n['long-clickable'] === 'true' && n.clickable === 'false');
+  }
+}
+
 export function hasScreen(xml, pkg, resource) {
-  return [...xml.matchAll(/<node\b[^>]*>/g)].some(([node]) =>
-    node.includes(`package="${pkg}"`)
-    && new RegExp(`resource-id="[^" ]+:id/${resource}"`).test(node));
+  return !!screenNode(xml, pkg, resource);
+}
+
+export function searchTarget(xml, pkg) {
+  const field = screenNode(xml, pkg, 'search_src_text');
+  const box = bounds(field);
+  if (!box || box[0] >= box[2] || box[1] >= box[3]) throw new Error('search field has no bounds');
+  return { x: Math.round((box[0] + box[2]) / 2), y: Math.round((box[1] + box[3]) / 2), focused: field.focused === 'true' };
 }
 
 // Pulling beyond the first row intentionally dismisses Parem's drawer. Keep
 // reverse drags below one row of travel and turn upward when the first row is visible.
 export function drawerScrollGesture(xml, pkg, topLabel, down, screenHeight) {
-  const nodes = [...xml.matchAll(/<node\b[^>]*>/g)].map(([node]) => node)
-    .filter((node) => node.includes(`package="${pkg}"`));
-  const list = nodes.find((node) => /resource-id="[^" ]+:id\/recyclerView"/.test(node));
-  const rows = nodes.filter((node) => /resource-id="[^" ]+:id\/appTitle"/.test(node));
-  const bounds = (node) => node?.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)?.slice(1).map(Number);
+  const nodes = appNodes(xml, pkg);
+  const list = nodes.find((n) => named(n, 'recyclerView')) ?? rustDrawer(nodes)?.list;
+  const rows = nodes.filter((n) => named(n, 'appTitle'));
+  if (rustView(list, 'ListView')) {
+    // Each direct child is a plain title or an entire row with icons and usage.
+    for (const n of nodes.slice(nodes.indexOf(list) + 1)) {
+      if (n.depth <= list.depth) break;
+      if (n.depth === list.depth + 1 && (n.text || n['content-desc'])) rows.push(n);
+    }
+  }
   const box = bounds(list);
   if (!box || !rows.length) throw new Error('drawer has no measurable app rows');
-  const firstLabel = rows[0].match(/\btext="([^"]*)"/)?.[1];
+  const firstLabel = rows[0].text || rows[0]['content-desc'];
   const rowHeight = Math.max(...rows.map((row) => { const b = bounds(row); return b ? b[3] - b[1] : 0; }));
   const reverse = down && firstLabel !== topLabel;
   const clamp = (y) => Math.max(box[1] + 1, Math.min(box[3] - 1, Math.round(y)));
@@ -349,13 +397,9 @@ function framePhases(pkg, shotDir) {
     openDrawer();
     sleepMs(1500);
     const xml = requireScreen(pkg, 'search_src_text');
-    const node = [...xml.matchAll(/<node\b[^>]*>/g)].find(([n]) => /resource-id="[^" ]+:id\/search_src_text"/.test(n))?.[0];
-    const bounds = node?.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/);
-    if (!bounds) throw new Error('search field has no bounds');
-    adb(`input tap ${Math.round((Number(bounds[1]) + Number(bounds[3])) / 2)} ${Math.round((Number(bounds[2]) + Number(bounds[4])) / 2)}`);
-    const focused = [...hierarchy().matchAll(/<node\b[^>]*>/g)].some(([n]) =>
-      /resource-id="[^" ]+:id\/search_src_text"/.test(n) && n.includes('focused="true"'));
-    if (!focused) throw new Error('search text field is not focused');
+    const target = searchTarget(xml, pkg);
+    adb(`input tap ${target.x} ${target.y}`);
+    if (!searchTarget(hierarchy(), pkg).focused) throw new Error('search text field is not focused');
   }, () => {
     for (let round = 0; round < 3; round++) {
       for (const c of ['%s', ...'settings']) {
