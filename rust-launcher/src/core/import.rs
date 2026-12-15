@@ -1,9 +1,8 @@
-//! Bound nesting before Android's recursive JSON parser sees an export.
-//! This is a structural check only. Android still parses the values.
+//! Bound nesting before serde_json sees an export.
+//! This is a structural check only. serde_json still parses the values.
 
 const MAX_DEPTH: usize = 16;
 
-// Stable results consumed by SettingsImport.requireSafeJsonDepth.
 const OK: i32 = 0;
 const UNEXPECTED_QUOTE: i32 = 1;
 const TOO_DEEP: i32 = 2;
@@ -105,7 +104,7 @@ mod tests {
         ] {
             assert_eq!(scan(text.as_bytes()), INVALID_CHARACTER);
         }
-        // Complete JSON validity is decided later by JSONObject.
+        // Complete JSON validity is decided later by serde_json.
         assert_eq!(scan(b":,-+.0123456789eEtrufalsn"), OK);
         assert_eq!(scan(b""), OK);
     }

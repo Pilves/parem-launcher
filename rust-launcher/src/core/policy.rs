@@ -1,8 +1,8 @@
 //! Decisions over facts collected by Android. The return codes below match the
 //! corresponding Kotlin enum order and are never persisted.
 
-/// SwipeThresholds.Direction ordinals, with -1 for no swipe. Only release
-/// crosses JNI. Kotlin derives both thresholds from the device configuration.
+/// SwipeThresholds.Direction ordinals, with -1 for no swipe. home::input
+/// derives both thresholds from the device configuration.
 pub(crate) fn swipe(
     dx: f32,
     dy: f32,

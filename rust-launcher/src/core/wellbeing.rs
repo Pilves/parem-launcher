@@ -1,4 +1,4 @@
-//! Decisions that don't depend on Android state. Kotlin owns the clocks,
+//! Decisions that don't depend on Android state. Callers own the clocks,
 //! stable package order, permission checks, caches and presentation.
 use crate::{preferences::whitespace, usage};
 
@@ -87,8 +87,8 @@ pub(crate) fn weather_level(age: i64) -> i32 {
     }
 }
 
-/// The runtime supplies BigDecimal.valueOf(x).toPlainString() so a decimal
-/// half-step never rounds down because of an intermediate binary multiply.
+/// The caller supplies plain decimal text, as BigDecimal.valueOf(x).toPlainString()
+/// did, so a half-step never rounds down because of an intermediate binary multiply.
 /// The first three fractional digits suffice for exact 0.05° HALF_UP.
 pub(crate) fn weather_coordinate(decimal: &str) -> Option<String> {
     let unsigned = decimal.strip_prefix('-').unwrap_or(decimal);
