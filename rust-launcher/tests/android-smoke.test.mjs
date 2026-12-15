@@ -150,15 +150,16 @@ test('selectors decode XML and exclude system, disabled, clipped and truncated n
   assert.deepEqual(searchPair(apps), { wanted: 'Calendar', removed: 'Clock', prefix: 'cale' });
 });
 
-for (const [action, clear] of [
-  ['Set as default launcher', 'Clear search'],
-  ['Make Parem your home screen', 'Clear query'],
-]) test(`UI walk with "${action}" only touches expected controls and never submits a query`, async () => {
+for (const [action, clear, focus] of [
+  ['Set as default launcher', 'Clear search', 'Focus mode'],
+  ['Make Parem your home screen', 'Clear query', 'Focus mode'],
+  ['Make Parem your home screen', 'Clear query', 'Focus mode, Off'],
+]) test(`UI walk with "${action}" and "${focus}" only touches expected controls and never submits a query`, async () => {
   const home = xml(node(action), node('Long press to select app'), node('Long press the background for settings'));
   const search = (text, ...rows) => xml(node(text, 'EditText', 'Search apps…'), node('', 'ListView', '', 300),
     ...rows.map(label => node(label, 'TextView', '', 360)));
   const drawer = search('', 'Calendar', 'Clock');
-  const settings = xml(node('', 'LinearLayout', 'Focus mode'));
+  const settings = xml(node('', 'LinearLayout', focus));
   const snapshots = [
     xml(node('Make Parem your home screen'), node('Not now')), xml(node('Done')), home, drawer,
     xml(node('2+2', 'EditText', 'Search apps…'), node('×', 'TextView', clear), node('= 4'), node('', 'ListView')),

@@ -134,6 +134,8 @@ const edit = tree => tree.find(n => n.type === 'EditText' && n.desc === 'Search 
 // Requiring the empty app slot keeps the two screens distinct.
 const home = tree => label(tree, 'Long press to select app') &&
   (button(tree, 'Make Parem your home screen') || button(tree, 'Set as default launcher'));
+// Android 10 includes the switch state in the content description.
+const focusRow = tree => button(tree, 'Focus mode') || button(tree, 'Focus mode, Off');
 const clearButton = tree => button(tree, 'Clear search') || button(tree, 'Clear query');
 const drawer = tree => edit(tree) && tree.some(n => n.type === 'ListView');
 const calc = tree => drawer(tree) && edit(tree).text === '2+2' && label(tree, '= 4');
@@ -251,11 +253,11 @@ export async function exerciseUi(shell, resize, stopped = () => false) {
   input('swipe', ...point(hint), ...point(hint), 850);
   tree = await wait('Home menu', t => button(t, 'Settings'), true);
   tap(button(tree, 'Settings'));
-  tree = await wait('Settings', t => button(t, 'Focus mode'), true);
-  tap(button(tree, 'Focus mode'));
+  tree = await wait('Settings', focusRow, true);
+  tap(focusRow(tree));
   await wait('Focus dialog', t => label(t, 'Duration') && label(t, '25 minutes'));
   input('keyevent', 'KEYCODE_BACK');
-  await wait('dismissed Focus dialog', t => button(t, 'Focus mode') && !label(t, 'Duration'));
+  await wait('dismissed Focus dialog', t => focusRow(t) && !label(t, 'Duration'));
   console.log('Back, Home menu and the Focus settings dialog passed.');
 }
 
