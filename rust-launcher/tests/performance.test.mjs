@@ -102,7 +102,7 @@ function emulator({ previous = stock, overrides = {} } = {}) {
       case 'getprop ro.product.cpu.abi': return 'x86_64';
       case 'settings get secure show_ime_with_hard_keyboard': return '0';
       case 'settings get global animator_duration_scale': return '1.0';
-      case 'dumpsys input_method | grep -m1 mInputShown= || true': return 'mInputShown=false';
+      case 'dumpsys input_method | grep mInputShown= | head -1': return 'mInputShown=false';
       case 'am start -W -a android.settings.SETTINGS': return launchDump('com.android.settings/.Settings', 'HOT');
       case 'input tap 110 110': return '';
       case 'input keyevent KEYCODE_DEL KEYCODE_DEL KEYCODE_DEL': text = ''; return '';

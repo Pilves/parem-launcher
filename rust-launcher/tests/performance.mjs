@@ -270,7 +270,7 @@ export async function benchmark(args, invoke, emit, wait = sleep, interrupted = 
       check(current?.focused && current.text === expected, 'Unexpected drawer focus or text after ' + name);
     };
     verify('focus', field.text);
-    const ime = capture('ime', 'dumpsys input_method | grep -m1 mInputShown= || true');
+    const ime = capture('ime', 'dumpsys input_method | grep mInputShown= | head -1');
     b.imeShown = ime.match(/mInputShown=(true|false)/)?.[1] ?? 'unknown';
     b.probe = await trace(pkg, 'probe', [...'set']);
     verify('probe', 'set');
