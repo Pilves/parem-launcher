@@ -27,7 +27,7 @@ const BOTTOM: i32 = 80;
 const OVERLAY: i32 = 1010;
 const ROOT: i32 = 1011;
 const CONTENT: i32 = 1013;
-const WIDGETS: i32 = 1014;
+pub(crate) const WIDGETS: i32 = 1014;
 const SCROLL: i32 = 1015;
 const NOTICE: i32 = 1016;
 const FIRST_SLOT: i32 = 1101;
@@ -298,6 +298,10 @@ impl Space {
         }
     }
 
+    fn resize_widget(&mut self, from_px: i32, to_px: i32) {
+        self.widgets += to_px - from_px;
+    }
+
     fn fitted(self, available: i32) -> Layout {
         let room = available.max(self.minimum());
         let reserve = if self.rows == 0 {
@@ -336,8 +340,9 @@ impl Space {
 
 /// One fitter per screen. Its callbacks and pending post are removed on
 /// navigation with the other screen bindings.
-struct Fitter {
-    space: Space,
+pub(crate) struct Fitter {
+    space: Cell<Space>,
+    resizing: Cell<bool>,
     rows: [i32; slots::MAX_SLOTS],
     titles: Vec<String>,
     last: Cell<Option<i32>>,
@@ -372,13 +377,14 @@ impl Fitter {
         if viewport <= 0 {
             return Ok(());
         }
-        if self.space.widgets > 0
+        let space = self.space.get();
+        if space.widgets > 0
             && let Err(error) = widgets::measure_width(ui)
         {
             crate::bridge::report(ui.env, "measure widget width", Some(&error));
         }
         let header = ui.env.call_method(&content, "getTop", "()I", &[])?.i()?;
-        let available = self.space.available(viewport, header);
+        let available = space.available(viewport, header);
         let last = self.last.get();
         if last == Some(available) {
             return Ok(());
@@ -391,9 +397,7 @@ impl Fitter {
                 .call_method(&root, "restoreDefaultFocus", "()Z", &[])?;
         }
         let before = last.unwrap_or(self.initial);
-        let old = self.space.fitted(before);
-        let new = self.space.fitted(available);
-        let minimum = self.space.minimum();
+        let minimum = space.minimum();
         if (before < minimum) != (available < minimum) {
             // Only a crossing of the one-row minimum changes the container.
             // Reparent the existing screen, keeping listeners and host views.
@@ -401,36 +405,78 @@ impl Fitter {
                 ui,
                 &root,
                 &content,
-                (available < minimum).then_some(minimum + self.space.bottom),
+                (available < minimum).then_some(minimum + space.bottom),
             )?;
         }
+        self.apply(ui, space.fitted(before), available, last.is_none())?;
+        self.last.set(Some(available));
+        if last.is_none() && space.widgets == 0 {
+            widgets::sweep_once(ui)?;
+        }
+        Ok(())
+    }
+
+    /// Keep the host, its scroll viewport and the shortcut rows in one Android
+    /// layout pass. Use the actual pixel delta so fractional densities and
+    /// repeated drags of different widgets never accumulate rounding errors.
+    pub(crate) fn resize_widget(
+        &self,
+        ui: &mut Ui,
+        frame: &Obj,
+        from: i32,
+        to: i32,
+        finished: bool,
+    ) -> Result {
+        let available = self.last.get().unwrap_or(self.initial);
+        let mut space = self.space.get();
+        let old = space.fitted(available);
+        if from != to {
+            let pixels = ui.dp(to);
+            set_height(ui, frame, pixels, None)?;
+            space.resize_widget(ui.dp(from), pixels);
+            self.space.set(space);
+        }
+        // Keep the handle unobscured. Announce only the final set of hidden
+        // shortcuts, even if the drag crosses several row boundaries.
+        let was_resizing = self.resizing.replace(!finished);
+        if !was_resizing && !finished && !ui.state.home.hidden.is_empty() {
+            let notice = ui.find(NOTICE)?;
+            if !notice.is_null() {
+                ui.env
+                    .call_method(&notice, "setVisibility", "(I)V", &[8.into()])?;
+            }
+        }
+        self.apply(ui, old, available, finished)
+    }
+
+    fn apply(&self, ui: &mut Ui, old: Layout, available: i32, announce: bool) -> Result {
+        let space = self.space.get();
+        let new = space.fitted(available);
         if old.widget_height != new.widget_height {
             let widget = ui.find(WIDGETS)?;
             set_height(ui, &widget, new.widget_height, None)?;
         }
-        if last.is_none() || old.capacity != new.capacity {
+        if old.capacity != new.capacity {
             let mut rows = self.rows;
-            let hidden = fit(&mut rows, new.capacity, |i| self.titles[i].clone());
-            if old.capacity != new.capacity {
-                let mut previous = self.rows;
-                home_rules::fit_slots(&mut previous, old.capacity);
-                for (i, (&row, was)) in rows.iter().zip(previous).enumerate() {
-                    if row != was {
-                        let view = ui.find(FIRST_SLOT + i as i32)?;
-                        let visibility = if row == 2 { 8 } else { 0 };
-                        ui.env
-                            .call_method(&view, "setVisibility", "(I)V", &[visibility.into()])?;
-                    }
+            let mut previous = self.rows;
+            home_rules::fit_slots(&mut rows, new.capacity);
+            home_rules::fit_slots(&mut previous, old.capacity);
+            for (i, (&row, was)) in rows.iter().zip(previous).enumerate() {
+                if row != was {
+                    let view = ui.find(FIRST_SLOT + i as i32)?;
+                    let visibility = if row == 2 { 8 } else { 0 };
+                    ui.env
+                        .call_method(&view, "setVisibility", "(I)V", &[visibility.into()])?;
                 }
             }
-            overflow_notice(ui, &root, new.capacity, hidden)?;
         }
-        self.last.set(Some(available));
+        if !self.resizing.get() && (announce || old.capacity != new.capacity) {
+            let mut rows = self.rows;
+            let hidden = fit(&mut rows, new.capacity, |i| self.titles[i].clone());
+            overflow_notice(ui, new.capacity, hidden)?;
+        }
         ui.state.home.capacity = Some(new.capacity.clamp(1, 8));
-        ui.state.home.widget_room = self.space.widget_room(available);
-        if last.is_none() && self.space.widgets == 0 {
-            widgets::sweep_once(ui)?;
-        }
+        ui.state.home.widget_room = space.widget_room(available);
         Ok(())
     }
 }
@@ -530,14 +576,15 @@ fn fit<const N: usize>(
         .collect()
 }
 
-fn overflow_notice(ui: &mut Ui, root: &Obj, capacity: i32, hidden: Vec<String>) -> Result {
+fn overflow_notice(ui: &mut Ui, capacity: i32, hidden: Vec<String>) -> Result {
     if hidden.is_empty() && ui.state.home.hidden.is_empty() {
         return Ok(());
     }
     let now = crate::now_ms();
+    let root = ui.find(ROOT)?;
     let previous = ui.find(NOTICE)?;
     if !previous.is_null() {
-        detach(ui, root, &previous)?;
+        detach(ui, &root, &previous)?;
     }
     if ui.state.home.hidden != hidden {
         ui.state.home.hidden = hidden;
@@ -808,8 +855,20 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
     let mut fitted = rows;
     home_rules::fit_slots(&mut fitted, layout.capacity);
     let above = ui.int("WIDGET_PLACEMENT", 0) == 0;
+    let fitter = Rc::new(Fitter {
+        space: Cell::new(space),
+        resizing: Cell::new(false),
+        rows,
+        titles: slots
+            .into_iter()
+            .map(|slot| slot.folder.map_or(slot.link.name, |folder| folder.name))
+            .collect(),
+        last: Cell::new(None),
+        initial,
+        queued: Cell::new(false),
+    });
     let widgets = if widget_height > 0 {
-        let widget = widgets::render(ui)?;
+        let widget = widgets::render(ui, &fitter)?;
         ui.set_id(&widget, WIDGETS)?;
         Some(widget)
     } else {
@@ -854,17 +913,6 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
         )?;
         ui.add(&root, &overlay, MATCH, MATCH)?;
     }
-    let fitter = Rc::new(Fitter {
-        space,
-        rows,
-        titles: slots
-            .into_iter()
-            .map(|slot| slot.folder.map_or(slot.link.name, |folder| folder.name))
-            .collect(),
-        last: Cell::new(None),
-        initial,
-        queued: Cell::new(false),
-    });
     for view in [&root, &content] {
         let fitter = fitter.clone();
         ui.on_layout(view, move |ui| fitter.queue(ui))?;
@@ -927,6 +975,31 @@ mod tests {
         let taller = space.available(734, 180);
         assert_eq!(space.fitted(taller).capacity, 4);
         assert_eq!(space.widget_room(taller), Some(69));
+    }
+
+    #[test]
+    fn dragging_one_widget_previews_the_same_fit_as_reopening_home() {
+        // Analog and digital clocks at 420 dpi, five occupied app slots.
+        let mut space = Space {
+            rows: 5,
+            row: 162,
+            widgets: 210 + 352,
+            ..column()
+        };
+        let mut previous = 210;
+        for (height, visible) in [(415, 5), (622, 3), (415, 5), (210, 5)] {
+            space.resize_widget(previous, height);
+            previous = height;
+            let fit = space.fitted(1609);
+            assert_eq!(fit.widget_height, height + 352);
+            assert_eq!(fit.capacity.min(5), visible);
+            assert_eq!(space.widget_room(1609), Some(1609 - height - 352 - 5 * 162));
+        }
+        assert_eq!(space.widgets, 562);
+        space.landscape = true;
+        space.resize_widget(210, 622);
+        let fit = space.fitted(810);
+        assert_eq!((fit.widget_height, fit.capacity), (0, 5));
     }
 
     #[test]
