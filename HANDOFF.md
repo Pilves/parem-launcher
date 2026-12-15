@@ -83,6 +83,7 @@ per package; the rest of each of those fragments is still in
   Keep the methods in `NativeCore.kt`, the exports in `lib.rs` and their array layouts and enum order in sync.
   Gradle needs rustup and the pinned NDK. Host JVM tests load the same crate and `NativeCoreTest` checks it on ART.
   Check ARM64 array calls when updating JNI bindings. The jni 0.22 bindings misread exception flags on the Android 16 ARM64 translation layer.
-  Physical ARM hardware, release signing with production keys and an F-Droid build remain unverified.
+  The five native integration tests passed on a physical Android 15 ARM64 tablet in an isolated test package.
+  The owner’s full device pass, production signing and an F-Droid build remain outstanding.
 
 <!-- handoff:end -->
