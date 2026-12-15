@@ -660,8 +660,12 @@ fn bind<'j>(ui: &mut Ui<'_, 'j>, pos: i32, recycled: Obj<'j>) -> Result<Obj<'j>>
         // icon() always sets a drawable or null, even on a failed lookup.
         // Non-app rows also have to clear a previous profile's icon.
         if let Some(index) = app {
-            let app = ui.state.drawer.apps[index].app.clone();
-            ui.icon(&icon, &app)?;
+            // Lend the row's app instead of cloning its strings on every bind.
+            // Binding an icon never reads the drawer's apps.
+            let app = std::mem::take(&mut ui.state.drawer.apps[index].app);
+            let bound = ui.icon(&icon, &app);
+            ui.state.drawer.apps[index].app = app;
+            bound?;
         } else {
             ui.env.call_method(
                 &icon,
