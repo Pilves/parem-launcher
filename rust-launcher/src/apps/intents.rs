@@ -316,17 +316,15 @@ impl<'j> Ui<'_, 'j> {
             &[(&p).into()],
         )?;
         let saved = self.env.new_global_ref(intent)?;
-        let record = package.clone();
         self.gate_package(&package, move |ui| {
             if let Some(q) = &search
                 && !drawer::implicit_allowed(ui, q)?
             {
                 return Ok(());
             }
-            if ui.start(saved.as_obj()).is_err() {
-                return ui.missing();
-            }
-            ui.record_open(&record)
+            // A URL, search or default clock/calendar intent is not a direct
+            // app launch. Keep its receiver out of the daily app open counts.
+            ui.start_intent(saved.as_obj())
         })
     }
     /// Settings links use the system browser chooser and do not increment

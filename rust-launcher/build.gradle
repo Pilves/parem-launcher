@@ -1,5 +1,5 @@
-// Opt in with -PrustLauncher. The debug output can update a :app debug
-// install made with the same local key. Release outputs stay unsigned.
+// Include with -PrustLauncher. The debug output can update a :app debug
+// install made with the same local key. Sign release outputs after inspection.
 apply plugin: 'com.android.application'
 evaluationDependsOn(':app')
 def original = project(':app').android
@@ -61,6 +61,7 @@ android {
     def prepare = tasks.register("prepare${channel.capitalize()}Launcher", Exec) {
         workingDir projectDir
         environment 'ANDROID_HOME', android.sdkDirectory
+        environment 'PAREM_VERSION_NAME', original.defaultConfig.versionName
         ['CARGO_BUILD_TARGET', 'KEYSTORE_FILE', 'KEYSTORE_PASSWORD', 'KEY_ALIAS', 'KEY_PASSWORD'].each {
             environment.remove(it)
         }
