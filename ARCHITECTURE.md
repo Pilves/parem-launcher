@@ -92,7 +92,7 @@ independent of Android, with their unit tests beside the code.
   `rust-launcher/shared-res/xml/` before adding a file. Opt-in crash reports live
   in `noBackupFilesDir`.
 - Keep the numeric job IDs in `network.rs` stable. The Rust launcher uses
-  Android's JobScheduler. On the first resume after a Kotlin upgrade, retire
+  Android's JobScheduler. On the first resume after an update from v6.3.1, retire
   the default and Android 14+ WorkManager namespaces before deleting its
   database. Cancel only WorkManager jobs. Test again after reboot.
 - The launcher contacts Open-Meteo, the ECB, the wallpaper list on GitHub
@@ -168,9 +168,9 @@ leave it, return and verify the result after restarting the launcher.
 
 ## Build & release
 
-The next release upgrades v6.3.1 directly to `:rust-launcher`. Both versions
-use `com.parem.launcher`, the same component names and the same preference
-and widget stores. Keep the signing key for each distribution channel.
+Since v7.0.0 both editions build from `:rust-launcher`, which updates
+v6.3.1 in place. Both use `com.parem.launcher`, the same component names
+and the same preference and widget stores. Keep the signing key for each distribution channel.
 `rust-launcher/build.gradle` holds the version and SDK settings.
 
 ### Build and test
@@ -191,11 +191,7 @@ DEX classes, lock service, ABI libraries and 16 KiB alignment. Use
 
 Full includes on-device grayscale setup, its private receiver, notification
 permission and wording from `rust-launcher/res-full/`. Play excludes them.
-[Unit CI](.github/workflows/unit.yml) tests both editions and the adapter
-generator. [Smoke CI](.github/workflows/smoke.yml) runs Android UI tests
-and updates a v6.3.1 debug install on an emulator. The
-[Rust CI workflow](.github/workflows/rust-launcher.yml) builds and checks
-every package.
+`AGENTS.md`, Checks lists what the pull request workflows run.
 
 `debug-build.yml` uploads the two Rust debug APKs as `app-debug` for 14 days.
 A manual run also signs a Full release APK and a Play bundle with disposable
