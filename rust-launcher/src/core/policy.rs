@@ -144,7 +144,7 @@ pub(crate) fn snooze_live(at: i64, now: i64, lifetime: i64) -> bool {
 }
 
 /// Each pair is [snoozed at, listed by Android]. No notification keys or
-/// messages cross JNI. Missing and expired keys lose their marks together.
+/// messages are passed in. Missing and expired keys lose their marks together.
 pub(crate) fn kept_snoozes(records: &[i64], now: i64, lifetime: i64) -> Option<Vec<i32>> {
     let (pairs, rest) = records.as_chunks::<2>();
     if !rest.is_empty() {

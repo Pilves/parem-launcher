@@ -8,7 +8,7 @@ use jni::{JNIEnv, errors::Error};
 const LOCK_SERVICE: &str = "com.parem.launcher.helper.MyAccessibilityService";
 const ADMIN: &str = "com.parem.launcher.listener.DeviceAdmin";
 const QUIET_LISTENER: &str = "com.parem.launcher.helper.notifications.QuietNotificationListener";
-// services/lock.rs handles this request's result.
+// services::service_result handles this request's result.
 const ADMIN_REQUEST: i32 = 8101;
 
 /// A Java exception becomes the fallback, like the Kotlin try/catch around the call.
