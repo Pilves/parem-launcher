@@ -65,7 +65,8 @@ impl<'j> Ui<'_, 'j> {
     }
     /// Whether the home quick menu offers "Manual grayscale on/off".
     pub(crate) fn grayscale_granted(&mut self) -> bool {
-        grayscale::granted(self.env, self.activity).unwrap_or(false)
+        let granted = grayscale::granted(self.env, self.activity);
+        or_clear(self.env, granted, false)
     }
     pub(crate) fn focus_settings(&mut self) -> Result {
         focus::sheet(self)
@@ -93,6 +94,12 @@ impl<'j> Ui<'_, 'j> {
     /// Activity onResume. Also the home resume: expired focus and grey heal here.
     pub(crate) fn resume_calm(&mut self) -> Result {
         grayscale::resume(self)
+    }
+    /// Home shown again inside the activity (from the drawer or settings), as
+    /// HomeFragment.onResume: an expired session is cleaned up and grey heals.
+    pub(crate) fn home_calm(&mut self) -> Result {
+        focus::check_and_expire(self)?;
+        grayscale::reconcile(self)
     }
     /// Activity onStart, onPause and onStop: the "after a limit" trigger and the
     /// per-app grayscale watch depend on them.
@@ -132,9 +139,14 @@ impl<'j> Ui<'_, 'j> {
     pub(crate) fn grayscale_app_label(&mut self, app: &App) -> String {
         grayscale::app_label(self, &app.package)
     }
-    /// After a launch that worked, of a personal-profile app (never a Private Space app).
+    /// After an app or shortcut launch that worked, never for a Private Space app: the
+    /// counts sit in the main prefs file, which a device transfer copies.
     pub(crate) fn record_open(&mut self, package: &str) -> Result {
-        limits::record_open(self, package)?;
+        limits::record_open(self, package)
+    }
+    /// After an app launch that worked, any profile, not a shortcut: a marked app goes
+    /// grey before it draws.
+    pub(crate) fn app_started(&mut self, package: &str) -> Result {
         grayscale::app_started(self, package)
     }
     /// Today's launch counts by package, for the drawer.
@@ -166,7 +178,8 @@ impl<'j> Ui<'_, 'j> {
         )
     }
     pub(crate) fn focus_active(&mut self) -> bool {
-        focus::active(self).unwrap_or(false)
+        let active = focus::active(self);
+        or_clear(self.env, active, false)
     }
 }
 
@@ -200,6 +213,53 @@ impl Prefs for Ui<'_, '_> {
 pub(crate) struct Raw<'e, 'j> {
     env: &'e mut JNIEnv<'j>,
     prefs: Obj<'j>,
+}
+
+/// For callers that answer a plain value: an error becomes the fallback, and a pending
+/// Java exception is cleared so the next JNI call does not run with it.
+pub(crate) fn or_clear<T>(env: &mut JNIEnv, result: Result<T>, fallback: T) -> T {
+    match result {
+        Ok(value) => value,
+        Err(_) => {
+            if env.exception_check().unwrap_or(false) {
+                let _ = env.exception_clear();
+            }
+            fallback
+        }
+    }
+}
+
+/// An integer as getString(id, n) shows it: String.format in the current locale, so
+/// Arabic shows Arabic-Indic digits.
+pub(crate) fn number(ui: &mut Ui, n: i64) -> String {
+    let formatted = (|| -> Result<String> {
+        let env = &mut *ui.env;
+        let pattern = env.new_string("%d")?;
+        let boxed = env
+            .call_static_method(
+                "java/lang/Long",
+                "valueOf",
+                "(J)Ljava/lang/Long;",
+                &[n.into()],
+            )?
+            .l()?;
+        let args = env.new_object_array(1, "java/lang/Object", &boxed)?;
+        let s = env
+            .call_static_method(
+                "java/lang/String",
+                "format",
+                "(Ljava/lang/String;[Ljava/lang/Object;)Ljava/lang/String;",
+                &[(&pattern).into(), (&args).into()],
+            )?
+            .l()?;
+        crate::bridge::to_string(env, &s)
+    })();
+    or_clear(ui.env, formatted, n.to_string())
+}
+
+/// Kotlin's isBlank, which also counts U+001C..U+001F as whitespace.
+pub(crate) fn blank(text: &str) -> bool {
+    text.encode_utf16().all(crate::preferences::whitespace)
 }
 
 /// Turns a pending Java exception into None. A wrong stored type must not take Home down.

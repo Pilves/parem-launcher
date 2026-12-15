@@ -434,10 +434,9 @@ pub(super) fn quick(ui: &mut Ui) -> Result {
 }
 
 fn has_marked(ui: &mut Ui) -> Result<bool> {
-    Ok(!Raw::open(ui.env, ui.activity)?
-        .read_string(APPS)?
-        .trim()
-        .is_empty())
+    Ok(!super::blank(
+        &Raw::open(ui.env, ui.activity)?.read_string(APPS)?,
+    ))
 }
 
 /// Existing choices or ownership mean grant setup is a repair, not a fresh manual enable.
@@ -499,7 +498,8 @@ pub(super) fn on_limit_override(ui: &mut Ui) -> Result {
 }
 
 pub(super) fn row(ui: &mut Ui) -> (String, bool) {
-    let granted = granted(ui.env, ui.activity).unwrap_or(false);
+    let granted = granted(ui.env, ui.activity);
+    let granted = super::or_clear(ui.env, granted, false);
     let flags = (|| -> Result<_> {
         Ok((
             bool_raw(ui, MANUAL)?,
@@ -507,7 +507,7 @@ pub(super) fn row(ui: &mut Ui) -> (String, bool) {
             bool_raw(ui, ON_LIMIT)?,
         ))
     })();
-    let (manual, on_focus, on_limit) = flags.unwrap_or_default();
+    let (manual, on_focus, on_limit) = super::or_clear(ui.env, flags, Default::default());
     let state = wellbeing::grayscale_row(granted, manual, on_focus, on_limit);
     let key = match state {
         4 => "grayscale_set_up",
@@ -644,9 +644,10 @@ pub(super) fn app_started(ui: &mut Ui, package: &str) -> Result {
 
 pub(super) fn app_label(ui: &mut Ui, package: &str) -> String {
     let marked = Raw::open(ui.env, ui.activity).and_then(|mut raw| is_marked(&mut raw, package));
-    let key = if marked.unwrap_or(false) {
+    let ready = app_mode_ready(ui);
+    let key = if super::or_clear(ui.env, marked, false) {
         "on"
-    } else if app_mode_ready(ui).unwrap_or(false) {
+    } else if super::or_clear(ui.env, ready, false) {
         "off"
     } else {
         "grayscale_set_up"

@@ -6,6 +6,8 @@ use crate::{Page, Result, Ui, policy, sheet::Row, wellbeing};
 use std::{cell::Cell, rc::Rc};
 
 type Action = Rc<dyn Fn(&mut Ui) -> Result>;
+/// The countdown line for the seconds left.
+type Waiting = Box<dyn Fn(&mut Ui, i32) -> String>;
 
 const BLOCK: i32 = 0;
 const OPEN: i32 = 1;
@@ -212,7 +214,9 @@ fn mindful_pause(
         Pause {
             question,
             note,
-            waiting: Box::new(move |left| fill(&wait, &[&name, &left.to_string()])),
+            waiting: Box::new(move |ui, left| {
+                fill(&wait, &[&name, &super::number(ui, i64::from(left))])
+            }),
             ready,
             proceed,
             cancel: Rc::new(move |ui| l.cancel(ui)),
@@ -226,7 +230,7 @@ fn mindful_pause(
 pub(super) struct Pause {
     pub question: String,
     pub note: Option<String>,
-    pub waiting: Box<dyn Fn(i32) -> String>,
+    pub waiting: Waiting,
     pub ready: String,
     pub proceed: Action,
     /// Runs on "Go back", Back and swipe-down.
@@ -261,7 +265,8 @@ pub(super) fn show_pause(ui: &mut Ui, pause: Pause, over_parent: bool) -> Result
         }
         sheet.row(ui, Row::new(&back), |_| Ok(()))?;
         // A plain row: a tap during the countdown must do nothing
-        let row = super::line(ui, &(p.waiting)(DELAY_SECONDS), false)?;
+        let first = (p.waiting)(ui, DELAY_SECONDS);
+        let row = super::line(ui, &first, false)?;
         let muted = ui.state.muted;
         ui.color(&row, muted)?;
         ui.set_id(&row, ID_PAUSE_ROW)?;
@@ -300,7 +305,8 @@ fn tick(ui: &mut Ui, r: &Rc<Running>) -> Result {
     let elapsed = now - start;
     let left = wellbeing::pause_tick(elapsed, DELAY_SECONDS, false);
     if left > 0 {
-        ui.set_text(&row, &(r.pause.waiting)(left))?;
+        let text = (r.pause.waiting)(ui, left);
+        ui.set_text(&row, &text)?;
         let next = r.clone();
         return ui.after(
             i64::from(wellbeing::pause_tick(elapsed, DELAY_SECONDS, true)),

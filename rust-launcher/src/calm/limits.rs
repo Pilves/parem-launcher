@@ -112,7 +112,10 @@ pub(super) fn row(ui: &mut Ui) -> (String, bool) {
     }
     let count = configured(ui).len();
     (
-        fill(&ui.s("configured_app_count"), &[&count.to_string()]),
+        fill(
+            &ui.s("configured_app_count"),
+            &[&super::number(ui, count as i64)],
+        ),
         false,
     )
 }
@@ -137,7 +140,7 @@ fn counted(mut counts: Vec<(String, i32)>, package: &str) -> Vec<(String, i32)> 
 }
 
 pub(super) fn record_open(ui: &mut Ui, package: &str) -> Result {
-    if package.trim().is_empty() {
+    if super::blank(package) {
         return Ok(());
     }
     let day = today(ui)?;
@@ -165,6 +168,10 @@ pub(super) fn open_counts(ui: &mut Ui) -> Result<BTreeMap<String, i32>> {
 /// Named as the permission it is: without the grant it says what limits need,
 /// with it what revoking in Android switches off.
 pub(super) fn usage_access_sheet(ui: &mut Ui) -> Result {
+    usage_access(ui, false)
+}
+
+fn usage_access(ui: &mut Ui, over_parent: bool) -> Result {
     let granted = ui.usage_granted();
     let title = ui.s("usage_access");
     let body = ui.s(if granted {
@@ -174,7 +181,7 @@ pub(super) fn usage_access_sheet(ui: &mut Ui) -> Result {
     });
     let open = ui.s("usage_access_open_settings");
     let later = ui.s("not_now");
-    ui.sheet(|ui, sheet| {
+    super::open_sheet(ui, over_parent, |ui, sheet| {
         sheet.title(ui, &title)?;
         sheet.message(ui, &body)?;
         sheet.row(ui, Row::new(&open).primary(), super::open_usage_settings)?;
@@ -196,7 +203,7 @@ fn picker(
     on_set: Rc<dyn Fn(&mut Ui) -> Result>,
 ) -> Result {
     if !ui.usage_granted() {
-        return usage_access_sheet(ui);
+        return usage_access(ui, over_parent);
     }
     let title = ui.s("select_time_limit");
     let current = limit(ui, &package);
@@ -428,7 +435,8 @@ fn add_app(ui: &mut Ui, listed: Listed, usage: Rc<BTreeMap<String, i64>>) -> Res
         }
     }
     let title = ui.s("select_app");
-    let cap = fill(&ui.s("a11y_picker_cap"), &["1"]);
+    let one = super::number(ui, 1);
+    let cap = fill(&ui.s("a11y_picker_cap"), &[&one]);
     let list = crate::sheet::Checklist::new(&title, entries).max(1, &cap);
     ui.app_checklist(list, move |ui, ids| {
         let Some(package) = ids.into_iter().next() else {

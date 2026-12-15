@@ -111,8 +111,9 @@ pub(super) fn label_env(env: &mut JNIEnv, focus: Focus) -> Result<Option<Label>>
 
 pub(super) fn enable(ui: &mut Ui, minutes: i32) -> Result {
     let end = schedule::deadline(crate::now_ms(), minutes);
-    ui.set_boolean(ENABLED, true)?;
-    ui.set_long(END_TIME, end)
+    // End first: a reader between the two writes never sees the old unlimited end enabled
+    ui.set_long(END_TIME, end)?;
+    ui.set_boolean(ENABLED, true)
 }
 
 pub(super) fn disable(ui: &mut Ui) -> Result {
@@ -329,7 +330,8 @@ fn serialize(windows: &[[i32; 3]]) -> String {
 }
 
 pub(super) fn row(ui: &mut Ui) -> String {
-    let active = active(ui).unwrap_or(false);
+    let active = active(ui);
+    let active = super::or_clear(ui.env, active, false);
     let has_windows = !windows(ui).is_empty();
     let key =
         match crate::wellbeing::focus_row(active, ui.boolean(SCHEDULE_ENABLED, false), has_windows)
@@ -435,7 +437,9 @@ fn active_sheet(ui: &mut Ui) -> Result {
                 super::gate::Pause {
                     question,
                     note: Some(time.clone()),
-                    waiting: Box::new(move |left| fill(&wait, &[&left.to_string()])),
+                    waiting: Box::new(move |ui, left| {
+                        fill(&wait, &[&super::number(ui, i64::from(left))])
+                    }),
                     ready,
                     proceed: Rc::new(|ui| {
                         disable(ui)?;
@@ -569,7 +573,7 @@ fn update_count(ui: &mut Ui, d: &Shared) -> Result {
     let label = ui.s("focus_allowed_apps");
     let text = fill(
         &ui.s("picker_selected_count"),
-        &[&label, &count.to_string()],
+        &[&label, &super::number(ui, count as i64)],
     );
     text_of(ui, ID_FOCUS_ALLOWED, &text)
 }
@@ -582,7 +586,8 @@ fn update_warning(ui: &mut Ui, d: &Shared) -> Result {
 
 fn pick_allowed(ui: &mut Ui, d: Shared) -> Result {
     let title = ui.s("focus_allowed_apps");
-    let cap = fill(&ui.s("a11y_picker_cap"), &[&MAX_WHITELIST.to_string()]);
+    let max_text = super::number(ui, MAX_WHITELIST as i64);
+    let cap = fill(&ui.s("a11y_picker_cap"), &[&max_text]);
     let (entries, selected, max) = {
         let d = d.borrow();
         (
@@ -595,6 +600,9 @@ fn pick_allowed(ui: &mut Ui, d: Shared) -> Result {
         .selected(selected)
         .max(max, &cap);
     ui.app_checklist(list, move |ui, ids| {
+        if !d.borrow().open {
+            return Ok(());
+        }
         d.borrow_mut().allowed = ids;
         update_warning(ui, &d)?;
         update_count(ui, &d)
