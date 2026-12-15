@@ -237,17 +237,24 @@ fn load_week(env: &mut JNIEnv, context: &Obj, packages: i64) -> Result<Option<We
     day_maps.push(today);
     for per_app in &day_maps {
         for (package, &ms) in per_app.iter() {
-            let total = weekly.entry(package.clone()).or_default();
-            *total = total.wrapping_add(ms);
+            // Most packages recur across the week: clone a name only once.
+            match weekly.get_mut(package) {
+                Some(total) => *total = total.wrapping_add(ms),
+                None => {
+                    weekly.insert(package.clone(), ms);
+                }
+            }
         }
     }
 
     let mut labels: HashMap<String, Option<String>> = HashMap::new();
     let mut label = |env: &mut JNIEnv, package: &str| {
-        labels
-            .entry(package.to_owned())
-            .or_insert_with(|| label_of(env, context, package))
-            .clone()
+        if let Some(known) = labels.get(package) {
+            return known.clone();
+        }
+        let label = label_of(env, context, package);
+        labels.insert(package.to_owned(), label.clone());
+        label
     };
     // Lists are resolved here so a day tap swaps them without PackageManager calls.
     let mut top = |env: &mut JNIEnv, usage: &Usage| {
@@ -521,7 +528,7 @@ fn show_review(ui: &mut Ui, week: &Week) -> Result {
         ("weekly_review_faller", &week.faller),
     ] {
         if let Some((label, delta)) = change {
-            let label = bidi_wrap(ui, label)?;
+            let label = super::bidi(ui, label)?;
             let delta = ui.time_spent(*delta)?;
             lines.push(ui.format(key, &[Arg::Text(&label), Arg::Text(&delta)])?);
         }
@@ -534,30 +541,6 @@ fn show_review(ui: &mut Ui, week: &Week) -> Result {
         ui.add(&column, &view, MATCH, crate::WRAP)?;
     }
     Ok(())
-}
-
-/// Keeps a right-to-left app name from reordering the sentence around it.
-fn bidi_wrap(ui: &mut Ui, text: &str) -> Result<String> {
-    ui.env.with_local_frame(4, |env| {
-        let formatter = env
-            .call_static_method(
-                "android/text/BidiFormatter",
-                "getInstance",
-                "()Landroid/text/BidiFormatter;",
-                &[],
-            )?
-            .l()?;
-        let text = env.new_string(text)?;
-        let wrapped = env
-            .call_method(
-                &formatter,
-                "unicodeWrap",
-                "(Ljava/lang/String;)Ljava/lang/String;",
-                &[(&text).into()],
-            )?
-            .l()?;
-        Ok(usage::text(env, &wrapped)?.unwrap_or_default())
-    })
 }
 
 fn show_top(ui: &mut Ui, week: &Week, selected: Option<usize>) -> Result {

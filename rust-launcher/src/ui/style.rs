@@ -77,9 +77,10 @@ impl<'j> Ui<'_, 'j> {
         let mut max = 0.0f32;
         for i in 0..self.env.get_array_length(&modes)? {
             let mode = self.env.get_object_array_element(&modes, i)?;
+            let mode = self.env.auto_local(mode);
             max = max.max(
                 self.env
-                    .call_method(mode, "getRefreshRate", "()F", &[])?
+                    .call_method(&mode, "getRefreshRate", "()F", &[])?
                     .f()?,
             );
         }

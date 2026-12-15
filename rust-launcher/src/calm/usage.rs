@@ -743,27 +743,30 @@ pub(super) fn day(env: &mut JNIEnv, now: i64, back: i32, label: bool) -> Result<
     })
 }
 
+/// The usage-access app op.
+pub(super) fn usage_allowed(env: &mut JNIEnv, context: &Obj) -> Result<bool> {
+    let ops = service(env, context, "appops")?;
+    let op = env.new_string("android:get_usage_stats")?;
+    let uid = env
+        .call_static_method("android/os/Process", "myUid", "()I", &[])?
+        .i()?;
+    let package = env
+        .call_method(context, "getPackageName", "()Ljava/lang/String;", &[])?
+        .l()?;
+    let mode = env
+        .call_method(
+            &ops,
+            "unsafeCheckOpNoThrow",
+            "(Ljava/lang/String;ILjava/lang/String;)I",
+            &[(&op).into(), uid.into(), (&package).into()],
+        )?
+        .i()?;
+    Ok(mode == 0)
+}
+
 /// The usage-access app op. Any error reads as no access.
 pub(super) fn granted(env: &mut JNIEnv, context: &Obj) -> bool {
-    let check = env.with_local_frame(8, |env| {
-        let ops = service(env, context, "appops")?;
-        let op = env.new_string("android:get_usage_stats")?;
-        let uid = env
-            .call_static_method("android/os/Process", "myUid", "()I", &[])?
-            .i()?;
-        let package = env
-            .call_method(context, "getPackageName", "()Ljava/lang/String;", &[])?
-            .l()?;
-        let mode = env
-            .call_method(
-                &ops,
-                "unsafeCheckOpNoThrow",
-                "(Ljava/lang/String;ILjava/lang/String;)I",
-                &[(&op).into(), uid.into(), (&package).into()],
-            )?
-            .i()?;
-        Ok::<_, jni::errors::Error>(mode == 0)
-    });
+    let check = env.with_local_frame(8, |env| usage_allowed(env, context));
     check.unwrap_or_else(|_| {
         clear(env);
         false
@@ -966,36 +969,36 @@ impl<'j> Ui<'_, 'j> {
     }
 
     pub(super) fn locale(&mut self) -> Result<Obj<'j>> {
-        let resources = self
-            .env
-            .call_method(
-                self.activity,
-                "getResources",
-                "()Landroid/content/res/Resources;",
-                &[],
-            )?
-            .l()?;
-        let configuration = self
-            .env
-            .call_method(
-                &resources,
-                "getConfiguration",
-                "()Landroid/content/res/Configuration;",
-                &[],
-            )?
-            .l()?;
-        let locales = self
-            .env
-            .call_method(
-                &configuration,
-                "getLocales",
-                "()Landroid/os/LocaleList;",
-                &[],
-            )?
-            .l()?;
-        self.env
-            .call_method(&locales, "get", "(I)Ljava/util/Locale;", &[0.into()])?
-            .l()
+        let activity = self.activity;
+        // Callers format in loops: keep only the Locale, not the objects on the way.
+        self.env.with_local_frame_returning_local(4, |env| {
+            let resources = env
+                .call_method(
+                    activity,
+                    "getResources",
+                    "()Landroid/content/res/Resources;",
+                    &[],
+                )?
+                .l()?;
+            let configuration = env
+                .call_method(
+                    &resources,
+                    "getConfiguration",
+                    "()Landroid/content/res/Configuration;",
+                    &[],
+                )?
+                .l()?;
+            let locales = env
+                .call_method(
+                    &configuration,
+                    "getLocales",
+                    "()Landroid/os/LocaleList;",
+                    &[],
+                )?
+                .l()?;
+            env.call_method(&locales, "get", "(I)Ljava/util/Locale;", &[0.into()])?
+                .l()
+        })
     }
 
     /// getString(id, args...): Java's formatter in the resources' locale, digits included.
@@ -1064,17 +1067,7 @@ impl<'j> Ui<'_, 'j> {
                 JObject::null(),
             )?;
             for (i, (value, unit)) in present.into_iter().enumerate() {
-                let unit = env
-                    .get_static_field("android/icu/util/MeasureUnit", unit, "Landroid/icu/util/TimeUnit;")?
-                    .l()?;
-                let number = env
-                    .call_static_method("java/lang/Long", "valueOf", "(J)Ljava/lang/Long;", &[value.into()])?
-                    .l()?;
-                let measure = env.new_object(
-                    "android/icu/util/Measure",
-                    "(Ljava/lang/Number;Landroid/icu/util/MeasureUnit;)V",
-                    &[(&number).into(), (&unit).into()],
-                )?;
+                let measure = super::measure(env, value, unit)?;
                 env.set_object_array_element(&measures, i as i32, measure)?;
             }
             let result = env

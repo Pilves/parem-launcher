@@ -296,19 +296,29 @@ pub extern "system" fn get_view<'j>(
     })
 }
 
+// Callback objects that hold their activity in an `owner` field.
+fn owned<'j, R: Default>(
+    env: JNIEnv<'j>,
+    receiver: &Obj<'j>,
+    name: &str,
+    call: impl FnOnce(&mut Ui<'_, 'j>) -> Result<R>,
+) -> R {
+    guard(env, name, |env| {
+        let owner = env
+            .get_field(receiver, "owner", "Landroid/app/Activity;")?
+            .l()?;
+        with_owner(env, &owner, name, call)
+    })
+}
+
 #[unsafe(export_name = "Java_com_parem_launcher_rust_ClockFormat_onChange")]
 pub extern "system" fn clock_format<'j>(
     env: JNIEnv<'j>,
     observer: Obj<'j>,
     _self_change: jboolean,
 ) {
-    guard(env, "clock.formatChanged", |env| {
-        let owner = env
-            .get_field(&observer, "owner", "Landroid/app/Activity;")?
-            .l()?;
-        with_owner(env, &owner, "clock.formatChanged", |ui| {
-            crate::home::format_changed(ui, &observer)
-        })
+    owned(env, &observer, "clock.formatChanged", |ui| {
+        crate::home::format_changed(ui, &observer)
     })
 }
 
@@ -319,13 +329,8 @@ pub extern "system" fn profiles_changed<'j>(
     _context: Obj<'j>,
     _intent: Obj<'j>,
 ) {
-    guard(env, "profiles changed", |env| {
-        let owner = env
-            .get_field(&receiver, "owner", "Landroid/app/Activity;")?
-            .l()?;
-        with_owner(env, &owner, "profiles changed", |ui| {
-            ui.invalidate_profiles()
-        })
+    owned(env, &receiver, "profiles changed", |ui| {
+        ui.invalidate_profiles()
     })
 }
 
@@ -336,24 +341,14 @@ pub extern "system" fn clock_changed<'j>(
     _ctx: Obj<'j>,
     intent: Obj<'j>,
 ) {
-    guard(env, "clock.changed", |env| {
-        let owner = env
-            .get_field(&receiver, "owner", "Landroid/app/Activity;")?
-            .l()?;
-        with_owner(env, &owner, "clock.changed", |ui| {
-            crate::home::clock_changed(ui, &receiver, &intent)
-        })
+    owned(env, &receiver, "clock.changed", |ui| {
+        crate::home::clock_changed(ui, &receiver, &intent)
     })
 }
 
 #[unsafe(export_name = "Java_com_parem_launcher_rust_WidgetHost_providers")]
 pub extern "system" fn providers<'j>(env: JNIEnv<'j>, host: Obj<'j>) {
-    guard(env, "widget providers", |env| {
-        let owner = env
-            .get_field(&host, "owner", "Landroid/app/Activity;")?
-            .l()?;
-        with_owner(env, &owner, "widget providers", widgets::providers_changed)
-    })
+    owned(env, &host, "widget providers", widgets::providers_changed)
 }
 
 #[unsafe(export_name = "Java_com_parem_launcher_rust_AppChanges_onShortcutsChanged")]
@@ -364,21 +359,18 @@ pub extern "system" fn shortcuts<'j>(
     _items: Obj<'j>,
     _user: Obj<'j>,
 ) {
-    guard(env, "shortcuts changed", |env| {
-        let owner = env
-            .get_field(&callback, "owner", "Landroid/app/Activity;")?
-            .l()?;
-        with_owner(env, &owner, "shortcuts changed", drawer::shortcuts_changed)
-    })
+    owned(
+        env,
+        &callback,
+        "shortcuts changed",
+        drawer::shortcuts_changed,
+    )
 }
 
 #[unsafe(export_name = "Java_com_parem_launcher_rust_AppChanges_invalidate")]
 pub extern "system" fn invalidate<'j>(env: JNIEnv<'j>, callback: Obj<'j>) {
-    guard(env, "packages changed", |env| {
-        let owner = env
-            .get_field(&callback, "owner", "Landroid/app/Activity;")?
-            .l()?;
-        with_owner(env, &owner, "packages changed", |ui| ui.invalidate_apps())
+    owned(env, &callback, "packages changed", |ui| {
+        ui.invalidate_apps()
     })
 }
 
@@ -394,14 +386,9 @@ pub extern "system" fn app_create<'j>(env: JNIEnv<'j>, application: Obj<'j>) {
     });
 }
 fn torch<'j>(env: JNIEnv<'j>, callback: Obj<'j>, camera: Obj<'j>, enabled: bool) {
-    guard(env, "torch", |env| {
-        let owner = env
-            .get_field(&callback, "owner", "Landroid/app/Activity;")?
-            .l()?;
-        with_owner(env, &owner, "torch", |ui| {
-            let id = apps::java_string(ui.env, camera)?;
-            crate::home::torch_changed(ui, &id, enabled)
-        })
+    owned(env, &callback, "torch", |ui| {
+        let id = apps::java_string(ui.env, camera)?;
+        crate::home::torch_changed(ui, &id, enabled)
     })
 }
 #[unsafe(export_name = "Java_com_parem_launcher_rust_Torch_onTorchModeChanged")]
@@ -418,22 +405,9 @@ pub extern "system" fn torch_unavailable<'j>(env: JNIEnv<'j>, callback: Obj<'j>,
     torch(env, callback, camera, false)
 }
 
-fn accessibility<'j, R: Default>(
-    env: JNIEnv<'j>,
-    receiver: Obj<'j>,
-    name: &str,
-    call: impl FnOnce(&mut Ui<'_, 'j>) -> Result<R>,
-) -> R {
-    guard(env, name, |env| {
-        let owner = env
-            .get_field(&receiver, "owner", "Landroid/app/Activity;")?
-            .l()?;
-        with_owner(env, &owner, name, call)
-    })
-}
 #[unsafe(export_name = "Java_com_parem_launcher_rust_HomeActions_initInfo")]
 pub extern "system" fn home_info<'j>(env: JNIEnv<'j>, receiver: Obj<'j>, info: Obj<'j>) {
-    accessibility(env, receiver, "home accessibility", |ui| {
+    owned(env, &receiver, "home accessibility", |ui| {
         crate::home::accessibility_info(ui, &info)
     })
 }
@@ -443,13 +417,13 @@ pub extern "system" fn home_action<'j>(
     receiver: Obj<'j>,
     action: i32,
 ) -> jboolean {
-    accessibility(env, receiver, "home action", |ui| {
+    owned(env, &receiver, "home action", |ui| {
         Ok(crate::home::accessibility_action(ui, action)?.into())
     })
 }
 #[unsafe(export_name = "Java_com_parem_launcher_rust_HomeActions_onTouchExplorationStateChanged")]
 pub extern "system" fn exploration<'j>(env: JNIEnv<'j>, receiver: Obj<'j>, enabled: jboolean) {
-    accessibility(env, receiver, "touch exploration", |ui| {
+    owned(env, &receiver, "touch exploration", |ui| {
         crate::home::exploration_changed(ui, enabled != 0)
     })
 }
