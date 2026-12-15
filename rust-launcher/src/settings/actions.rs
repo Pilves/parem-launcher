@@ -1,7 +1,6 @@
 //! What a tap on each row does (the cards' onClick and onLongClick).
 use super::{
-    sync,
-    system::{self, parse_time},
+    sync, system,
     table::{self, Prefs, Row, Target},
 };
 use crate::{App, Page, Result, Ui, drawer, sheet::Row as Item};
@@ -12,11 +11,14 @@ type Pick = Rc<dyn Fn(&mut Ui, i32) -> Result>;
 pub(super) fn click(ui: &mut Ui, row: Row) -> Result {
     match row {
         Row::SetDefaultTop | Row::SetDefault => ui.set_default_home(),
-        Row::ScreenTime => system::usage_access_sheet(ui),
+        Row::ScreenTime => {
+            ui.usage_access_sheet()?;
+            then_sync(ui)
+        }
         Row::AppLimits => {
             // A limit saved without usage access never fires
             if !ui.usage_granted() {
-                return system::usage_access_sheet(ui);
+                return ui.usage_access_sheet();
             }
             ui.limit_settings()?;
             then_sync(ui)
@@ -61,7 +63,11 @@ pub(super) fn click(ui: &mut Ui, row: Row) -> Result {
                 },
             )
         }
-        Row::Weather => weather(ui),
+        Row::Weather => {
+            // Turning it off refreshes the page; turning it on opens the place search
+            ui.weather()?;
+            then_sync(ui)
+        }
         Row::LayoutLock
         | Row::AutoKeyboard
         | Row::SortByUsage
@@ -126,15 +132,18 @@ pub(super) fn click(ui: &mut Ui, row: Row) -> Result {
             ui.set_boolean("GESTURE_LETTERS_ENABLED", true)?;
             sync(ui)
         }
-        Row::Theme => theme(ui),
+        Row::Theme => {
+            ui.theme_schedule()?;
+            then_sync(ui)
+        }
         Row::TextSize => text_size(ui),
-        Row::Font => font(ui),
-        Row::DailyWallpaper => daily_wallpaper(ui),
+        Row::Font => ui.pick_font(),
+        Row::DailyWallpaper => ui.daily_wallpaper(),
         Row::About => ui.open_url(table::URL_ABOUT),
         Row::Github => ui.open_url(table::URL_GITHUB),
         Row::Privacy => ui.open_url(table::URL_PRIVACY),
         Row::Export => ui.export_settings(),
-        Row::Import => confirm_import(ui),
+        Row::Import => ui.import_settings(),
         Row::CrashReports => {
             // Turning it off also drops a report that is still waiting
             if !flip(ui, row)? {
@@ -154,8 +163,9 @@ pub(super) fn long_click(ui: &mut Ui, row: Row) -> Result {
             let text = ui.s("alignment_changed");
             ui.toast(&text)
         }
-        Row::Theme => theme(ui),
-        Row::DailyWallpaper => remove_wallpaper(ui),
+        // Kotlin's long press opens the same picker as the tap
+        Row::Theme => ui.theme_schedule(),
+        Row::DailyWallpaper => ui.remove_wallpaper(),
         _ => Ok(()),
     }
 }
@@ -298,16 +308,6 @@ fn alignment(ui: &mut Ui) -> Result {
         })?;
         Ok(())
     })
-}
-
-fn weather(ui: &mut Ui) -> Result {
-    if ui.boolean("WEATHER_ENABLED", false) {
-        ui.set_boolean("WEATHER_ENABLED", false)?;
-        system::weather_cleanup(ui)?;
-        return sync(ui);
-    }
-    ui.weather()?;
-    then_sync(ui)
 }
 
 fn show_icons(ui: &mut Ui) -> Result {
@@ -478,7 +478,7 @@ fn letters(ui: &mut Ui) -> Result {
         sheet.title(ui, &title)?;
         for (letter, text, clear) in rows {
             let row = super::letter_row(ui, &text, clear.as_deref())?;
-            ui.on_click(&row.1, move |ui| {
+            ui.on_click(&row.0, move |ui| {
                 ui.dismiss()?;
                 let title = ui.s("select_app");
                 ui.pick_app(title, move |ui, app| {
@@ -491,7 +491,7 @@ fn letters(ui: &mut Ui) -> Result {
                     sync(ui)
                 })
             })?;
-            if let Some(button) = &row.0 {
+            if let Some(button) = &row.1 {
                 ui.on_click(button, move |ui| {
                     let raw = ui.string("GESTURE_LETTER_MAPPINGS");
                     ui.set_string(
@@ -502,7 +502,7 @@ fn letters(ui: &mut Ui) -> Result {
                     letters(ui)
                 })?;
             }
-            sheet.view(ui, &row.1)?;
+            sheet.view(ui, &row.2)?;
         }
         sheet.row(ui, Item::new(&disable).dimmed(), |ui| {
             ui.set_boolean("GESTURE_LETTERS_ENABLED", false)?;
@@ -530,222 +530,6 @@ fn text_size(ui: &mut Ui) -> Result {
                 ui.refresh()
             })?;
         }
-        Ok(())
-    })
-}
-
-fn font(ui: &mut Ui) -> Result {
-    let custom_loads = super::custom_font_loads(ui)?;
-    let current = table::font_in_effect(
-        table::font_choice(Prefs(&ui.state.prefs.values)),
-        custom_loads,
-    );
-    let mut choices = table::FONTS.to_vec();
-    if system::custom_font_file(ui)? {
-        choices.push((table::CUSTOM_FONT, "font_custom"));
-    }
-    let labels: Vec<(String, i32)> = choices
-        .iter()
-        .map(|&(choice, key)| (ui.s(key), choice))
-        .collect();
-    let title = ui.s("font");
-    let file = ui.s("font_choose_file");
-    ui.sheet(|ui, sheet| {
-        sheet.title(ui, &title)?;
-        for (label, choice) in labels {
-            sheet.row(ui, Item::new(&label).choice(choice == current), move |ui| {
-                if table::font_choice(Prefs(&ui.state.prefs.values)) == choice {
-                    return Ok(());
-                }
-                ui.set_int("FONT_CHOICE", choice)?;
-                ui.refresh()
-            })?;
-        }
-        sheet.gap(ui)?;
-        sheet.row(ui, Item::new(&file), |ui| ui.pick_font())?;
-        Ok(())
-    })
-}
-
-fn theme(ui: &mut Ui) -> Result {
-    let schedule = ui.int("THEME_SCHEDULE_MODE", table::MANUAL);
-    let theme = ui.int("APP_THEME", table::NIGHT_YES);
-    let manual = schedule == table::MANUAL;
-    let system = theme != table::NIGHT_NO && theme != table::NIGHT_YES;
-    let options = [
-        (
-            "light",
-            manual && theme == table::NIGHT_NO,
-            Theme::Manual(table::NIGHT_NO),
-        ),
-        (
-            "dark",
-            manual && theme == table::NIGHT_YES,
-            Theme::Manual(table::NIGHT_YES),
-        ),
-        (
-            "system_default",
-            manual && system,
-            Theme::Manual(table::FOLLOW_SYSTEM),
-        ),
-        (
-            "scheduled",
-            schedule == table::SCHEDULED,
-            Theme::Schedule(table::SCHEDULED),
-        ),
-        (
-            "sunrise_sunset",
-            schedule == table::SUNRISE_SUNSET,
-            Theme::Schedule(table::SUNRISE_SUNSET),
-        ),
-    ];
-    let labels: Vec<(String, bool, Theme)> = options
-        .iter()
-        .map(|&(key, on, t)| (ui.s(key), on, t))
-        .collect();
-    let title = ui.s("theme_mode");
-    ui.sheet(|ui, sheet| {
-        sheet.title(ui, &title)?;
-        for (label, on, choice) in labels {
-            sheet.row(ui, Item::new(&label).choice(on), move |ui| match choice {
-                Theme::Manual(mode) => manual_theme(ui, mode),
-                Theme::Schedule(table::SCHEDULED) => schedule_times(ui),
-                Theme::Schedule(mode) => scheduled_theme(ui, mode),
-            })?;
-        }
-        Ok(())
-    })
-}
-
-#[derive(Clone, Copy)]
-enum Theme {
-    Manual(i32),
-    Schedule(i32),
-}
-
-fn manual_theme(ui: &mut Ui, mode: i32) -> Result {
-    ui.set_int("THEME_SCHEDULE_MODE", table::MANUAL)?;
-    system::theme_job(ui)?;
-    // No early return when the mode already matches: leaving a schedule for the
-    // mode it had applied changes nothing on screen, but the row must stop naming it
-    let applied = ui.int("APP_THEME", table::NIGHT_YES);
-    ui.set_int("APP_THEME", mode)?;
-    if applied == mode {
-        return sync(ui);
-    }
-    if ui.boolean("DAILY_WALLPAPER", false) {
-        let dark = match mode {
-            table::NIGHT_YES => true,
-            table::NIGHT_NO => false,
-            _ => system::system_dark(ui)?,
-        };
-        system::plain_wallpaper(ui, dark)?;
-        system::wallpaper_job(ui, true)?;
-    }
-    ui.refresh()
-}
-
-fn scheduled_theme(ui: &mut Ui, mode: i32) -> Result {
-    ui.set_int("THEME_SCHEDULE_MODE", mode)?;
-    system::theme_job(ui)?;
-    // Apply now instead of waiting for the job's next run
-    let theme = if system::schedule_dark(ui)? {
-        table::NIGHT_YES
-    } else {
-        table::NIGHT_NO
-    };
-    if ui.int("APP_THEME", table::NIGHT_YES) != theme {
-        ui.set_int("APP_THEME", theme)?;
-        return ui.refresh();
-    }
-    sync(ui)
-}
-
-/// The schedule needs actual times: light from, then dark from.
-fn schedule_times(ui: &mut Ui) -> Result {
-    let light = parse_time(&ui.string("THEME_LIGHT_TIME"), 7);
-    pick_time(ui, "light_theme_from", light, |ui, hour, minute| {
-        ui.set_string("THEME_LIGHT_TIME", &system::format_time(hour, minute))?;
-        let dark = parse_time(&ui.string("THEME_DARK_TIME"), 19);
-        pick_time(ui, "dark_theme_from", dark, |ui, hour, minute| {
-            ui.set_string("THEME_DARK_TIME", &system::format_time(hour, minute))?;
-            scheduled_theme(ui, table::SCHEDULED)
-        })
-    })
-}
-
-/// A 24-hour time picker in a sheet; OK hands the time on, Cancel drops it.
-fn pick_time(
-    ui: &mut Ui,
-    title: &str,
-    (hour, minute): (i32, i32),
-    done: impl Fn(&mut Ui, i32, i32) -> Result + 'static,
-) -> Result {
-    let title = ui.s(title);
-    // android.R.string.ok and cancel, the TimePickerDialog buttons
-    let ok = system::android_string(ui, 0x0104_000a)?;
-    let cancel = system::android_string(ui, 0x0104_0000)?;
-    let picker = super::time_picker(ui, hour, minute)?;
-    ui.sheet(|ui, sheet| {
-        sheet.title(ui, &title)?;
-        sheet.view(ui, &picker)?;
-        sheet.row(ui, Item::new(&ok).primary().keep_open(), move |ui| {
-            let Some((hour, minute)) = super::picked_time(ui)? else {
-                return Ok(());
-            };
-            ui.dismiss()?;
-            done(ui, hour, minute)
-        })?;
-        sheet.row(ui, Item::new(&cancel).dimmed(), |_| Ok(()))?;
-        Ok(())
-    })
-}
-
-fn daily_wallpaper(ui: &mut Ui) -> Result {
-    let on = ui.boolean("DAILY_WALLPAPER", false);
-    let default_home = ui.is_default_home();
-    if !on && !default_home {
-        let text = ui.s("set_as_default_launcher_first");
-        return ui.toast(&text);
-    }
-    if on {
-        stop_daily_wallpaper(ui)?;
-        return sync(ui);
-    }
-    ui.set_boolean("DAILY_WALLPAPER", true)?;
-    sync(ui)?;
-    system::wallpaper_job(ui, true)?;
-    let text = ui.s(if default_home {
-        "your_wallpaper_will_update_shortly"
-    } else {
-        "parem_is_not_default_launcher"
-    });
-    ui.toast(&text)
-}
-
-fn stop_daily_wallpaper(ui: &mut Ui) -> Result {
-    system::wallpaper_job(ui, false)?;
-    ui.set_string("DAILY_WALLPAPER_URL", "")?;
-    ui.set_boolean("DAILY_WALLPAPER", false)
-}
-
-fn remove_wallpaper(ui: &mut Ui) -> Result {
-    system::plain_wallpaper(ui, true)?;
-    if !ui.boolean("DAILY_WALLPAPER", false) {
-        return Ok(());
-    }
-    stop_daily_wallpaper(ui)?;
-    sync(ui)
-}
-
-fn confirm_import(ui: &mut Ui) -> Result {
-    let message = ui.s("import_settings_confirm");
-    let confirm = ui.s("confirm");
-    let cancel = ui.s("cancel");
-    ui.sheet(|ui, sheet| {
-        sheet.message(ui, &message)?;
-        sheet.row(ui, Item::new(&confirm), |ui| ui.import_settings())?;
-        sheet.row(ui, Item::new(&cancel).dimmed(), |_| Ok(()))?;
         Ok(())
     })
 }

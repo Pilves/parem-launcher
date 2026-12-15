@@ -8,7 +8,7 @@ mod table;
 
 use crate::{MATCH, Obj, Page, Result, Ui, WRAP, documents};
 use jni::objects::JValue;
-use table::{Facts, Kind, Prefs, ROWS, Row, Sizes, Target, Text};
+use table::{Facts, Kind, Prefs, ROWS, Row, Shown, Sizes, Target, Text};
 
 // View ids. A row is ROW + its table index, its value view VALUE + index.
 const ROW: i32 = 4000;
@@ -21,7 +21,6 @@ const TRANSFER: i32 = 4204;
 const LINKS: i32 = 4205;
 const APP_INFO: i32 = 4206;
 const WALLPAPER_SOURCE: i32 = 4207;
-const TIME_PICKER: i32 = 4208;
 
 // android.view.Gravity
 const CENTER_VERTICAL: i32 = 16;
@@ -91,7 +90,6 @@ impl<'j> Ui<'_, 'j> {
 }
 
 fn facts(ui: &mut Ui) -> Result<Facts> {
-    let custom_font = custom_font_loads(ui)?;
     let double_tap_app = if ui.int("DOUBLE_TAP_ACTION", table::LOCK_SCREEN) == table::OPEN_APP {
         let package = ui.string("DOUBLE_TAP_APP_PACKAGE");
         system::app_label(ui, &package)?
@@ -105,11 +103,8 @@ fn facts(ui: &mut Ui) -> Result<Facts> {
         rtl: system::rtl(ui)?,
         lock_service: system::lock_service(ui)?,
         admin,
-        grayscale_granted: system::grayscale_granted(ui)?,
         quiet: system::quiet(ui)?,
         contacts: system::permission(ui, "android.permission.READ_CONTACTS")?,
-        focus_active: ui.focus_active(),
-        custom_font,
         hidden_apps: table::hidden_count(
             &ui.state.apps,
             &ui.strings("HIDDEN_APPS"),
@@ -120,18 +115,10 @@ fn facts(ui: &mut Ui) -> Result<Facts> {
     })
 }
 
-fn custom_font_loads(ui: &mut Ui) -> Result<bool> {
-    if table::font_choice(Prefs(&ui.state.prefs.values)) != table::CUSTOM_FONT {
-        return Ok(false);
-    }
-    Ok(documents::font(ui)?.is_some())
-}
-
 fn resolve(ui: &mut Ui, text: &Text) -> String {
     match text {
         Text::Res(key) => ui.s(key),
         Text::Plain(text) => text.clone(),
-        Text::Count(key, n) => ui.s(key).replace("%1$d", &n.to_string()),
         Text::AtBottom(side) => {
             let side = ui.s(side);
             ui.s("alignment_at_bottom").replace("%1$s", &side)
@@ -139,10 +126,30 @@ fn resolve(ui: &mut Ui, text: &Text) -> String {
     }
 }
 
+/// Rows whose text the module behind them computes, so each text has one source.
+fn owned_value(ui: &mut Ui, row: Row) -> Result<Option<Shown>> {
+    let (text, accent) = match row {
+        Row::AppLimits => ui.limits_row(),
+        Row::Focus => (ui.focus_row(), false),
+        Row::Grayscale => ui.grayscale_row(),
+        Row::Weather => (ui.weather_summary(), false),
+        Row::Theme => (ui.theme_summary(), false),
+        Row::Font => (documents::font_summary(ui)?, false),
+        _ => return Ok(None),
+    };
+    Ok(Some(Shown {
+        text: Text::Plain(text),
+        accent,
+    }))
+}
+
 /// The value a row shows now, as text.
 fn shown_text(ui: &mut Ui, row: Row) -> Result<String> {
     let facts = facts(ui)?;
-    let shown = table::value(row, Prefs(&ui.state.prefs.values), &facts);
+    let shown = match owned_value(ui, row)? {
+        Some(shown) => Some(shown),
+        None => table::value(row, Prefs(&ui.state.prefs.values), &facts),
+    };
     Ok(shown.map(|s| resolve(ui, &s.text)).unwrap_or_default())
 }
 
@@ -158,10 +165,11 @@ fn sync(ui: &mut Ui) -> Result {
         if view.is_null() {
             continue;
         }
+        let owned = owned_value(ui, spec.row)?;
         let p = Prefs(&ui.state.prefs.values);
         let (visible, shown, on) = (
             table::visible(spec.row, p, &facts),
-            table::value(spec.row, p, &facts),
+            owned.or_else(|| table::value(spec.row, p, &facts)),
             table::switch_on(spec.row, p, &facts),
         );
         set_visible(ui, &view, visible)?;
@@ -315,7 +323,7 @@ fn reveal(ui: &mut Ui, target: Target) -> Result {
         "(II)V",
         &[0.into(), (top - height / 3).max(0).into()],
     )?;
-    if !system::animations_off(ui)? {
+    if !ui.still()? {
         ui.env
             .call_method(&view, "setAlpha", "(F)V", &[0.2f32.into()])?;
         let animator = ui
@@ -447,6 +455,7 @@ fn backup(ui: &mut Ui, parent: &Obj, sizes: &Sizes) -> Result {
     ui.describe(&info, &text)?;
     ui.pad(&info, 12, 12, 12, 12)?;
     icon(ui, &info, "ic_info")?;
+    ui.touchable(&info)?;
     ui.on_click(&info, system::app_info)?;
     let target = ui.dp(48);
     frame_place(ui, &header, &info, target, target, END_CENTER, 0)?;
@@ -535,17 +544,17 @@ fn value_row(ui: &mut Ui, parent: &Obj, row: Row, sizes: &Sizes) -> Result {
         ui.gravity(&view, CENTER_VERTICAL)?;
     }
 
-    let label = ui.text(&title, sizes.small)?;
+    // The daily wallpaper title is its own button: it opens the photo's source
+    let label = if row == Row::DailyWallpaper {
+        ui.button(&title, sizes.small)?
+    } else {
+        ui.text(&title, sizes.small)?
+    };
     ui.pad(&label, 0, 8, 0, 8)?;
     if row == Row::DailyWallpaper {
-        // The title is its own button: it opens the photo's source
         ui.set_id(&label, WALLPAPER_SOURCE)?;
         let text = ui.s("a11y_wallpaper_source");
         ui.describe(&label, &text)?;
-        ui.env
-            .call_method(&label, "setFocusable", "(Z)V", &[true.into()])?;
-        ui.env
-            .call_method(&label, "setMinHeight", "(I)V", &[ui.dp(48).into()])?;
         ui.gravity(&label, CENTER_VERTICAL)?;
         ui.on_click(&label, actions::wallpaper_source)?;
     } else {
@@ -574,11 +583,9 @@ fn value_row(ui: &mut Ui, parent: &Obj, row: Row, sizes: &Sizes) -> Result {
     if row == Row::SearchHistory {
         let column = ui.column()?;
         let text = ui.s("search_history_clear");
-        let clear = ui.text(&text, sizes.small)?;
+        let clear = ui.button(&text, sizes.small)?;
         ui.set_id(&clear, HISTORY_CLEAR)?;
         ui.gravity(&clear, END_CENTER)?;
-        ui.env
-            .call_method(&clear, "setMinHeight", "(I)V", &[ui.dp(48).into()])?;
         ui.pad(&clear, 8, 8, 8, 8)?;
         set_visible(ui, &clear, false)?;
         ui.on_click(&clear, actions::clear_history)?;
@@ -615,7 +622,7 @@ fn value_row(ui: &mut Ui, parent: &Obj, row: Row, sizes: &Sizes) -> Result {
     Ok(())
 }
 
-/// A text button (MotionTextView with TextSmall), at least 48dp tall.
+/// A text button (MotionTextView with TextSmall); ui.button makes it 48dp tall.
 #[allow(clippy::too_many_arguments)]
 fn link(
     ui: &mut Ui,
@@ -627,10 +634,8 @@ fn link(
     full_width: bool,
 ) -> Result {
     let text = ui.s(table::spec_of(row).title);
-    let view = ui.text(&text, sizes.small)?;
+    let view = ui.button(&text, sizes.small)?;
     ui.set_id(&view, ROW + table::index(row) as i32)?;
-    ui.env
-        .call_method(&view, "setMinHeight", "(I)V", &[ui.dp(48).into()])?;
     ui.gravity(&view, gravity)?;
     if row == Row::LockMethod {
         ui.pad(&view, 0, 8, 0, 8)?;
@@ -660,69 +665,39 @@ fn title(ui: &mut Ui, parent: &Obj, key: &str, sizes: &Sizes) -> Result {
     place(ui, parent, &view, WRAP, WRAP, 0.0, [8, 12, 0, 0])
 }
 
-/// One gesture-letter line: the letter and its app, and a 48dp clear button
-/// that grows into the row's padding. Returns (clear, row).
+/// One gesture-letter line: the letter and its app as a button, and a 48dp
+/// clear button that grows into the row's padding. Returns (label, clear, row).
+#[allow(clippy::type_complexity)]
 fn letter_row<'j>(
     ui: &mut Ui<'_, 'j>,
     text: &str,
     clear: Option<&str>,
-) -> Result<(Option<Obj<'j>>, Obj<'j>)> {
+) -> Result<(Obj<'j>, Option<Obj<'j>>, Obj<'j>)> {
     let row = ui.row()?;
-    tappable(ui, &row)?;
     ui.gravity(&row, CENTER_VERTICAL)?;
     // Baseline alignment would size the row by the button's baseline
     ui.env
         .call_method(&row, "setBaselineAligned", "(Z)V", &[false.into()])?;
     ui.pad(&row, 24, 14, 24, 14)?;
-    let label = ui.text(text, 16.0)?;
+    let label = ui.button(text, 16.0)?;
+    // The Kotlin label is a plain TextView: the row's padding sets its height
+    ui.env
+        .call_method(&label, "setMinimumHeight", "(I)V", &[0.into()])?;
     place(ui, &row, &label, 0, WRAP, 1.0, [0; 4])?;
     let button = match clear {
         Some(description) => {
-            let button = ui.text("✕", 16.0)?;
+            let button = ui.button("✕", 16.0)?;
             ui.color(&button, ui.state.muted)?;
             ui.describe(&button, description)?;
             ui.gravity(&button, table::CENTER)?;
-            let target = ui.dp(48);
             ui.env
-                .call_method(&button, "setMinimumWidth", "(I)V", &[target.into()])?;
-            ui.env
-                .call_method(&button, "setMinimumHeight", "(I)V", &[target.into()])?;
+                .call_method(&button, "setMinimumWidth", "(I)V", &[ui.dp(48).into()])?;
             place(ui, &row, &button, WRAP, WRAP, 0.0, [0, -14, -18, -14])?;
             Some(button)
         }
         None => None,
     };
-    Ok((button, row))
-}
-
-fn time_picker<'j>(ui: &mut Ui<'_, 'j>, hour: i32, minute: i32) -> Result<Obj<'j>> {
-    let picker = ui.view("android/widget/TimePicker")?;
-    ui.set_id(&picker, TIME_PICKER)?;
-    let yes = ui
-        .env
-        .get_static_field("java/lang/Boolean", "TRUE", "Ljava/lang/Boolean;")?
-        .l()?;
-    ui.env.call_method(
-        &picker,
-        "setIs24HourView",
-        "(Ljava/lang/Boolean;)V",
-        &[(&yes).into()],
-    )?;
-    ui.env
-        .call_method(&picker, "setHour", "(I)V", &[hour.into()])?;
-    ui.env
-        .call_method(&picker, "setMinute", "(I)V", &[minute.into()])?;
-    Ok(picker)
-}
-
-fn picked_time(ui: &mut Ui) -> Result<Option<(i32, i32)>> {
-    let picker = ui.find(TIME_PICKER)?;
-    if picker.is_null() {
-        return Ok(None);
-    }
-    let hour = ui.env.call_method(&picker, "getHour", "()I", &[])?.i()?;
-    let minute = ui.env.call_method(&picker, "getMinute", "()I", &[])?.i()?;
-    Ok(Some((hour, minute)))
+    Ok((label, button, row))
 }
 
 // --- View plumbing the shared Ui API does not cover ---
@@ -836,7 +811,7 @@ fn bold(ui: &mut Ui, view: &Obj) -> Result {
         .v()
 }
 
-/// minHeight touch_target_min and selectableItemBackground.
+/// minHeight touch_target_min and the app's touch feedback.
 fn tappable(ui: &mut Ui, view: &Obj) -> Result {
     ui.env
         .call_method(view, "setMinimumHeight", "(I)V", &[ui.dp(48).into()])?;
@@ -844,36 +819,7 @@ fn tappable(ui: &mut Ui, view: &Obj) -> Result {
         .call_method(view, "setClickable", "(Z)V", &[true.into()])?;
     ui.env
         .call_method(view, "setFocusable", "(Z)V", &[true.into()])?;
-    // android.R.attr.selectableItemBackground
-    let attrs = ui.env.new_int_array(1)?;
-    ui.env.set_int_array_region(&attrs, 0, &[0x0101_030e])?;
-    let array = ui
-        .env
-        .call_method(
-            ui.activity,
-            "obtainStyledAttributes",
-            "([I)Landroid/content/res/TypedArray;",
-            &[(&attrs).into()],
-        )?
-        .l()?;
-    let drawable = ui
-        .env
-        .call_method(
-            &array,
-            "getDrawable",
-            "(I)Landroid/graphics/drawable/Drawable;",
-            &[0.into()],
-        )?
-        .l()?;
-    ui.env.call_method(&array, "recycle", "()V", &[])?;
-    ui.env
-        .call_method(
-            view,
-            "setBackground",
-            "(Landroid/graphics/drawable/Drawable;)V",
-            &[(&drawable).into()],
-        )?
-        .v()
+    ui.touchable(view)
 }
 
 /// An app drawable by name, tinted with the text colour.

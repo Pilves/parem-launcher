@@ -1,7 +1,7 @@
 //! The settings page as data: rows in layout order, the stored keys and
 //! defaults behind them, and the text each stored value shows. Nothing here
 //! touches JNI, so the tests can pin it to the Kotlin app.
-use crate::{App, home_rules, prefs::Value, schedule, stored, wellbeing};
+use crate::{App, home_rules, prefs::Value, stored};
 use std::collections::{BTreeMap, BTreeSet};
 
 // android.view.Gravity
@@ -21,15 +21,6 @@ pub(crate) const QUIET_LIST: i32 = 7;
 pub(crate) const FOCUS_25: i32 = 8;
 pub(crate) const GRAYSCALE: i32 = 9;
 
-// AppCompatDelegate night modes and Constants.ThemeScheduleMode.
-pub(crate) const NIGHT_NO: i32 = 1;
-pub(crate) const NIGHT_YES: i32 = 2;
-pub(crate) const FOLLOW_SYSTEM: i32 = -1;
-pub(crate) const MANUAL: i32 = 0;
-pub(crate) const SCHEDULED: i32 = 1;
-pub(crate) const SUNRISE_SUNSET: i32 = 2;
-
-pub(crate) const CUSTOM_FONT: i32 = 5;
 pub(crate) const TEXT_STEPS: [f32; 4] = [0.85, 1.0, 1.15, 1.3];
 
 pub(crate) const URL_ABOUT: &str = "https://github.com/Pilves/parem-launcher";
@@ -267,12 +258,6 @@ impl Prefs<'_> {
             _ => fallback,
         }
     }
-    pub(crate) fn string(&self, key: &str) -> &str {
-        match self.0.get(key) {
-            Some(Value::String(v)) => v,
-            _ => "",
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -291,12 +276,8 @@ pub(crate) struct Facts {
     pub rtl: bool,
     pub lock_service: bool,
     pub admin: bool,
-    pub grayscale_granted: bool,
     pub quiet: Quiet,
     pub contacts: bool,
-    pub focus_active: bool,
-    /// FONT_CHOICE is Custom and its file loads.
-    pub custom_font: bool,
     pub hidden_apps: usize,
     pub double_tap_app: Option<String>,
 }
@@ -305,8 +286,6 @@ pub(crate) struct Facts {
 pub(crate) enum Text {
     Res(&'static str),
     Plain(String),
-    /// A "%1$d" resource.
-    Count(&'static str, usize),
     /// alignment_at_bottom around a side.
     AtBottom(&'static str),
 }
@@ -436,31 +415,6 @@ pub(crate) fn value(row: Row, p: Prefs, f: &Facts) -> Option<Shown> {
     }
     match row {
         Row::ScreenTime => res(on_off(f.usage)),
-        Row::AppLimits if !f.usage => accent("quiet_needs_access"),
-        Row::AppLimits => Some(Shown {
-            text: Text::Count(
-                "configured_app_count",
-                configured_apps(p.string("BAD_HABIT_APPS"), p.string("MINDFUL_PAUSE_APPS")),
-            ),
-            accent: false,
-        }),
-        Row::Focus => res(focus_label(
-            f.focus_active,
-            p.boolean("FOCUS_SCHEDULE_ENABLED", false),
-            !schedule::parse(p.string("FOCUS_SCHEDULE")).is_empty(),
-        )),
-        Row::Grayscale => {
-            let (key, needs) = grayscale_label(
-                f.grayscale_granted,
-                p.boolean("GRAYSCALE_MANUAL", false),
-                p.boolean("GRAYSCALE_ON_FOCUS", false),
-                p.boolean("GRAYSCALE_ON_LIMIT", false),
-            );
-            Some(Shown {
-                text: Text::Res(key),
-                accent: needs,
-            })
-        }
         Row::Quiet => match f.quiet {
             Quiet::Off => res("off"),
             Quiet::NeedsAccess => accent("quiet_needs_access"),
@@ -480,16 +434,6 @@ pub(crate) fn value(row: Row, p: Prefs, f: &Facts) -> Option<Shown> {
             }
         }
         Row::WidgetPlacement => res(placement_label(p.int("WIDGET_PLACEMENT", 0))),
-        Row::Weather => {
-            let city = p.string("WEATHER_CITY_NAME");
-            if !p.boolean("WEATHER_ENABLED", false) {
-                res("off")
-            } else if city.is_empty() {
-                res("on")
-            } else {
-                plain(city.to_owned())
-            }
-        }
         Row::HiddenApps => plain(f.hidden_apps.to_string()),
         Row::SwipeLeft => Some(swipe(p, f, "SWIPE_LEFT", "Camera")),
         Row::SwipeRight => Some(swipe(p, f, "SWIPE_RIGHT", "Phone")),
@@ -497,36 +441,8 @@ pub(crate) fn value(row: Row, p: Prefs, f: &Facts) -> Option<Shown> {
         Row::DoubleTap => Some(double_tap(p, f)),
         Row::LockMethod => res(lock_method(p, f)?),
         Row::GestureLetters => res(on_off(p.boolean("GESTURE_LETTERS_ENABLED", false))),
-        Row::Theme => res(theme_label(
-            p.int("THEME_SCHEDULE_MODE", MANUAL),
-            p.int("APP_THEME", NIGHT_YES),
-        )),
         Row::TextSize => res(text_size_label(p.float("TEXT_SIZE_SCALE", 1.0))),
-        Row::Font => res(font_label(font_in_effect(font_choice(p), f.custom_font))),
         _ => None,
-    }
-}
-
-pub(crate) fn focus_label(active: bool, scheduled: bool, windows: bool) -> &'static str {
-    match wellbeing::focus_row(active, scheduled, windows) {
-        1 => "on",
-        2 => "focus_scheduled",
-        _ => "off",
-    }
-}
-
-/// The label and whether it is the accent-coloured "Set up".
-pub(crate) fn grayscale_label(
-    granted: bool,
-    manual: bool,
-    focus: bool,
-    limit: bool,
-) -> (&'static str, bool) {
-    match wellbeing::grayscale_row(granted, manual, focus, limit) {
-        4 => ("grayscale_set_up", true),
-        1 => ("on", false),
-        3 => ("grayscale_automatic", false),
-        _ => ("off", false),
     }
 }
 
@@ -593,49 +509,6 @@ pub(crate) fn text_size_label(stored: f32) -> &'static str {
         .iter()
         .find(|o| o.1 == step)
         .map_or("text_size_medium", |o| o.0)
-}
-
-pub(crate) const FONTS: [(i32, &str); 5] = [
-    (0, "font_light"),
-    (1, "font_regular"),
-    (2, "font_condensed"),
-    (3, "font_serif"),
-    (4, "font_monospace"),
-];
-
-/// Before 6.3 there was only the Bold switch, whose "on" is Regular.
-pub(crate) fn font_choice(p: Prefs) -> i32 {
-    p.int("FONT_CHOICE", i32::from(p.boolean("BOLD_FONT", false)))
-}
-
-/// Custom can be stored without a usable file (an import carries the number,
-/// not the file); the app then draws Light, so settings say Light.
-pub(crate) fn font_in_effect(choice: i32, custom_loads: bool) -> i32 {
-    if choice == CUSTOM_FONT && !custom_loads {
-        0
-    } else {
-        choice
-    }
-}
-
-pub(crate) fn font_label(choice: i32) -> &'static str {
-    if choice == CUSTOM_FONT {
-        return "font_custom";
-    }
-    FONTS
-        .iter()
-        .find(|f| f.0 == choice)
-        .map_or("font_light", |f| f.1)
-}
-
-pub(crate) fn theme_label(schedule: i32, theme: i32) -> &'static str {
-    match (schedule, theme) {
-        (SCHEDULED, _) => "scheduled",
-        (SUNRISE_SUNSET, _) => "sunrise_sunset",
-        (_, NIGHT_YES) => "dark",
-        (_, NIGHT_NO) => "light",
-        _ => "system_default",
-    }
 }
 
 pub(crate) fn action_label(action: i32) -> Option<&'static str> {
@@ -765,23 +638,6 @@ pub(crate) fn reverted_lock_action(previous: i32) -> i32 {
 }
 
 /// Apps with a limit or a pause (AppLimitManager.configuredApps).
-pub(crate) fn configured_apps(limits: &str, pauses: &str) -> usize {
-    let raw: Vec<u16> = limits.encode_utf16().collect();
-    let mut apps = BTreeSet::new();
-    for record in stored::numbers(&raw, true).chunks_exact(3) {
-        if let Some(key) = raw.get(record[0] as usize..record[1] as usize) {
-            apps.insert(String::from_utf16_lossy(key));
-        }
-    }
-    let raw: Vec<u16> = pauses.encode_utf16().collect();
-    for range in crate::wellbeing::package_ranges(&raw).chunks_exact(2) {
-        if let Some(key) = raw.get(range[0] as usize..range[1] as usize) {
-            apps.insert(String::from_utf16_lossy(key));
-        }
-    }
-    apps.len()
-}
-
 /// Installed hidden apps, so the count agrees with the list it opens. Until
 /// the apps are loaded, the stored set.
 pub(crate) fn hidden_count(
@@ -799,21 +655,6 @@ pub(crate) fn hidden_count(
                 && (hidden.contains(&a.key()) || (a.user == user && hidden.contains(&a.package)))
         })
         .count()
-}
-
-/// Weather off drops the cached reading, and the place unless the sunrise
-/// and sunset theme computes from it (WeatherManager.clearUnusedData).
-pub(crate) fn unused_weather_keys(sunrise_theme: bool) -> Vec<&'static str> {
-    let mut keys = Vec::new();
-    if !sunrise_theme {
-        keys.extend(["WEATHER_LAT", "WEATHER_LNG", "WEATHER_CITY_NAME"]);
-    }
-    keys.extend([
-        "WEATHER_CACHED_TEMP",
-        "WEATHER_LAST_FETCHED",
-        "WEATHER_LAST_SUCCESS_MS",
-    ]);
-    keys
 }
 
 pub(crate) const LETTERS: [char; 10] = ['A', 'C', 'L', 'M', 'N', 'O', 'S', 'V', 'W', 'Z'];
@@ -1081,30 +922,6 @@ mod tests {
     }
 
     #[test]
-    fn theme_reads_schedule_before_mode() {
-        let f = Facts::default();
-        let cases = [
-            (None, None, "dark"),
-            (Some(0), Some(NIGHT_NO), "light"),
-            (Some(0), Some(NIGHT_YES), "dark"),
-            (Some(0), Some(FOLLOW_SYSTEM), "system_default"),
-            (Some(0), Some(3), "system_default"),
-            (Some(1), Some(NIGHT_NO), "scheduled"),
-            (Some(2), Some(NIGHT_YES), "sunrise_sunset"),
-        ];
-        for (schedule, theme, label) in cases {
-            let mut p = Vec::new();
-            if let Some(s) = schedule {
-                p.push(("THEME_SCHEDULE_MODE", Value::Int(s)));
-            }
-            if let Some(t) = theme {
-                p.push(("APP_THEME", Value::Int(t)));
-            }
-            assert_eq!(shown(Row::Theme, &p, &f), Some(Text::Res(label)));
-        }
-    }
-
-    #[test]
     fn text_size_maps_old_scales_to_steps() {
         for (stored, label) in [
             (0.6, "text_size_smaller"),
@@ -1122,29 +939,6 @@ mod tests {
             shown(Row::TextSize, &[], &f),
             Some(Text::Res("text_size_medium"))
         );
-    }
-
-    #[test]
-    fn font_falls_back_to_light_without_a_custom_file() {
-        let f = Facts::default();
-        assert_eq!(shown(Row::Font, &[], &f), Some(Text::Res("font_light")));
-        let bold = [("BOLD_FONT", Value::Boolean(true))];
-        assert_eq!(shown(Row::Font, &bold, &f), Some(Text::Res("font_regular")));
-        for (n, label) in FONTS {
-            let p = [("FONT_CHOICE", Value::Int(n))];
-            assert_eq!(shown(Row::Font, &p, &f), Some(Text::Res(label)));
-        }
-        let custom = [("FONT_CHOICE", Value::Int(5))];
-        assert_eq!(shown(Row::Font, &custom, &f), Some(Text::Res("font_light")));
-        let loads = Facts {
-            custom_font: true,
-            ..Facts::default()
-        };
-        assert_eq!(
-            shown(Row::Font, &custom, &loads),
-            Some(Text::Res("font_custom"))
-        );
-        assert_eq!(font_label(9), "font_light");
     }
 
     #[test]
@@ -1272,52 +1066,7 @@ mod tests {
     }
 
     #[test]
-    fn wellbeing_rows_mark_missing_access() {
-        let f = Facts::default();
-        let limits = value(Row::AppLimits, Prefs(&map(&[])), &f);
-        assert_eq!(
-            limits,
-            Some(Shown {
-                text: Text::Res("quiet_needs_access"),
-                accent: true
-            })
-        );
-        let usage = Facts {
-            usage: true,
-            ..Facts::default()
-        };
-        let p = [
-            (
-                "BAD_HABIT_APPS",
-                Value::String("a=15, b = 30,c=x,a=5".into()),
-            ),
-            ("MINDFUL_PAUSE_APPS", Value::String(" b ,d,".into())),
-        ];
-        assert_eq!(
-            shown(Row::AppLimits, &p, &usage),
-            Some(Text::Count("configured_app_count", 3))
-        );
-        assert_eq!(
-            grayscale_label(false, true, true, true),
-            ("grayscale_set_up", true)
-        );
-        assert_eq!(grayscale_label(true, true, false, false), ("on", false));
-        assert_eq!(
-            grayscale_label(true, false, false, true),
-            ("grayscale_automatic", false)
-        );
-        assert_eq!(grayscale_label(true, false, false, false), ("off", false));
-        assert_eq!(focus_label(true, false, false), "on");
-        assert_eq!(focus_label(false, true, true), "focus_scheduled");
-        assert_eq!(focus_label(false, true, false), "off");
-        let scheduled = [
-            ("FOCUS_SCHEDULE_ENABLED", Value::Boolean(true)),
-            ("FOCUS_SCHEDULE", Value::String("127,540,1020".into())),
-        ];
-        assert_eq!(
-            shown(Row::Focus, &scheduled, &f),
-            Some(Text::Res("focus_scheduled"))
-        );
+    fn quiet_row_marks_missing_access() {
         let quiet = Facts {
             quiet: Quiet::NeedsAccess,
             ..Facts::default()
@@ -1329,24 +1078,6 @@ mod tests {
                 accent: true
             })
         );
-    }
-
-    #[test]
-    fn weather_shows_place_or_state() {
-        let f = Facts::default();
-        assert_eq!(shown(Row::Weather, &[], &f), Some(Text::Res("off")));
-        let on = [("WEATHER_ENABLED", Value::Boolean(true))];
-        assert_eq!(shown(Row::Weather, &on, &f), Some(Text::Res("on")));
-        let city = [
-            ("WEATHER_ENABLED", Value::Boolean(true)),
-            ("WEATHER_CITY_NAME", Value::String("Tartu".into())),
-        ];
-        assert_eq!(
-            shown(Row::Weather, &city, &f),
-            Some(Text::Plain("Tartu".into()))
-        );
-        assert_eq!(unused_weather_keys(true).len(), 3);
-        assert!(unused_weather_keys(false).contains(&"WEATHER_LAT"));
     }
 
     #[test]

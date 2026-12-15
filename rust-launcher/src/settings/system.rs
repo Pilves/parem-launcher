@@ -1,9 +1,9 @@
 //! Android state the rows read, and the calls into other modules. Functions
 //! marked "Intended:" stand in for an API another module has not exposed yet;
 //! each names the call that should replace its body.
-use super::table::{self, Quiet};
-use crate::{Obj, Result, Ui, network, sheet::Row};
-use jni::{JNIEnv, errors::Error, objects::JValue};
+use super::table::Quiet;
+use crate::{Obj, Result, Ui};
+use jni::{JNIEnv, errors::Error};
 
 const LOCK_SERVICE: &str = "com.parem.launcher.helper.MyAccessibilityService";
 const ADMIN: &str = "com.parem.launcher.listener.DeviceAdmin";
@@ -66,12 +66,6 @@ pub(super) fn rtl(ui: &mut Ui) -> Result<bool> {
         .call_method(&config, "getLayoutDirection", "()I", &[])?
         .i()?
         == 1)
-}
-
-/// Configuration.UI_MODE_NIGHT_YES, for "follow system".
-pub(super) fn system_dark(ui: &mut Ui) -> Result<bool> {
-    let config = configuration(ui)?;
-    Ok(ui.env.get_field(&config, "uiMode", "I")?.i()? & 0x30 == 0x20)
 }
 
 fn resolver<'j>(ui: &mut Ui<'_, 'j>) -> Result<Obj<'j>> {
@@ -201,12 +195,6 @@ fn file<'j>(ui: &mut Ui<'_, 'j>, dir: &str, name: &str) -> Result<Obj<'j>> {
     )
 }
 
-/// CustomFont.file: the picker offers Custom while the file exists.
-pub(super) fn custom_font_file(ui: &mut Ui) -> Result<bool> {
-    let font = file(ui, "getFilesDir", "custom_font")?;
-    ui.env.call_method(&font, "exists", "()Z", &[])?.z()
-}
-
 /// CrashReporter.clear: turning reports off drops one still waiting.
 pub(super) fn delete_crash_report(ui: &mut Ui) -> Result {
     let report = file(ui, "getNoBackupFilesDir", "crash.txt")?;
@@ -249,45 +237,6 @@ pub(super) fn app_label(ui: &mut Ui, package: &str) -> Result<Option<String>> {
         )?
         .l()?;
     Ok(Some(ui.str(&label)?))
-}
-
-/// Context.skipAnimations without the e-ink half, which ui owns.
-pub(super) fn animations_off(ui: &mut Ui) -> Result<bool> {
-    let resolver = resolver(ui)?;
-    for name in [
-        "window_animation_scale",
-        "transition_animation_scale",
-        "animator_duration_scale",
-    ] {
-        let key = ui.js(name)?;
-        let scale = ui
-            .env
-            .call_static_method(
-                "android/provider/Settings$Global",
-                "getFloat",
-                "(Landroid/content/ContentResolver;Ljava/lang/String;F)F",
-                &[(&resolver).into(), (&key).into(), 1f32.into()],
-            )?
-            .f()?;
-        if scale == 0.0 {
-            return Ok(true);
-        }
-    }
-    Ok(false)
-}
-
-/// A platform string such as android.R.string.ok.
-pub(super) fn android_string(ui: &mut Ui, id: i32) -> Result<String> {
-    let text = ui
-        .env
-        .call_method(
-            ui.activity,
-            "getString",
-            "(I)Ljava/lang/String;",
-            &[id.into()],
-        )?
-        .l()?;
-    ui.str(&text)
 }
 
 /// IconPackManager.getAvailableIconPacks: (package, label), one per package.
@@ -353,102 +302,6 @@ pub(super) fn icon_packs(env: &mut JNIEnv, context: &Obj) -> Result<Vec<(String,
         })?;
     }
     Ok(packs)
-}
-
-/// setPlainWallpaper: a 2x2 black or white bitmap on home and lock screen.
-/// WallpaperManager writes a file, so this runs on a worker.
-pub(super) fn plain_wallpaper(ui: &mut Ui, dark: bool) -> Result {
-    let color = if dark { 0xff00_0000_u32 } else { 0xffff_ffff } as i32;
-    ui.background_work(
-        move |env, context| {
-            let config = env
-                .get_static_field(
-                    "android/graphics/Bitmap$Config",
-                    "ARGB_8888",
-                    "Landroid/graphics/Bitmap$Config;",
-                )?
-                .l()?;
-            let bitmap = env
-                .call_static_method(
-                    "android/graphics/Bitmap",
-                    "createBitmap",
-                    "(IILandroid/graphics/Bitmap$Config;)Landroid/graphics/Bitmap;",
-                    &[2.into(), 2.into(), (&config).into()],
-                )?
-                .l()?;
-            env.call_method(&bitmap, "eraseColor", "(I)V", &[color.into()])?;
-            let manager = env
-                .call_static_method(
-                    "android/app/WallpaperManager",
-                    "getInstance",
-                    "(Landroid/content/Context;)Landroid/app/WallpaperManager;",
-                    &[context.into()],
-                )?
-                .l()?;
-            let mut result = Ok(());
-            // WallpaperManager.FLAG_SYSTEM, then FLAG_LOCK
-            for flag in [1, 2] {
-                result = env
-                    .call_method(
-                        &manager,
-                        "setBitmap",
-                        "(Landroid/graphics/Bitmap;Landroid/graphics/Rect;ZI)I",
-                        &[
-                            (&bitmap).into(),
-                            JValue::Object(&Obj::null()),
-                            false.into(),
-                            flag.into(),
-                        ],
-                    )
-                    .map(|_| ());
-                if result.is_err() {
-                    break;
-                }
-            }
-            if result.is_err() {
-                env.exception_clear()?;
-            }
-            env.call_method(&bitmap, "recycle", "()V", &[])?;
-            result
-        },
-        |_, ()| Ok(()),
-    )
-}
-
-/// Starts a system screen, or shows `unavailable` when none exists (openSettingsScreen).
-pub(super) fn open_screen(ui: &mut Ui, action: &str, unavailable: &str) -> Result {
-    let started = ui.start_action(action, None);
-    if or_default(ui, started.map(|()| true))? {
-        return Ok(());
-    }
-    let text = ui.s(unavailable);
-    ui.toast(&text)
-}
-
-/// BadHabitDialogs.showUsageAccessSheet
-pub(super) fn usage_access_sheet(ui: &mut Ui) -> Result {
-    let granted = ui.usage_granted();
-    let title = ui.s("usage_access");
-    let body = ui.s(if granted {
-        "usage_access_granted_body"
-    } else {
-        "usage_access_limits_body"
-    });
-    let open = ui.s("usage_access_open_settings");
-    let later = ui.s("not_now");
-    ui.sheet(|ui, sheet| {
-        sheet.title(ui, &title)?;
-        sheet.message(ui, &body)?;
-        sheet.row(ui, Row::new(&open).primary(), |ui| {
-            open_screen(
-                ui,
-                "android.settings.USAGE_ACCESS_SETTINGS",
-                "limit_settings_unavailable",
-            )
-        })?;
-        sheet.row(ui, Row::new(&later).dimmed(), |_| Ok(()))?;
-        Ok(())
-    })
 }
 
 /// openAppInfo for this app in this profile.
@@ -539,27 +392,6 @@ pub(super) fn quiet_allowed(ui: &mut Ui) -> Result {
     ui.quiet_settings()
 }
 
-/// The daily wallpaper job (MainViewModel.setWallpaperWorker / cancelWallpaperWorker).
-pub(super) fn wallpaper_job(ui: &mut Ui, on: bool) -> Result {
-    if on {
-        network::schedule_once(ui.env, ui.activity, network::Job::Wallpaper, 0)
-    } else {
-        network::cancel(ui.env, ui.activity, network::Job::Wallpaper)
-    }
-}
-
-/// Arms or cancels the theme job to match THEME_SCHEDULE_MODE
-/// (ThemeScheduleManager.startWorker / cancelWorker).
-/// Intended: that meaning for ui.theme_schedule(), which network owns.
-pub(super) fn theme_job(ui: &mut Ui) -> Result {
-    ui.theme_schedule()
-}
-
-/// ThemeScheduleManager.shouldBeDark for the stored schedule.
-pub(super) fn schedule_dark(ui: &mut Ui) -> Result<bool> {
-    Ok(network::theme(ui)?.unwrap_or(false))
-}
-
 pub(super) fn quiet_on(ui: &mut Ui) -> Result<bool> {
     Ok(quiet(ui)? == Quiet::On)
 }
@@ -570,31 +402,6 @@ pub(super) fn quiet_off(ui: &mut Ui) -> Result<bool> {
 
 pub(super) fn grayscale_granted(ui: &mut Ui) -> Result<bool> {
     permission(ui, "android.permission.WRITE_SECURE_SETTINGS")
-}
-
-/// "HH:mm" as stored, with ThemeScheduleManager's fallbacks per field.
-pub(super) fn parse_time(time: &str, default_hour: i32) -> (i32, i32) {
-    let mut parts = time.split(':');
-    let hour = parts
-        .next()
-        .and_then(|h| h.parse().ok())
-        .unwrap_or(default_hour);
-    let minute = parts.next().and_then(|m| m.parse().ok()).unwrap_or(0);
-    (hour, minute)
-}
-
-pub(super) fn format_time(hour: i32, minute: i32) -> String {
-    format!("{hour:02}:{minute:02}")
-}
-
-pub(super) fn weather_cleanup(ui: &mut Ui) -> Result {
-    let sunrise = ui.int("THEME_SCHEDULE_MODE", table::MANUAL) == table::SUNRISE_SUNSET;
-    for key in table::unused_weather_keys(sunrise) {
-        if ui.has(key) {
-            ui.remove(key)?;
-        }
-    }
-    Ok(())
 }
 
 #[cfg(test)]
@@ -609,15 +416,5 @@ mod tests {
             ["a.b", "com.parem.launcher"]
         );
         assert_eq!(listener_packages("").count(), 0);
-    }
-
-    #[test]
-    fn schedule_times_parse_like_kotlin() {
-        assert_eq!(parse_time("07:30", 7), (7, 30));
-        assert_eq!(parse_time("", 19), (19, 0));
-        assert_eq!(parse_time("x:15", 19), (19, 15));
-        assert_eq!(parse_time("8", 7), (8, 0));
-        assert_eq!(format_time(7, 5), "07:05");
-        assert_eq!(format_time(19, 0), "19:00");
     }
 }
