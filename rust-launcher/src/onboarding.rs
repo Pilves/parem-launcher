@@ -397,16 +397,20 @@ fn show_guide(ui: &mut Ui, topics: &Obj, expanded: bool) -> Result {
             .call_method(topics, "getChildCount", "()I", &[])?
             .i()? as usize;
         for key in GUIDES.into_iter().skip(built) {
-            let topic = format!("onboarding_guide_{key}");
-            let label = topic.clone();
             setup_row(
                 ui,
                 topics,
-                &label,
+                &format!("onboarding_guide_{key}"),
                 "",
                 "onboarding_guide_read",
                 None,
-                move |ui| explanation(ui, &topic, &format!("{topic}_body")),
+                move |ui| {
+                    explanation(
+                        ui,
+                        &format!("onboarding_guide_{key}"),
+                        &format!("onboarding_guide_{key}_body"),
+                    )
+                },
             )?;
         }
     }
