@@ -360,23 +360,8 @@ fn picker_selection(ui: &mut Ui) -> Option<String> {
     Some(format_hint(&ui.s("picker_current_app"), &[&label]))
 }
 
-pub(super) fn publish(ui: &mut Ui, text: &str) -> Result {
-    let list = ui.find(LIST)?;
-    if list.is_null() {
-        return Ok(());
-    }
-    let clear = ui.find(CLEAR)?;
-    visible(ui, &clear, !ui.state.drawer.query.is_empty())?;
-    let tip = ui.find(TIP)?;
-    ui.set_text(&tip, text)?;
-    visible(ui, &tip, !text.is_empty())?;
-    let clickable = !matches!(ui.state.drawer.mode, Mode::Apps | Mode::PendingRates);
-    ui.env.call_method(
-        &tip,
-        "setClickable",
-        "(Z)V",
-        &[JValue::Bool(u8::from(clickable))],
-    )?;
+/// The selected app belongs to the whole snapshot, independent of the filter.
+pub(super) fn show_selection(ui: &mut Ui) -> Result {
     if ui.state.page == Page::Picker {
         let current = ui.find(CURRENT)?;
         let name = picker_selection(ui);
@@ -385,13 +370,79 @@ pub(super) fn publish(ui: &mut Ui, text: &str) -> Result {
             ui.set_text(&current, &label)?;
         }
     }
+    Ok(())
+}
+
+#[derive(Debug, PartialEq, Eq)]
+pub(super) struct Header {
+    clear: bool,
+    text: String,
+    clickable: bool,
+}
+
+impl Header {
+    fn new(query: &str, text: String, mode: &Mode) -> Self {
+        Self {
+            clear: !query.is_empty(),
+            text,
+            clickable: !matches!(mode, Mode::Apps | Mode::PendingRates),
+        }
+    }
+}
+
+// setText also invalidates the live region. Provider replies and edits with
+// the same hint must not cause another measurement or spoken announcement.
+fn publish_header(ui: &mut Ui, next: Header) -> Result {
+    let old = ui.state.drawer.header.as_ref();
+    if old == Some(&next) {
+        return Ok(());
+    }
+    let clear = old.is_none_or(|h| h.clear != next.clear);
+    let text = old.map_or("", |h| &h.text) != next.text;
+    let visibility = old.is_none_or(|h| h.text.is_empty() != next.text.is_empty());
+    let click = old.is_none_or(|h| h.clickable != next.clickable);
+    if clear {
+        let view = ui.find(CLEAR)?;
+        visible(ui, &view, next.clear)?;
+    }
+    if text || visibility || click {
+        let tip = ui.find(TIP)?;
+        if text {
+            ui.set_text(&tip, &next.text)?;
+        }
+        if visibility {
+            visible(ui, &tip, !next.text.is_empty())?;
+        }
+        if click {
+            ui.env.call_method(
+                &tip,
+                "setClickable",
+                "(Z)V",
+                &[JValue::Bool(u8::from(next.clickable))],
+            )?;
+        }
+    }
+    ui.state.drawer.header = Some(next);
+    Ok(())
+}
+
+pub(super) fn publish(ui: &mut Ui, text: String, scroll_to_start: bool) -> Result {
+    let list = ui.find(LIST)?;
+    if list.is_null() {
+        return Ok(());
+    }
+    let drawer = &ui.state.drawer;
+    publish_header(ui, Header::new(&drawer.query, text, &drawer.mode))?;
     let count = ui.state.drawer.rows.len() as i32;
     if ui.state.drawer.dirty {
         ui.update_adapter(&list, count)?;
         ui.state.drawer.dirty = false;
     }
-    ui.rows(|ui| {
-        if ui.state.page != Page::Drawer && !ui.state.drawer.query.trim().is_empty() {
+    if ui.state.page != Page::Drawer {
+        ui.rows(|ui| {
+            if ui.state.drawer.query.trim().is_empty() {
+                return Ok(());
+            }
             ui.after(300, move |ui| {
                 let field = ui.find(FIELD)?;
                 if field.is_null() {
@@ -406,10 +457,9 @@ pub(super) fn publish(ui: &mut Ui, text: &str) -> Result {
                     &[JValue::Object(&message)],
                 )?;
                 Ok(())
-            })?;
-        }
-        Ok(())
-    })?;
+            })
+        })?;
+    }
     if ui.state.drawer.reveal_space
         && let Some(index) = ui
             .state
@@ -425,8 +475,55 @@ pub(super) fn publish(ui: &mut Ui, text: &str) -> Result {
             "(II)V",
             &[JValue::Int(index as i32), JValue::Int(0)],
         )?;
+    } else if scroll_to_start
+        && (ui
+            .env
+            .call_method(&list, "canScrollList", "(I)Z", &[(-1).into()])?
+            .z()?
+            || ui
+                .env
+                .call_method(&list, "getSelectedItemPosition", "()I", &[])?
+                .i()?
+                > 0)
+    {
+        // setSelectionFromTop requests a layout even at the top. Only
+        // reset after scrolling or moving the selection with hardware keys.
+        ui.env
+            .call_method(&list, "setSelectionFromTop", "(II)V", &[0.into(), 0.into()])?;
     }
     Ok(())
+}
+
+fn plain_app(item: &super::Item, user: i32, icons: bool) -> bool {
+    !icons && item.app.user == user && !item.app.private && item.weight <= 0 && item.opens <= 0
+}
+
+fn app_title(item: &super::Item) -> String {
+    let mut name = item.title.clone();
+    if item.recent_install {
+        name.push_str(" ✦");
+    }
+    name
+}
+
+fn format_title(ui: &mut Ui, title: &Obj) -> Result {
+    ui.gravity(title, ui.state.drawer.align | 16)?;
+    ellipsize(ui, title, if ui.state.page == Page::Drawer { 1 } else { 2 })
+}
+
+// The common case needs only one TextView. It owns no row-specific listeners,
+// content descriptions or drawables. ListView dispatches clicks by position.
+fn bind_plain<'j>(ui: &mut Ui<'_, 'j>, recycled: Obj<'j>, name: &str) -> Result<Obj<'j>> {
+    if !recycled.is_null() {
+        ui.set_text(&recycled, name)?;
+        return Ok(recycled);
+    }
+    let view = ui.title(name, large(ui))?;
+    format_title(ui, &view)?;
+    ui.pad(&view, 20, 12, 20, 12)?;
+    ui.env
+        .call_method(&view, "setMinimumHeight", "(I)V", &[ui.dp(48).into()])?;
+    Ok(view)
 }
 
 fn new_row<'j>(ui: &mut Ui<'_, 'j>) -> Result<Obj<'j>> {
@@ -435,16 +532,14 @@ fn new_row<'j>(ui: &mut Ui<'_, 'j>) -> Result<Obj<'j>> {
     ui.gravity(&root, 16)?;
     ui.env
         .call_method(&root, "setMinimumHeight", "(I)V", &[JValue::Int(ui.dp(48))])?;
-    let icon = ui.view("android/widget/ImageView")?;
-    ui.pad(&icon, 0, 0, 8, 0)?;
-    ui.add(&root, &icon, ui.dp(28), ui.dp(20))?;
+    // The icon preference is fixed for the lifetime of this adapter.
+    if ui.state.drawer.show_icons {
+        let icon = ui.view("android/widget/ImageView")?;
+        ui.pad(&icon, 0, 0, 8, 0)?;
+        ui.add(&root, &icon, ui.dp(28), ui.dp(20))?;
+    }
     let title = ui.title("", large(ui))?;
-    ui.gravity(&title, ui.state.drawer.align | 16)?;
-    ellipsize(
-        ui,
-        &title,
-        if ui.state.page == Page::Drawer { 1 } else { 2 },
-    )?;
+    format_title(ui, &title)?;
     ui.weight(&root, &title, 0, WRAP, 1.)?;
     let detail = ui.text("", 14.)?;
     ui.color(&detail, ui.state.muted)?;
@@ -479,18 +574,23 @@ fn bind<'j>(ui: &mut Ui<'_, 'j>, pos: i32, recycled: Obj<'j>) -> Result<Obj<'j>>
     let Some(row) = ui.state.drawer.rows.get(pos as usize).cloned() else {
         return new_row(ui);
     };
-    let root = if !recycled.is_null()
+    let rich = !recycled.is_null()
         && ui
             .env
-            .is_instance_of(&recycled, "android/widget/LinearLayout")?
-    {
-        recycled
-    } else {
-        new_row(ui)?
-    };
-    let icon = child(ui, &root, 0)?;
-    let title = child(ui, &root, 1)?;
-    let detail = child(ui, &root, 2)?;
+            .is_instance_of(&recycled, "android/widget/LinearLayout")?;
+    let icons = ui.state.drawer.show_icons;
+    // A row can gain a usage badge after a worker reply. Promote a plain
+    // view when needed and keep reusing rich ones in mixed result sets.
+    if !rich && let Row::App(index) = &row {
+        let item = &ui.state.drawer.apps[*index];
+        if plain_app(item, ui.state.user, icons) {
+            let name = app_title(item);
+            return bind_plain(ui, recycled, &name);
+        }
+    }
+    let root = if rich { recycled } else { new_row(ui)? };
+    let title = child(ui, &root, i32::from(icons))?;
+    let detail = child(ui, &root, i32::from(icons) + 1)?;
     let recent = matches!(row, Row::Recent);
     let (mut name, extra, app) = match row {
         Row::Recent => (ui.s("search_history_recent"), String::new(), None),
@@ -512,19 +612,16 @@ fn bind<'j>(ui: &mut Ui<'_, 'j>, pos: i32, recycled: Obj<'j>) -> Result<Obj<'j>>
         Row::App(index) => {
             let summary = super::results::detail(ui, index)?;
             let item = &ui.state.drawer.apps[index];
-            let mut title = item.title.clone();
-            if item.recent_install {
-                title.push_str(" ✦");
-            }
-            (title, summary, Some(item.app.clone()))
+            (app_title(item), summary, Some(index))
         }
         Row::Shortcut { app, label, .. } => {
             let item = &ui.state.drawer.apps[app];
-            (label, item.title.clone(), Some(item.app.clone()))
+            (label, item.title.clone(), Some(app))
         }
     };
     let mut accessible = name.clone();
-    if let Some(app) = &app
+    if let Some(index) = app
+        && let app = &ui.state.drawer.apps[index].app
         && app.user != ui.state.user
     {
         name.insert_str(0, "• ");
@@ -558,18 +655,22 @@ fn bind<'j>(ui: &mut Ui<'_, 'j>, pos: i32, recycled: Obj<'j>) -> Result<Obj<'j>>
     ui.set_text(&title, &name)?;
     ui.set_text(&detail, &extra)?;
     visible(ui, &detail, !extra.is_empty())?;
-    // Always reset a recycled icon before binding another profile's app.
-    ui.env.call_method(
-        &icon,
-        "setImageDrawable",
-        "(Landroid/graphics/drawable/Drawable;)V",
-        &[JValue::Object(&Obj::null())],
-    )?;
-    visible(ui, &icon, ui.state.drawer.show_icons && app.is_some())?;
-    if ui.state.drawer.show_icons
-        && let Some(app) = app
-    {
-        ui.icon(&icon, &app)?;
+    if icons {
+        let icon = child(ui, &root, 0)?;
+        // icon() always sets a drawable or null, even on a failed lookup.
+        // Non-app rows also have to clear a previous profile's icon.
+        if let Some(index) = app {
+            let app = ui.state.drawer.apps[index].app.clone();
+            ui.icon(&icon, &app)?;
+        } else {
+            ui.env.call_method(
+                &icon,
+                "setImageDrawable",
+                "(Landroid/graphics/drawable/Drawable;)V",
+                &[JValue::Object(&Obj::null())],
+            )?;
+        }
+        visible(ui, &icon, app.is_some())?;
     }
     Ok(root)
 }
@@ -577,6 +678,43 @@ fn bind<'j>(ui: &mut Ui<'_, 'j>, pos: i32, recycled: Obj<'j>) -> Result<Obj<'j>>
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn plain_rows_never_hide_metadata_or_profile_indicators() {
+        let mut item = super::super::Item {
+            app: crate::App::default(),
+            title: "Calendar".into(),
+            recent_install: true,
+            detail: None,
+            weight: 0,
+            opens: 0,
+        };
+        assert!(plain_app(&item, 0, false));
+        assert_eq!(app_title(&item), "Calendar ✦");
+        assert!(!plain_app(&item, 0, true));
+        assert!(!plain_app(&item, 10, false));
+        item.app.private = true;
+        assert!(!plain_app(&item, 0, false));
+        item.app.private = false;
+        item.weight = 1;
+        assert!(!plain_app(&item, 0, false));
+        item.weight = 0;
+        item.opens = 1;
+        assert!(!plain_app(&item, 0, false));
+    }
+
+    #[test]
+    fn live_hint_tracks_visibility_and_actions_independently_of_the_edit() {
+        let apps = |query| Header::new(query, String::new(), &Mode::Apps);
+        assert_eq!(apps("C"), apps("Ca"));
+        assert_ne!(apps(""), apps(" "));
+        let shown = |mode| Header::new("x", "hint".into(), &mode);
+        assert_ne!(apps("x"), shown(Mode::Apps));
+        assert_eq!(shown(Mode::Apps), shown(Mode::PendingRates));
+        assert_ne!(shown(Mode::PendingRates), shown(Mode::Copy("1".into())));
+        assert_eq!(shown(Mode::Search), shown(Mode::Hidden));
+    }
+
     #[test]
     fn reading_width_responds_to_tablet_qualifiers() {
         assert_eq!(side_padding(411, 720), 0);

@@ -44,6 +44,7 @@ pub(crate) struct State {
     open: i32,
     guidance: bool,
     mode: Mode,
+    header: Option<views::Header>,
     settings: Settings,
     apps: Vec<Item>,
     labels: Index,
@@ -117,19 +118,29 @@ pub(crate) fn reset(ui: &mut Ui) -> Result {
     Ok(())
 }
 
+/// Use one AppOps decision for the settings search, rows and usage ordering.
+/// A new screen may also have a different locale.
+fn usage_access(ui: &mut Ui, new_screen: bool) -> Result<bool> {
+    let usage = ui.usage_granted();
+    if ui.state.page == Page::Drawer && (new_screen || usage != ui.state.drawer.usage_allowed) {
+        ui.state.drawer.settings = Settings::load(ui, usage)?;
+    }
+    Ok(usage)
+}
+
 pub(crate) fn render(ui: &mut Ui) -> Result {
     ui.state.drawer.align = ui.int("APP_LABEL_ALIGNMENT", 0x800003);
     ui.state.drawer.show_icons = ui.boolean("SHOW_ICONS", false);
+    ui.state.drawer.header = None;
+    let usage = usage_access(ui, true)?;
     if ui.state.page == Page::Drawer {
-        let usage = ui.usage_granted();
-        ui.state.drawer.settings = Settings::load(ui, usage)?;
         ui.state.drawer.recent = history::read(ui)?;
         ui.state.drawer.rates = Rates::load(ui);
     }
     ui.state.drawer.people = People::default();
     ui.state.drawer.contacts_started = false;
     views::build(ui)?;
-    apps_ready(ui)?;
+    ui.screen(|ui| rebuild(ui, usage))?;
     results::load_usage(ui)
 }
 
@@ -139,7 +150,7 @@ pub(crate) fn resume(ui: &mut Ui) -> Result {
     if !matches!(ui.state.page, Page::Drawer | Page::Hidden | Page::Picker) {
         return Ok(());
     }
-    let usage = ui.usage_granted();
+    let usage = usage_access(ui, false)?;
     let contacts = ui.state.page == Page::Drawer && providers::active(ui)?;
     if usage != ui.state.drawer.usage_allowed || contacts != ui.state.drawer.contacts_started {
         ui.state.drawer.auto_launch = false;
@@ -148,10 +159,7 @@ pub(crate) fn resume(ui: &mut Ui) -> Result {
             ui.state.drawer.people = People::default();
             ui.state.drawer.contacts_started = false;
         }
-        if ui.state.page == Page::Drawer {
-            ui.state.drawer.settings = Settings::load(ui, usage)?;
-        }
-        apps_ready(ui)?;
+        ui.screen(|ui| rebuild(ui, usage))?;
     }
     results::load_usage(ui)
 }
@@ -161,18 +169,20 @@ pub(crate) fn resume(ui: &mut Ui) -> Result {
 pub(crate) fn apps_ready(ui: &mut Ui) -> Result {
     // App enumeration lives as long as the activity. Its follow-up providers,
     // keyboard posts and query callbacks belong only to the current screen.
-    ui.screen(rebuild)
+    if matches!(ui.state.page, Page::Drawer | Page::Hidden | Page::Picker) {
+        let usage = usage_access(ui, false)?;
+        ui.screen(|ui| rebuild(ui, usage))?;
+    }
+    Ok(())
 }
 
-fn rebuild(ui: &mut Ui) -> Result {
-    if !matches!(ui.state.page, Page::Drawer | Page::Hidden | Page::Picker) {
-        return Ok(());
-    }
+fn rebuild(ui: &mut Ui, usage: bool) -> Result {
     ui.state.drawer.generation = ui.state.drawer.generation.wrapping_add(1);
     ui.state.drawer.shortcuts = Shortcuts::default();
     ui.state.drawer.dirty = true;
     ui.state.drawer.hidden_generation = None;
-    results::snapshot(ui)?;
+    results::snapshot(ui, usage)?;
+    views::show_selection(ui)?;
     if let Some(user) = ui.state.drawer.private_menu
         && !ui
             .state
@@ -241,7 +251,13 @@ fn change(ui: &mut Ui, text: String, launch: bool) -> Result {
     if text == drawer.query {
         return Ok(());
     }
-    drawer.dirty |= drawer.query.trim().is_empty() != text.trim().is_empty();
+    // The unlocked Private Space header says "lock" on the unfiltered
+    // list and "open" during a search. Other unchanged rows need no rebind.
+    drawer.dirty |= drawer.query.trim().is_empty() != text.trim().is_empty()
+        && drawer
+            .rows
+            .iter()
+            .any(|r| matches!(r, Row::Space { locked: false, .. }));
     drawer.query = text;
     drawer.edit = drawer.edit.wrapping_add(1);
     drawer.pending_submit = false;
@@ -250,28 +266,20 @@ fn change(ui: &mut Ui, text: String, launch: bool) -> Result {
         drawer.reveal_space = false;
     }
     let scroll_to_start = !drawer.reveal_space;
-    update(ui)?;
-    if scroll_to_start {
-        let list = ui.find(LIST)?;
-        if !list.is_null() {
-            ui.env.call_method(
-                &list,
-                "setSelectionFromTop",
-                "(II)V",
-                &[JValue::Int(0), JValue::Int(0)],
-            )?;
-        }
-    }
-    Ok(())
+    update_query(ui, scroll_to_start)
 }
 
 fn update(ui: &mut Ui) -> Result {
+    update_query(ui, false)
+}
+
+fn update_query(ui: &mut Ui, scroll_to_start: bool) -> Result {
     let text = ui.state.drawer.query.clone();
     let term = Term::new(ui.env, text.trim())?;
     let result = results::filter(ui, &text, &term);
     let (tip, mode) = results::hint(ui, &text, &term, result.empty)?;
     ui.state.drawer.mode = mode;
-    views::publish(ui, &tip)?;
+    views::publish(ui, tip, scroll_to_start)?;
     if ui.state.drawer.pending_submit && !ui.state.loading_apps {
         ui.state.drawer.pending_submit = false;
         if ui.state.resumed

@@ -40,7 +40,8 @@ fn classification(app: &App, user: i32, hidden: &BTreeSet<String>) -> i32 {
         return 1;
     }
     let mine = app.user == user;
-    let hide = hidden.contains(&app.key()) || (mine && hidden.contains(&app.package));
+    let hide = !hidden.is_empty()
+        && ((mine && hidden.contains(&app.package)) || hidden.contains(&app.key()));
     (if hide { 2 } else { 0 }) | (if mine { 8 } else { 0 })
 }
 
@@ -65,7 +66,7 @@ fn cached_usage(ui: &Ui) -> BTreeMap<String, i64> {
 
 /// Keep apps, metadata and label keys in the same order. Resolve aliases only
 /// for the owner's profile. The original, localized sort comes from apps.rs.
-pub(super) fn snapshot(ui: &mut Ui) -> Result {
+pub(super) fn snapshot(ui: &mut Ui, access: bool) -> Result {
     let page = ui.state.page;
     let hidden = ui.strings("HIDDEN_APPS");
     let user = ui.state.user;
@@ -99,7 +100,6 @@ pub(super) fn snapshot(ui: &mut Ui) -> Result {
     let visibility = visibility(page, ui.state.picker_include_hidden, unlocked.is_empty());
     home_rules::app_rows(&mut flags, &installed, visibility, now_ms(), 3_600_000);
     let opens = ui.open_counts()?;
-    let access = ui.usage_granted();
     ui.state.drawer.usage_allowed = access;
     ui.state.drawer.by_usage = access && ui.boolean("APP_DRAWER_SORT_BY_USAGE", false);
     let cached = if access {
@@ -107,7 +107,7 @@ pub(super) fn snapshot(ui: &mut Ui) -> Result {
     } else {
         BTreeMap::new()
     };
-    let mut apps = Vec::new();
+    let mut apps = Vec::with_capacity(flags.len());
     let mut labels = Index::default();
 
     for (i, &flag) in flags.iter().enumerate() {
@@ -122,6 +122,7 @@ pub(super) fn snapshot(ui: &mut Ui) -> Result {
         };
         let open = opens.get(&app.package).copied().unwrap_or_default();
         let ms = cached.get(&app.package).copied().unwrap_or_default();
+        labels.push(ui.env, &title)?;
         apps.push(Item {
             app,
             title,
@@ -132,9 +133,6 @@ pub(super) fn snapshot(ui: &mut Ui) -> Result {
         });
     }
     ui.state.drawer.usage = cached;
-    for app in &apps {
-        labels.push(ui.env, &app.title)?;
-    }
     ui.state.drawer.labels = labels;
     ui.state.drawer.hidden_labels = hidden_labels;
     ui.state.drawer.hidden_keys = hidden;
@@ -146,6 +144,11 @@ pub(super) fn snapshot(ui: &mut Ui) -> Result {
 /// Usage can arrive after the labels and shortcuts. Update only the numbers
 /// and displayed order, keeping the parent indices and search keys valid.
 pub(super) fn load_usage(ui: &mut Ui) -> Result {
+    // The opening/resume snapshot just checked AppOps. Keep the independent
+    // check inside refresh_usage and on delivery before exposing any data.
+    if !ui.state.drawer.usage_allowed {
+        return Ok(());
+    }
     // Share Home's minute/day cache. A fresh reading updates the preference
     // before notifying us. Opening the drawer again needn't start a worker.
     ui.refresh_usage(|ui| {
@@ -217,19 +220,15 @@ fn project(
     header: Option<Row>,
 ) -> Filter {
     let blank = text.trim().is_empty();
-    let hits = if blank {
-        vec![0; drawer.apps.len()]
-    } else {
-        drawer.labels.ranks(term)
+    let hits = (!blank).then(|| drawer.labels.ranks(term));
+    let mut apps: Vec<_> = match &hits {
+        None => (0..drawer.apps.len()).collect(),
+        Some(hits) => hits
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &rank)| (rank >= 0).then_some(i))
+            .collect(),
     };
-    let mut apps = Vec::new();
-    let mut kinds = Vec::new();
-    for (i, &rank) in hits.iter().enumerate() {
-        if rank >= 0 {
-            apps.push(i);
-            kinds.push(i32::from(drawer.apps[i].app.private));
-        }
-    }
     if drawer.by_usage && apps.len() > 1 {
         let weights: Vec<_> = apps
             .iter()
@@ -245,15 +244,14 @@ fn project(
         if weights.windows(2).any(|p| p[0] < p[1]) {
             let order = search::usage_order(&weights);
             apps = order.iter().map(|&pos| apps[pos as usize]).collect();
-            kinds = order.iter().map(|&pos| kinds[pos as usize]).collect();
         }
     }
-    let automatic = match apps.as_slice() {
-        [i] if launch
-            && header.is_none()
-            && !blank
-            && omnibox::may_launch(text)
-            && (hits[*i] <= 1 || !drawer.settings.protects(term)) =>
+    let automatic = match (apps.as_slice(), hits) {
+        ([i], Some(hits))
+            if launch
+                && header.is_none()
+                && omnibox::may_launch(text)
+                && (hits[*i] <= 1 || !drawer.settings.protects(term)) =>
         {
             Some(*i)
         }
@@ -264,9 +262,13 @@ fn project(
     } else {
         Vec::new()
     };
-    if header.is_none() && !kinds.contains(&1) {
+    if header.is_none() && !apps.iter().any(|&i| drawer.apps[i].app.private) {
         rows.extend(apps.into_iter().map(Row::App));
     } else {
+        let kinds: Vec<_> = apps
+            .iter()
+            .map(|&i| i32::from(drawer.apps[i].app.private))
+            .collect();
         for pos in home_rules::drawer_order(&kinds, header.is_some(), false, !blank) {
             if pos < 0 {
                 if let Some(header) = &header {
@@ -449,6 +451,35 @@ mod tests {
             recent(&[Entry::App(rows[0].app.key())], &rows).as_slice(),
             [Row::Recent, Row::App(0)]
         ));
+    }
+
+    #[test]
+    fn unchanged_matches_do_not_rebind_or_hide_an_explicit_snapshot_refresh() {
+        let mut drawer = super::super::State::default();
+        let names = ["Calendar", "Calculator"];
+        drawer.labels = Index::plain(&names);
+        for name in names {
+            drawer.apps.push(Item {
+                app: app(0, false),
+                title: name.into(),
+                detail: None,
+                weight: 0,
+                opens: 0,
+                recent_install: false,
+            });
+        }
+        project(&mut drawer, "", &Term::plain(""), true, None);
+        assert_eq!(drawer.rows, [Row::App(0), Row::App(1)]);
+        drawer.dirty = false;
+        for query in ["C", "Ca", "Cal"] {
+            project(&mut drawer, query, &Term::plain(query), true, None);
+            assert!(!drawer.dirty);
+        }
+        project(&mut drawer, "Cale", &Term::plain("Cale"), true, None);
+        assert_eq!(drawer.rows, [Row::App(0)]);
+        assert!(drawer.dirty);
+        project(&mut drawer, "Cale", &Term::plain("Cale"), true, None);
+        assert!(drawer.dirty);
     }
 
     #[test]
