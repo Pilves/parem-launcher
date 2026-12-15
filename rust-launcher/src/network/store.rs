@@ -1,20 +1,20 @@
 //! Typed reads and writes of the main preferences file from a bare Context,
 //! for jobs and workers that run without the activity's cache.
-use crate::{Result, prefs};
-use jni::{JNIEnv, objects::GlobalRef};
+use crate::{Obj, Result, prefs};
+use jni::JNIEnv;
 
-pub(crate) struct Prefs(GlobalRef);
+// Each worker opens its own handle and only uses it in that JNI callback.
+pub(crate) struct Prefs<'j>(Obj<'j>);
 
-impl Prefs {
-    pub(crate) fn open(env: &mut JNIEnv, context: &crate::Obj) -> Result<Self> {
-        let shared = prefs::open(env, context, prefs::NAME)?;
-        Ok(Self(env.new_global_ref(shared)?))
+impl<'j> Prefs<'j> {
+    pub(crate) fn open(env: &mut JNIEnv<'j>, context: &Obj) -> Result<Self> {
+        prefs::open(env, context, prefs::NAME).map(Self)
     }
 
     pub(crate) fn int(&self, env: &mut JNIEnv, key: &str, fallback: i32) -> Result<i32> {
         let key = env.new_string(key)?;
         env.call_method(
-            self.0.as_obj(),
+            &self.0,
             "getInt",
             "(Ljava/lang/String;I)I",
             &[(&key).into(), fallback.into()],
@@ -25,7 +25,7 @@ impl Prefs {
     pub(crate) fn long(&self, env: &mut JNIEnv, key: &str, fallback: i64) -> Result<i64> {
         let key = env.new_string(key)?;
         env.call_method(
-            self.0.as_obj(),
+            &self.0,
             "getLong",
             "(Ljava/lang/String;J)J",
             &[(&key).into(), fallback.into()],
@@ -36,7 +36,7 @@ impl Prefs {
     pub(crate) fn boolean(&self, env: &mut JNIEnv, key: &str, fallback: bool) -> Result<bool> {
         let key = env.new_string(key)?;
         env.call_method(
-            self.0.as_obj(),
+            &self.0,
             "getBoolean",
             "(Ljava/lang/String;Z)Z",
             &[(&key).into(), fallback.into()],
@@ -50,7 +50,7 @@ impl Prefs {
             let fallback = env.new_string(fallback)?;
             let value = env
                 .call_method(
-                    self.0.as_obj(),
+                    &self.0,
                     "getString",
                     "(Ljava/lang/String;Ljava/lang/String;)Ljava/lang/String;",
                     &[(&key).into(), (&fallback).into()],
@@ -80,7 +80,7 @@ impl Prefs {
         let key = env.new_string(key)?;
         let editor = env
             .call_method(
-                self.0.as_obj(),
+                &self.0,
                 "edit",
                 "()Landroid/content/SharedPreferences$Editor;",
                 &[],

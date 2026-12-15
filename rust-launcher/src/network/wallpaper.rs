@@ -311,10 +311,9 @@ fn set_from_url(
             return Ok(false);
         }
         let (width, height) = screen_size(env, context, sdk)?;
-        let Some(bytes) = http::fetch(env, url, MAX_IMAGE_BYTES, 15_000) else {
+        let Some((bytes, size)) = http::fetch(env, url, MAX_IMAGE_BYTES, 15_000) else {
             return Ok(false);
         };
-        let size = env.get_array_length(&bytes)?;
         let options = env.new_object("android/graphics/BitmapFactory$Options", "()V", &[])?;
         env.set_field(&options, "inJustDecodeBounds", "Z", true.into())?;
         let decode = |env: &mut JNIEnv<'_>| -> Result<()> {

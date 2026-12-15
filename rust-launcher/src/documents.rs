@@ -291,7 +291,7 @@ impl<'j> Ui<'_, 'j> {
                 // Wallpaper and theme jobs write directly to SharedPreferences.
                 let saved = crate::prefs::read(env, context)
                     .ok()
-                    .and_then(|values| settings::export(&values))
+                    .and_then(settings::export)
                     .is_some_and(|text| save(env, context, &text).is_ok());
                 clear(env);
                 Ok(saved)
@@ -361,7 +361,7 @@ impl<'j> Ui<'_, 'j> {
                         let text = ui.s("settings_import_failed_plain");
                         return ui.toast(&text);
                     };
-                    let values = settings::merge(&current, imported, focus);
+                    let values = settings::merge(current, imported, focus);
                     let old_place = ui.forecast_place();
                     ui.replace_prefs(values)?;
                     if old_place.is_none() || ui.forecast_place() != old_place {

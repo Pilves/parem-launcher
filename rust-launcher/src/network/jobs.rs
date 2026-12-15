@@ -17,8 +17,8 @@ const HOUR_MS: i64 = 60 * 60 * 1000;
 const NETWORK_TYPE_ANY: i32 = 1;
 const BACKOFF_POLICY_LINEAR: i32 = 0;
 /// WorkManager's database and its SQLite side files, in noBackupFilesDir.
-const WORK_DATABASE: &[&str] = &[
-    "androidx.work.workdb",
+const WORK_DATABASE: &str = "androidx.work.workdb";
+const WORK_SIDECARS: &[&str] = &[
     "androidx.work.workdb-wal",
     "androidx.work.workdb-shm",
     "androidx.work.workdb-journal",
@@ -133,42 +133,9 @@ pub(crate) fn cancel(env: &mut JNIEnv, context: &Obj, job: Job) -> Result {
     })
 }
 
-/// Replace requests from earlier builds that did not survive reboot.
-fn pending(env: &mut JNIEnv, context: &Obj, job: Job) -> Result<bool> {
-    env.with_local_frame(8, |env| {
-        let scheduler = scheduler(env, context)?;
-        let info = env
-            .call_method(
-                &scheduler,
-                "getPendingJob",
-                "(I)Landroid/app/job/JobInfo;",
-                &[(job as i32).into()],
-            )?
-            .l()?;
-        if info.is_null() || !env.call_method(&info, "isPersisted", "()Z", &[])?.z()? {
-            return Ok(false);
-        }
-        let service = env
-            .call_method(
-                &info,
-                "getService",
-                "()Landroid/content/ComponentName;",
-                &[],
-            )?
-            .l()?;
-        let class = env
-            .call_method(&service, "getClassName", "()Ljava/lang/String;", &[])?
-            .l()?;
-        Ok(bridge::to_string(env, &class)? == SERVICE)
-    })
-}
-
 /// Every 8 hours on any network with the battery not low, linear one-hour
-/// backoff. KEEP: a waiting run stays as it is.
-fn keep_wallpaper(env: &mut JNIEnv, context: &Obj, prefs: &Prefs) -> Result {
-    if pending(env, context, Job::Wallpaper)? {
-        return Ok(());
-    }
+/// backoff. Called only when no persisted wallpaper request is waiting.
+fn schedule_wallpaper(env: &mut JNIEnv, context: &Obj, prefs: &Prefs) -> Result {
     // Starting a new period after disabling the feature gets a fresh budget.
     if prefs.int(env, RETRIES, 0)? != 0 {
         prefs.put_int(env, RETRIES, 0)?;
@@ -229,29 +196,35 @@ fn schedule_theme(env: &mut JNIEnv, context: &Obj) -> Result {
     })
 }
 
-/// Upgraded installs still hold WorkManager's jobs and database. Cancels
-/// every job that is not ours and deletes the database, once: true if it did.
-fn retire_work_manager(env: &mut JNIEnv, context: &Obj) -> Result<bool> {
+fn work_file<'j>(env: &mut JNIEnv<'j>, dir: &Obj, name: &str) -> Result<Obj<'j>> {
+    let name = env.new_string(name)?;
+    env.new_object(
+        "java/io/File",
+        "(Ljava/io/File;Ljava/lang/String;)V",
+        &[dir.into(), (&name).into()],
+    )
+}
+
+#[derive(Default)]
+struct Pending {
+    /// None for a free id. Only requests for our service that survive reboot are current.
+    wallpaper: Option<bool>,
+    theme: Option<bool>,
+    upgraded: bool,
+}
+
+/// One scheduler query covers both periodic jobs, including the common case
+/// of neither job being enabled. Never cache this snapshot across reconciles.
+fn pending(env: &mut JNIEnv, context: &Obj) -> Result<Pending> {
     env.with_local_frame(32, |env| {
         let dir = env
             .call_method(context, "getNoBackupFilesDir", "()Ljava/io/File;", &[])?
             .l()?;
-        let mut files = Vec::new();
-        for name in WORK_DATABASE {
-            let name = env.new_string(name)?;
-            let file = env.new_object(
-                "java/io/File",
-                "(Ljava/io/File;Ljava/lang/String;)V",
-                &[(&dir).into(), (&name).into()],
-            )?;
-            files.push(file);
-        }
-        let Some(database) = files.first() else {
-            return Ok(false);
+        let database = work_file(env, &dir, WORK_DATABASE)?;
+        let mut pending = Pending {
+            upgraded: env.call_method(&database, "exists", "()Z", &[])?.z()?,
+            ..Pending::default()
         };
-        if !env.call_method(database, "exists", "()Z", &[])?.z()? {
-            return Ok(false);
-        }
         let scheduler = scheduler(env, context)?;
         let jobs = env
             .call_method(&scheduler, "getAllPendingJobs", "()Ljava/util/List;", &[])?
@@ -262,6 +235,13 @@ fn retire_work_manager(env: &mut JNIEnv, context: &Obj) -> Result<bool> {
                 let info = env
                     .call_method(&jobs, "get", "(I)Ljava/lang/Object;", &[i.into()])?
                     .l()?;
+                let id = env.call_method(&info, "getId", "()I", &[])?.i()?;
+                let slot = match job(id) {
+                    Some(Job::Wallpaper) => Some(&mut pending.wallpaper),
+                    Some(Job::Theme) => Some(&mut pending.theme),
+                    _ if pending.upgraded => None,
+                    _ => return Ok(()),
+                };
                 let service = env
                     .call_method(
                         &info,
@@ -273,18 +253,41 @@ fn retire_work_manager(env: &mut JNIEnv, context: &Obj) -> Result<bool> {
                 let class = env
                     .call_method(&service, "getClassName", "()Ljava/lang/String;", &[])?
                     .l()?;
-                if bridge::to_string(env, &class)? != SERVICE {
-                    let id = env.call_method(&info, "getId", "()I", &[])?.i()?;
+                let ours = bridge::to_string(env, &class)? == SERVICE;
+                if pending.upgraded && !ours {
+                    // Retire old WorkManager jobs even outside the periodic id range.
                     env.call_method(&scheduler, "cancel", "(I)V", &[id.into()])?;
+                } else if let Some(slot) = slot {
+                    *slot = Some(ours && env.call_method(&info, "isPersisted", "()Z", &[])?.z()?);
                 }
                 Ok(())
             })?;
         }
-        for file in &files {
-            env.call_method(file, "delete", "()Z", &[])?;
+        if pending.upgraded {
+            env.call_method(&database, "delete", "()Z", &[])?;
+            for name in WORK_SIDECARS {
+                let file = work_file(env, &dir, name)?;
+                env.call_method(&file, "delete", "()Z", &[])?;
+            }
         }
-        Ok(true)
+        Ok(pending)
     })
+}
+
+#[derive(Debug, PartialEq, Eq)]
+enum Action {
+    Keep,
+    Cancel,
+    Schedule,
+}
+
+fn action(pending: Option<bool>, enabled: bool, replace: bool) -> Action {
+    match (pending, enabled) {
+        (None, false) => Action::Keep,
+        (Some(_), false) => Action::Cancel,
+        (Some(true), true) if !replace => Action::Keep,
+        (_, true) => Action::Schedule,
+    }
 }
 
 /// Serialize the periodic jobs and read their policy here. A worker
@@ -292,23 +295,23 @@ fn retire_work_manager(env: &mut JNIEnv, context: &Obj) -> Result<bool> {
 pub(super) fn reconcile(env: &mut JNIEnv, context: &Obj, replace_theme: bool) -> Result {
     static SCHEDULING: Mutex<()> = Mutex::new(());
     let _guard = SCHEDULING.lock().unwrap_or_else(|e| e.into_inner());
-    let fresh = retire_work_manager(env, context)? || replace_theme;
+    let pending = pending(env, context)?;
     let prefs = Prefs::open(env, context)?;
-    let wallpaper = if prefs.boolean(env, "DAILY_WALLPAPER", false)? {
-        keep_wallpaper(env, context, &prefs)
-    } else {
-        cancel(env, context, Job::Wallpaper)
+    let daily = prefs.boolean(env, "DAILY_WALLPAPER", false)?;
+    let wallpaper = match action(pending.wallpaper, daily, false) {
+        Action::Keep => Ok(()),
+        Action::Cancel => cancel(env, context, Job::Wallpaper),
+        Action::Schedule => schedule_wallpaper(env, context, &prefs),
     };
     // A failed wallpaper submission must still allow the theme job to run.
     if wallpaper.is_err() {
         super::http::clear(env);
     }
-    let schedule = if prefs.int(env, "THEME_SCHEDULE_MODE", theme::MANUAL)? == theme::MANUAL {
-        cancel(env, context, Job::Theme)
-    } else if fresh || !pending(env, context, Job::Theme)? {
-        schedule_theme(env, context)
-    } else {
-        Ok(())
+    let enabled = prefs.int(env, "THEME_SCHEDULE_MODE", theme::MANUAL)? != theme::MANUAL;
+    let schedule = match action(pending.theme, enabled, pending.upgraded || replace_theme) {
+        Action::Keep => Ok(()),
+        Action::Cancel => cancel(env, context, Job::Theme),
+        Action::Schedule => schedule_theme(env, context),
     };
     wallpaper.and(schedule)
 }
@@ -461,6 +464,20 @@ pub extern "system" fn on_stop_job<'j>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn only_change_jobs_that_are_out_of_sync_or_explicitly_replaced() {
+        for replace in [false, true] {
+            assert_eq!(action(None, false, replace), Action::Keep);
+            assert_eq!(action(None, true, replace), Action::Schedule);
+            assert_eq!(action(Some(false), true, replace), Action::Schedule);
+            for current in [false, true] {
+                assert_eq!(action(Some(current), false, replace), Action::Cancel);
+            }
+        }
+        assert_eq!(action(Some(true), true, false), Action::Keep);
+        assert_eq!(action(Some(true), true, true), Action::Schedule);
+    }
 
     #[test]
     fn stop_after_three_wallpaper_retries_and_reset_on_success() {

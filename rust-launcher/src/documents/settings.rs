@@ -2,7 +2,7 @@
 //! SettingsImport. The JSON stays readable by the Kotlin app.
 use crate::{import, preferences, prefs, prefs::Value};
 use serde_json::{Map, Number, Value as Json};
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 const VERSION: &str = "__parem_export_version";
 const TEXT_SIZE: &str = "TEXT_SIZE_SCALE";
@@ -61,19 +61,19 @@ fn excluded(key: &str) -> bool {
 
 /// The file Kotlin wrote with toString(2). None if a Float is not finite,
 /// which org.json refused too.
-pub(crate) fn export(values: &BTreeMap<String, Value>) -> Option<String> {
+pub(crate) fn export(values: BTreeMap<String, Value>) -> Option<String> {
     let mut json = Map::new();
     json.insert(VERSION.into(), 1.into());
-    for (key, value) in values.iter().filter(|(key, _)| !excluded(key)) {
+    for (key, value) in values.into_iter().filter(|(key, _)| !excluded(key)) {
         let value = match value {
-            Value::Boolean(b) => Json::Bool(*b),
-            Value::Int(n) => (*n).into(),
-            Value::Long(n) => (*n).into(),
-            Value::String(s) => Json::String(s.clone()),
-            Value::Float(f) => Json::Number(Number::from_f64(f64::from(*f))?),
-            Value::Strings(set) => set.iter().cloned().map(Json::String).collect(),
+            Value::Boolean(b) => Json::Bool(b),
+            Value::Int(n) => n.into(),
+            Value::Long(n) => n.into(),
+            Value::String(s) => Json::String(s),
+            Value::Float(f) => Json::Number(Number::from_f64(f64::from(f))?),
+            Value::Strings(set) => set.into_iter().map(Json::String).collect(),
         };
-        json.insert(key.clone(), value);
+        json.insert(key, value);
     }
     serde_json::to_string_pretty(&Json::Object(json)).ok()
 }
@@ -120,39 +120,42 @@ const FLOAT: i32 = 5;
 const STRING_SET: i32 = 6;
 const FOLDER: i32 = 7;
 
-fn number(value: &Json) -> f64 {
-    value.as_f64().unwrap_or(f64::NAN)
-}
-
-fn convert(plan: i32, value: &Json, kind: Kind, data: i64) -> Option<Value> {
+fn convert(plan: i32, value: Json) -> Option<Value> {
     Some(match plan {
-        KEEP => match (kind, value) {
-            (Kind::Boolean, Json::Bool(b)) => Value::Boolean(*b),
-            (Kind::Text, Json::String(s)) => Value::String(s.clone()),
-            (Kind::Int, _) => Value::Int(i32::try_from(data).ok()?),
-            (Kind::Long, _) => Value::Long(data),
+        KEEP => match value {
+            Json::Bool(b) => Value::Boolean(b),
+            Json::String(s) => Value::String(s),
+            Json::Number(n) => {
+                let n = n.as_i64()?;
+                i32::try_from(n).map_or(Value::Long(n), Value::Int)
+            }
             _ => return None,
         },
-        INT => Value::Int(i32::try_from(data).ok()?),
-        LONG => Value::Long(data),
-        FLOAT => Value::Float(match kind {
-            Kind::Int | Kind::Long => data as f32,
-            _ => number(value) as f32,
+        INT => Value::Int(i32::try_from(value.as_i64()?).ok()?),
+        LONG => Value::Long(value.as_i64()?),
+        FLOAT => Value::Float(match value.as_i64() {
+            Some(n) => n as f32,
+            None => value.as_f64()? as f32,
         }),
-        STRING_SET => Value::Strings(
-            value
-                .as_array()?
-                .iter()
-                .filter_map(|s| s.as_str().map(str::to_owned))
-                .collect::<BTreeSet<_>>(),
-        ),
+        STRING_SET => {
+            let Json::Array(items) = value else {
+                return None;
+            };
+            let strings = items.into_iter().map(|item| match item {
+                Json::String(s) => Some(s),
+                _ => None,
+            });
+            Value::Strings(strings.collect::<Option<_>>()?)
+        }
         FOLDER => {
-            let text = value.as_str()?;
+            let Json::String(text) = value else {
+                return None;
+            };
             // Escaped JSON is parsed again when Home loads the folders.
             if text.contains(['{', '[']) && import::scan(text.as_bytes()) != 0 {
                 return None;
             }
-            Value::String(text.to_owned())
+            Value::String(text)
         }
         _ => return None,
     })
@@ -160,11 +163,10 @@ fn convert(plan: i32, value: &Json, kind: Kind, data: i64) -> Option<Value> {
 
 /// SettingsImport.validate: every type and domain is checked before
 /// anything is written; one bad value rejects the file.
-fn validate(values: &Map<String, Json>) -> Option<BTreeMap<String, Value>> {
+fn validate(values: Map<String, Json>) -> Option<BTreeMap<String, Value>> {
     let mut names = Vec::new();
     let mut metadata = Vec::with_capacity(values.len() * 3);
-    let mut kinds = Vec::with_capacity(values.len());
-    for (key, value) in values {
+    for (key, value) in &values {
         let (kind, data) = kind(value);
         let mut tag = kind as i64;
         if LONG_KEYS.contains(&key.as_str()) {
@@ -175,15 +177,14 @@ fn validate(values: &Map<String, Json>) -> Option<BTreeMap<String, Value>> {
         }
         names.extend_from_slice(key.as_bytes());
         metadata.extend([key.len() as i64, tag, data]);
-        kinds.push((kind, data));
     }
     let plans = preferences::validate(&names, &metadata)?;
     let mut result = BTreeMap::new();
-    for (((key, value), (kind, data)), plan) in values.iter().zip(kinds).zip(plans) {
+    for ((key, value), plan) in values.into_iter().zip(plans) {
         if plan == INVALID_TYPE || plan == INVALID_VALUE {
             return None;
         }
-        result.insert(key.clone(), convert(plan, value, kind, data)?);
+        result.insert(key, convert(plan, value)?);
     }
     Some(result)
 }
@@ -209,38 +210,35 @@ pub(crate) fn parse(bytes: &[u8]) -> Option<BTreeMap<String, Value>> {
         Json::Number(n) if n.as_i64() == Some(1) => {}
         _ => return None,
     }
-    validate(&values)
+    validate(values)
 }
 
 /// The replacement file contents: the file's values, except that this
 /// phone keeps its own device keys (and, during Focus, the session's keys),
 /// and an older file without a text size keeps the current one.
 pub(crate) fn merge(
-    current: &BTreeMap<String, Value>,
-    imported: BTreeMap<String, Value>,
+    current: BTreeMap<String, Value>,
+    mut imported: BTreeMap<String, Value>,
     focus: bool,
 ) -> BTreeMap<String, Value> {
     let kept = |key: &str| excluded(key) || (focus && FOCUS_SESSION.contains(&key));
-    let mut values: BTreeMap<_, _> = current
-        .iter()
-        .filter(|(key, _)| kept(key))
-        .map(|(k, v)| (k.clone(), v.clone()))
-        .collect();
+    imported.retain(|key, _| !kept(key));
     if !imported.contains_key(TEXT_SIZE) {
         let scale = match current.get(TEXT_SIZE) {
             Some(Value::Float(f)) => *f,
             _ => 1.0,
         };
-        values.insert(TEXT_SIZE.into(), Value::Float(scale));
+        imported.insert(TEXT_SIZE.into(), Value::Float(scale));
     }
-    values.extend(imported.into_iter().filter(|(key, _)| !kept(key)));
-    values.insert("SCHEDULED_JOBS_STALE".into(), Value::Boolean(true));
-    values
+    imported.extend(current.into_iter().filter(|(key, _)| kept(key)));
+    imported.insert("SCHEDULED_JOBS_STALE".into(), Value::Boolean(true));
+    imported
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
 
     fn file(body: &str) -> Option<BTreeMap<String, Value>> {
         parse(format!("{{\"__parem_export_version\":1{body}}}").as_bytes())
@@ -359,7 +357,7 @@ mod tests {
         values.insert("WIDGET_IDS".to_string(), Value::String("1".into()));
         values.insert("HOME_GUIDANCE_SWIPE".to_string(), Value::Boolean(false));
         values.insert("SEARCH_HINT_OPENS".to_string(), Value::Int(8));
-        let text = export(&values).unwrap();
+        let text = export(values.clone()).unwrap();
         assert!(text.contains("\"__parem_export_version\": 1"));
         assert!(
             !text.contains("WIDGET_IDS")
@@ -377,7 +375,34 @@ mod tests {
             assert_eq!(back[key], values[key], "{key}");
         }
         values.insert("bad".to_string(), Value::Float(f32::NAN));
-        assert_eq!(export(&values), None);
+        assert_eq!(export(values), None);
+    }
+
+    #[test]
+    fn large_import_moves_the_validated_text_and_preserves_device_values() {
+        let folder = format!(r#"{{"1":{{"name":"{}","apps":[]}}}}"#, "õ".repeat(300_000));
+        let hidden = "a".repeat(200_000);
+        let stored = "b".repeat(200_000);
+        let original = BTreeMap::from([
+            ("FOLDER_DATA".into(), Value::String(folder)),
+            ("HIDDEN_APPS".into(), Value::Strings([hidden].into())),
+        ]);
+        let text = export(original.clone()).unwrap();
+        let imported = parse(text.as_bytes()).unwrap();
+        assert_eq!(imported, original);
+        let device = BTreeMap::from([("WIDGET_PROVIDERS".into(), Value::String(stored))]);
+        let text_ptr = |value: &Value| match value {
+            Value::String(s) => s.as_ptr(),
+            Value::Strings(set) => set.first().unwrap().as_ptr(),
+            _ => panic!("expected text"),
+        };
+        let folder = text_ptr(&imported["FOLDER_DATA"]);
+        let hidden = text_ptr(&imported["HIDDEN_APPS"]);
+        let widgets = text_ptr(&device["WIDGET_PROVIDERS"]);
+        let merged = merge(device, imported, false);
+        assert_eq!(text_ptr(&merged["FOLDER_DATA"]), folder);
+        assert_eq!(text_ptr(&merged["HIDDEN_APPS"]), hidden);
+        assert_eq!(text_ptr(&merged["WIDGET_PROVIDERS"]), widgets);
     }
 
     #[test]
@@ -392,13 +417,13 @@ mod tests {
             ("RUST_WIDGET_RESULT".into(), Value::Boolean(false)),
         ]);
         assert_eq!(
-            parse(export(&local).unwrap().as_bytes()),
+            parse(export(local.clone()).unwrap().as_bytes()),
             Some(BTreeMap::new())
         );
         let mut foreign = local.clone();
         foreign.insert("GRAYSCALE_PREV_MODE".into(), Value::Int(0));
         foreign.insert("RUST_WIDGET_RESULT".into(), Value::Boolean(true));
-        let merged = merge(&local, foreign, false);
+        let merged = merge(local.clone(), foreign, false);
         for (key, value) in local {
             assert_eq!(merged[&key], value);
         }
@@ -426,7 +451,7 @@ mod tests {
                "FOCUS_SCHEDULE_ENABLED":false,"FOCUS_MODE_WHITELIST":"","FIRST_OPEN":true"#,
         )
         .unwrap();
-        let merged = merge(&current, imported.clone(), true);
+        let merged = merge(current.clone(), imported.clone(), true);
         assert_eq!(merged["WIDGET_ID"], Value::Int(-1));
         assert_eq!(merged["HOME_GUIDANCE_SWIPE"], Value::Boolean(false));
         assert_eq!(merged["SEARCH_HINT_OPENS"], Value::Int(8));
@@ -435,10 +460,10 @@ mod tests {
         assert_eq!(merged["FIRST_OPEN"], Value::Boolean(true));
         assert_eq!(merged["SCHEDULED_JOBS_STALE"], Value::Boolean(true));
         assert!(!merged.contains_key("APP_THEME"));
-        let merged = merge(&current, imported, false);
+        let merged = merge(current, imported, false);
         assert_eq!(merged["FOCUS_SCHEDULE_ENABLED"], Value::Boolean(false));
         assert_eq!(
-            merge(&BTreeMap::new(), BTreeMap::new(), false)["TEXT_SIZE_SCALE"],
+            merge(BTreeMap::new(), BTreeMap::new(), false)["TEXT_SIZE_SCALE"],
             Value::Float(1.0)
         );
     }
