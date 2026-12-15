@@ -4,6 +4,8 @@ use crate::{Obj, Result};
 use jni::{JNIEnv, objects::JByteArray};
 
 const CONNECT_TIMEOUT_MS: i32 = 10_000;
+// Bound how much a single successful read can return between cancellation checks.
+const MAX_CHUNK: i32 = 64 * 1024;
 
 /// The fixed hosts Kotlin contacts. Wallpaper images come from hosts the
 /// wallpaper list names and go through `fetch` directly.
@@ -35,12 +37,20 @@ pub(crate) fn fetch<'j>(
     url: &str,
     max_bytes: usize,
     read_timeout_ms: i32,
+    active: &impl Fn() -> bool,
 ) -> Option<(JByteArray<'j>, i32)> {
-    if !https(url) {
+    if !https(url) || !active() {
         return None;
     }
     let mut connection = None;
-    let body = read(env, url, max_bytes, read_timeout_ms, &mut connection);
+    let body = read(
+        env,
+        url,
+        max_bytes,
+        read_timeout_ms,
+        &mut connection,
+        active,
+    );
     clear(env);
     if let Some(connection) = connection {
         let _ = env.call_method(&connection, "disconnect", "()V", &[]);
@@ -56,7 +66,17 @@ pub(crate) fn text(
     max_bytes: usize,
     read_timeout_ms: i32,
 ) -> Option<String> {
-    let (bytes, len) = fetch(env, url, max_bytes, read_timeout_ms)?;
+    text_while(env, url, max_bytes, read_timeout_ms, &|| true)
+}
+
+pub(super) fn text_while(
+    env: &mut JNIEnv,
+    url: &str,
+    max_bytes: usize,
+    read_timeout_ms: i32,
+    active: &impl Fn() -> bool,
+) -> Option<String> {
+    let (bytes, len) = fetch(env, url, max_bytes, read_timeout_ms, active)?;
     let bytes = env.auto_local(bytes);
     let bytes = env.convert_byte_array(&bytes).ok();
     clear(env);
@@ -98,6 +118,10 @@ impl Bounds {
         }
     }
 
+    fn next_read(&self, active: bool) -> Option<i32> {
+        active.then_some((self.capacity - self.size).min(MAX_CHUNK))
+    }
+
     fn append(&mut self, n: i32) -> bool {
         if n <= 0 || n > self.capacity - self.size || n > self.limit - self.size {
             return false;
@@ -116,6 +140,7 @@ fn read<'j>(
     max_bytes: usize,
     read_timeout_ms: i32,
     slot: &mut Option<Obj<'j>>,
+    active: &impl Fn() -> bool,
 ) -> Result<Option<(JByteArray<'j>, i32)>> {
     let address = env.new_string(url)?;
     let url = env.new_object(
@@ -143,11 +168,13 @@ fn read<'j>(
         &[read_timeout_ms.into()],
     )?;
     env.call_method(&*connection, "connect", "()V", &[])?;
-    if env
+    if !active() {
+        return Ok(None);
+    }
+    let status = env
         .call_method(&*connection, "getResponseCode", "()I", &[])?
-        .i()?
-        != 200
-    {
+        .i()?;
+    if status != 200 || !active() {
         return Ok(None);
     }
     let length = env
@@ -166,26 +193,29 @@ fn read<'j>(
     let mut bounds = Bounds::new(max_bytes, length);
     let mut bytes = env.new_byte_array(bounds.capacity)?;
     let complete = loop {
+        let Some(count) = bounds.next_read(active()) else {
+            break false;
+        };
         let capacity = bounds.capacity;
         let n = env
             .call_method(
                 &input,
                 "read",
                 "([BII)I",
-                &[
-                    (&bytes).into(),
-                    bounds.size.into(),
-                    (capacity - bounds.size).into(),
-                ],
+                &[(&bytes).into(), bounds.size.into(), count.into()],
             )?
             .i()?;
         if n == -1 {
-            break true;
+            break active();
         }
         if !bounds.append(n) {
             break false;
         }
         if bounds.capacity > capacity {
+            // Cancellation during a blocking read must also skip the array copy.
+            if !active() {
+                break false;
+            }
             let larger = env
                 .call_static_method(
                     "java/util/Arrays",
@@ -221,6 +251,18 @@ mod tests {
             assert!(!bounds.append(1));
         }
         assert!(!Bounds::new(0, -1).append(1));
+    }
+
+    #[test]
+    fn cancellation_stops_reads_even_with_unused_capacity() {
+        let mut bounds = Bounds::new(16 * 1024 * 1024, 1024 * 1024);
+        assert_eq!(bounds.next_read(true), Some(MAX_CHUNK));
+        assert!(bounds.append(1024));
+        assert_eq!(bounds.next_read(false), None);
+        let mut exact = Bounds::new(123, 123);
+        assert!(exact.append(123));
+        assert_eq!(exact.next_read(true), Some(1));
+        assert_eq!(exact.next_read(false), None);
     }
 
     #[test]

@@ -101,7 +101,7 @@ fn epoch_day(env: &mut JNIEnv, millis: i64) -> Result<i64> {
     })
 }
 
-fn todays_url(env: &mut JNIEnv, dark: bool, first_open: i64) -> String {
+fn todays_url(env: &mut JNIEnv, dark: bool, first_open: i64, active: &impl Fn() -> bool) -> String {
     let key = theme::now(env).and_then(|now| {
         let first = epoch_day(env, first_open)?;
         Ok(list_key(now.epoch_day - first, now.month, now.day))
@@ -110,7 +110,7 @@ fn todays_url(env: &mut JNIEnv, dark: bool, first_open: i64) -> String {
     let Ok(key) = key else {
         return backup(dark).to_owned();
     };
-    let list = http::text(env, LIST_URL, MAX_LIST_BYTES, 15_000);
+    let list = http::text_while(env, LIST_URL, MAX_LIST_BYTES, 15_000, active);
     pick(list.as_deref(), &key, dark)
 }
 
@@ -304,6 +304,7 @@ fn set_from_url(
     context: &Obj,
     url: &str,
     sdk: i32,
+    active: &impl Fn() -> bool,
     current: &impl Fn(&mut JNIEnv) -> Result<bool>,
 ) -> bool {
     let done = env.with_local_frame(16, |env| -> Result<bool> {
@@ -311,9 +312,14 @@ fn set_from_url(
             return Ok(false);
         }
         let (width, height) = screen_size(env, context, sdk)?;
-        let Some((bytes, size)) = http::fetch(env, url, MAX_IMAGE_BYTES, 15_000) else {
+        let Some((bytes, size)) = http::fetch(env, url, MAX_IMAGE_BYTES, 15_000, active) else {
             return Ok(false);
         };
+        // Home may have changed during the download. Check before decoding
+        // millions of pixels, and again in set_both before each system write.
+        if !current(env)? {
+            return Ok(false);
+        }
         let options = env.new_object("android/graphics/BitmapFactory$Options", "()V", &[])?;
         env.set_field(&options, "inJustDecodeBounds", "Z", true.into())?;
         let decode = |env: &mut JNIEnv<'_>| -> Result<()> {
@@ -326,6 +332,9 @@ fn set_from_url(
             Ok(())
         };
         decode(env)?;
+        if !active() {
+            return Ok(false);
+        }
         let source_w = env.get_field(&options, "outWidth", "I")?.i()?;
         let source_h = env.get_field(&options, "outHeight", "I")?.i()?;
         let sample = wallpaper::sample(source_w, source_h, width, height, MAX_DECODE_PIXELS);
@@ -341,6 +350,10 @@ fn set_from_url(
             .l()?;
         env.delete_local_ref(bytes)?;
         if original.is_null() {
+            return Ok(false);
+        }
+        if !active() {
+            recycle(env, &original);
             return Ok(false);
         }
         // Freed before the two encodes, which only read the screen-sized copy.
@@ -454,11 +467,16 @@ pub(super) fn run(
     token: u64,
 ) -> Result<Outcome> {
     let requested = revision();
+    // No Binder or preference lookups in the stream loop. Check the live
+    // policy separately before expensive stages and system writes.
+    let active = || requested == revision() && jobs::current(Job::Wallpaper, token);
     let current = |env: &mut JNIEnv| -> Result<bool> {
+        if !active() {
+            return Ok(false);
+        }
         Ok(prefs.boolean(env, "DAILY_WALLPAPER", false)?
             && is_default_home(env, context)?
-            && jobs::current(Job::Wallpaper, token)
-            && requested == revision())
+            && active())
     };
     if !current(env)? {
         return Ok(Outcome::Done);
@@ -469,11 +487,11 @@ pub(super) fn run(
         _ => super::system_dark(env, context)?,
     };
     let first_open = prefs.long(env, "FIRST_OPEN_TIME", 0)?;
-    let url = todays_url(env, dark, first_open);
+    let url = todays_url(env, dark, first_open, &active);
     if !current(env)? || prefs.string(env, "DAILY_WALLPAPER_URL", "")? == url {
         return Ok(Outcome::Done);
     }
-    let updated = set_from_url(env, context, &url, sdk, &current);
+    let updated = set_from_url(env, context, &url, sdk, &active, &current);
     if !current(env)? {
         return Ok(Outcome::Done);
     }
