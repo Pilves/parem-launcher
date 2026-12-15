@@ -296,7 +296,7 @@ impl Snapshot {
         let launcher = service(env, ctx, "launcherapps")?;
         let mut removed = Vec::new();
         for package in missing {
-            if uninstalled(env, &launcher, &profile, &package)? {
+            if env.with_local_frame(8, |env| uninstalled(env, &launcher, &profile, &package))? {
                 removed.push(package);
             }
         }
