@@ -246,17 +246,6 @@ pub(crate) fn apps_ready(ui: &mut Ui) -> Result {
     Ok(())
 }
 
-/// A finished icon pack only changes how existing rows look.
-pub(crate) fn icons_ready(ui: &mut Ui) -> Result {
-    if ui.state.drawer.show_icons {
-        let list = ui.find(LIST)?;
-        if !list.is_null() {
-            ui.update_adapter(&list, ui.state.drawer.rows.len() as i32)?;
-        }
-    }
-    Ok(())
-}
-
 fn prepare_icons(ui: &mut Ui) -> Result {
     if ui.state.resumed && ui.state.drawer.show_icons && !ui.state.icons.is_current() {
         ui.prepare_icons()?;

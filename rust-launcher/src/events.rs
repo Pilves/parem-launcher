@@ -55,6 +55,7 @@ pub(super) enum Event {
 }
 type Handler = Rc<dyn Fn(&mut Ui, Event) -> Result<bool>>;
 type Binder = Rc<dyn for<'a, 'j> Fn(&mut Ui<'a, 'j>, i32, Obj<'j>) -> Result<Obj<'j>>>;
+pub(crate) type WorkerTask = Box<dyn FnOnce(&mut JNIEnv) + Send>;
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) enum Group {
     Activity,
@@ -422,6 +423,26 @@ impl<'j> Ui<'_, 'j> {
         work: impl FnOnce(&mut JNIEnv, &Obj) -> Result<T> + Send + 'static,
         finish: impl Fn(&mut Ui, T) -> Result + 'static,
     ) -> Result {
+        self.dispatch_work(work, finish, |vm, task| {
+            std::thread::Builder::new()
+                .name("Parem work".into())
+                .spawn(move || {
+                    if let Ok(mut env) = vm.attach_current_thread() {
+                        task(&mut env);
+                    }
+                })
+                .map(|_| ())
+        })
+    }
+
+    /// Alternate schedulers share the same weak, screen-scoped delivery.
+    /// A reused thread must give each task a fresh JNI local frame.
+    pub(crate) fn dispatch_work<T: Send + 'static>(
+        &mut self,
+        work: impl FnOnce(&mut JNIEnv, &Obj) -> Result<T> + Send + 'static,
+        finish: impl Fn(&mut Ui, T) -> Result + 'static,
+        schedule: impl FnOnce(jni::JavaVM, WorkerTask) -> std::io::Result<()>,
+    ) -> Result {
         let vm = self.env.get_java_vm()?;
         let context = self
             .env
@@ -449,43 +470,38 @@ impl<'j> Ui<'_, 'j> {
             Ok(true)
         });
         self.state.bindings.actions.insert(token, (group, callback));
-        let thread = std::thread::Builder::new()
-            .name("Parem work".into())
-            .spawn(move || {
-                let Ok(mut env) = vm.attach_current_thread() else {
-                    return;
-                };
-                let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-                    work(&mut env, context.as_obj())
-                }));
-                let answer = match result {
-                    Ok(Ok(value)) => Some(value),
-                    Ok(Err(err)) => {
-                        crate::bridge::report(&mut env, "background", Some(&err));
-                        None
-                    }
-                    Err(_) => {
-                        crate::bridge::report(&mut env, "background", None);
-                        None
-                    }
-                };
-                let Some(target) = destination.upgrade() else {
-                    return;
-                };
-                let (listener, output) = &*target;
-                if let Ok(mut slot) = output.lock() {
-                    *slot = answer;
+        let task = Box::new(move |env: &mut JNIEnv| {
+            let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                work(env, context.as_obj())
+            }));
+            let answer = match result {
+                Ok(Ok(value)) => Some(value),
+                Ok(Err(err)) => {
+                    crate::bridge::report(env, "background", Some(&err));
+                    None
                 }
-                if let Err(err) = env.call_method(
-                    &handler,
-                    "post",
-                    "(Ljava/lang/Runnable;)Z",
-                    &[JValue::Object(listener.as_obj())],
-                ) {
-                    crate::bridge::report(&mut env, "return to main thread", Some(&err));
+                Err(_) => {
+                    crate::bridge::report(env, "background", None);
+                    None
                 }
-            });
-        if thread.is_err() {
+            };
+            let Some(target) = destination.upgrade() else {
+                return;
+            };
+            let (listener, output) = &*target;
+            if let Ok(mut slot) = output.lock() {
+                *slot = answer;
+            }
+            if let Err(err) = env.call_method(
+                &handler,
+                "post",
+                "(Ljava/lang/Runnable;)Z",
+                &[JValue::Object(listener.as_obj())],
+            ) {
+                crate::bridge::report(env, "return to main thread", Some(&err));
+            }
+        });
+        if schedule(vm, task).is_err() {
             self.state.bindings.actions.remove(&token);
             return Err(jni::errors::Error::NullPtr("worker thread"));
         }
