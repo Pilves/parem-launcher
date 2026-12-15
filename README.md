@@ -161,7 +161,7 @@ Parem is directed by Patrick and written by AI coding agents, building on [Olaun
 
 A change that touches only documentation skips the build and device runs.
 
-Parem uses Kotlin, AndroidX, Material Components and a Rust library built from this repository. There are no Google Play Services, Firebase or analytics SDKs.
+The default Android app uses Kotlin, AndroidX, Material Components and a Rust library built from this repository. An [opt-in build](rust-launcher/README.md) implements the entire launcher in Rust and uses Android’s native views. There are no Google Play Services, Firebase or analytics SDKs.
 
 ## Get Parem
 
@@ -197,6 +197,8 @@ sdkmanager "platforms;android-36" "ndk;29.0.14206865"
 ```
 
 The debug APK lands at `app/build/outputs/apk/full/debug/app-full-debug.apk`.
+
+To try the Rust launcher alongside an existing install, follow [Build the Rust launcher](rust-launcher/README.md). The optional Gradle targets can also build a compatible update for testing. The normal release workflow still uses `:app`.
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): code map, conventions, how to trace a feature through the code, and the release process
 - [CONTRIBUTING.md](CONTRIBUTING.md): what you need to build; the rules and checks are in [AGENTS.md](AGENTS.md)

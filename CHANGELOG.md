@@ -2,6 +2,13 @@
 
 ## [Unreleased]
 
+- You can try the Rust launcher alongside Parem in both Play and Full test builds. Home keeps its single screen and shows the original notice when shortcuts don’t fit.
+- In the Rust build, searching for a widget keeps the full Home layout available. The setup guide keeps your scroll position when a topic expands. Typing on a hardware keyboard opens search with the first letter in place, and a second finger cancels a pull to close the drawer.
+- Dragging a widget’s resize handle now shows the widget and Home shortcuts moving together. Releasing it saves the size without rebuilding Home.
+- In the Rust build, “Add another app” opens the time limit picker directly. Leaving the launcher cancels pending search launches and closes menus that show private apps.
+- The Rust launcher skips weather requests when the date line is hidden. It refreshes screen time when you return to Home and at day changes, without querying usage every minute while Home sits idle.
+- The Rust launcher keeps Home above the navigation bar on Android 10 and 11. You can return from the drawer and start another search on a hardware keyboard, including after using the touchscreen on Android 16.
+- Settings in the Rust launcher updates only the rows that changed. Turning off icons frees cached images, and leaving the drawer stops pending shortcut reads.
 - Hidden apps are no longer offered when you choose an app for a home slot, a swipe, double tap or a gesture letter. An app you hide where it already sits stays there.
 - The drawer calculator can handle deeply nested expressions without overflowing the stack. Rust now handles gestures, search, home and widget layout, focus, screen-time calculations and settings validation.
 

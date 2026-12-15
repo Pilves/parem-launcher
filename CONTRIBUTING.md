@@ -18,6 +18,8 @@ cargo clippy --locked --all-targets -- -D warnings
 cargo test --locked
 ```
 
+For the standalone Rust launcher, follow the [build and test guide](rust-launcher/README.md). It shares the Android-free modules above. Check both launchers after changing a shared module, preference format or shared string.
+
 CI runs the instrumented tests on emulators. UI, accessibility, device
 permissions and hardware-specific behaviour also need the device checks in
 [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md).

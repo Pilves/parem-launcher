@@ -118,6 +118,15 @@ listener/
   OnSwipeTouchListener (gesture detection), DeviceAdmin.
 ```
 
+## Rust launcher
+
+The optional [Rust launcher](rust-launcher/README.md) can run on its own. Cargo produces a side-by-side APK. With `-PrustLauncher`, the Android Gradle plugin builds update-compatible packages from the same sources. All Parem app logic in these packages lives in Rust. Android still runs the activity, services, widgets and native views. The build tool emits the small JVM classes that forward Android callbacks into the library.
+
+- `rust-launcher/src/lib.rs` owns the activity state, page stack and lifetime of Android references. `bridge.rs` handles callbacks and traps unwinding at JNI boundaries. `events.rs` scopes callbacks to the activity, screen, sheet or visible rows. Discard delayed results when the owner changes.
+- Build a menu with `Ui::sheet`, and use `child_sheet` to keep the parent open. Use the existing launch gate for all shortcuts. Keep the lock target and service package filters aligned with each installation ID. See the lock and widget traps below.
+- `prefs.rs` reads the existing typed preferences. Register device-local and exported keys on both paths. Keep widget host IDs, component names, profile-qualified targets, schedule IDs and stored numeric values stable. `saved.rs` uses Android instance state for temporary search text and position.
+- Keep Android class and method signatures in `tools/src/adapters.rs` and the exported Rust functions in sync. The APK builder checks native exports, and `tests/jni-names.mjs` checks platform calls against the SDK. Neither check can exercise an OEM service. Use the device checklist for those.
+
 ## Rust core
 
 The Kotlin helpers keep their caller-facing APIs. Only `helper/NativeCore.kt` declares native methods. Match their names, array formats and enum ordinals in `app/src/main/rust/src/lib.rs` and the corresponding modules. Rust retains no Java references or user data. `scripts/rust-bridge.test.mjs` compares argument and result types. Add coverage in `NativeCoreTest` for every new call, including null and error cases where applicable.

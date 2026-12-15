@@ -1,0 +1,5 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <boolean name="FIRST_OPEN" value="false" />
+    <int name="ONBOARDING_VERSION_SEEN" value="3" />
+</map>

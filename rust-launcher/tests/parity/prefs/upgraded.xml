@@ -1,0 +1,46 @@
+<?xml version='1.0' encoding='utf-8' standalone='yes' ?>
+<map>
+    <boolean name="FIRST_OPEN" value="false" />
+    <int name="ONBOARDING_VERSION_SEEN" value="2" />
+    <int name="HOME_APPS_NUM" value="8" />
+    <int name="APP_THEME" value="1" />
+    <string name="APP_NAME_1">Phone</string>
+    <string name="APP_PACKAGE_1">com.google.android.dialer</string>
+    <string name="APP_ACTIVITY_CLASS_NAME_1">com.google.android.dialer.extensions.GoogleDialtactsActivity</string>
+    <string name="APP_USER_1">UserHandle{0}</string>
+    <string name="APP_NAME_2">Texts</string>
+    <string name="APP_PACKAGE_2">com.google.android.apps.messaging</string>
+    <string name="APP_ACTIVITY_CLASS_NAME_2">com.google.android.apps.messaging.ui.ConversationListActivity</string>
+    <string name="APP_USER_2">UserHandle{0}</string>
+    <string name="APP_NAME_3">Web</string>
+    <string name="APP_PACKAGE_3">com.android.chrome</string>
+    <string name="APP_ACTIVITY_CLASS_NAME_3">com.google.android.apps.chrome.Main</string>
+    <string name="APP_USER_3">UserHandle{0}</string>
+    <string name="APP_NAME_4">Camera</string>
+    <string name="APP_PACKAGE_4">com.android.camera2</string>
+    <string name="APP_ACTIVITY_CLASS_NAME_4">com.android.camera.CameraLauncher</string>
+    <string name="APP_USER_4">UserHandle{0}</string>
+    <string name="APP_NAME_5">Tools</string>
+    <string name="APP_PACKAGE_5"></string>
+    <string name="APP_USER_5"></string>
+    <string name="APP_NAME_6">Mail</string>
+    <string name="APP_PACKAGE_6">com.google.android.gm</string>
+    <string name="APP_ACTIVITY_CLASS_NAME_6">com.google.android.gm.ConversationListActivityGmail</string>
+    <string name="APP_USER_6">UserHandle{0}</string>
+    <string name="APP_NAME_7">Example</string>
+    <string name="APP_PACKAGE_7"></string>
+    <string name="APP_URL_7">https://example.com</string>
+    <string name="APP_NAME_8">Maps</string>
+    <string name="APP_PACKAGE_8">com.google.android.apps.maps</string>
+    <string name="APP_ACTIVITY_CLASS_NAME_8">com.google.android.maps.MapsActivity</string>
+    <string name="APP_USER_8">UserHandle{0}</string>
+    <string name="FOLDER_DATA">{&quot;5&quot;:{&quot;name&quot;:&quot;Tools&quot;,&quot;apps&quot;:[{&quot;appName&quot;:&quot;Clock&quot;,&quot;packageName&quot;:&quot;com.google.android.deskclock&quot;,&quot;activityClassName&quot;:&quot;com.android.deskclock.DeskClock&quot;,&quot;userString&quot;:&quot;UserHandle{0}&quot;},{&quot;appName&quot;:&quot;Settings&quot;,&quot;packageName&quot;:&quot;com.android.settings&quot;,&quot;activityClassName&quot;:&quot;com.android.settings.Settings&quot;,&quot;userString&quot;:&quot;UserHandle{0}&quot;}]}}</string>
+    <string name="RENAME_com.google.android.calendar">Agenda</string>
+    <string name="RENAME_com.google.android.youtube">Videos</string>
+    <set name="HIDDEN_APPS">
+        <string>com.google.android.apps.youtube.music</string>
+    </set>
+    <boolean name="AUTO_SHOW_KEYBOARD" value="false" />
+    <boolean name="AUTO_LAUNCH_SINGLE_MATCH" value="false" />
+    <float name="TEXT_SIZE_SCALE" value="1.0" />
+</map>

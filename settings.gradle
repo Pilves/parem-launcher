@@ -1,3 +1,4 @@
 include ':app'
 rootProject.name = "Parem Launcher"
+if (providers.gradleProperty('rustLauncher').isPresent()) include ':rust-launcher'
 if (providers.gradleProperty('releaseSmoke').isPresent()) include ':release-smoke-driver'

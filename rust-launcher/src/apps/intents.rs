@@ -1,0 +1,519 @@
+use crate::{App, Obj, Page, Result, Ui, drawer, query};
+use jni::objects::JValue;
+
+const MAIN: &str = "android.intent.action.MAIN";
+const HOME: &str = "android.intent.category.HOME";
+const ROLE: &str = "android.app.role.HOME";
+const MATCH_DEFAULT_ONLY: i32 = 0x10000;
+
+fn supported_web_url(url: &str) -> bool {
+    let Some((scheme, path)) = url.split_once("://") else {
+        return false;
+    };
+    (scheme.eq_ignore_ascii_case("https") || scheme.eq_ignore_ascii_case("http"))
+        && !path
+            .split(['/', '?', '#'])
+            .next()
+            .unwrap_or("")
+            .trim()
+            .is_empty()
+        && !url.chars().any(|c| c.is_control())
+}
+impl<'j> Ui<'_, 'j> {
+    pub fn intent(&mut self, action: &str) -> Result<Obj<'j>> {
+        let action = self.js(action)?;
+        self.env.new_object(
+            "android/content/Intent",
+            "(Ljava/lang/String;)V",
+            &[(&action).into()],
+        )
+    }
+    fn with_data(&mut self, action: &str, data: Option<&str>) -> Result<Obj<'j>> {
+        let intent = self.intent(action)?;
+        if let Some(data) = data {
+            let value = self.js(data)?;
+            let uri = self
+                .env
+                .call_static_method(
+                    "android/net/Uri",
+                    "parse",
+                    "(Ljava/lang/String;)Landroid/net/Uri;",
+                    &[(&value).into()],
+                )?
+                .l()?;
+            self.env.call_method(
+                &intent,
+                "setData",
+                "(Landroid/net/Uri;)Landroid/content/Intent;",
+                &[(&uri).into()],
+            )?;
+        }
+        Ok(intent)
+    }
+    fn home_intent(&mut self) -> Result<Obj<'j>> {
+        let intent = self.intent(MAIN)?;
+        let category = self.js(HOME)?;
+        self.env.call_method(
+            &intent,
+            "addCategory",
+            "(Ljava/lang/String;)Landroid/content/Intent;",
+            &[(&category).into()],
+        )?;
+        Ok(intent)
+    }
+    pub(super) fn pm(&mut self) -> Result<Obj<'j>> {
+        self.env
+            .call_method(
+                self.activity,
+                "getPackageManager",
+                "()Landroid/content/pm/PackageManager;",
+                &[],
+            )?
+            .l()
+    }
+    fn role_held(&mut self) -> Result<bool> {
+        let roles = self.service("role")?;
+        let home = self.js(ROLE)?;
+        self.env
+            .call_method(
+                &roles,
+                "isRoleHeld",
+                "(Ljava/lang/String;)Z",
+                &[(&home).into()],
+            )?
+            .z()
+    }
+    /// A failed Binder query must never erase the user's launcher settings.
+    pub(crate) fn home_role(&mut self) -> Option<bool> {
+        match self.role_held() {
+            Ok(held) => Some(held),
+            Err(_) => {
+                let _ = self.env.exception_clear();
+                None
+            }
+        }
+    }
+    pub fn is_default_home(&mut self) -> bool {
+        self.home_role().unwrap_or(false)
+    }
+    pub fn can_be_home(&mut self) -> bool {
+        let possible = |ui: &mut Self| -> Result<bool> {
+            let intent = ui.home_intent()?;
+            let p = ui.js(&ui.state.package)?;
+            ui.env.call_method(
+                &intent,
+                "setPackage",
+                "(Ljava/lang/String;)Landroid/content/Intent;",
+                &[(&p).into()],
+            )?;
+            Ok(ui.handler_package(&intent)? == ui.state.package)
+        };
+        possible(self).unwrap_or_else(|_| {
+            let _ = self.env.exception_clear();
+            false
+        })
+    }
+    fn request_home_role(&mut self) -> Result<bool> {
+        let roles = self.service("role")?;
+        let role = self.js(ROLE)?;
+        if !self
+            .env
+            .call_method(
+                &roles,
+                "isRoleAvailable",
+                "(Ljava/lang/String;)Z",
+                &[(&role).into()],
+            )?
+            .z()?
+        {
+            return Ok(false);
+        }
+        let prompt = self
+            .env
+            .call_method(
+                &roles,
+                "createRequestRoleIntent",
+                "(Ljava/lang/String;)Landroid/content/Intent;",
+                &[(&role).into()],
+            )?
+            .l()?;
+        self.start_for_result(&prompt, 101)?;
+        Ok(true)
+    }
+    fn home_fallback(&mut self, retry_role: bool) -> Result {
+        // OEMs need not provide both settings screens. Keep trying only
+        // until Android has actually accepted an intent.
+        for action in [
+            "android.settings.HOME_SETTINGS",
+            "android.settings.MANAGE_DEFAULT_APPS_SETTINGS",
+        ] {
+            let intent = self.intent(action)?;
+            if self.start(&intent).is_ok() {
+                return Ok(());
+            }
+            self.env.exception_clear()?;
+        }
+        if retry_role && !self.is_default_home() {
+            if matches!(self.request_home_role(), Ok(true)) {
+                return Ok(());
+            }
+            self.env.exception_clear()?;
+        }
+        self.missing()
+    }
+    pub fn retry_home(&mut self) -> Result {
+        self.home_fallback(true)
+    }
+    pub fn home_result(&mut self, result: i32) -> Result {
+        // Cancellation is final. A few systems report success without
+        // changing Home, so expose the settings page only in that case.
+        if result == -1 && !self.is_default_home() {
+            self.home_fallback(false)?;
+        }
+        Ok(())
+    }
+    pub fn set_default_home(&mut self) -> Result {
+        if !self.can_be_home() {
+            let msg = self.s("parem_is_not_default_launcher");
+            return self.toast(&msg);
+        }
+        if !self.is_default_home() {
+            if matches!(self.request_home_role(), Ok(true)) {
+                return Ok(());
+            }
+            self.env.exception_clear()?;
+        }
+        self.home_fallback(false)
+    }
+    pub fn start_for_result(&mut self, intent: &Obj, code: i32) -> Result {
+        self.env
+            .call_method(
+                self.activity,
+                "startActivityForResult",
+                "(Landroid/content/Intent;I)V",
+                &[intent.into(), code.into()],
+            )?
+            .v()
+    }
+    pub fn start_action(&mut self, action: &str, data: Option<&str>) -> Result {
+        let intent = self.with_data(action, data)?;
+        self.start_intent(&intent)
+    }
+    fn start(&mut self, intent: &Obj) -> Result {
+        self.env
+            .call_method(
+                self.activity,
+                "startActivity",
+                "(Landroid/content/Intent;)V",
+                &[intent.into()],
+            )?
+            .v()
+    }
+    fn missing(&mut self) -> Result {
+        if self.env.exception_check()? {
+            self.env.exception_clear()?;
+        }
+        let text = self.s("quick_action_no_app");
+        self.toast(&text)
+    }
+    pub fn start_intent(&mut self, intent: &Obj) -> Result {
+        if self.start(intent).is_err() {
+            return self.missing();
+        }
+        Ok(())
+    }
+
+    fn resolved_package(&mut self, resolve: &Obj) -> Result<String> {
+        if resolve.is_null() {
+            return Ok(String::new());
+        }
+        let info = self
+            .env
+            .get_field(resolve, "activityInfo", "Landroid/content/pm/ActivityInfo;")?
+            .l()?;
+        if info.is_null() {
+            return Ok(String::new());
+        }
+        let package = self
+            .env
+            .get_field(&info, "packageName", "Ljava/lang/String;")?
+            .l()?;
+        self.str(&package)
+    }
+    fn handler_package(&mut self, intent: &Obj) -> Result<String> {
+        let pm = self.pm()?;
+        let info = self
+            .env
+            .call_method(
+                &pm,
+                "resolveActivity",
+                "(Landroid/content/Intent;I)Landroid/content/pm/ResolveInfo;",
+                &[intent.into(), MATCH_DEFAULT_ONLY.into()],
+            )?
+            .l()?;
+        self.resolved_package(&info)
+    }
+
+    fn allowed_handler(&mut self, intent: &Obj) -> Result<Option<String>> {
+        let packages = self.string("FOCUS_MODE_WHITELIST");
+        let dialer = super::dialer(self).unwrap_or_else(|_| {
+            let _ = self.env.exception_clear();
+            String::new()
+        });
+        let pm = self.pm()?;
+        let infos = self
+            .env
+            .call_method(
+                &pm,
+                "queryIntentActivities",
+                "(Landroid/content/Intent;I)Ljava/util/List;",
+                &[intent.into(), MATCH_DEFAULT_ONLY.into()],
+            )?
+            .l()?;
+        let n = self.env.call_method(&infos, "size", "()I", &[])?.i()?;
+        for i in 0..n {
+            let item = self
+                .env
+                .call_method(&infos, "get", "(I)Ljava/lang/Object;", &[i.into()])?
+                .l()?;
+            let p = self.resolved_package(&item)?;
+            if !p.is_empty() && (p == dialer || packages.split(',').any(|other| other.trim() == p))
+            {
+                return Ok(Some(p));
+            }
+        }
+        Ok(None)
+    }
+    pub fn start_gated(&mut self, intent: &Obj) -> Result {
+        self.gated_search(intent, None)
+    }
+    fn gated_search(&mut self, intent: &Obj, query: Option<&str>) -> Result {
+        let search = query.map(str::to_owned);
+        let package = self.handler_package(intent)?;
+        let package = match query::web_target(&package, self.focus_active()) {
+            1 => package,
+            2 => match self.allowed_handler(intent)? {
+                Some(p) => p,
+                None => {
+                    let msg = self.s("app_blocked_focus");
+                    return self.toast(&msg);
+                }
+            },
+            _ => {
+                if let Some(q) = &search
+                    && !drawer::implicit_allowed(self, q)?
+                {
+                    return Ok(());
+                }
+                return self.start_intent(intent);
+            }
+        };
+        let p = self.js(&package)?;
+        self.env.call_method(
+            intent,
+            "setPackage",
+            "(Ljava/lang/String;)Landroid/content/Intent;",
+            &[(&p).into()],
+        )?;
+        let saved = self.env.new_global_ref(intent)?;
+        let record = package.clone();
+        self.gate_package(&package, move |ui| {
+            if let Some(q) = &search
+                && !drawer::implicit_allowed(ui, q)?
+            {
+                return Ok(());
+            }
+            if ui.start(saved.as_obj()).is_err() {
+                return ui.missing();
+            }
+            ui.record_open(&record)
+        })
+    }
+    /// Settings links use the system browser chooser and do not increment
+    /// launcher open counts. Keep user shortcuts and searches on the gate.
+    pub(crate) fn settings_link(&mut self, url: &str) -> Result {
+        if url.is_empty() {
+            return Ok(());
+        }
+        if let Some(url) = crate::home::checked_url(self, url, false) {
+            let intent = self.with_data("android.intent.action.VIEW", Some(&url))?;
+            if self.start(&intent).is_ok() {
+                return Ok(());
+            }
+            self.env.exception_clear()?;
+        }
+        let text = self.s("unable_to_open_link");
+        self.toast(&text)
+    }
+
+    pub fn open_url(&mut self, url: &str) -> Result {
+        if !supported_web_url(url) {
+            return self.missing();
+        }
+        let intent = self.with_data("android.intent.action.VIEW", Some(url))?;
+        self.start_gated(&intent)
+    }
+    pub fn open_implicit_url(&mut self, url: &str, query: &str) -> Result {
+        if !supported_web_url(url) {
+            return self.missing();
+        }
+        let intent = self.with_data("android.intent.action.VIEW", Some(url))?;
+        self.gated_search(&intent, Some(query))
+    }
+    pub fn web_search(&mut self, query: &str) -> Result {
+        let intent = self.intent("android.intent.action.WEB_SEARCH")?;
+        let key = self.js("query")?;
+        let text = self.js(query)?;
+        self.env.call_method(
+            &intent,
+            "putExtra",
+            "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;",
+            &[(&key).into(), (&text).into()],
+        )?;
+        self.gated_search(&intent, (!query.is_empty()).then_some(query))
+    }
+
+    pub fn launch(&mut self, app: &App) -> Result {
+        let selected = app.clone();
+        self.gate_app(app, move |ui| ui.launch_direct(&selected))
+    }
+    pub fn launch_shortcut(&mut self, app: &App, id: &str) -> Result {
+        let selected = app.clone();
+        let id = id.to_owned();
+        self.gate_app(app, move |ui| ui.launch_target(&selected, Some(&id)))
+    }
+    pub fn launch_direct(&mut self, app: &App) -> Result {
+        self.launch_target(app, None)
+    }
+    fn launch_profile(&mut self, app: &App, shortcut: Option<&str>) -> Result {
+        let launcher = self.service("launcherapps")?;
+        let profile = self.user_handle(app.user)?;
+        if app.private {
+            let users = self.service("user")?;
+            if self
+                .env
+                .call_method(
+                    &users,
+                    "isQuietModeEnabled",
+                    "(Landroid/os/UserHandle;)Z",
+                    &[(&profile).into()],
+                )?
+                .z()?
+            {
+                return Err(jni::errors::Error::NullPtr("locked profile"));
+            }
+        }
+        let null = Obj::null();
+        if let Some(id) = shortcut {
+            let package = self.js(&app.package)?;
+            let id = self.js(id)?;
+            return self.env.call_method(&launcher,"startShortcut","(Ljava/lang/String;Ljava/lang/String;Landroid/graphics/Rect;Landroid/os/Bundle;Landroid/os/UserHandle;)V",&[(&package).into(),(&id).into(),(&null).into(),(&null).into(),(&profile).into()])?.v();
+        }
+        let component = self.component(app)?;
+        self.env.call_method(&launcher,"startMainActivity","(Landroid/content/ComponentName;Landroid/os/UserHandle;Landroid/graphics/Rect;Landroid/os/Bundle;)V",&[(&component).into(),(&profile).into(),JValue::Object(&null),JValue::Object(&null)])?.v()
+    }
+    fn retry_app(&mut self, app: &App) -> Result {
+        let handle = self.user_handle(app.user)?;
+        let profile = self.env.new_global_ref(handle)?;
+        let package = app.package.clone();
+        let target = app.clone();
+        let epoch = self.state.launch_epoch;
+        self.persistent(|ui| {
+            ui.background_work(
+                move |env, ctx| match super::list::latest_activity(
+                    env,
+                    ctx,
+                    profile.as_obj(),
+                    &package,
+                ) {
+                    Ok(name) => Ok(name),
+                    Err(_) => {
+                        env.exception_clear()?;
+                        Ok(None)
+                    }
+                },
+                move |ui, name| {
+                    if !ui.state.resumed
+                        || epoch != ui.state.launch_epoch
+                        || !ui.state.dialogs.is_empty()
+                    {
+                        return Ok(());
+                    }
+                    let Some(activity) = name else {
+                        let msg = ui.s("app_not_found");
+                        return ui.toast(&msg);
+                    };
+                    if !ui.focus_allows_retry(&target.package)? {
+                        return Ok(());
+                    }
+                    let app = App {
+                        activity,
+                        ..target.clone()
+                    };
+                    if ui.launch_profile(&app, None).is_err() {
+                        ui.env.exception_clear()?;
+                        let msg = ui.s("unable_to_open_app");
+                        return ui.toast(&msg);
+                    }
+                    ui.launched(&app, false)
+                },
+            )
+        })
+    }
+    fn launch_target(&mut self, app: &App, shortcut: Option<&str>) -> Result {
+        self.cancel_launch();
+        if shortcut.is_none() && app.activity.is_empty() {
+            return self.retry_app(app);
+        }
+        if self.launch_profile(app, shortcut).is_err() {
+            self.env.exception_clear()?;
+            if shortcut.is_none() {
+                return self.retry_app(app);
+            }
+            let msg = self.s("unable_to_open_app");
+            return self.toast(&msg);
+        }
+        self.launched(app, shortcut.is_some())
+    }
+    fn launched(&mut self, app: &App, shortcut: bool) -> Result {
+        if self.state.page == Page::Drawer {
+            drawer::record_launch(self, app)?;
+        }
+        // Device transfers include counts. Keep private package names out of them.
+        if !app.private {
+            self.record_open(&app.package)?;
+        }
+        if !shortcut {
+            self.app_started(&app.package)?;
+        }
+        if matches!(self.state.page, Page::Drawer | Page::Hidden) {
+            self.go(Page::Home)?;
+        }
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn no_implicit_intents_from_website_data() {
+        for value in [
+            "intent://pkg",
+            "file:///data",
+            "javascript:alert()",
+            "http://",
+            "https:///empty",
+            "https://host\n/path",
+        ] {
+            assert!(!supported_web_url(value));
+        }
+        for value in [
+            "http://localhost:9000",
+            "HTTPS://example.org/",
+            "https://例.com/?q=1",
+        ] {
+            assert!(supported_web_url(value));
+        }
+    }
+}
