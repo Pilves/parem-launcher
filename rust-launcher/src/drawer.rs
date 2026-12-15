@@ -229,6 +229,9 @@ pub(crate) fn pause(ui: &mut Ui) {
     // A worker can finish after the user has left and returned to the same
     // drawer. Preserve the query, but never submit the old edit on return.
     ui.state.drawer.cancel_submission();
+    if ui.state.drawer.shortcuts.cancel_loading() {
+        ui.state.drawer.shortcuts_stale = true;
+    }
     ui.state.drawer.restore_ime = ui.state.page == Page::Drawer
         && ui.state.dialogs.is_empty()
         && ui.boolean("AUTO_SHOW_KEYBOARD", true)

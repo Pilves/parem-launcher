@@ -345,12 +345,23 @@ struct Raw {
 
 #[derive(Default)]
 pub(super) struct Shortcuts {
+    loading: Option<Arc<()>>,
     rows: Vec<Shortcut>,
     keys: Index,
     order: Vec<i32>,
 }
 
 impl Shortcuts {
+    // Replacing a snapshot, receiving a shortcut change or leaving this
+    // drawer drops the only strong reference to its pending read.
+    fn begin(&mut self) -> Weak<()> {
+        Arc::downgrade(self.loading.insert(Arc::new(())))
+    }
+
+    pub(super) fn cancel_loading(&mut self) -> bool {
+        self.loading.take().is_some()
+    }
+
     pub(super) fn matches(&self, term: &Term) -> Vec<Shortcut> {
         if self.rows.is_empty() || term.length() < 3 {
             return Vec::new();
@@ -418,7 +429,16 @@ fn parent_rows<'a>(
         .collect()
 }
 
-fn for_user(env: &mut JNIEnv, launcher: &Obj, user: &Obj, parents: &Profile) -> Result<Vec<Raw>> {
+fn for_user(
+    env: &mut JNIEnv,
+    launcher: &Obj,
+    user: &Obj,
+    parents: &Profile,
+    ticket: &Weak<()>,
+) -> Result<Vec<Raw>> {
+    if ticket.strong_count() == 0 {
+        return Ok(Vec::new());
+    }
     let query = env.new_object("android/content/pm/LauncherApps$ShortcutQuery", "()V", &[])?;
     // FLAG_MATCH_DYNAMIC | FLAG_MATCH_PINNED | FLAG_MATCH_MANIFEST
     env.call_method(
@@ -435,6 +455,9 @@ fn for_user(env: &mut JNIEnv, launcher: &Obj, user: &Obj, parents: &Profile) -> 
         return Ok(rows);
     }
     for i in 0..env.call_method(&list, "size", "()I", &[])?.i()? {
+        if ticket.strong_count() == 0 {
+            return Ok(Vec::new());
+        }
         env.with_local_frame(16, |env| -> Result {
             let item = env
                 .call_method(&list, "get", "(I)Ljava/lang/Object;", &[JValue::Int(i)])?
@@ -521,7 +544,11 @@ fn load_shortcuts(
     ctx: &Obj,
     parents: &Parents,
     mut previous: Profiles,
+    ticket: &Weak<()>,
 ) -> Result<(Shortcuts, Option<Profiles>)> {
+    if ticket.strong_count() == 0 {
+        return Ok((Shortcuts::default(), None));
+    }
     let mut shortcuts = Shortcuts::default();
     let launcher = service(env, ctx, "launcherapps")?;
     // No callbacks are guaranteed while another launcher holds the role.
@@ -540,6 +567,9 @@ fn load_shortcuts(
     let mut complete = true;
     let mut order = Vec::new();
     for i in 0..env.call_method(&profiles, "size", "()I", &[])?.i()? {
+        if ticket.strong_count() == 0 {
+            return Ok((Shortcuts::default(), None));
+        }
         let profile = env
             .call_method(&profiles, "get", "(I)Ljava/lang/Object;", &[JValue::Int(i)])?
             .l()?;
@@ -569,7 +599,7 @@ fn load_shortcuts(
                         )?
                         .z()?);
             parent.read(&key, unavailable, &mut previous, || {
-                for_user(env, &launcher, &profile, parent)
+                for_user(env, &launcher, &profile, parent, ticket)
             })
         });
         // A stopped profile cannot poison future reads or hide healthy ones.
@@ -583,6 +613,9 @@ fn load_shortcuts(
             }
         };
         for row in &rows {
+            if ticket.strong_count() == 0 {
+                return Ok((Shortcuts::default(), None));
+            }
             let Some((app, app_label)) = parent.apps.get(&row.package) else {
                 continue;
             };
@@ -665,16 +698,20 @@ pub(super) fn start(ui: &mut Ui) -> Result {
             .map(|item| (&item.app, item.title.as_str())),
         &previous,
     );
+    let loading = ui.state.drawer.shortcuts.begin();
+    let current = loading.clone();
     ui.background_work(
         move |env, ctx| {
-            let rows = load_shortcuts(env, ctx, &parents, previous).unwrap_or_else(|_| {
-                let _ = env.exception_clear();
-                (Shortcuts::default(), None)
-            });
+            let rows =
+                load_shortcuts(env, ctx, &parents, previous, &loading).unwrap_or_else(|_| {
+                    let _ = env.exception_clear();
+                    (Shortcuts::default(), None)
+                });
             Ok(rows)
         },
         move |ui, (shortcuts, profiles)| {
-            if ui.state.page != Page::Drawer
+            if current.strong_count() == 0
+                || ui.state.page != Page::Drawer
                 || ui.state.drawer.generation != generation
                 || Version::current(ui) != version
             {
@@ -708,6 +745,21 @@ mod tests {
             label: label.to_owned(),
             rank: 0,
         }
+    }
+
+    #[test]
+    fn interrupted_shortcut_reads_stop_on_pause_replacement_and_close() {
+        let mut shortcuts = Shortcuts::default();
+        assert!(!shortcuts.cancel_loading());
+        let interrupted = shortcuts.begin();
+        assert!(shortcuts.cancel_loading());
+        let replaced = shortcuts.begin();
+        let latest = shortcuts.begin();
+        assert_eq!(interrupted.strong_count(), 0);
+        assert_eq!(replaced.strong_count(), 0);
+        assert_eq!(latest.strong_count(), 1);
+        drop(shortcuts);
+        assert_eq!(latest.strong_count(), 0);
     }
 
     #[test]
@@ -862,6 +914,7 @@ mod tests {
     #[test]
     fn only_a_shortcut_label_or_two_word_query_can_offer_a_shortcut() {
         let shortcuts = Shortcuts {
+            loading: None,
             rows: vec![Shortcut {
                 app: 0,
                 id: "home".into(),
