@@ -302,8 +302,11 @@ impl<'j> Ui<'_, 'j> {
     pub fn reload_apps(&mut self) -> Result {
         if !self.boolean("HIDDEN_APPS_UPDATED", false) {
             let upgraded = upgrade_hidden(self.strings("HIDDEN_APPS"), self.state.user);
-            self.set_strings("HIDDEN_APPS", &upgraded)?;
-            self.set_boolean("HIDDEN_APPS_UPDATED", true)?;
+            use crate::prefs::Value;
+            self.set_group([
+                ("HIDDEN_APPS", Value::Strings(upgraded)),
+                ("HIDDEN_APPS_UPDATED", Value::Boolean(true)),
+            ])?;
         }
         self.state.app_generation = self.state.app_generation.wrapping_add(1);
         let epoch = self.state.app_generation;
@@ -363,9 +366,7 @@ impl<'j> Ui<'_, 'j> {
                         && ui.string("CLOCK_APP_PACKAGE").is_empty()
                         && let Some(clock) = preferred_clock(&ui.state.apps, owner).cloned()
                     {
-                        ui.set_string("CLOCK_APP_PACKAGE", &clock.package)?;
-                        ui.set_string("CLOCK_APP_CLASS_NAME", &clock.activity)?;
-                        ui.set_string("CLOCK_APP_USER", &clock.user_string())?;
+                        ui.save_app_link("CLOCK_APP", Some(clock))?;
                     }
                     ui.state.apps_ready = snapshot.complete;
                     ui.state.stale = !snapshot.complete;

@@ -188,26 +188,7 @@ impl Ui<'_, '_> {
             .l()?;
         self.state.package = self.str(&package)?;
         self.read_prefs()?;
-        if !self.has("TEXT_SIZE_SCALE") {
-            let fresh = self
-                .state
-                .prefs
-                .values
-                .keys()
-                .all(|key| prefs::device_key(key));
-            self.set_float("TEXT_SIZE_SCALE", if fresh { 1.15 } else { 1.0 })?;
-        }
-        if !self.has("HOME_GUIDANCE_INITIALIZED") {
-            let first_open = self.boolean("FIRST_OPEN", true);
-            self.set_boolean("HOME_GUIDANCE_INITIALIZED", true)?;
-            for key in [
-                "HOME_GUIDANCE_NEW_INSTALL",
-                "HOME_GUIDANCE_SWIPE",
-                "HOME_GUIDANCE_LONG_PRESS",
-            ] {
-                self.set_boolean(key, first_open)?;
-            }
-        }
+        self.initialize_prefs()?;
         onboarding::initialize(self, saved)?;
         saved::restore(self, saved)?;
         self.monitor_apps()?;

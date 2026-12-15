@@ -916,11 +916,16 @@ impl<'j> Ui<'_, 'j> {
         }
         let before = state.today.clone();
         self.read_usage(move |ui, _| {
-            ui.set_long("SCREEN_TIME_LAST_UPDATED", now)?;
+            use crate::prefs::Value;
             let today = ui.state.calm.usage.today.clone().unwrap_or_default();
             // The drawer sorts by this before the first reading lands.
             if parse_cached(super::saved_csv(ui, "CACHED_USAGE_STATS")) != *today {
-                ui.set_string("CACHED_USAGE_STATS", &cached_csv(&today))?;
+                ui.set_group([
+                    ("SCREEN_TIME_LAST_UPDATED", Value::Long(now)),
+                    ("CACHED_USAGE_STATS", Value::String(cached_csv(&today))),
+                ])?;
+            } else {
+                ui.set_long("SCREEN_TIME_LAST_UPDATED", now)?;
             }
             if before.as_ref() == Some(&today) {
                 return Ok(());

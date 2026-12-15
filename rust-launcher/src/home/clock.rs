@@ -24,9 +24,7 @@ pub(crate) fn pick_clock(ui: &mut Ui, clock: bool) -> Result {
     let choose = move |ui: &mut Ui| {
         ui.state.picker_current = Link::from_prefs(ui, prefix).selection();
         ui.pick_app(title.clone(), move |ui, app| {
-            ui.set_string(&format!("{prefix}_PACKAGE"), &app.package)?;
-            ui.set_string(&format!("{prefix}_CLASS_NAME"), &app.activity)?;
-            ui.set_string(&format!("{prefix}_USER"), &app.user_string())?;
+            ui.save_app_link(prefix, Some(app))?;
             ui.refresh()
         })
     };
@@ -42,9 +40,7 @@ pub(crate) fn pick_clock(ui: &mut Ui, clock: bool) -> Result {
         sheet.title(ui, &title)?;
         option(ui, sheet, "change_app", choose)?;
         option(ui, sheet, "home_rust_system", move |ui| {
-            for suffix in ["PACKAGE", "CLASS_NAME", "USER"] {
-                ui.remove(&format!("{prefix}_{suffix}"))?;
-            }
+            ui.save_app_link(prefix, None)?;
             ui.refresh()
         })
     })

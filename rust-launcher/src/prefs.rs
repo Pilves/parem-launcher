@@ -1,6 +1,6 @@
 //! Preserve the original typed SharedPreferences contract. The history file
 //! is intentionally separate, excluded from both transfer and settings JSON.
-use crate::{Obj, Result, Ui, bridge};
+use crate::{App, Obj, Result, Ui, bridge, now_ms};
 use jni::{JNIEnv, objects::JValue};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -50,6 +50,34 @@ pub(crate) struct Store {
     history: String,
 }
 impl Store {
+    // Make all first-run decisions from the original snapshot. In particular
+    // FIRST_OPEN and guidance flags must agree even if Android kills the app.
+    fn initial_values(&self, first: bool, now: i64) -> Vec<(&'static str, Value)> {
+        let mut writes = Vec::new();
+        if self.value("TEXT_SIZE_SCALE").is_none() {
+            let fresh = self.values.keys().all(|key| device_key(key));
+            writes.push((
+                "TEXT_SIZE_SCALE",
+                Value::Float(if fresh { 1.15 } else { 1.0 }),
+            ));
+        }
+        if self.value("HOME_GUIDANCE_INITIALIZED").is_none() {
+            writes.push(("HOME_GUIDANCE_INITIALIZED", Value::Boolean(true)));
+            for key in [
+                "HOME_GUIDANCE_NEW_INSTALL",
+                "HOME_GUIDANCE_SWIPE",
+                "HOME_GUIDANCE_LONG_PRESS",
+            ] {
+                writes.push((key, Value::Boolean(first)));
+            }
+        }
+        if first {
+            writes.push(("FIRST_OPEN_TIME", Value::Long(now)));
+            writes.push(("FIRST_OPEN", Value::Boolean(false)));
+        }
+        writes
+    }
+
     fn value(&self, key: &str) -> Option<&Value> {
         self.values.get(key)
     }
@@ -240,6 +268,58 @@ impl Ui<'_, '_> {
         Ok(())
     }
 
+    pub(crate) fn initialize_prefs(&mut self) -> Result {
+        let first = self.boolean("FIRST_OPEN", true);
+        let values = self.state.prefs.initial_values(first, now_ms());
+        self.set_group(values)?;
+        self.state.choose_clock = first;
+        Ok(())
+    }
+
+    /// One edit for a group of related values in the main preference file.
+    /// Update the memory snapshot only after Android accepts the whole edit.
+    pub(crate) fn set_group<K: AsRef<str> + Into<String>>(
+        &mut self,
+        fields: impl AsRef<[(K, Value)]> + IntoIterator<Item = (K, Value)>,
+    ) -> Result {
+        if fields.as_ref().is_empty() {
+            return Ok(());
+        }
+        let ed = editor(self.env, self.activity, NAME)?;
+        for (key, value) in fields.as_ref() {
+            // History always goes through save(), in its own file.
+            debug_assert_ne!(key.as_ref(), HISTORY);
+            put(self.env, &ed, key.as_ref(), Some(value))?;
+        }
+        apply(self.env, &ed)?;
+        for (key, value) in fields {
+            self.state.prefs.values.insert(key.into(), value);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn save_app_link(&mut self, prefix: &str, app: Option<App>) -> Result {
+        let keys = ["PACKAGE", "CLASS_NAME", "USER"].map(|field| format!("{prefix}_{field}"));
+        if let Some(app) = app {
+            let [package, class, user] = keys;
+            let profile = app.user_string();
+            return self.set_group([
+                (package, Value::String(app.package)),
+                (class, Value::String(app.activity)),
+                (user, Value::String(profile)),
+            ]);
+        }
+        let ed = editor(self.env, self.activity, NAME)?;
+        for key in &keys {
+            put(self.env, &ed, key, None)?;
+        }
+        apply(self.env, &ed)?;
+        for key in keys {
+            self.state.prefs.values.remove(&key);
+        }
+        Ok(())
+    }
+
     pub fn replace_prefs(&mut self, mut values: BTreeMap<String, Value>) -> Result {
         values.remove(HISTORY);
         let ed = editor(self.env, self.activity, NAME)?;
@@ -377,6 +457,60 @@ impl Ui<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn first_run_groups_guidance_scale_and_open_time_using_the_same_snapshot() {
+        let mut store = Store::default();
+        store
+            .values
+            .insert("SCHEDULED_JOBS_STALE".to_owned(), Value::Boolean(true));
+        let edits = store.initial_values(true, 123);
+        assert_eq!(edits.len(), 7);
+        for (key, value) in edits {
+            store.values.insert(key.to_owned(), value);
+        }
+        assert_eq!(store.value("TEXT_SIZE_SCALE"), Some(&Value::Float(1.15)));
+        assert_eq!(store.value("FIRST_OPEN_TIME"), Some(&Value::Long(123)));
+        assert_eq!(store.value("FIRST_OPEN"), Some(&Value::Boolean(false)));
+        assert_eq!(
+            store.value("HOME_GUIDANCE_NEW_INSTALL"),
+            Some(&Value::Boolean(true))
+        );
+        assert!(store.initial_values(false, 456).is_empty());
+    }
+    #[test]
+    fn upgrades_keep_existing_preferences_and_disable_new_install_hints() {
+        let mut store = Store::default();
+        store
+            .values
+            .insert("FIRST_OPEN".to_owned(), Value::Boolean(false));
+        store
+            .values
+            .insert("FIRST_OPEN_TIME".to_owned(), Value::Long(100));
+        let changes = store
+            .initial_values(false, 200)
+            .into_iter()
+            .collect::<BTreeMap<_, _>>();
+        assert_eq!(changes.get("TEXT_SIZE_SCALE"), Some(&Value::Float(1.0)));
+        assert_eq!(
+            changes.get("HOME_GUIDANCE_NEW_INSTALL"),
+            Some(&Value::Boolean(false))
+        );
+        assert_eq!(
+            changes.get("HOME_GUIDANCE_LONG_PRESS"),
+            Some(&Value::Boolean(false))
+        );
+        assert!(!changes.contains_key("FIRST_OPEN_TIME"));
+        store
+            .values
+            .insert("TEXT_SIZE_SCALE".to_owned(), Value::Float(1.3));
+        assert!(
+            store
+                .initial_values(false, 200)
+                .iter()
+                .all(|(k, _)| *k != "TEXT_SIZE_SCALE")
+        );
+    }
+
     #[test]
     fn backup_flags_do_not_change_first_install_scale() {
         for key in [

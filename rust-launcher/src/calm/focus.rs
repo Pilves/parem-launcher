@@ -5,7 +5,7 @@ use super::{
     ID_FOCUS_WARNING, ID_FOCUS_WINDOWS, Prefs, button, clock, fill, grayscale, is_checked, line,
     set_visible, text_of, to_epoch,
 };
-use crate::{Result, Ui, schedule, sheet::Row};
+use crate::{Result, Ui, prefs::Value, schedule, sheet::Row};
 use jni::JNIEnv;
 use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
 
@@ -136,14 +136,17 @@ pub(super) fn label_env(env: &mut JNIEnv, focus: Focus) -> Result<Option<Label>>
 
 pub(super) fn enable(ui: &mut Ui, minutes: i32) -> Result {
     let end = schedule::deadline(crate::now_ms(), minutes);
-    // End first: a reader between the two writes never sees the old unlimited end enabled
-    ui.set_long(END_TIME, end)?;
-    ui.set_boolean(ENABLED, true)
+    ui.set_group([
+        (END_TIME, Value::Long(end)),
+        (ENABLED, Value::Boolean(true)),
+    ])
 }
 
 pub(super) fn disable(ui: &mut Ui) -> Result {
-    ui.set_boolean(ENABLED, false)?;
-    ui.set_long(END_TIME, UNLIMITED)
+    ui.set_group([
+        (ENABLED, Value::Boolean(false)),
+        (END_TIME, Value::Long(UNLIMITED)),
+    ])
 }
 
 /// The sheet's Disable: pauses the schedule until the current run ends, or for an
@@ -782,13 +785,15 @@ fn pick_times(
 fn save(ui: &mut Ui, d: &Shared) -> Result {
     // Entries the picker could not offer survive a save instead of being blocked from then on
     let list = merged(ui, d);
-    ui.set_string(WHITELIST, &list.join(","))?;
     let (windows, on) = {
         let d = d.borrow();
         (serialize(&d.windows), d.schedule_on)
     };
-    ui.set_string(SCHEDULE, &windows)?;
-    ui.set_boolean(SCHEDULE_ENABLED, on)
+    ui.set_group([
+        (WHITELIST, Value::String(list.join(","))),
+        (SCHEDULE, Value::String(windows)),
+        (SCHEDULE_ENABLED, Value::Boolean(on)),
+    ])
 }
 
 #[cfg(test)]

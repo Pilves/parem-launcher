@@ -61,11 +61,6 @@ pub fn save(ui: &mut Ui, bundle: &Obj) -> Result {
 }
 
 pub fn initialize(ui: &mut Ui, saved: &Obj) -> Result {
-    if ui.boolean("FIRST_OPEN", true) {
-        ui.state.choose_clock = true;
-        ui.set_long("FIRST_OPEN_TIME", now_ms())?;
-        ui.set_boolean("FIRST_OPEN", false)?;
-    }
     if ui.int(KEY, 0) < VERSION && ui.can_be_home() {
         ui.state.page = Page::Onboarding;
         let flags = if saved.is_null() {

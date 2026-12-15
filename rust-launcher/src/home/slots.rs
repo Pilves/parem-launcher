@@ -1,5 +1,5 @@
 //! Home shortcuts retain their activity and user, including inside folders.
-use crate::{App, Result, Ui, home_rules, query};
+use crate::{App, Result, Ui, home_rules, prefs::Value as Pref, query};
 use serde_json::{Value, json};
 
 pub(super) const MAX_SLOTS: usize = 8;
@@ -214,13 +214,14 @@ impl Slot {
             folders = json!({});
         }
         let key = slot.to_string();
+        let mut edits = Vec::with_capacity(6);
         if let Some(folder) = &self.folder {
             folders[key] = folder.as_json();
-            ui.set_string(FOLDERS, &folders.to_string())?;
+            edits.push((FOLDERS.to_owned(), Pref::String(folders.to_string())));
         } else if let Some(map) = folders.as_object_mut()
             && map.remove(&key).is_some()
         {
-            ui.set_string(FOLDERS, &folders.to_string())?;
+            edits.push((FOLDERS.to_owned(), Pref::String(folders.to_string())));
         }
         for (field, value) in [
             ("NAME", &self.link.name),
@@ -229,8 +230,9 @@ impl Slot {
             ("USER", &self.link.user),
             ("URL", &self.link.url),
         ] {
-            ui.set_string(&format!("APP_{field}_{slot}"), value)?;
+            edits.push((format!("APP_{field}_{slot}"), Pref::String(value.clone())));
         }
+        ui.set_group(edits)?;
         // An edit during discovery invalidates the old answer, even if undone.
         ui.state.home_candidates.retain(|c| c.slot != slot);
         if ui.state.apps_ready
