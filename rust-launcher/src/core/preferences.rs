@@ -208,37 +208,6 @@ pub(crate) fn whitespace(unit: u16) -> bool {
     matches!(unit, 9..=13 | 28..=32 | 0xa0 | 0x1680 | 0x2000..=0x200a | 0x2028 | 0x2029 | 0x202f | 0x205f | 0x3000)
 }
 
-/// Four UTF-16 offsets per key/value pair. Reject a missing key *before*
-/// trimming, as the widget and usage-cache readers have always done.
-pub(crate) fn pairs(raw: &[u16], separator: u16, trim: bool) -> Vec<i32> {
-    let bounds = |mut start: usize, mut end: usize| {
-        if trim {
-            while start < end && whitespace(raw[start]) {
-                start += 1;
-            }
-            while start < end && whitespace(raw[end - 1]) {
-                end -= 1;
-            }
-        }
-        [start as i32, end as i32]
-    };
-    let mut result = Vec::new();
-    let mut start = 0;
-    for entry in raw.split(|&c| c == b',' as u16) {
-        let end = start + entry.len();
-        if let Some(i) = entry
-            .iter()
-            .position(|&c| c == separator)
-            .filter(|&i| i > 0)
-        {
-            result.extend(bounds(start, start + i));
-            result.extend(bounds(start + i + 1, end));
-        }
-        start = end + 1;
-    }
-    result
-}
-
 #[cfg(test)]
 mod tests {
     use super::{Conversion::*, *};
@@ -311,17 +280,5 @@ mod tests {
             validate(b"a\0bAPP_THEME", &[3, BOOLEAN, 0, 9, LONG, 1]),
             Some(vec![Keep as i32, Int as i32])
         );
-    }
-
-    #[test]
-    fn comma_pairs_keep_offsets_in_utf16() {
-        let raw: Vec<_> = " 🦀 : x:y ,,\u{2002}:,:bad".encode_utf16().collect();
-        assert_eq!(pairs(&raw, b':' as u16, true), [1, 3, 6, 9, 13, 13, 14, 14]);
-        assert_eq!(
-            pairs(&raw, b':' as u16, false),
-            [0, 4, 5, 10, 12, 13, 14, 14]
-        );
-        assert_eq!(pairs(&[0xd800, 0, 0xdfff], 0, true), [0, 1, 2, 3]);
-        assert!(pairs(&raw, b',' as u16, true).is_empty());
     }
 }

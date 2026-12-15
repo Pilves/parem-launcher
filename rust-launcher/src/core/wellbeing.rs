@@ -180,22 +180,6 @@ pub(crate) fn spoken_time(millis: i64, home: bool) -> [i64; 2] {
     ]
 }
 
-pub(crate) fn graph_column(x: f32, width: i32, padding: f32, count: i32) -> i32 {
-    if count <= 0 {
-        return -1;
-    }
-    let slot = (width as f32 - padding * 2.0) / count as f32;
-    if slot <= 0.0 {
-        return -1;
-    }
-    let column = ((x - padding) / slot) as i32;
-    if x >= padding && (0..count).contains(&column) {
-        column
-    } else {
-        -1
-    }
-}
-
 // Each day has an entry count followed by (package index, milliseconds)
 // pairs. A zero count is a real gap and must be kept.
 fn take_day(records: &[i64]) -> Option<(&[[i64; 2]], &[i64])> {
@@ -347,11 +331,6 @@ mod tests {
         assert_eq!(spoken_time(3_600_000, true), [1, -1]);
         assert_eq!(spoken_time(3_600_000, false), [1, 0]);
         assert_eq!(spoken_time(-3_660_000, false), [-1, -1]);
-        assert_eq!(graph_column(10.0, 90, 10.0, 7), 0);
-        assert_eq!(graph_column(79.9, 90, 10.0, 7), 6);
-        assert_eq!(graph_column(80.0, 90, 10.0, 7), -1);
-        assert_eq!(graph_column(f32::NAN, 90, 10.0, 7), -1);
-        assert_eq!(graph_column(10.0, 20, 10.0, 7), -1);
     }
 
     #[test]
