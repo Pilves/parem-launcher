@@ -10,9 +10,10 @@ import com.parem.launcher.helper.UsageEventFilter
  */
 internal class GuardianLookback {
     private companion object {
-        // [kind, package ID, timestamp] in lookback.rs. A compact row is closed
+        // [package ID << 2 | kind, timestamp] in lookback.rs. A compact row is closed
         // (0), always open (1), or open only at the given timestamp (3).
-        const val WIDTH = 3
+        const val WIDTH = 2
+        const val KIND_MASK = 0b11L
         const val OPEN = 1L
         const val CLOSE = 2L
         const val ONLY_AT = 3L
@@ -38,20 +39,18 @@ internal class GuardianLookback {
             else -> return
         }
         if (size == records.size) compact()
-        records[size++] = kind
-        records[size++] = packages.getOrPut(packageName) { packages.size }.toLong()
+        val id = packages.getOrPut(packageName) { packages.size }
+        records[size++] = (id.toLong() shl 2) or kind
         records[size++] = timestamp
         pending = true
     }
 
     private fun compact() {
         if (!pending) return
-        val states = NativeCore.lookup(records, size)
-        check(states.size == packages.size * WIDTH)
+        size = NativeCore.compactHistory(records, size)
+        check(size == packages.size * WIDTH)
         // Reserve at least half the batch for new events, even with many packages.
-        if (states.size > records.size / 2) records = LongArray(records.size * 2)
-        states.copyInto(records)
-        size = states.size
+        if (size > records.size / 2) records = records.copyOf(records.size * 2)
         pending = false
     }
 
@@ -60,9 +59,9 @@ internal class GuardianLookback {
         val id = packages[packageName] ?: return false
         compact()
         val offset = id * WIDTH
-        return when (records[offset]) {
+        return when (records[offset] and KIND_MASK) {
             OPEN -> true
-            ONLY_AT -> records[offset + 2] == timestamp
+            ONLY_AT -> records[offset + 1] == timestamp
             else -> false
         }
     }

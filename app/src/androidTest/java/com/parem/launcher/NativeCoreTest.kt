@@ -39,11 +39,15 @@ class NativeCoreTest {
     @Test fun arrayCallsPreserveExceptionsAndRecover() {
         // A bad event count is caught before copying. A short output array
         // raises an exception in ART itself, which JNI must pass through.
-        val count = runCatching { NativeCore.lookup(longArrayOf(), 1) }.exceptionOrNull()
-        assertTrue(count is RuntimeException && count.message.orEmpty().contains("NativeCore.lookup"))
+        val count = runCatching { NativeCore.compactHistory(longArrayOf(), 1) }.exceptionOrNull()
+        assertTrue(count is RuntimeException && count.message.orEmpty().contains("NativeCore.compactHistory"))
         val output = runCatching { NativeCore.units(1.0, "km", "m", doubleArrayOf()) }.exceptionOrNull()
         assertTrue(output is ArrayIndexOutOfBoundsException)
-        assertTrue(NativeCore.lookup(longArrayOf(), 0).isEmpty())
+        assertEquals(0, NativeCore.compactHistory(longArrayOf(), 0))
+        // Only the compacted prefix is written back. Spare capacity is never read.
+        val events = longArrayOf(1, 10, 2, 20, 99)
+        assertEquals(2, NativeCore.compactHistory(events, 4))
+        assertTrue(events.contentEquals(longArrayOf(3, 20, 2, 20, 99)))
         assertTrue(NativeCore.usageOrder(longArrayOf(0, 3)).contentEquals(intArrayOf(1, 0)))
     }
 

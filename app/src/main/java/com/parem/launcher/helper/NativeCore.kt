@@ -26,7 +26,8 @@ internal object NativeCore {
 
     external fun sessions(start: Long, events: LongArray, size: Int): LongArray
     external fun totals(start: Long, events: LongArray, size: Int): LongArray
-    external fun lookup(events: LongArray, size: Int): LongArray
+    // Replaces the event buffer prefix with one state per package. Returns the new prefix length.
+    external fun compactHistory(events: LongArray, size: Int): Int
     external fun weekly(current: LongArray, previous: LongArray, lastDays: Int, today: Double): LongArray?
     external fun scan(bytes: ByteArray): Int
     external fun sample(srcWidth: Int, srcHeight: Int, width: Int, height: Int, pixelBudget: Long): Int

@@ -127,7 +127,7 @@ Keep JNI booleans as unsigned bytes at the boundary, including the return value 
 - `search.rs` ranks one packed UTF-16 snapshot per query and sorts usage weights. Kotlin keeps profile and hidden-app gates, Unicode normalization, raw ignore-case matches and platform collation. The drawer's label index must change under the same lock and generation as its gated rows.
 - `math.rs` handles numeric query classification, arithmetic, units and currency calculations. `action.rs` parses quick actions. Kotlin keeps the original title, localized text, rate cache and date objects.
 - `schedule.rs` evaluates weekly focus windows and solar times. Kotlin supplies local wall time and the date's offset at noon.
-- `usage.rs` replays each query in log order, aggregates foreground spans and compares weeks. `lookback.rs` folds the guardian's history by package. Only query-local IDs and times cross JNI. Run the guardian before Android reuses its event object.
+- `usage.rs` replays each query in log order, aggregates foreground spans and compares weeks. `lookback.rs` compacts pairs of tagged package IDs and timestamps into the same buffer, one row per package. IDs are local to the query. Run the guardian before Android reuses its event object.
 - `wallpaper.rs` picks a sample size from the source and screen dimensions before Android decodes an image.
 - `import.rs` checks JSON nesting on the bounded bytes. Kotlin owns strict UTF-8 decoding, preference types, validation and storage.
 

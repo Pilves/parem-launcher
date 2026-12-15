@@ -206,7 +206,9 @@ native!(posted(_env, pass: jboolean, until: i64, now: i64, mark: jboolean, dismi
     Ok(policy::posted(pass != 0, until, now, mark != 0, dismissed, posted))
 });
 
-native!(lookup(env, records: JLongArray<'j>, size: i32) -> JLongArray<'j> {
-    let states = lookback::lookup(&longs(env, &records, Some(size))?);
-    long_array(env, &states)
+native!(compactHistory(env, records: JLongArray<'j>, size: i32) -> i32 {
+    let mut batch = longs(env, &records, Some(size))?;
+    let states = lookback::compact(&mut batch).ok_or_else(invalid_size)?;
+    env.set_long_array_region(&records, 0, states)?;
+    Ok(states.len() as i32)
 });

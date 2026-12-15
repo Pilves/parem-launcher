@@ -6,92 +6,123 @@ const CLOSED: i64 = 0;
 const OPEN: i64 = 1;
 const CLOSE: i64 = 2;
 const ONLY_AT: i64 = 3;
+const KIND_MASK: i64 = 0b11;
 
-/// Compact [kind, package ID, timestamp] triples in log order. IDs start at
-/// zero in order of appearance. The resulting row at each ID can seed another
-/// batch, so the caller need only retain one row per package between batches.
-pub(crate) fn lookup(events: &[i64]) -> Vec<i64> {
-    let (rows, tail) = events.as_chunks::<3>();
+/// Fold [package ID << 2 | kind, timestamp] pairs directly into the front of
+/// the batch. IDs are assigned in order of appearance, so a write can never
+/// overwrite an unread row. A compacted batch can seed the next one.
+pub(crate) fn compact(events: &mut [i64]) -> Option<&[i64]> {
+    let (rows, tail) = events.as_chunks_mut::<2>();
     if !tail.is_empty() {
-        return Vec::new();
+        return None;
     }
-
-    let mut states = Vec::new();
-    for &[kind, package, time] in rows {
-        let Ok(id) = usize::try_from(package) else {
-            return Vec::new();
-        };
-        let first = id == states.len();
-        if first {
-            states.push([CLOSED, package, 0]);
+    let mut count = 0;
+    for index in 0..rows.len() {
+        let [tag, time] = rows[index];
+        let id = usize::try_from(tag >> 2).ok()?;
+        let package = tag & !KIND_MASK;
+        let first = id == count;
+        if id > count {
+            return None;
         }
-        let Some(state) = states.get_mut(id) else {
-            return Vec::new();
-        };
-        match kind {
-            OPEN => *state = [OPEN, package, 0],
-            CLOSE => match state[0] {
-                OPEN => *state = [ONLY_AT, package, time],
-                ONLY_AT if state[2] != time => *state = [CLOSED, package, 0],
+        let state = &mut rows[id];
+        if first {
+            *state = [package | CLOSED, 0];
+            count += 1;
+        }
+        match tag & KIND_MASK {
+            OPEN => *state = [package | OPEN, 0],
+            CLOSE => match state[0] & KIND_MASK {
+                OPEN => *state = [package | ONLY_AT, time],
+                ONLY_AT if state[1] != time => *state = [package | CLOSED, 0],
                 _ => {}
             },
             // These kinds appear only in the compact prefix of a later batch.
             CLOSED if first => {}
-            ONLY_AT if first => *state = [ONLY_AT, package, time],
-            _ => return Vec::new(),
+            ONLY_AT if first => *state = [package | ONLY_AT, time],
+            _ => return None,
         }
     }
-    states.into_flattened()
+    Some(rows[..count].as_flattened())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    fn row(kind: i64, package: i64, time: i64) -> [i64; 2] {
+        [(package << 2) | kind, time]
+    }
+
     #[test]
     fn a_close_without_an_open_stays_closed() {
-        assert_eq!(lookup(&[CLOSE, 0, 10]), [CLOSED, 0, 0]);
+        assert_eq!(compact(&mut row(CLOSE, 0, 10)).unwrap(), row(CLOSED, 0, 0));
     }
 
     #[test]
     fn repeated_closes_at_the_same_time_can_all_be_ignored() {
-        let events = [OPEN, 0, 40, CLOSE, 0, i64::MIN, CLOSE, 0, i64::MIN];
-        assert_eq!(lookup(&events), [ONLY_AT, 0, i64::MIN]);
+        let mut events = [
+            row(OPEN, 0, 40),
+            row(CLOSE, 0, i64::MIN),
+            row(CLOSE, 0, i64::MIN),
+        ];
+        assert_eq!(
+            compact(events.as_flattened_mut()).unwrap(),
+            row(ONLY_AT, 0, i64::MIN)
+        );
     }
 
     #[test]
     fn any_distinct_close_counts_until_the_next_open() {
-        let events = [OPEN, 0, 40, CLOSE, 0, 20, CLOSE, 0, 30, OPEN, 0, 10];
-        assert_eq!(lookup(&events[..9]), [CLOSED, 0, 0]);
-        assert_eq!(lookup(&events), [OPEN, 0, 0]);
+        let mut events = [
+            row(OPEN, 0, 40),
+            row(CLOSE, 0, 20),
+            row(CLOSE, 0, 30),
+            row(OPEN, 0, 10),
+        ];
+        assert_eq!(
+            compact(&mut events[..3].as_flattened().to_vec()).unwrap(),
+            row(CLOSED, 0, 0)
+        );
+        assert_eq!(compact(events.as_flattened_mut()).unwrap(), row(OPEN, 0, 0));
     }
 
     #[test]
     fn splitting_a_log_at_any_row_keeps_the_same_package_index() {
         let events = [
-            [OPEN, 0, 0],
-            [OPEN, 1, 21],
-            [CLOSE, 2, 22],
-            [CLOSE, 1, 30],
-            [CLOSE, 0, 40],
-            [CLOSE, 1, 30],
-            [OPEN, 2, 28],
-            [CLOSE, 0, 50],
-            [OPEN, 3, 10],
+            row(OPEN, 0, 0),
+            row(OPEN, 1, 21),
+            row(CLOSE, 2, 22),
+            row(CLOSE, 1, 30),
+            row(CLOSE, 0, 40),
+            row(CLOSE, 1, 30),
+            row(OPEN, 2, 28),
+            row(CLOSE, 0, 50),
+            row(OPEN, 3, 10),
         ];
-        let expected = [CLOSED, 0, 0, ONLY_AT, 1, 30, OPEN, 2, 0, OPEN, 3, 0];
+        let expected = [
+            row(CLOSED, 0, 0),
+            row(ONLY_AT, 1, 30),
+            row(OPEN, 2, 0),
+            row(OPEN, 3, 0),
+        ];
         for i in 0..=events.len() {
-            let mut batch = lookup(events[..i].as_flattened());
+            let mut batch = events[..i].as_flattened().to_vec();
+            let size = compact(&mut batch).unwrap().len();
+            batch.truncate(size);
             batch.extend_from_slice(events[i..].as_flattened());
-            assert_eq!(lookup(&batch), expected);
+            assert_eq!(compact(&mut batch).unwrap(), expected.as_flattened());
         }
     }
 
     #[test]
-    fn invalid_rows_and_sparse_ids_do_not_allocate_by_id() {
-        assert!(lookup(&[OPEN, 0]).is_empty());
-        assert!(lookup(&[OPEN, -1, 0]).is_empty());
-        assert!(lookup(&[OPEN, i64::MAX, 0]).is_empty());
-        assert!(lookup(&[99, 0, 1]).is_empty());
+    fn invalid_rows_and_sparse_ids_are_rejected() {
+        assert!(compact(&mut [OPEN]).is_none());
+        assert!(compact(&mut row(OPEN, -1, 0)).is_none());
+        assert!(compact(&mut [i64::MAX, 0]).is_none());
+        assert!(compact(&mut row(OPEN, 1, 0)).is_none());
+        for state in [CLOSED, ONLY_AT] {
+            assert!(compact(&mut [OPEN, 10, state, 20]).is_none());
+        }
     }
 }
