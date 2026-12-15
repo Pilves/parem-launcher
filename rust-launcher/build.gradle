@@ -24,6 +24,11 @@ android {
         debug {
             applicationIdSuffix original.buildTypes.debug.applicationIdSuffix
         }
+        release {
+            // Cargo strips every ABI already. AGP would otherwise duplicate
+            // the stripped 32-bit libraries as symbols in the upload.
+            ndk { debugSymbolLevel 'NONE' }
+        }
     }
     dependenciesInfo { includeInApk = false }
     flavorDimensions 'channel'
