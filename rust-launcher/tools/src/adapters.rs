@@ -324,6 +324,23 @@ pub fn listener() -> Vec<u8> {
         class.interfaces.push(index);
         class.native(PUBLIC, method, descriptor);
     }
+    // Layout and click listeners each have their own binding token. The
+    // Rust layout observer needs the current view, not the old bounds.
+    let layout = class.class_ref("android/view/View$OnLayoutChangeListener");
+    class.interfaces.push(layout);
+    let action = class.member_ref(10, class.name, "onClick", "(Landroid/view/View;)V");
+    let mut body = vec![THIS, OBJECT_1];
+    body.extend(instruction(INVOKEVIRTUAL, action));
+    body.push(RETURN);
+    class.code(
+        PUBLIC,
+        "onLayoutChange",
+        "(Landroid/view/View;IIIIIIII)V",
+        2,
+        10,
+        &body,
+    );
+
     for method in ["beforeTextChanged", "onTextChanged"] {
         class.code(
             PUBLIC,

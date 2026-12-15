@@ -256,6 +256,18 @@ impl<'j> Ui<'_, 'j> {
             )?
             .v()
     }
+    pub fn on_layout(&mut self, v: &Obj, f: impl Fn(&mut Ui) -> Result + 'static) -> Result {
+        self.listen(
+            v,
+            "addOnLayoutChangeListener",
+            "android/view/View$OnLayoutChangeListener",
+            move |ui, _| {
+                f(ui)?;
+                Ok(true)
+            },
+        )
+    }
+
     pub fn on_click(&mut self, v: &Obj, f: impl Fn(&mut Ui) -> Result + 'static) -> Result {
         self.listen(
             v,
