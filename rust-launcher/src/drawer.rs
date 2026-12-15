@@ -58,6 +58,7 @@ pub(crate) struct State {
     usage_allowed: bool,
     dirty: bool,
     shortcuts: Shortcuts,
+    shortcuts_stale: bool,
     pub(crate) rates: Rates,
     usage: std::collections::BTreeMap<String, i64>,
     by_usage: bool,
@@ -160,8 +161,39 @@ pub(crate) fn resume(ui: &mut Ui) -> Result {
             ui.state.drawer.contacts_started = false;
         }
         ui.screen(|ui| rebuild(ui, usage))?;
+    } else if ui.state.drawer.shortcuts_stale {
+        ui.screen(providers::start)?;
     }
     results::load_usage(ui)
+}
+
+/// Chat apps update dynamic shortcuts frequently. No package enumeration,
+/// icon invalidation or screen-time replay is needed for these callbacks.
+pub(crate) fn shortcuts_changed(ui: &mut Ui) -> Result {
+    if ui.state.page != Page::Drawer {
+        return Ok(());
+    }
+    let drawer = &mut ui.state.drawer;
+    drawer.generation = drawer.generation.wrapping_add(1);
+    let at = drawer.generation;
+    drawer.shortcuts = Shortcuts::default();
+    drawer.shortcuts_stale = true;
+    if !ui.state.resumed {
+        return Ok(());
+    }
+    ui.screen(|ui| {
+        rerun(ui)?;
+        ui.after(70, move |ui| {
+            if ui.state.page == Page::Drawer
+                && ui.state.resumed
+                && ui.state.drawer.generation == at
+                && ui.state.drawer.shortcuts_stale
+            {
+                providers::start(ui)?;
+            }
+            Ok(())
+        })
+    })
 }
 
 /// An asynchronous app/profile reload refreshes only the list. Replacing

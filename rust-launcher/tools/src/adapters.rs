@@ -6,6 +6,7 @@ pub const ACTIVITY: &str = "com/parem/launcher/MainActivity";
 pub const APP: &str = "com/parem/launcher/ParemApp";
 pub const BACKUP: &str = "com/parem/launcher/ParemBackupAgent";
 pub const FAKE_HOME: &str = "com/parem/launcher/helper/FakeHomeActivity";
+pub const WIDGET_HOST: &str = "com/parem/launcher/rust/WidgetHost";
 pub const CHANGES: &str = "com/parem/launcher/rust/AppChanges";
 pub const HOME_ACTIONS: &str = "com/parem/launcher/rust/HomeActions";
 pub const TORCH: &str = "com/parem/launcher/rust/Torch";
@@ -665,10 +666,35 @@ pub fn torch() -> Vec<u8> {
     class.finish()
 }
 
+pub fn widget_host() -> Vec<u8> {
+    let mut class = Class::new(WIDGET_HOST, "android/appwidget/AppWidgetHost");
+    let owner = class.field(PUBLIC | FINAL, "owner", "Landroid/app/Activity;");
+    let parent = class.member_ref(10, class.parent, "<init>", "(Landroid/content/Context;I)V");
+    let mut init = vec![THIS, OBJECT_1, INT_2];
+    init.extend(instruction(INVOKESPECIAL, parent));
+    init.extend([THIS, OBJECT_1]);
+    init.extend(instruction(PUTFIELD, owner));
+    init.push(RETURN);
+    class.code(PUBLIC, "<init>", "(Landroid/app/Activity;I)V", 3, 3, &init);
+    class.forward(
+        "onProvidersChanged",
+        "providers",
+        "()V",
+        &[],
+        Order::AfterSuper,
+    );
+    class.finish()
+}
+
 pub fn changes() -> Vec<u8> {
     let mut class = Class::new(CHANGES, "android/content/pm/LauncherApps$Callback");
     activity_owner(&mut class);
     class.native(PRIVATE, "invalidate", "()V");
+    class.native(
+        PUBLIC,
+        "onShortcutsChanged",
+        "(Ljava/lang/String;Ljava/util/List;Landroid/os/UserHandle;)V",
+    );
     let invalidate = class.member_ref(10, class.name, "invalidate", "()V");
     let mut notify = vec![THIS];
     notify.extend(instruction(INVOKESPECIAL, invalidate));
@@ -687,11 +713,6 @@ pub fn changes() -> Vec<u8> {
         (
             "onPackagesSuspended",
             "([Ljava/lang/String;Landroid/os/UserHandle;Landroid/os/Bundle;)V",
-            4,
-        ),
-        (
-            "onShortcutsChanged",
-            "(Ljava/lang/String;Ljava/util/List;Landroid/os/UserHandle;)V",
             4,
         ),
         (

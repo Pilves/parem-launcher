@@ -439,6 +439,7 @@ pub(super) fn start(ui: &mut Ui) -> Result {
     if ui.state.page != Page::Drawer {
         return Ok(());
     }
+    ui.state.drawer.shortcuts_stale = false;
     let generation = ui.state.drawer.generation;
     if !ui.state.drawer.contacts_started && active(ui)? {
         ui.state.drawer.contacts_started = true;

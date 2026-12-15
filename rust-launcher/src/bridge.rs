@@ -271,6 +271,32 @@ pub extern "system" fn get_view<'j>(
     })
 }
 
+#[unsafe(export_name = "Java_com_parem_launcher_rust_WidgetHost_providers")]
+pub extern "system" fn providers<'j>(env: JNIEnv<'j>, host: Obj<'j>) {
+    guard(env, "widget providers", |env| {
+        let owner = env
+            .get_field(&host, "owner", "Landroid/app/Activity;")?
+            .l()?;
+        with_owner(env, &owner, "widget providers", widgets::providers_changed)
+    })
+}
+
+#[unsafe(export_name = "Java_com_parem_launcher_rust_AppChanges_onShortcutsChanged")]
+pub extern "system" fn shortcuts<'j>(
+    env: JNIEnv<'j>,
+    callback: Obj<'j>,
+    _package: Obj<'j>,
+    _items: Obj<'j>,
+    _user: Obj<'j>,
+) {
+    guard(env, "shortcuts changed", |env| {
+        let owner = env
+            .get_field(&callback, "owner", "Landroid/app/Activity;")?
+            .l()?;
+        with_owner(env, &owner, "shortcuts changed", drawer::shortcuts_changed)
+    })
+}
+
 #[unsafe(export_name = "Java_com_parem_launcher_rust_AppChanges_invalidate")]
 pub extern "system" fn invalidate<'j>(env: JNIEnv<'j>, callback: Obj<'j>) {
     guard(env, "packages changed", |env| {

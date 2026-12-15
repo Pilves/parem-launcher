@@ -24,6 +24,7 @@ pub(crate) struct State {
     width_dp: i32,
     views: HashMap<i32, views::Cached>,
     picker_generation: u64,
+    provider_generation: u64,
 }
 
 pub(crate) fn pick(ui: &mut Ui) -> Result {
@@ -46,13 +47,21 @@ pub(crate) fn profiles_ready(ui: &mut Ui) -> Result {
     Ok(())
 }
 
+/// Android may change a provider without sending a package callback.
+pub(crate) fn providers_changed(ui: &mut Ui) -> Result {
+    let state = &mut ui.state.widgets;
+    state.provider_generation = state.provider_generation.wrapping_add(1);
+    state.views.clear();
+    profiles_ready(ui)
+}
+
 fn host(ui: &mut Ui) -> Result<GlobalRef> {
     if let Some(host) = &ui.state.widgets.host {
         return Ok(host.clone());
     }
     let raw = ui.env.new_object(
-        "android/appwidget/AppWidgetHost",
-        "(Landroid/content/Context;I)V",
+        "com/parem/launcher/rust/WidgetHost",
+        "(Landroid/app/Activity;I)V",
         &[JValue::Object(ui.activity), JValue::Int(HOST_ID)],
     )?;
     let host = ui.env.new_global_ref(raw)?;

@@ -140,10 +140,10 @@ enum ProviderReply {
     Attach,
 }
 
-fn provider_reply(active: bool, queried: u64, current: u64, same_ids: bool) -> ProviderReply {
+fn provider_reply(active: bool, queried: u64, current: u64, same_providers: bool) -> ProviderReply {
     if !active {
         ProviderReply::Ignore
-    } else if queried != current || !same_ids {
+    } else if queried != current || !same_providers {
         ProviderReply::Refresh
     } else {
         ProviderReply::Attach
@@ -162,6 +162,7 @@ pub(super) fn refresh(ui: &mut Ui) -> Result {
     }
     let request = ids.clone();
     let generation = ui.state.app_generation;
+    let providers_at_start = ui.state.widgets.provider_generation;
     ui.state.widgets.loading = true;
     ui.background_work(
         move |env, ctx| match providers(env, ctx, &request) {
@@ -180,7 +181,7 @@ pub(super) fn refresh(ui: &mut Ui) -> Result {
                 ui.state.started && ui.state.page == Page::Home,
                 generation,
                 ui.state.app_generation,
-                store.ids == ids,
+                store.ids == ids && providers_at_start == ui.state.widgets.provider_generation,
             ) {
                 ProviderReply::Ignore => return Ok(()),
                 ProviderReply::Refresh => return refresh(ui),

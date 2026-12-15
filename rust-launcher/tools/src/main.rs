@@ -160,6 +160,7 @@ impl Build {
             (adapters::BACKUP, adapters::backup()),
             (adapters::ACTIVITY, adapters::activity()),
             (adapters::CHANGES, adapters::changes()),
+            (adapters::WIDGET_HOST, adapters::widget_host()),
             (adapters::WATCH, adapters::watch()),
             (adapters::TORCH, adapters::torch()),
             (adapters::HOME_ACTIONS, adapters::home_actions()),
