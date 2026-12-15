@@ -4,7 +4,7 @@ mod icons;
 mod intents;
 mod list;
 
-use crate::{Obj, Page, Result, Ui, bridge, drawer};
+use crate::{Obj, Page, Result, Ui, bridge, drawer, home::HomeCandidate};
 pub(crate) use icons::Icons;
 use jni::JNIEnv;
 pub(crate) use list::{collator, sort_key};
@@ -299,6 +299,17 @@ impl<'j> Ui<'_, 'j> {
         let sdk = self.state.sdk;
         let owner = self.state.user;
         let package = self.state.package.clone();
+        let stamp = package_stamp();
+        let visit = self.state.visit;
+        let prior = if HomeCandidate::tracking(self) {
+            self.state
+                .home_candidates
+                .iter()
+                .map(|c| c.package().to_owned())
+                .collect()
+        } else {
+            Vec::new()
+        };
         self.state.apps_ready = false;
         self.state.stale = false;
         self.state.loading_apps = true;
@@ -310,12 +321,24 @@ impl<'j> Ui<'_, 'j> {
                         bridge::report(env, "app list", Some(&err));
                         snapshot.complete = false;
                     }
-                    Ok(snapshot)
+                    let removed = if stamp == package_stamp() {
+                        snapshot
+                            .removed(env, ctx, sdk, owner, prior)
+                            .unwrap_or_else(|e| {
+                                // Discovery is still valid when confirmation is unavailable.
+                                bridge::report(env, "Home package check", Some(&e));
+                                Vec::new()
+                            })
+                    } else {
+                        Vec::new()
+                    };
+                    Ok((snapshot, removed))
                 },
-                move |ui, mut snapshot| {
+                move |ui, (mut snapshot, removed)| {
                     if epoch != ui.state.app_generation {
                         return Ok(());
                     }
+                    let current = stamp == package_stamp() && !ui.state.stale;
                     ui.state.loading_apps = false;
                     ui.state.profiles = snapshot.profiles;
                     ui.state.private_users = snapshot.private;
@@ -335,10 +358,25 @@ impl<'j> Ui<'_, 'j> {
                     }
                     ui.state.apps_ready = snapshot.complete;
                     ui.state.stale = !snapshot.complete;
+                    let cleared = !removed.is_empty()
+                        && current
+                        && snapshot.complete
+                        && visit == ui.state.visit
+                        && matches!(ui.state.page, Page::Home | Page::Drawer | Page::Hidden)
+                        && ui.state.dialogs.is_empty()
+                        && HomeCandidate::tracking(ui)
+                        && HomeCandidate::clear(ui, &removed).unwrap_or_else(|e| {
+                            bridge::report(ui.env, "Home slot check", Some(&e));
+                            false
+                        });
+                    ui.state.home_candidates = if current {
+                        HomeCandidate::observe(ui)
+                    } else {
+                        Vec::new()
+                    };
                     match ui.state.page {
-                        // Home stores the shortcut text. Only its optional icons
-                        // depend on this snapshot, and taps resolve at launch time.
-                        Page::Home if changed && ui.boolean("SHOW_ICONS", false) => {
+                        // Text changes need a new Home even when app icons are off.
+                        Page::Home if cleared || (changed && ui.boolean("SHOW_ICONS", false)) => {
                             if ui.state.dialogs.is_empty() {
                                 ui.refresh()?;
                             } else {

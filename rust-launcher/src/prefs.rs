@@ -254,11 +254,57 @@ impl Ui<'_, '_> {
         }
         apply(self.env, &ed)?;
         self.state.prefs.values = values;
+        // A pending app scan belongs to the layout before this import, even
+        // if a restored shortcut happens to have exactly the same fields.
+        self.state.home_candidates.clear();
         crate::crash::set_enabled(self.boolean("CRASH_REPORTS_ENABLED", false));
         if !self.boolean("OMNIBOX_HISTORY_ENABLED", false) {
             self.remove(HISTORY)?;
         }
         Ok(())
+    }
+
+    /// Recheck the live settings before applying a delayed Home cleanup.
+    /// The main thread serializes slot edits, imports and this single apply.
+    pub(crate) fn clear_strings_if_unchanged(
+        &mut self,
+        keys: Vec<String>,
+        guard: &[String],
+    ) -> Result<bool> {
+        if keys.is_empty() {
+            return Ok(false);
+        }
+        let shared = open(self.env, self.activity, NAME)?;
+        let live = self
+            .env
+            .call_method(&shared, "getAll", "()Ljava/util/Map;", &[])?
+            .l()?;
+        for key in keys.iter().chain(guard) {
+            let name = self.env.auto_local(self.env.new_string(key)?);
+            let value = self
+                .env
+                .call_method(
+                    &live,
+                    "get",
+                    "(Ljava/lang/Object;)Ljava/lang/Object;",
+                    &[JValue::Object(&name)],
+                )?
+                .l()?;
+            let value = self.env.auto_local(value);
+            if decode(self.env, &value)?.as_ref() != self.state.prefs.value(key) {
+                return Ok(false);
+            }
+        }
+        let ed = editor(self.env, self.activity, NAME)?;
+        let empty = Value::String(String::new());
+        for key in &keys {
+            put(self.env, &ed, key, Some(&empty))?;
+        }
+        apply(self.env, &ed)?;
+        for key in keys {
+            self.state.prefs.values.insert(key, empty.clone());
+        }
+        Ok(true)
     }
 
     fn save(&mut self, key: &str, value: Option<Value>) -> Result {

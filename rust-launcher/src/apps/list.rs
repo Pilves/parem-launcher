@@ -64,6 +64,21 @@ fn is_private(env: &mut JNIEnv, launcher: &Obj, profile: &Obj, sdk: i32) -> Resu
     ))
 }
 
+fn activities<'j>(
+    env: &mut JNIEnv<'j>,
+    launcher: &Obj,
+    package: &Obj,
+    profile: &Obj,
+) -> Result<Obj<'j>> {
+    env.call_method(
+        launcher,
+        "getActivityList",
+        "(Ljava/lang/String;Landroid/os/UserHandle;)Ljava/util/List;",
+        &[package.into(), profile.into()],
+    )?
+    .l()
+}
+
 /// A saved launcher activity can move between updates. Ask Android for
 /// the current entry of this exact package and profile, never a substitute.
 pub(super) fn latest_activity(
@@ -74,14 +89,7 @@ pub(super) fn latest_activity(
 ) -> Result<Option<String>> {
     let launcher = service(env, ctx, "launcherapps")?;
     let name = env.new_string(package)?;
-    let choices = env
-        .call_method(
-            &launcher,
-            "getActivityList",
-            "(Ljava/lang/String;Landroid/os/UserHandle;)Ljava/util/List;",
-            &[(&name).into(), profile.into()],
-        )?
-        .l()?;
+    let choices = activities(env, &launcher, &name, profile)?;
     let count = size(env, &choices)?;
     if count == 0 {
         return Ok(None);
@@ -173,7 +181,137 @@ pub(crate) fn sort_key(env: &mut JNIEnv, collator: &Obj, label: &str) -> Result<
     })
 }
 
+// A disabled launcher entry or a temporarily hidden activity is not an
+// uninstall. Only the specific missing-package exception confirms absence.
+fn uninstalled(env: &mut JNIEnv, launcher: &Obj, profile: &Obj, package: &str) -> Result<bool> {
+    let name = env.new_string(package)?;
+    let choices = activities(env, launcher, &name, profile)?;
+    if choices.is_null() || size(env, &choices)? != 0 {
+        return Ok(false);
+    }
+    // MATCH_DISABLED_COMPONENTS | MATCH_DISABLED_UNTIL_USED_COMPONENTS | MATCH_UNINSTALLED_PACKAGES
+    const INCLUDE_INACTIVE: i32 = 0x0200 | 0x8000 | 0x2000;
+    match env.call_method(
+        launcher,
+        "getApplicationInfo",
+        "(Ljava/lang/String;ILandroid/os/UserHandle;)Landroid/content/pm/ApplicationInfo;",
+        &[(&name).into(), INCLUDE_INACTIVE.into(), profile.into()],
+    ) {
+        Ok(_) => Ok(false),
+        Err(jni::errors::Error::JavaException) => {
+            let error = env.exception_occurred()?;
+            env.exception_clear()?;
+            if !error.is_null()
+                && env.is_instance_of(
+                    &error,
+                    "android/content/pm/PackageManager$NameNotFoundException",
+                )?
+            {
+                Ok(true)
+            } else {
+                Err(jni::errors::Error::JavaException)
+            }
+        }
+        Err(e) => Err(e),
+    }
+}
+
 impl Snapshot {
+    fn missing(&self, mut prior: Vec<String>, owner: i32) -> Vec<String> {
+        if prior.is_empty()
+            || !self.complete
+            || self.profiles != [owner]
+            || !self.private.is_empty()
+            || !self.apps.iter().any(|a| a.user == owner && !a.private)
+        {
+            return Vec::new();
+        }
+        prior.sort_unstable();
+        prior.dedup();
+        prior.retain(|p| !self.apps.iter().any(|a| a.package == *p));
+        prior
+    }
+
+    /// The common case exits before making any system calls. A live negative
+    /// answer is usable only for a monitored, unlocked personal Home user.
+    pub(super) fn removed(
+        &self,
+        env: &mut JNIEnv,
+        ctx: &Obj,
+        sdk: i32,
+        owner: i32,
+        prior: Vec<String>,
+    ) -> Result<Vec<String>> {
+        let missing = self.missing(prior, owner);
+        if missing.is_empty() {
+            return Ok(Vec::new());
+        }
+        let users = service(env, ctx, "user")?;
+        let managed = if sdk >= 33 {
+            env.call_method(&users, "isProfile", "()Z", &[])?.z()?
+        } else if sdk >= 30 {
+            env.call_method(&users, "isManagedProfile", "()Z", &[])?
+                .z()?
+        } else {
+            owner != 0
+        };
+        let profile = env
+            .call_static_method(
+                "android/os/Process",
+                "myUserHandle",
+                "()Landroid/os/UserHandle;",
+                &[],
+            )?
+            .l()?;
+        if managed
+            || !env.call_method(&users, "isUserUnlocked", "()Z", &[])?.z()?
+            || env
+                .call_method(
+                    &users,
+                    "isQuietModeEnabled",
+                    "(Landroid/os/UserHandle;)Z",
+                    &[(&profile).into()],
+                )?
+                .z()?
+        {
+            return Ok(Vec::new());
+        }
+        let launcher = service(env, ctx, "launcherapps")?;
+        let mut removed = Vec::new();
+        for package in missing {
+            if uninstalled(env, &launcher, &profile, &package)? {
+                removed.push(package);
+            }
+        }
+        if !removed.is_empty() {
+            // Avoid package updates and in-progress restores, including
+            // sessions for which the new package name is not known yet.
+            let installs = env
+                .call_method(
+                    &launcher,
+                    "getAllPackageInstallerSessions",
+                    "()Ljava/util/List;",
+                    &[],
+                )?
+                .l()?;
+            let role = service(env, ctx, "role")?;
+            let home = env.new_string("android.app.role.HOME")?;
+            if installs.is_null()
+                || size(env, &installs)? != 0
+                || !env
+                    .call_method(
+                        &role,
+                        "isRoleHeld",
+                        "(Ljava/lang/String;)Z",
+                        &[(&home).into()],
+                    )?
+                    .z()?
+            {
+                removed.clear();
+            }
+        }
+        Ok(removed)
+    }
     /// Do not cache failures or misclassify unreadable profiles. Partial lists
     /// can populate the drawer but can never authorize implicit web searches.
     pub fn read(
@@ -223,14 +361,7 @@ impl Snapshot {
                 if home_rules::profile_query(true, private, quiet) != 1 {
                     return Ok(());
                 }
-                let list = env
-                    .call_method(
-                        &launcher,
-                        "getActivityList",
-                        "(Ljava/lang/String;Landroid/os/UserHandle;)Ljava/util/List;",
-                        &[(&Obj::null()).into(), (&profile).into()],
-                    )?
-                    .l()?;
+                let list = activities(env, &launcher, &Obj::null(), &profile)?;
                 for j in 0..size(env, &list)? {
                     let row = env.with_local_frame(28, |env| {
                         let info = get(env, &list, j)?;
@@ -264,6 +395,39 @@ impl Snapshot {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn live_checks_are_only_needed_once_per_absent_package_in_a_complete_personal_snapshot() {
+        let mut snapshot = Snapshot {
+            apps: vec![App {
+                package: "installed".into(),
+                activity: "Renamed".into(),
+                ..App::default()
+            }],
+            profiles: vec![0],
+            complete: true,
+            ..Snapshot::default()
+        };
+        let missing = |snapshot: &Snapshot| {
+            snapshot.missing(vec!["installed".into(), "gone".into(), "gone".into()], 0)
+        };
+        assert!(snapshot.missing(Vec::new(), 0).is_empty());
+        assert!(snapshot.missing(vec!["installed".into()], 0).is_empty());
+        assert_eq!(missing(&snapshot), ["gone"]);
+        snapshot.complete = false;
+        assert!(missing(&snapshot).is_empty());
+        snapshot.complete = true;
+        snapshot.profiles.push(10);
+        assert!(missing(&snapshot).is_empty());
+        snapshot.profiles = vec![10];
+        assert!(missing(&snapshot).is_empty());
+        snapshot.profiles = vec![0];
+        snapshot.private = vec![0];
+        assert!(missing(&snapshot).is_empty());
+        snapshot.private.clear();
+        snapshot.apps.clear();
+        assert!(missing(&snapshot).is_empty());
+    }
+
     #[test]
     fn never_turn_a_missing_profile_id_into_the_owner() {
         assert_eq!(profile_id("UserHandle{15}"), Some(15));

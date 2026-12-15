@@ -127,6 +127,7 @@ struct State {
     apps: Vec<App>,
     icons: apps::Icons,
     apps_ready: bool,
+    home_candidates: Vec<home::HomeCandidate>,
     profiles: Vec<i32>,
     private_users: Vec<i32>,
     app_generation: u64,

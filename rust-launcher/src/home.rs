@@ -14,6 +14,7 @@ use crate::sheet::{Row, Sheet};
 use crate::{MATCH, Obj, Page, Result, Ui, WRAP, home_rules, widgets};
 pub(crate) use clock::{pick_clock, refresh_clock, update_clock};
 use jni::objects::JValue;
+pub(crate) use slots::HomeCandidate;
 use slots::Slot;
 use std::{cell::Cell, rc::Rc};
 

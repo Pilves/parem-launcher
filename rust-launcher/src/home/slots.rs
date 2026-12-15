@@ -231,7 +231,108 @@ impl Slot {
         ] {
             ui.set_string(&format!("APP_{field}_{slot}"), value)?;
         }
+        // An edit during discovery invalidates the old answer, even if undone.
+        ui.state.home_candidates.retain(|c| c.slot != slot);
+        if ui.state.apps_ready
+            && HomeCandidate::tracking(ui)
+            && let Some(candidate) =
+                HomeCandidate::installed(slot, self, &ui.state.apps, ui.state.user)
+        {
+            ui.state.home_candidates.push(candidate);
+        }
         Ok(())
+    }
+}
+
+/// Evidence for a later uninstall, never persisted or inferred from a cold miss.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct HomeCandidate {
+    slot: usize,
+    link: Link,
+}
+
+impl HomeCandidate {
+    pub(crate) fn tracking(ui: &Ui) -> bool {
+        ui.state.resumed
+            && ui.state.monitor.is_some()
+            && ui.state.default_home == Some(true)
+            && ui.state.profiles == [ui.state.user]
+            && !ui.boolean("SCHEDULED_JOBS_STALE", false)
+    }
+
+    fn installed(slot: usize, value: &Slot, apps: &[App], owner: i32) -> Option<Self> {
+        let link = &value.link;
+        if value.folder.is_some()
+            || !link.url.is_empty()
+            || link.package.is_empty()
+            || link.current(apps, owner)?.user != owner
+        {
+            return None;
+        }
+        Some(Self {
+            slot,
+            link: link.clone(),
+        })
+    }
+
+    pub(crate) fn observe(ui: &Ui) -> Vec<Self> {
+        if !ui.state.apps_ready || !Self::tracking(ui) {
+            return Vec::new();
+        }
+        Slot::all(ui)
+            .iter()
+            .enumerate()
+            .filter_map(|(i, slot)| Self::installed(i + 1, slot, &ui.state.apps, ui.state.user))
+            .collect()
+    }
+
+    pub(crate) fn package(&self) -> &str {
+        &self.link.package
+    }
+
+    fn clear_keys(&self, slot: &Slot, count: usize) -> Option<[String; 2]> {
+        if self.slot > count || slot.folder.is_some() || self.link != slot.link {
+            return None;
+        }
+        // Keep the saved class, user, URL and folder data, just as on Android.
+        Some([
+            format!("APP_NAME_{}", self.slot),
+            format!("APP_PACKAGE_{}", self.slot),
+        ])
+    }
+
+    pub(crate) fn clear(ui: &mut Ui, removed: &[String]) -> Result<bool> {
+        let raw = ui.string(FOLDERS);
+        let folders: Value = if raw.is_empty() {
+            json!({})
+        } else {
+            serde_json::from_str(&raw).unwrap_or_default()
+        };
+        if !folders.is_object() {
+            return Ok(false);
+        }
+        let mut keys = Vec::new();
+        let mut guard = vec![
+            FOLDERS.into(),
+            "HOME_APPS_NUM".into(),
+            "SCHEDULED_JOBS_STALE".into(),
+        ];
+        for candidate in &ui.state.home_candidates {
+            let slot = candidate.slot;
+            if !removed.contains(&candidate.link.package) || folders.get(slot.to_string()).is_some()
+            {
+                continue;
+            }
+            let saved = Slot::from_store(ui, slot, &folders);
+            if let Some(fields) = candidate.clear_keys(&saved, count(ui)) {
+                keys.extend(fields);
+                guard.extend(
+                    ["ACTIVITY_CLASS_NAME", "USER", "URL"]
+                        .map(|field| format!("APP_{field}_{slot}")),
+                );
+            }
+        }
+        ui.clear_strings_if_unchanged(keys, &guard)
     }
 }
 
@@ -335,6 +436,67 @@ mod tests {
             activity: activity.into(),
             user,
             ..App::default()
+        }
+    }
+
+    #[test]
+    fn only_a_previously_installed_personal_app_can_be_cleaned_up() {
+        let personal = app(0, "Main");
+        let mut slot = Slot {
+            link: Link::from_app(&personal, "Books".into()),
+            folder: None,
+        };
+        let observed =
+            |slot: &Slot, apps: &[App]| HomeCandidate::installed(2, slot, apps, 0).is_some();
+        assert!(!observed(&slot, &[]));
+        assert!(!observed(&slot, &[app(10, "Main")]));
+        assert!(!observed(
+            &slot,
+            &[App {
+                private: true,
+                ..personal.clone()
+            }]
+        ));
+        let apps = [personal, app(10, "Main")];
+        assert!(observed(&slot, &apps));
+        for user in ["UserHandle{10}", "UserHandle{00}", "malformed"] {
+            slot.link.user = user.into();
+            assert!(!observed(&slot, &apps));
+        }
+        slot.link.user.clear(); // A legacy personal shortcut.
+        assert!(observed(&slot, &apps));
+        slot.link.url = "https://example.org".into();
+        assert!(!observed(&slot, &apps));
+        slot.link.url.clear();
+        slot.folder = Some(Folder::default());
+        assert!(!observed(&slot, &apps));
+    }
+
+    #[test]
+    fn confirmation_never_overwrites_an_edit_or_clears_the_class_profile_or_url() {
+        let apps = [app(0, "Main")];
+        let saved = Slot {
+            link: Link::from_app(&apps[0], "Books".into()),
+            folder: None,
+        };
+        let old = HomeCandidate::installed(2, &saved, &apps, 0).unwrap();
+        assert_eq!(
+            old.clear_keys(&saved, 2).unwrap(),
+            ["APP_NAME_2", "APP_PACKAGE_2"]
+        );
+        assert!(old.clear_keys(&saved, 1).is_none());
+        let edits: [fn(&mut Slot); 6] = [
+            |s| s.link.user.clear(),
+            |s| s.link.activity.clear(),
+            |s| s.link.package.clear(),
+            |s| s.link.name = "Renamed".into(),
+            |s| s.link.url = "https://example.org".into(),
+            |s| s.folder = Some(Folder::default()),
+        ];
+        for edit in edits {
+            let mut slot = saved.clone();
+            edit(&mut slot);
+            assert!(old.clear_keys(&slot, 8).is_none());
         }
     }
 
