@@ -107,6 +107,7 @@ struct State {
     home: home::State,
     widgets: widgets::State,
     drawer: drawer::State,
+    drawer_search: drawer::SearchCache,
     shortcuts: drawer::ShortcutCache,
     settings: settings::State,
     onboarding: onboarding::State,
@@ -216,6 +217,7 @@ impl Ui<'_, '_> {
 
     fn configuration_changed(&mut self) -> Result {
         self.state.strings.clear();
+        self.state.drawer_search = drawer::SearchCache::default();
         let previous = self.state.night_mode;
         self.configure_window()?;
         if home_rules::night_change(

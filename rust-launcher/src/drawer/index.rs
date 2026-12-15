@@ -7,6 +7,70 @@ use jni::{
     objects::{JString, JValue},
 };
 
+use std::rc::Rc;
+
+/// Cache at most one public set of labels and one localized settings index
+/// per Activity. Ordered labels are the complete input, so an alias, reorder
+/// or visibility change cannot silently bind a match to another entry.
+#[derive(Default)]
+pub(crate) struct SearchCache {
+    settings: Option<(bool, Rc<Settings>)>,
+    apps: Option<AppLabels>,
+}
+
+struct AppLabels {
+    stamp: i64,
+    names: Vec<String>,
+    index: Rc<Index>,
+}
+
+impl AppLabels {
+    fn matches(&self, stamp: i64, apps: &[super::Item]) -> bool {
+        self.stamp == stamp
+            && self.names.len() == apps.len()
+            && self
+                .names
+                .iter()
+                .zip(apps)
+                .all(|(name, app)| name == &app.title)
+    }
+}
+
+impl SearchCache {
+    pub(super) fn labels(
+        &mut self,
+        env: &mut JNIEnv,
+        apps: &[super::Item],
+        user: i32,
+        reusable: bool,
+    ) -> Result<Rc<Index>> {
+        let stamp = crate::apps::package_stamp();
+        let cache = reusable
+            && apps
+                .iter()
+                .all(|item| item.app.user == user && !item.app.private);
+        if cache
+            && let Some(previous) = &self.apps
+            && previous.matches(stamp, apps)
+        {
+            return Ok(previous.index.clone());
+        }
+        let mut index = Index::default();
+        for app in apps {
+            index.push(env, &app.title)?;
+        }
+        let index = Rc::new(index);
+        if cache {
+            self.apps = Some(AppLabels {
+                index: index.clone(),
+                stamp,
+                names: apps.iter().map(|app| app.title.clone()).collect(),
+            });
+        }
+        Ok(index)
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct Index {
     data: Vec<i32>,
@@ -66,6 +130,9 @@ fn pack(data: &mut Vec<i32>, flat: &str) {
 // String.contains(ignoreCase = true) compares one simple case fold per
 // character. Multi-character upper-case expansions do not count as a match.
 pub(super) fn fold(text: &str) -> String {
+    if text.is_ascii() {
+        return text.to_ascii_lowercase();
+    }
     text.chars()
         .map(|ch| {
             let mut upper = ch.to_uppercase();
@@ -150,7 +217,18 @@ pub(super) struct Settings {
 }
 
 impl Settings {
-    pub(super) fn load(ui: &mut Ui, usage: bool) -> Result<Self> {
+    pub(super) fn cached(ui: &mut Ui, usage: bool) -> Result<Rc<Self>> {
+        if let Some((granted, settings)) = &ui.state.drawer_search.settings
+            && usage == *granted
+        {
+            return Ok(settings.clone());
+        }
+        let settings = Rc::new(Self::load(ui, usage)?);
+        ui.state.drawer_search.settings = Some((usage, settings.clone()));
+        Ok(settings)
+    }
+
+    fn load(ui: &mut Ui, usage: bool) -> Result<Self> {
         let mut list = Self::default();
         for (name, aliases) in SETTINGS {
             let title = ui.s(name);
@@ -161,9 +239,9 @@ impl Settings {
             }
             for label in labels.iter().filter(|s| !s.is_empty()) {
                 if *name == "sort_apps_by_usage" && !usage {
-                    list.unavailable.push(ui.env, label)?;
+                    append(ui.env, &mut list.unavailable.data, label)?;
                 } else {
-                    list.keys.push(ui.env, label)?;
+                    append(ui.env, &mut list.keys.data, label)?;
                     list.owners.push(list.titles.len());
                 }
             }
@@ -289,6 +367,31 @@ mod tests {
         assert_eq!(labels.ranks(&term("maıl")), [-1, 2, -1]);
         assert_eq!(labels.ranks(&term("σ")), [-1, -1, 2]);
     }
+    #[test]
+    fn label_cache_is_ordered_and_bound_to_package_changes() {
+        let cache = AppLabels {
+            stamp: 4,
+            names: vec!["Clock".into(), "Notes".into()],
+            index: Rc::new(Index::default()),
+        };
+        let mut items = ["Clock", "Notes"].map(|title| super::super::Item {
+            title: title.into(),
+            app: crate::App::default(),
+            detail: None,
+            weight: 0,
+            opens: 0,
+            recent_install: false,
+        });
+        assert!(cache.matches(4, &items));
+        assert!(!cache.matches(5, &items));
+        assert!(!cache.matches(4, &items[..1]));
+        items.swap(0, 1);
+        assert!(!cache.matches(4, &items));
+        items.swap(0, 1);
+        items[1].title = "Memo".into();
+        assert!(!cache.matches(4, &items));
+    }
+
     #[test]
     fn settings_guard_includes_hidden_and_short_prefixes() {
         let mut settings = Settings::default();

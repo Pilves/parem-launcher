@@ -10,7 +10,7 @@ mod results;
 mod views;
 
 pub(crate) use history::{clear_history, record_launch};
-pub(crate) use index::{Index, Term};
+pub(crate) use index::{Index, SearchCache, Term};
 pub(crate) use menu::{activity_result, app_rows};
 pub(crate) use providers::{ShortcutCache, contact_search, permission_result};
 pub(crate) use results::implicit_allowed;
@@ -23,6 +23,7 @@ use history::Entry;
 use index::Settings;
 use jni::objects::JValue;
 use providers::{People, Shortcuts};
+use std::rc::Rc;
 
 const MAX_QUERY: i32 = 200;
 const FIELD: i32 = 2000;
@@ -45,9 +46,9 @@ pub(crate) struct State {
     guidance: bool,
     mode: Mode,
     header: Option<views::Header>,
-    settings: Settings,
+    settings: Rc<Settings>,
     apps: Vec<Item>,
-    labels: Index,
+    labels: Rc<Index>,
     hidden_labels: Index,
     hidden_keys: std::collections::BTreeSet<String>,
     hidden_generation: Option<u64>,
@@ -147,7 +148,7 @@ pub(crate) fn reset(ui: &mut Ui) -> Result {
 fn usage_access(ui: &mut Ui, new_screen: bool) -> Result<bool> {
     let usage = ui.usage_granted();
     if ui.state.page == Page::Drawer && (new_screen || usage != ui.state.drawer.usage_allowed) {
-        ui.state.drawer.settings = Settings::load(ui, usage)?;
+        ui.state.drawer.settings = Settings::cached(ui, usage)?;
     }
     Ok(usage)
 }

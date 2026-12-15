@@ -98,7 +98,6 @@ pub(super) fn snapshot(ui: &mut Ui, access: bool) -> Result {
         BTreeMap::new()
     };
     let mut apps = Vec::with_capacity(flags.len());
-    let mut labels = Index::default();
 
     for (i, &flag) in flags.iter().enumerate() {
         if flag == 0 {
@@ -112,7 +111,6 @@ pub(super) fn snapshot(ui: &mut Ui, access: bool) -> Result {
         };
         let open = opens.get(&app.package).copied().unwrap_or_default();
         let ms = cached.get(&app.package).copied().unwrap_or_default();
-        labels.push(ui.env, &title)?;
         apps.push(Item {
             app,
             title,
@@ -123,7 +121,12 @@ pub(super) fn snapshot(ui: &mut Ui, access: bool) -> Result {
         });
     }
     ui.state.drawer.usage = cached;
-    ui.state.drawer.labels = labels;
+    ui.state.drawer.labels = ui.state.drawer_search.labels(
+        ui.env,
+        &apps,
+        user,
+        page == Page::Drawer && ui.state.apps_ready && ui.state.monitor.is_some(),
+    )?;
     ui.state.drawer.hidden_labels = hidden_labels;
     ui.state.drawer.hidden_keys = hidden;
     ui.state.drawer.hidden_generation = ui.state.apps_ready.then_some(ui.state.app_generation);
@@ -442,7 +445,7 @@ mod tests {
     fn unchanged_matches_do_not_rebind_or_hide_an_explicit_snapshot_refresh() {
         let mut drawer = super::super::State::default();
         let names = ["Calendar", "Calculator"];
-        drawer.labels = Index::plain(&names);
+        drawer.labels = Index::plain(&names).into();
         for name in names {
             drawer.apps.push(Item {
                 app: app(0, false),
@@ -471,7 +474,7 @@ mod tests {
     fn stable_usage_sort_keeps_private_apps_in_their_section() {
         let mut drawer = super::super::State::default();
         let names = ["Audio", "Calendar", "Kitchen", "Private notes"];
-        drawer.labels = Index::plain(&names);
+        drawer.labels = Index::plain(&names).into();
         for (i, name) in names.into_iter().enumerate() {
             drawer.apps.push(Item {
                 app: app(if i == 3 { 12 } else { 0 }, i == 3),
