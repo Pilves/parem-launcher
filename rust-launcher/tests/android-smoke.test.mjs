@@ -161,6 +161,14 @@ test('selectors decode XML and exclude system, disabled, clipped and truncated n
   assert.deepEqual(searchPair(apps), { wanted: 'Calendar', removed: 'Clock', prefix: 'cale' });
 });
 
+test('a fresh drawer can mark every app as recently installed', () => {
+  const drawer = (...labels) => nodes(xml(node('', 'ListView'),
+    ...labels.map((text, i) => node(text, 'TextView', '', 300 + 100 * i))));
+  assert.deepEqual(searchPair(drawer('Calendar ✦', 'Camera ✦', 'Clock ✦')),
+    { wanted: 'Calendar ✦', removed: 'Camera ✦', prefix: 'cale' });
+  assert.throws(() => searchPair(drawer('Calendar ✦', 'Calendar')), /two distinct/);
+});
+
 for (const [action, clear, focus, keyboard, showWithHardware, imeChecks] of [
   ['Set as default launcher', 'Clear search', 'Focus mode', 'keysexposed-qwerty', '0', 0],
   ['Make Parem your home screen', 'Clear query', 'Focus mode', 'keysexposed-qwerty', '1', 1],
