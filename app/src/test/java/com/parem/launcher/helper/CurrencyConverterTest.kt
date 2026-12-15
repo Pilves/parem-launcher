@@ -158,4 +158,22 @@ class CurrencyConverterTest {
         assertNull(Rates.deserialize("USD=1.1"))
         assertNull(Rates.deserialize("2026-10-02|"))
     }
+
+    @Test
+    fun feedSkipsMalformedValuesAndUsesFirstDateAndLastValidRate() {
+        val xml = "🦀 time='broken' currency='USD' rate='.3' time='2026-10-02' " +
+            "currency='XYZ'\nrate=\"2\" time='2026-02-02' currency='USD' rate='4.5' " +
+            "currency='XYZ' rate='4..0' currency='USD' rate='0' currency='JPY' rate='1e3'"
+        val parsed = CurrencyConverter.parseEcbXml(xml)!!
+        assertEquals("2026-10-02|USD=4.5;XYZ=2.0", parsed.serialize())
+    }
+
+    @Test
+    fun cacheSupportsPlatformNumbersAndThreeUtf16UnitKeys() {
+        val raw = "2026-03-01|x🦀=0.25;bad;USD=2E-3;USD=NaN;abc=-1;ABC=0x1.0p2;abc=;bad=2=3"
+        assertEquals(
+            Rates("2026-03-01", mapOf("x🦀" to 0.25, "USD" to 0.002, "ABC" to 4.0)),
+            Rates.deserialize(raw),
+        )
+    }
 }

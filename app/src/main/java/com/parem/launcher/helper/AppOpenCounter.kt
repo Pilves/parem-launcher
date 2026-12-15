@@ -20,7 +20,7 @@ object AppOpenCounter {
         val p = context.paremPrefs()
         val today = LocalDate.now().toEpochDay()
         val counts = if (p.getLong(KEY_DAY, -1L) == today)
-            parse(p.getString(KEY_COUNTS, "") ?: "")
+            StoredEntries.counts(p.getString(KEY_COUNTS, "").orEmpty())
         else
             mutableMapOf()
         counts[packageName] = (counts[packageName] ?: 0) + 1
@@ -33,18 +33,6 @@ object AppOpenCounter {
     fun getCounts(context: Context): Map<String, Int> {
         val p = context.paremPrefs()
         if (p.getLong(KEY_DAY, -1L) != LocalDate.now().toEpochDay()) return emptyMap()
-        return parse(p.getString(KEY_COUNTS, "") ?: "")
-    }
-
-    private fun parse(raw: String): MutableMap<String, Int> {
-        if (raw.isBlank()) return mutableMapOf()
-        val map = mutableMapOf<String, Int>()
-        for (entry in raw.split(",")) {
-            val sep = entry.lastIndexOf('=')
-            if (sep <= 0) continue
-            val n = entry.substring(sep + 1).toIntOrNull() ?: continue
-            map[entry.substring(0, sep)] = n
-        }
-        return map
+        return StoredEntries.counts(p.getString(KEY_COUNTS, "").orEmpty())
     }
 }

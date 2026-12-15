@@ -14,6 +14,30 @@ class ContactMatcherTest {
         Contact("José García", "555 5000"),
     )
 
+    @Test
+    fun providerSnapshotKeepsDuplicatesAndRankingAcrossQueries() {
+        val rows = contacts + Contact("John Smith", "555 6000")
+        val prepared = ContactMatcher.prepared(rows)
+        for (query in listOf("js", "no", "jo", "jose g", " ", "john", "gar", "123", "jo")) {
+            assertEquals(ContactMatcher.match(query, rows), ContactMatcher.match(query, prepared))
+            assertEquals(ContactMatcher.best(query, rows), ContactMatcher.best(query, prepared))
+        }
+    }
+
+    @Test
+    fun snapshotUsesNameOrderOnlyWithinARankAndRetainsTiedPhoneNumbers() {
+        val rows = listOf(
+            Contact("A Lee", "0"), Contact("Lee Z", "1"), Contact("LEe", "2"),
+            Contact("Lee", "3"), Contact("BeeLee", "4"),
+        )
+        val snapshot = ContactMatcher.prepared(rows)
+        assertEquals(rows, snapshot)
+        assertEquals("2", ContactMatcher.best("lee", snapshot)?.number)
+        assertEquals(listOf("2", "3", "1", "0", "4"),
+            ContactMatcher.match("lee", snapshot, Int.MAX_VALUE).map { it.number })
+        assertTrue(ContactMatcher.match("lee", snapshot, 0).isEmpty())
+    }
+
     // --- query gate ---
 
     @Test

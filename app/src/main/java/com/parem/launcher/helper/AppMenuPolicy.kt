@@ -2,6 +2,7 @@ package com.parem.launcher.helper
 
 /** Package-only settings must never operate on a different profile's copy. */
 object AppMenuPolicy {
+    // The order is also the bit position in the mask returned by policy.rs.
     enum class Action { INFO, RENAME, LIMIT, PAUSE, GRAYSCALE, HIDE, SHOW, UNINSTALL }
 
     fun actions(
@@ -11,18 +12,8 @@ object AppMenuPolicy {
         home: Boolean,
         gated: Boolean,
         uninstallable: Boolean,
-    ): List<Action> = buildList {
-        add(Action.INFO)
-        if (privateApp) return@buildList
-        if (!hidden) {
-            if (personal || home) add(Action.RENAME)
-            if (personal) {
-                add(Action.LIMIT)
-                if (gated) add(Action.PAUSE)
-                add(Action.GRAYSCALE)
-            }
-        }
-        add(if (hidden) Action.SHOW else Action.HIDE)
-        if (!home && personal && uninstallable) add(Action.UNINSTALL)
+    ): List<Action> {
+        val mask = NativeCore.menu(personal, privateApp, hidden, home, gated, uninstallable)
+        return Action.entries.filter { mask and (1 shl it.ordinal) != 0 }
     }
 }

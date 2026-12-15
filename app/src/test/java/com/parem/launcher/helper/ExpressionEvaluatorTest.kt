@@ -145,4 +145,10 @@ class ExpressionEvaluatorTest {
         val result = ExpressionEvaluator.format(1e14)
         assertEquals("100000000000000", result)
     }
+    @Test
+    fun longInputDoesNotDependOnThreadStackSize() {
+        val openings = "(".repeat(25_000)
+        assertEquals(2.0, ExpressionEvaluator.evaluate(openings + "1+1" + ")".repeat(25_000))!!, 0.0)
+        assertNull(ExpressionEvaluator.evaluate(openings + "1+1"))
+    }
 }

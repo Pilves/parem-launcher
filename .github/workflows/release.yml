@@ -31,6 +31,9 @@ jobs:
       - name: Grant execute permission for gradlew
         run: chmod +x gradlew
 
+      - name: Build locked Rust dependencies before signing
+        run: ./gradlew :app:packageRust
+
       - name: Decode keystores
         env:
           KEYSTORE_BASE64: ${{ secrets.KEYSTORE_BASE64 }}
@@ -41,6 +44,7 @@ jobs:
 
       - name: Build signed full APK
         env:
+          CARGO_NET_OFFLINE: "true"
           KEYSTORE_FILE: ${{ github.workspace }}/release.keystore
           KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
@@ -53,6 +57,7 @@ jobs:
       # in ARCHITECTURE.md.
       - name: Build signed Play bundle
         env:
+          CARGO_NET_OFFLINE: "true"
           KEYSTORE_FILE: ${{ github.workspace }}/upload.keystore
           KEYSTORE_PASSWORD: ${{ secrets.UPLOAD_KEYSTORE_PASSWORD }}
           KEY_ALIAS: ${{ secrets.UPLOAD_KEY_ALIAS }}
@@ -66,6 +71,9 @@ jobs:
         run: |
           ./gradlew --stop || true
           rm -f "$GITHUB_WORKSPACE/release.keystore" "$GITHUB_WORKSPACE/upload.keystore"
+
+      - name: Check native libraries before publishing
+        run: scripts/check-rust-apk.sh app/build/outputs/apk/full/release/*.apk app/build/outputs/bundle/playRelease/*.aab
 
       - name: Rename APK
         run: |

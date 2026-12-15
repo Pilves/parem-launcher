@@ -1,8 +1,5 @@
 package com.parem.launcher.helper
 
-import kotlin.math.abs
-import kotlin.math.max
-
 /**
  * Parem's text size is a relative step on top of the system font scale
  * (DESIGN.md "Text scale"). Only the Smaller step goes below the system value, and
@@ -17,8 +14,8 @@ object TextScale {
     val STEPS = floatArrayOf(SMALLER, DEFAULT, LARGE, LARGER)
 
     /** Maps any stored scale (pre-6.0 values ran 0.6..1.3) to the closest step. */
-    fun nearestStep(stored: Float): Float = STEPS.minByOrNull { abs(it - stored) } ?: DEFAULT
+    fun nearestStep(stored: Float): Float = STEPS[NativeCore.nearestStep(stored, STEPS)]
 
     fun effective(systemScale: Float, step: Float): Float =
-        (systemScale * step).coerceIn(SMALLER, max(systemScale, 2f))
+        NativeCore.effectiveScale(systemScale, step, SMALLER)
 }

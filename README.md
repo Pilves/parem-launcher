@@ -161,7 +161,7 @@ Parem is directed by Patrick and written by AI coding agents, building on [Olaun
 
 A change that touches only documentation skips the build and device runs.
 
-Runtime dependencies are Kotlin, AndroidX and Material Components. There are no Google Play Services, Firebase or analytics SDKs.
+Parem uses Kotlin, AndroidX, Material Components and a Rust library built from this repository. There are no Google Play Services, Firebase or analytics SDKs.
 
 ## Get Parem
 
@@ -189,8 +189,10 @@ Send bugs and rough edges to [info@chaidla.ee](mailto:info@chaidla.ee) or open a
 
 ## Development
 
+Install JDK 17, Android SDK 36, the side-by-side Android NDK and [rustup](https://rustup.rs/). Gradle builds the Rust library for both channels. The first build downloads the pinned Rust compiler, Android targets and locked crates.
+
 ```sh
-# Requires Android SDK (min SDK 29, target 36), JDK 17+
+sdkmanager "platforms;android-36" "ndk;29.0.14206865"
 ./gradlew assembleFullDebug
 ```
 

@@ -84,6 +84,6 @@ object ContactSearchManager {
             Log.e("ContactSearchManager", "Failed to load contacts", e)
             return emptyList()
         }
-        return out
+        return ContactMatcher.prepared(out)
     }
 }

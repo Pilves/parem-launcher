@@ -14,6 +14,14 @@ import java.text.CollationKey
  * on the JVM.
  */
 object AppListRebuilder {
+    // Inputs and output bits of home.rs app_rows. Profile and package identities stay here.
+    private const val PRIVATE = 1
+    private const val HIDDEN = 2
+    private const val OWN = 4
+    private const val PERSONAL = 8
+    private const val RENAME = 2
+    private const val NEW = 4
+    private val noInstallTimes = longArrayOf()
 
     /** The hidden-apps set entry for one app in one profile: `package|userString`. */
     fun hiddenKey(packageName: String, userString: String): String = "$packageName|$userString"
@@ -45,6 +53,27 @@ object AppListRebuilder {
         val app: RawApp<U>,
     )
 
+    /** Recheck a retained list at the consumer, without reapplying names or install ages. */
+    internal fun <T> visibleRows(
+        apps: List<T>,
+        includePrivate: Boolean,
+        isPrivate: (T) -> Boolean,
+        isHidden: (T) -> Boolean = { false },
+    ): List<T> {
+        if (apps.isEmpty()) return apps
+        val flags = IntArray(apps.size)
+        apps.forEachIndexed { i, app ->
+            flags[i] = when {
+                isPrivate(app) -> PRIVATE
+                isHidden(app) -> HIDDEN
+                else -> 0
+            }
+        }
+        if (flags.all { it == 0 }) return apps.toList()
+        val rows = NativeCore.appRows(flags, noInstallTimes, true, false, includePrivate, false, 0, 0)
+        return apps.filterIndexed { index, _ -> rows[index] != 0 }
+    }
+
     fun <U> rebuild(
         rawApps: List<RawApp<U>>,
         ownPackageName: String,
@@ -58,22 +87,31 @@ object AppListRebuilder {
         now: Long,
         newAppWindowMillis: Long,
     ): List<Entry<U>> {
-        val result = mutableListOf<Entry<U>>()
-        for (app in rawApps) {
-            if (app.packageName == ownPackageName) continue
-            if (app.isPrivate) {
-                // Private Space apps ignore the hidden set, so the hidden list
-                // (and a hide/unhide of the main-profile copy) never reaches them
-                if (privateLocked || !includePrivate || !includeRegularApps) continue
-            } else {
-                val hidden = hiddenApps.contains(hiddenKey(app.packageName, app.userString))
-                if (hidden && !includeHiddenApps) continue
-                if (!hidden && !includeRegularApps) continue
+        if (rawApps.isEmpty()) return emptyList()
+        val flags = IntArray(rawApps.size)
+        val installed = LongArray(rawApps.size)
+        rawApps.forEachIndexed { i, app ->
+            installed[i] = app.firstInstallTime
+            flags[i] = when {
+                app.packageName == ownPackageName -> OWN
+                app.isPrivate -> PRIVATE
+                else -> {
+                    val hidden = hiddenApps.isNotEmpty() && hiddenKey(app.packageName, app.userString) in hiddenApps
+                    (if (hidden) HIDDEN else 0) or (if (app.user == personalUser) PERSONAL else 0)
+                }
             }
+        }
+        val rows = NativeCore.appRows(
+            flags, installed, includeRegularApps, includeHiddenApps, includePrivate, privateLocked, now, newAppWindowMillis,
+        )
+        val result = mutableListOf<Entry<U>>()
+        rawApps.forEachIndexed { i, app ->
+            val row = rows[i]
+            if (row == 0) return@forEachIndexed
             result.add(
                 Entry(
-                    shownLabel = if (app.user == personalUser && !app.isPrivate) renameLabel(app.packageName).ifBlank { app.label } else app.label,
-                    isNew = (now - app.firstInstallTime) < newAppWindowMillis,
+                    shownLabel = if (row and RENAME != 0) renameLabel(app.packageName).ifBlank { app.label } else app.label,
+                    isNew = row and NEW != 0,
                     app = app,
                 )
             )
@@ -92,10 +130,8 @@ class AppListProfileQuery {
         private set
 
     fun shouldQuery(isPrivate: Boolean?, isQuiet: Boolean): Boolean {
-        if (isPrivate == null) {
-            complete = false
-            return false
-        }
-        return !isPrivate || !isQuiet
+        val decision = NativeCore.profileQuery(isPrivate != null, isPrivate == true, isQuiet)
+        if (decision < 0) complete = false
+        return decision > 0
     }
 }

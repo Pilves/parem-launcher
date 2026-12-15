@@ -7,20 +7,14 @@ package com.parem.launcher.helper
  */
 object WellbeingRowState {
 
+    // The focus and grayscale decisions in wellbeing.rs return these ordinals.
     enum class Row { OFF, ON, SCHEDULED, AUTOMATIC, SET_UP, CONFIGURE, NEEDS_ACCESS }
 
-    fun focus(active: Boolean, scheduleEnabled: Boolean, hasWindows: Boolean): Row = when {
-        active -> Row.ON
-        scheduleEnabled && hasWindows -> Row.SCHEDULED
-        else -> Row.OFF
-    }
+    fun focus(active: Boolean, scheduleEnabled: Boolean, hasWindows: Boolean): Row =
+        Row.entries[NativeCore.focusRow(active, scheduleEnabled, hasWindows)]
 
-    fun grayscale(granted: Boolean, manual: Boolean, onFocus: Boolean, onLimit: Boolean): Row = when {
-        !granted -> Row.SET_UP
-        manual -> Row.ON
-        onFocus || onLimit -> Row.AUTOMATIC
-        else -> Row.OFF
-    }
+    fun grayscale(granted: Boolean, manual: Boolean, onFocus: Boolean, onLimit: Boolean): Row =
+        Row.entries[NativeCore.grayscaleRow(granted, manual, onFocus, onLimit)]
 
     /** Limits count time through usage access; without it no limit can ever fire. */
     fun appLimits(usageAccess: Boolean): Row =

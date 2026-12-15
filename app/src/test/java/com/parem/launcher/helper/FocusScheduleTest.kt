@@ -41,6 +41,16 @@ class FocusScheduleTest {
     }
 
     @Test
+    fun storedEnd_usesTheWholeRunExceptForAnAlwaysOnPause() {
+        assertNull(FocusSchedule.storedEnd(null, mon, 0, pause = false))
+        assertNull(FocusSchedule.storedEnd("1,1,6;bad", mon, 6, pause = true))
+        assertEquals(12, FocusSchedule.storedEnd("١,١,٦;1,6,12", mon, 3, pause = true))
+        val always = "127,1320,420;127,420,1320"
+        assertEquals(NO_END, FocusSchedule.storedEnd(always, sun, hm(23), pause = false))
+        assertEquals(hm(24 + 7), FocusSchedule.storedEnd(always, sun, hm(23), pause = true))
+    }
+
+    @Test
     fun parse_ignoresOverflowAndMalformedImportedNumbers() {
         assertEquals(emptyList<Window>(), FocusSchedule.parse(
             "oops;127,999999999999999999,0;0,0,0;1,-1,1440;1,2"

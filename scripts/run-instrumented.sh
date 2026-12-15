@@ -98,6 +98,10 @@ if [ "${runs:-0}" -le 0 ]; then
       capture_failure perf
     fi
   fi
+  if [ "$status" -eq 0 ] && ! timeout --kill-after=5s 2m bash scripts/check-rust-emulator.sh; then
+    status=1
+    capture_failure arm64
+  fi
   collect_diagnostics
   exit "$status"
 fi

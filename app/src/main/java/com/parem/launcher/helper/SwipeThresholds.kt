@@ -1,6 +1,5 @@
 package com.parem.launcher.helper
 
-import kotlin.math.abs
 import kotlin.math.max
 
 /**
@@ -14,6 +13,7 @@ import kotlin.math.max
  */
 object SwipeThresholds {
 
+    // policy.rs returns these ordinals, or -1 for a tap or jitter.
     enum class Direction { LEFT, RIGHT, UP, DOWN }
 
     const val MIN_DISTANCE_DP = 48f
@@ -39,20 +39,9 @@ object SwipeThresholds {
         minFlingVelocityPx: Float,
         density: Float,
     ): Direction? {
-        val horizontal = abs(dx) > abs(dy)
-        val onAxis = if (horizontal) abs(dx) else abs(dy)
-        val offAxis = if (horizontal) abs(dy) else abs(dx)
-        if (onAxis <= touchSlopPx) return null
-        if (offAxis * 2 >= onAxis) return null
-        val velocity = if (horizontal) abs(vx) else abs(vy)
-        val isSwipe = onAxis >= minDistancePx(touchSlopPx, density) ||
-            velocity >= minVelocityPx(minFlingVelocityPx)
-        if (!isSwipe) return null
-        return when {
-            horizontal && dx > 0 -> Direction.RIGHT
-            horizontal -> Direction.LEFT
-            dy < 0 -> Direction.UP
-            else -> Direction.DOWN
-        }
+        val direction = NativeCore.swipe(
+            dx, dy, vx, vy, touchSlopPx, minDistancePx(touchSlopPx, density), minVelocityPx(minFlingVelocityPx),
+        )
+        return Direction.entries.getOrNull(direction)
     }
 }

@@ -16,6 +16,7 @@ object GrayscalePolicy {
     const val MODE_MONOCHROMACY = 0
     val GREY = State(enabled = true, mode = MODE_MONOCHROMACY)
 
+    // policy.rs returns these ordinals from grayscale().
     enum class Action {
         /** Save the current state, write grey, mark applied. */
         APPLY_AND_SAVE,
@@ -28,8 +29,11 @@ object GrayscalePolicy {
         NONE,
     }
 
-    fun desired(manual: Boolean, onFocus: Boolean, focusActive: Boolean, onLimit: Boolean, limitOverride: Boolean, appForeground: Boolean): Boolean =
-        manual || (onFocus && focusActive) || (onLimit && limitOverride) || appForeground
+    fun desired(manual: Boolean, onFocus: Boolean, focusActive: Boolean, onLimit: Boolean, limitOverride: Boolean, appForeground: Boolean): Boolean {
+        // Reconciliation also runs at startup with no grayscale features enabled.
+        if (!manual && !onFocus && !onLimit && !appForeground) return false
+        return NativeCore.grayscaleWanted(manual, onFocus, focusActive, onLimit, limitOverride, appForeground)
+    }
 
     /** Per-app marks, stored as a CSV of package names like the mindful-pause list. */
     fun isMarked(csv: String?, pkg: String): Boolean = !csv.isNullOrEmpty() && pkg in MindfulPause.parse(csv)
@@ -42,13 +46,9 @@ object GrayscalePolicy {
         return MindfulPause.serialize(if (pkg in marked) marked - pkg else marked + pkg)
     }
 
-    fun plan(desired: Boolean, applied: Boolean, suppressed: Boolean, current: State): Action = when {
-        applied && !current.isGrey -> Action.USER_OVERRIDE
-        !desired && suppressed -> Action.CLEAR_SUPPRESSION
-        desired && suppressed -> Action.NONE
-        // Already grey without Parem: the user's own setting, never taken over
-        desired && !applied -> if (current.isGrey) Action.NONE else Action.APPLY_AND_SAVE
-        !desired && applied -> Action.RESTORE
-        else -> Action.NONE
+    fun plan(desired: Boolean, applied: Boolean, suppressed: Boolean, current: State): Action {
+        // Avoid loading the library on the startup path when the feature is idle.
+        if (!desired && !applied && !suppressed) return Action.NONE
+        return Action.entries[NativeCore.grayscale(desired, applied, suppressed, current.isGrey)]
     }
 }

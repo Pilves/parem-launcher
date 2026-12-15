@@ -31,11 +31,7 @@ object GestureLetterManager {
         getAllMappings(context)[letter.uppercaseChar()]
 
     fun getAllMappings(context: Context): Map<Char, Triple<String, String, String>> = synchronized(lock) {
-        context.paremPrefs().getString(KEY_MAPPINGS, "").orEmpty().split(",").mapNotNull { entry ->
-            val parts = entry.trim().split(":")
-            val letter = parts[0].firstOrNull()
-            if (parts.size == 4 && letter != null) letter.uppercaseChar() to Triple(parts[1], parts[2], parts[3]) else null
-        }.toMap()
+        StoredEntries.letters(context.paremPrefs().getString(KEY_MAPPINGS, "").orEmpty())
     }
 
     // Read-modify-write; the map keeps the stored entry order

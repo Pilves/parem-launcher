@@ -63,6 +63,36 @@ class AppListRebuilderTest {
     }
 
     @Test
+    fun profileAndHiddenFlagsAlwaysGateRenamesBeforeCollation() {
+        val apps = listOf(
+            raw("Zulu", "personal"),
+            raw("Zulu", "personal", user = WORK_USER),
+            raw("Hidden", "hidden"),
+            raw("Alpha", "private", isPrivate = true),
+            raw("Launcher", OWN_PACKAGE),
+        )
+        val hidden = setOf("hidden|$MAIN_USER", "private|$MAIN_USER")
+        for (mask in 0..15) {
+            val regular = mask and 1 != 0
+            val includeHidden = mask and 2 != 0
+            val includePrivate = mask and 4 != 0
+            val locked = mask and 8 != 0
+            val renamed = mutableListOf<String>()
+            val result = rebuild(apps, hidden, regular, includeHidden, includePrivate, locked, renameLabel = {
+                renamed.add(it)
+                "alias"
+            })
+            assertEquals(listOfNotNull("personal".takeIf { regular }, "hidden".takeIf { includeHidden }), renamed)
+            val expected = buildList {
+                if (includeHidden) add("alias")
+                if (regular) addAll(listOf("alias", "Zulu"))
+                if (regular && includePrivate && !locked) add("Alpha")
+            }
+            assertEquals("flags $mask", expected, result.map { it.shownLabel })
+        }
+    }
+
+    @Test
     fun hiddenApp_excludedFromRegularList() {
         val result = rebuild(
             listOf(raw("Signal", "org.signal"), raw("TikTok", "com.tiktok")),

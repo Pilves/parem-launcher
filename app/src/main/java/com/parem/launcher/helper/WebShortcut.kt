@@ -7,34 +7,28 @@ import java.net.URI
 object WebShortcut {
 
     /** Validate newly entered shortcuts without changing how stored URLs open. */
-    fun normalizeInput(input: String): String? {
-        val trimmed = input.trim()
-        val prefix = Regex("^([A-Za-z][A-Za-z0-9+.-]*):(.+)$").find(trimmed)
-        if (prefix != null) {
-            val name = prefix.groupValues[1]
-            if (!name.equals("http", true) && !name.equals("https", true)) {
-                val hostWithPort = (name.equals("localhost", true) || '.' in name) &&
-                    Regex("^\\d+(?:[/?#]|$)").containsMatchIn(prefix.groupValues[2])
-                if (!hostWithPort) return null
-            }
-        }
-        return normalize(trimmed)
-    }
+    fun normalizeInput(input: String): String? = normalize(input, newInput = true)
 
     /**
      * Returns a launchable http(s) URL for what the user typed, or null.
      * A missing scheme becomes https; any other scheme (javascript:, intent:,
      * file:, …) is rejected so a slot can only ever open a web page.
      */
-    fun normalize(input: String): String? {
+    fun normalize(input: String): String? = normalize(input, newInput = false)
+
+    private fun normalize(input: String, newInput: Boolean): String? {
         val trimmed = input.trim()
         if (trimmed.isEmpty() || trimmed.any { it.isWhitespace() }) return null
-        // "localhost:3000" parses as scheme "localhost"; a digit after the
-        // colon means host:port, not a scheme
-        val scheme = Regex("^([A-Za-z][A-Za-z0-9+.-]*):(.?)").find(trimmed)
-        val withScheme =
-            if (scheme == null || scheme.groupValues[2].firstOrNull()?.isDigit() == true) "https://$trimmed"
-            else trimmed
+        // A stored port used Char.isDigit for the first character. Newly
+        // entered ports also have to satisfy the platform's regex digit class.
+        val colon = trimmed.indexOf(':')
+        val digitAfterColon = colon >= 0 && trimmed.getOrNull(colon + 1)?.isDigit() == true
+        val shape = if (newInput && digitAfterColon) QueryAlphabet.portText(trimmed, colon) else trimmed
+        val withScheme = when (NativeCore.webScheme(shape, newInput, digitAfterColon)) {
+            1 -> trimmed
+            2 -> "https://$trimmed"
+            else -> return null
+        }
         val uri = try { URI(withScheme) } catch (_: Exception) { return null }
         val uriScheme = uri.scheme?.lowercase() ?: return null
         if (uriScheme != "http" && uriScheme != "https") return null

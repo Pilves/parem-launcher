@@ -78,7 +78,7 @@ class AppDrawerAdapter(
     private data class FilterSnapshot(
         val generation: Long,
         val apps: List<AppModel>,
-        val keys: Map<String, SearchMatcher.LabelKey>,
+        val index: Lazy<SearchMatcher.Index>,
         val shortcuts: Pair<List<ShortcutMatcher.Entry>, Map<String, AppModel>>,
     )
     private val appFilter = createAppFilter()
@@ -92,7 +92,7 @@ class AppDrawerAdapter(
 
     @Volatile var appsList: List<AppModel> = emptyList()
         private set
-    @Volatile private var labelKeys: Map<String, SearchMatcher.LabelKey> = emptyMap()
+    private var labelIndex = lazy { SearchMatcher.Index(emptyList()) }
 
     /** App shortcuts; only the launch drawer sets them. */
     @Volatile var shortcutRaws: List<ShortcutMatcher.Raw> = emptyList()
@@ -133,31 +133,20 @@ class AppDrawerAdapter(
     private fun createAppFilter(): Filter {
         return object : Filter() {
             override fun performFiltering(charSearch: CharSequence?): FilterResults {
-                val (generation, snapshot, keys, shortcutSnapshot) = synchronized(appListLock) {
+                val (generation, snapshot, index, shortcutSnapshot) = synchronized(appListLock) {
                     val shortcuts = shortcutEntries to shortcutParents
-                    FilterSnapshot(filterState.generation(), appsList.toList(), labelKeys, shortcuts)
+                    FilterSnapshot(filterState.generation(), appsList.toList(), labelIndex, shortcuts)
                 }
                 val statsSnapshot = usageStats
 
                 val searchText = charSearch?.toString()?.trim() ?: ""
                 val matched = if (searchText.isBlank()) snapshot
                 else {
-                    val query = SearchMatcher.Query(searchText)
-                    snapshot.filter { app ->
-                        val key = keys[app.appLabel] ?: SearchMatcher.key(app.appLabel)
-                        SearchMatcher.matches(app.appLabel, key, query)
-                    }
+                    val ranks = index.value.ranks(SearchMatcher.Query(searchText))
+                    snapshot.filterIndexed { i, _ -> ranks[i] >= 0 }
                 }
 
-                // Usage stats need the usage-access permission; open counts are
-                // the launcher's own data and always available as a fallback
-                val counts = openCounts
-                val appFilteredList = when {
-                    !sortByUsage -> matched
-                    statsSnapshot.isNotEmpty() -> matched.sortedByDescending { statsSnapshot[it.appPackage] ?: 0L }
-                    counts.isNotEmpty() -> matched.sortedByDescending { counts[it.appPackage] ?: 0 }
-                    else -> matched
-                }.toMutableList()
+                val appFilteredList = DrawerRows.byUsage(matched, sortByUsage, statsSnapshot, openCounts) { it.appPackage }
 
                 // After the usage sort: shortcuts keep matcher order, under every app row
                 if (flag == Constants.FLAG_LAUNCH_APP && searchText.isNotBlank()) {
@@ -238,8 +227,12 @@ class AppDrawerAdapter(
             this.appsList = list
             val previousKeys = lastLabelKeys
             val newKeys = mutableMapOf<String, SearchMatcher.LabelKey>()
-            for (app in list) newKeys[app.appLabel] = previousKeys[app.appLabel] ?: SearchMatcher.key(app.appLabel)
-            labelKeys = newKeys
+            // The index and its gated rows always change under the same generation.
+            val keys = list.map { app ->
+                newKeys.getOrPut(app.appLabel) { previousKeys[app.appLabel] ?: SearchMatcher.key(app.appLabel) }
+            }
+            // Pack once, on the filter thread, only if this list is searched.
+            labelIndex = lazy { SearchMatcher.Index(keys) }
             lastLabelKeys = newKeys
             rebuildShortcutEntries()
             token

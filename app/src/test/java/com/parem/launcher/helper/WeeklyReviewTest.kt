@@ -86,11 +86,22 @@ class WeeklyReviewTest {
     }
 
     @Test
-    fun recordedDays_stopsAtTheNewestGap() {
+    fun compare_stopsAtTheNewestGap() {
         val a = mapOf("a" to hour)
         val lastWeek = week(a, a, a, emptyMap(), a, a, a)
-        assertEquals(3, WeeklyReview.recordedDays(lastWeek).size)
-        assertEquals(0, WeeklyReview.recordedDays(week(a, a, a, a, a, a, mapOf("a" to 0L))).size)
+        assertEquals(3, WeeklyReview.compare(same(a), lastWeek)?.lastWeekDays)
+        assertNull(WeeklyReview.compare(same(a), week(a, a, a, a, a, a, mapOf("a" to 0L))))
+    }
+
+    @Test
+    fun compare_disregardsUnrecordedAppsAndKeepsSignedEntriesOnRecordedDays() {
+        val day = mapOf("a" to 2 * hour, "adjustment" to -hour)
+        val previous = week(mapOf("discard" to 300 * hour), mapOf("zero" to 0L), day, day, day)
+        val review = WeeklyReview.compare(same(mapOf("a" to hour)), previous)!!
+        assertEquals(3, review.lastWeekDays)
+        assertEquals(hour, review.lastWeekAvgMs)
+        assertEquals(listOf(AppChange("adjustment", hour)), review.risers)
+        assertEquals(listOf(AppChange("a", -hour)), review.fallers)
     }
 
     @Test

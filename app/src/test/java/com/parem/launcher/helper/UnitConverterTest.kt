@@ -6,6 +6,22 @@ import java.util.Locale
 
 class UnitConverterTest {
 
+    @Test
+    fun tokenOffsetsRespectRuntimeRegexClassesAndOriginalSpelling() {
+        val grammar = Regex(
+            "^([+-]?\\d+(?:[.,]\\d+)?)\\s*([a-zA-Z]+)\\s+(?:(?:to|in)\\s+)?([a-zA-Z]+)$",
+            RegexOption.IGNORE_CASE,
+        )
+        for (text in listOf(
+            "1,500\tKm  To  mi", "5 cm in", "2 K to C", "1 UſD ın eur", "1 𐐀 𐐀",
+            "1 km İN m", "１ km m", "1 kg\u00a0g", "1 km a b", "1 x\uD800 y", "1 km m x",
+        )) {
+            val expected = grammar.matchEntire(text)?.groupValues?.drop(1)
+            val actual = UnitConverter.parse(text)?.let { listOf(it.text, it.from, it.to) }
+            assertEquals(text, expected, actual)
+        }
+    }
+
     // --- length ---
 
     @Test

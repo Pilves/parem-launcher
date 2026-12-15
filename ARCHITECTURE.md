@@ -1,6 +1,6 @@
 # Architecture
 
-Parem Launcher is an Android app in one module, `app`: Kotlin, classic Views with ViewBinding (no Compose), one main activity + Navigation-component fragments, no database and no DI framework. A second module, `release-smoke-driver`, is included only with `-PreleaseSmoke` (`minified-release-smoke.yml`). Main code lives under `app/src/main/java/com/parem/launcher/`; JVM tests live in `app/src/test/` (plus `app/src/testFull/` for the `full`-only adb code) and instrumented tests in `app/src/androidTest/`.
+The `app` module contains a Kotlin Android launcher and a Rust core. It uses classic Views with ViewBinding, one main activity and Navigation-component fragments. It has no database or DI framework. A second module, `release-smoke-driver`, is included only with `-PreleaseSmoke` (`minified-release-smoke.yml`). Android code lives under `app/src/main/java/com/parem/launcher/`. JVM tests live in `app/src/test/` (plus `app/src/testFull/` for the `full`-only adb code) and instrumented tests in `app/src/androidTest/`.
 
 ## Code map
 
@@ -103,7 +103,8 @@ helper/
   most daily),
   SettingsSearch (matches a query to a settings row),
   CrashReporter (opt-in crash capture to noBackupFilesDir),
-  WidgetIdBookkeeping.kt (widget ID reconciliation + WidgetViewCache).
+  StoredEntries (widget IDs, app limits, open counts and gesture mappings),
+  WidgetIdBookkeeping.kt (pending results, widget ID reconciliation + WidgetViewCache).
   MyAccessibilityService.kt  Locks the screen (see "Traps" below).
   FakeHomeActivity.kt        Default-launcher switching trick.
 
@@ -116,6 +117,22 @@ data/
 listener/
   OnSwipeTouchListener (gesture detection), DeviceAdmin.
 ```
+
+## Rust core
+
+The Kotlin helpers keep their caller-facing APIs. Only `helper/NativeCore.kt` declares native methods. Match their names, array formats and enum ordinals in `app/src/main/rust/src/lib.rs` and the corresponding modules. Rust retains no Java references or user data. `scripts/rust-bridge.test.mjs` compares argument and result types. Add coverage in `NativeCoreTest` for every new call, including null and error cases where applicable.
+
+Keep JNI booleans as unsigned bytes at the boundary, including the return value of `ExceptionCheck`. An ARM64 caller cannot rely on the other register bits being zero. The smoke suite repeats `NativeCoreTest` with the ARM64 library on emulators that advertise ARM64 support. Check that run when changing JNI bindings or the compiler.
+
+- `gesture.rs` classifies turns, compacts long strokes and recognizes letters. The overlay reuses one coordinate buffer. Historical motion samples affect recognition. Only the current sample controls capture. The last pair is reserved for release.
+- `home.rs` handles app visibility, profile decisions, picker and drawer rows, placement, widget setup, input and display rules. Android retains profile identities, view references, provider lookups and recovery from service failures.
+- `policy.rs` handles swipe, launch, app menu, grayscale and quiet-notification decisions. The quiet list passes tracking flags and timestamps. Notification keys, message content and platform actions stay in Kotlin.
+- `search.rs` ranks packed UTF-16 labels, selects settings, contacts and shortcuts, and orders usage weights. Kotlin owns normalization, raw ignore-case comparisons and platform collation. The drawer's index must change under the same lock and generation as its gated rows. Contact numbers stay outside the index.
+- `query.rs`, `math.rs` and `action.rs` handle omnibox modes, auto-launch, arithmetic, units, currencies, quick actions, history and web targets. Kotlin supplies the runtime's Unicode classes, validates URIs, owns the rates cache and formats localized output.
+- `schedule.rs` evaluates focus windows, timers and solar times. Kotlin supplies local wall time and the date's offset at noon. `wellbeing.rs` handles focus and grayscale state, mindful pauses, weather rounding, screen-time freshness, speech and weekly comparisons.
+- `usage.rs` replays each query in log order and aggregates foreground spans and daily totals. `lookback.rs` compacts pairs of tagged package IDs and timestamps into the same buffer, one row per package. IDs are local to the query. Run the guardian before Android reuses its event object.
+- `wallpaper.rs` picks a sample size from the source and screen dimensions before Android decodes an image.
+- `import.rs` checks JSON nesting on bounded bytes. `preferences.rs` checks the import schema, numeric domains and CSV pairs. `stored.rs` parses saved widget lists, gesture mappings, counts and limits. Kotlin decodes UTF-8 strictly, supplies registered Long and Float keys, materializes validated values and commits them to SharedPreferences.
 
 ## Conventions
 
@@ -161,7 +178,8 @@ Compiling is not verification for a UI change. Install the debug APK and use the
 - Every behavior-changing PR adds an entry under `## [Unreleased]` in CHANGELOG.md; at release time, rename that section to the version and prepend a fresh `## [Unreleased]`.
 - Privacy page: every master push that touches `web/**` publishes `web/privacy.html`, so it must describe the build users run. A change to what Parem stores, which hosts it contacts or a settings path the page names goes into `web/privacy.html` and `docs/play/data-flows.md` in that version's release-prep PR, not earlier. Release builds keep `Log.*` calls, so anything logged counts as data handled.
 - Release: run the device pass in [`docs/RELEASE_CHECKLIST.md`](docs/RELEASE_CHECKLIST.md) first. Then bump `versionCode`/`versionName` in `app/build.gradle`, add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` and a CHANGELOG.md entry, add `docs/releases/<tag>-notes.md`, then push a tag matching `v*` → `.github/workflows/release.yml` builds the `full` APK signed with the release key (secrets `KEYSTORE_BASE64`, `KEYSTORE_PASSWORD`, `KEY_ALIAS`, `KEY_PASSWORD`) and the Play bundle signed with the upload key (`UPLOAD_KEYSTORE_BASE64`, `UPLOAD_KEYSTORE_PASSWORD`, `UPLOAD_KEY_ALIAS`). It uploads the AAB and R8 `mapping.txt` as the run's `play-<tag>` artifact for 90 days before attaching the APK to a GitHub release; the AAB and mappings are not public release assets. The AAB carries the same mapping as `BUNDLE-METADATA/com.android.tools.build.obfuscation/proguard.map`, so a Play upload needs no separate file.
-- Dependency versions live in `gradle/libs.versions.toml`. AGP 8.9.1 / Gradle 8.11.1 / Kotlin 2.1.20; JDK 17+ (21 works).
+- `app/rust.gradle` runs Cargo with `--locked` in `app/src/main/rust`. The toolchain file pins Rust and targets, `Cargo.lock` pins crates and `app/build.gradle` pins the NDK. `buildRustHost` supplies the JVM test library. `packageRust` stages only the arm64-v8a, armeabi-v7a, x86 and x86_64 libraries before AGP merges JNI inputs. A debug APK also uses optimized Rust. The APK check in `scripts/check-rust-apk.sh` covers the four binaries, exports and 16 KiB alignment. `NativeCoreTest` exercises the calls on ART.
+- Android dependency versions live in `gradle/libs.versions.toml`. The build uses AGP 8.9.1, Gradle 8.11.1, Kotlin 2.1.20 and JDK 17+ (21 works).
 
 ### Play App Signing
 

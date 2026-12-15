@@ -25,6 +25,16 @@ class WeatherPrivacyTest {
     }
 
     @Test
+    fun roundForRequest_halfStepsRoundAwayFromZeroIncludingCarries() {
+        assertEquals("12.00", WeatherPrivacy.roundForRequest(Math.nextDown(12.025)))
+        assertEquals("12.05", WeatherPrivacy.roundForRequest(12.025))
+        assertEquals("-12.05", WeatherPrivacy.roundForRequest(-12.025))
+        assertEquals("100.00", WeatherPrivacy.roundForRequest(99.975))
+        assertEquals("-180.00", WeatherPrivacy.roundForRequest(-179.975))
+        assertEquals("0.00", WeatherPrivacy.roundForRequest(-0.0))
+    }
+
+    @Test
     fun roundForRequest_tinyValuesStayPlainDecimals() {
         assertEquals("0.00", WeatherPrivacy.roundForRequest(0.00001))
         assertEquals("0.00", WeatherPrivacy.roundForRequest(-0.00001))

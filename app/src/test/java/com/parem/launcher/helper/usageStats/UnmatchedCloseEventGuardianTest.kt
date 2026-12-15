@@ -146,6 +146,39 @@ class UnmatchedCloseEventGuardianTest {
     }
 
     @Test
+    fun moreEventsAfterAQuery_preserveNullPackagesAndResetOnlyAtNonDreamStartup() {
+        val events = listOf(
+            ev(RESUMED, null, 1, null), ev(PAUSED, null, 2), boot(3, DREAM),
+            ev(STOPPED, null, 2), ev(SHUTDOWN, "android", 4), ev(RESUMED, "a", 5),
+            ev(PAUSED, null, 6), ev(CONTINUE_PREVIOUS_DAY, null, 7), boot(8),
+            ev(PAUSED, "a", 9), ev(RESUMED, null, 10), ev(END_OF_DAY, null, Long.MAX_VALUE),
+        )
+        val lookback = GuardianLookback()
+        for ((i, event) in events.withIndex()) {
+            lookback.add(event.type, event.packageName, event.className, event.timestamp)
+            for (pkg in listOf(null, "a")) for (ts in listOf(2L, 6L, Long.MAX_VALUE)) {
+                assertEquals(
+                    "after $event, query ($pkg, $ts)",
+                    LegacyGuardianScan.test(events.take(i + 1), pkg, null, ts),
+                    lookback.wasOpen(pkg, ts),
+                )
+            }
+        }
+    }
+
+    @Test
+    fun manyPackagesAndRepeatedCloses_acrossMultipleBatches() {
+        val lookback = GuardianLookback()
+        repeat(1_200) { lookback.add(RESUMED, "p$it", null, 1) }
+        repeat(12_000) { lookback.add(PAUSED, "p${it % 800}", null, 2) }
+        repeat(400) { lookback.add(STOPPED, "p$it", null, 3) }
+        repeat(1_200) {
+            assertEquals(it >= 400, lookback.wasOpen("p$it", 2))
+            assertEquals(it >= 800, lookback.wasOpen("p$it", 3))
+        }
+    }
+
+    @Test
     fun groupedLookback_matchesTheLinearScanOnRandomLogs() {
         val random = Random(20261116)
         val packages = listOf("a", "b", "c", null)

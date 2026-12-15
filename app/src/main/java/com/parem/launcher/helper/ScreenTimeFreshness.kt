@@ -1,22 +1,12 @@
 package com.parem.launcher.helper
 
-import kotlin.math.abs
-
 /** Wall-clock cache checks: a timestamp in the future is stale after a clock rollback. */
 object ScreenTimeFreshness {
-    private const val MINUTE_MS = 60_000L
-    // Android's usage service rewrites stored event times once the wall clock has
-    // drifted 2 s from elapsed time; any step half that size resets
-    private const val CLOCK_STEP_MS = 1_000L
-    // An event stamped just before midnight may reach the log a moment later, so a
-    // lookback read in the first minutes of the day is not kept
-    private const val LOOKBACK_SETTLE_MS = 5 * MINUTE_MS
-
     fun homeRefreshDue(nowMs: Long, lastUpdatedMs: Long): Boolean =
-        nowMs < lastUpdatedMs || nowMs - lastUpdatedMs >= MINUTE_MS
+        NativeCore.staleReading(nowMs, lastUpdatedMs, usage = false, sameDay = true)
 
     fun usageCacheStale(nowMs: Long, cachedAtMs: Long, today: Long, cachedDay: Long): Boolean =
-        nowMs < cachedAtMs || nowMs - cachedAtMs > MINUTE_MS || today != cachedDay
+        NativeCore.staleReading(nowMs, cachedAtMs, usage = true, sameDay = today == cachedDay)
 
     /** The day, zone, packages and clocks a kept screen-time guardian was made under, and its last scan. */
     data class GuardianStamp(
@@ -45,7 +35,7 @@ object ScreenTimeFreshness {
     ): Boolean =
         lastReadAvailable &&
             dayStart == kept.dayStart && zoneId == kept.zoneId && packageStamp == kept.packageStamp &&
-            kept.createdWallMs - kept.dayStart >= LOOKBACK_SETTLE_MS &&
-            nowMs >= kept.lastWallMs &&
-            abs((nowMs - kept.createdWallMs) - (elapsedMs - kept.createdElapsedMs)) <= CLOCK_STEP_MS
+            NativeCore.guardianClocks(
+                kept.dayStart, kept.createdWallMs, kept.createdElapsedMs, kept.lastWallMs, nowMs, elapsedMs,
+            )
 }

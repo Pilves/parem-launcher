@@ -53,6 +53,23 @@ class SearchMatcherParityTest {
         assertEquals(labels.filter { SearchMatcher.matches(it, SearchMatcher.key(it), "s ki") }, matched)
     }
 
+    @Test
+    fun aBatchPreservesRowPositionsAndRawUnicodeMatches() {
+        val special = listOf("Sign In", "ſign", "ı", "I", "ς", "Σ", "K", "k", "x\u0000y",
+            "🇪🇪 Tallinn", "🚀", "\uD83D", "\uDE80", "Z".repeat(150), "Sign In")
+        val rows = labels + special
+        val keys = rows.map(SearchMatcher::key)
+        val index = SearchMatcher.Index(keys)
+        for (query in queries + special + listOf("ſ", "σ", "ın", "\u0000", "z".repeat(80) + "b")) {
+            val ranks = index.ranks(SearchMatcher.Query(query))
+            assertEquals(rows.size, ranks.size)
+            for (i in rows.indices) {
+                assertEquals("row $i, query '$query'", legacyMatches(rows[i], keys[i], query), ranks[i] >= 0)
+            }
+        }
+        assertTrue(SearchMatcher.Index(emptyList()).ranks(SearchMatcher.Query("s")).isEmpty())
+    }
+
     private val diacritics = Regex("\\p{InCombiningDiacriticalMarks}+")
     private val separators = Regex("[-_+,.·:&()\\s]+")
 

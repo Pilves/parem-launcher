@@ -53,7 +53,18 @@ jobs:
           node-version: '22'
       - name: Test harness scripts
         run: node --test scripts/*.test.mjs scripts/test-inventory/*.test.mjs
+      - name: Check the Rust core
+        working-directory: app/src/main/rust
+        env:
+          CARGO_TARGET_DIR: ${{ runner.temp }}/rust-tests
+        run: |
+          rustup component add rustfmt clippy
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo test --locked
       - name: Test both flavors and build both debug APKs
         run: ./gradlew testFullDebugUnitTest testPlayDebugUnitTest assembleFullDebug assemblePlayDebug
       - name: Check Play APK
         run: scripts/check-play-build.sh app/build/outputs/apk/play/debug/app-play-debug.apk
+      - name: Check native libraries in both APKs
+        run: scripts/check-rust-apk.sh app/build/outputs/apk/{full,play}/debug/*.apk

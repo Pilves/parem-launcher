@@ -2,6 +2,7 @@ package com.parem.launcher.helper
 
 /** Shared decision for app and resolved-intent launches. */
 object LaunchGate {
+    // policy.rs returns these ordinals from launch().
     enum class Decision { BLOCK, OPEN, LIMIT_WARNING, PAUSE }
 
     /** Explicit intents identify their receiver without package-visibility queries. */
@@ -16,11 +17,6 @@ object LaunchGate {
     fun measuredLimit(limitMinutes: Int?, ownProfile: Boolean): Int? = limitMinutes?.takeIf { ownProfile }
 
     /** [allowed] is the authoritative current Focus check; never combine separate snapshots. */
-    fun decide(allowed: Boolean, gated: Boolean, hasPause: Boolean, overLimit: Boolean): Decision = when {
-        !allowed -> Decision.BLOCK
-        !gated -> Decision.OPEN
-        hasPause -> Decision.PAUSE
-        overLimit -> Decision.LIMIT_WARNING
-        else -> Decision.OPEN
-    }
+    fun decide(allowed: Boolean, gated: Boolean, hasPause: Boolean, overLimit: Boolean): Decision =
+        Decision.entries[NativeCore.launch(allowed, gated, hasPause, overLimit)]
 }

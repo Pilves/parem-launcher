@@ -7,12 +7,14 @@ object CsvPairs {
      * key before the separator are dropped. [trim] strips the spaces around key
      * and value; the usage cache never trimmed, so it passes false.
      */
-    fun parse(raw: String, sep: Char, trim: Boolean = true): List<Pair<String, String>> =
-        raw.split(",").mapNotNull { entry ->
-            val i = entry.indexOf(sep)
-            if (i <= 0) return@mapNotNull null
-            val key = entry.substring(0, i)
-            val value = entry.substring(i + 1)
-            if (trim) key.trim() to value.trim() else key to value
+    fun parse(raw: String, sep: Char, trim: Boolean = true): List<Pair<String, String>> {
+        if (raw.isEmpty()) return emptyList()
+        // The indices address the original text so even a split surrogate pair survives.
+        val bounds = NativeCore.csvPairs(raw.toCharArray(), sep, trim)
+        return List(bounds.size / 4) { i ->
+            val base = i * 4
+            raw.substring(bounds[base], bounds[base + 1]) to
+                raw.substring(bounds[base + 2], bounds[base + 3])
         }
+    }
 }

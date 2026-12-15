@@ -94,8 +94,68 @@ class DrawerRowsTest {
     }
 
     @Test
+    fun usageSnapshotTakesPriorityEvenForAppsMissingFromIt() {
+        val apps = listOf(regularB, privateA, regularC)
+        val ordered = DrawerRows.byUsage(apps, true, mapOf("c" to 1L), mapOf("a" to 20)) { it.name }
+        assertEquals(listOf(regularC, regularB, privateA), ordered)
+    }
+
+    @Test
+    fun usageMatchesStableDescendingSortWithRepeatedPackagesAndLargeDurations() {
+        val apps = List(200) { Row("app${it % 100}", isPrivate = it >= 100) }
+        val stats = mapOf("app12" to Long.MAX_VALUE, "app77" to Long.MAX_VALUE, "app5" to 4_000_000_000L)
+        val expected = apps.sortedByDescending { stats[it.name] ?: 0L }
+        assertEquals(expected, DrawerRows.byUsage(apps, true, stats, emptyMap()) { it.name })
+    }
+
+    @Test
+    fun usageFallsBackToCountsKeepingTiedProfilesAndShortcutPlacement() {
+        val privateB = Row("b", isPrivate = true)
+        val apps = listOf(regularC, privateB, regularB, privateA)
+        val lookups = mutableListOf<String>()
+        val ordered = DrawerRows.byUsage(apps, true, emptyMap(), mapOf("a" to 2, "b" to 5)) {
+            lookups.add(it.name)
+            it.name
+        }
+        assertEquals(listOf("c", "b", "b", "a"), lookups)
+        assertEquals(listOf(privateB, regularB, privateA, regularC), ordered)
+        val shortcut = Row("b:liked", isShortcut = true)
+        ordered.add(shortcut)
+        assertEquals(listOf(regularB, regularC, header, privateB, privateA, shortcut, padding), decorate(ordered))
+        assertEquals(listOf(regularC, privateB, regularB, privateA), apps)
+    }
+
+    @Test
+    fun usageSkipsLookupsForDisabledEmptyOrTrivialLists() {
+        val apps = listOf(regularB, regularC)
+        val stats = mapOf("c" to 1L)
+        val noLookup: (Row) -> String = { error("unexpected package lookup") }
+        assertEquals(apps, DrawerRows.byUsage(apps, false, stats, emptyMap(), noLookup))
+        assertEquals(apps, DrawerRows.byUsage(apps, true, emptyMap(), emptyMap(), noLookup))
+        assertEquals(listOf(regularB), DrawerRows.byUsage(listOf(regularB), true, stats, emptyMap(), noLookup))
+        assertTrue(DrawerRows.byUsage(emptyList(), true, stats, emptyMap(), noLookup).isEmpty())
+    }
+
+    @Test
     fun decorate_headerShownWithZeroPrivateRows() {
         assertEquals(listOf(regularB, header, padding), decorate(listOf(regularB)))
+    }
+
+    @Test
+    fun decorationKeepsCallbackOrderAndNeverTreatsShortcutsAsPrivateRows() {
+        val shortcut = Row("shortcut", isPrivate = true, isShortcut = true)
+        val calls = mutableListOf<String>()
+        val rows = DrawerRows.decorate(
+            listOf(regularC, shortcut, privateA, regularB),
+            isPrivate = { calls.add("private ${it.name}"); it.isPrivate },
+            header = header, padding = padding, headerFirst = true,
+            isShortcut = { calls.add("shortcut ${it.name}"); it.isShortcut },
+        )
+        assertEquals(listOf(header, regularC, regularB, privateA, shortcut, padding), rows)
+        assertEquals(
+            listOf("shortcut c", "shortcut shortcut", "shortcut a", "shortcut b", "private c", "private a", "private b"),
+            calls,
+        )
     }
 
     @Test

@@ -52,4 +52,20 @@ class OmniboxHistoryTest {
     fun push_sameQueryWithTrailingSpace_dedupes() {
         assertEquals(listOf(calc), OmniboxHistory.push(listOf(calc), Entry.Query("2+2 ")))
     }
+
+    @Test
+    fun mixedLineEndingsAndMalformedUtf16SurviveDecoding() {
+        val entries = listOf(Entry.App("x\u0000🦀"), Entry.Query("ä\uD800"), Entry.Query("🦀"))
+        assertEquals(entries, OmniboxHistory.decode("a:x\u0000🦀\rq:ä\uD800\r\nx:ignored\nq:🦀"))
+    }
+
+    @Test
+    fun cleanBeforeDeduplicationAndKeepIdenticalTextOfAnotherKind() {
+        val query = Entry.Query(" a b")
+        val app = Entry.App(query.text)
+        val entries = listOf(query, app, query, maps, calc)
+        assertEquals(listOf(query, app, maps), OmniboxHistory.push(entries, Entry.Query(" a\nb\u00a0"), 3))
+        assertEquals(emptyList<Entry>(), OmniboxHistory.push(entries, query, 0))
+        assertEquals(entries, OmniboxHistory.push(entries, Entry.Query("\u00a0"), 0))
+    }
 }

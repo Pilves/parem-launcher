@@ -55,6 +55,31 @@ class QuietKeysTest {
     }
 
     @Test
+    fun waitingPreservesEqualTimeOrderAndSkipsShadeSnoozesAndUnchangedMarks() {
+        data class Item(val key: String, val timestamp: Long, val postTime: Long)
+        val items = listOf(
+            Item("shade", 1, 200), Item("old", 0, 10), Item("opened", 0, 500),
+            Item("new", 1, 100), Item("tied", 0, 100),
+        )
+        val ours = Tracked(
+            mapOf("old" to 0L, "opened" to 1L, "new" to 2L, "tied" to 3L),
+            mapOf("opened" to 0L, "new" to 0L),
+        )
+        val waiting = QuietKeys.waiting(items, ours, Item::key, {
+            check(it.key != "shade")
+            it.timestamp
+        }, Item::postTime)
+        assertEquals(listOf(items[3], items[4], items[1]), waiting)
+    }
+
+    @Test
+    fun aWallClockRollbackDoesNotLoseRecentSnoozes() {
+        val ours = Tracked(mapOf("new" to now), mapOf("new" to 0L))
+        assertEquals(ours, QuietKeys.prune(ours, emptySet(), now - 60 * minute))
+        assertEquals(0L, QuietKeys.liveMark(0L, now, now - 60 * minute))
+    }
+
+    @Test
     fun pruneKeepsListedKeysWhateverTheirAge() {
         val tracked = Tracked(mapOf("old" to now - 10 * keep), mapOf("old" to 5L))
         assertEquals(tracked, QuietKeys.prune(tracked, setOf("old"), now))

@@ -13,5 +13,5 @@ object NightModeChange {
      * [oldNight] / [newNight] are uiMode already masked with UI_MODE_NIGHT_MASK.
      */
     fun needsRestyle(oldNight: Int, newNight: Int, appTheme: Int): Boolean =
-        appTheme == FOLLOW_SYSTEM && oldNight != newNight
+        NativeCore.nightChange(oldNight, newNight, appTheme == FOLLOW_SYSTEM)
 }

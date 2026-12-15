@@ -6,6 +6,16 @@ import org.junit.Test
 class FocusModeManagerTest {
 
     @Test
+    fun timer_stopsAtTheDeadlineAndExpiresOnlyAfterIt() {
+        val end = NativeCore.focusDeadline(1_000L, 3)
+        assertEquals(181_000L, end)
+        assertEquals(1, NativeCore.focusTimer(end, end - 1))
+        assertEquals(0, NativeCore.focusTimer(end, end))
+        assertEquals(-1, NativeCore.focusTimer(end, end + 1))
+        assertEquals(1, NativeCore.focusTimer(NativeCore.focusDeadline(0, -1), Long.MAX_VALUE))
+    }
+
+    @Test
     fun mergeWhitelist_keepsEntriesThePickerCouldNotOffer() {
         // A32: a whitelisted Private Space app is not on offer while the space
         // is locked; saving must not drop it

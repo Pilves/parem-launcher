@@ -180,9 +180,7 @@ class QuietNotificationListener : NotificationListenerService() {
     fun waiting(): List<StatusBarNotification> {
         val snoozed = snoozed() ?: return emptyList()
         val ours = QuietNotificationsManager.prune(this, snoozed.mapTo(HashSet()) { it.key })
-        return snoozed
-            .filter { it.key in ours.snoozedAt && QuietKeys.isVisible(it.key, it.notification.`when`, ours.dismissed) }
-            .sortedByDescending { it.postTime }
+        return QuietKeys.waiting(snoozed, ours, { it.key }, { it.notification.`when` }, { it.postTime })
     }
 
     /**

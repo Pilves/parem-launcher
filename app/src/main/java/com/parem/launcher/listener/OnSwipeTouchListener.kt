@@ -57,8 +57,7 @@ internal open class OnSwipeTouchListener(c: Context, private val target: View? =
                 if (target != null) view.isPressed = true
             }
             MotionEvent.ACTION_MOVE -> {
-                swipe.move(motionEvent.x, motionEvent.y)
-                if (target != null && view.isPressed && swipe.movedPastSlop(motionEvent.x, motionEvent.y))
+                if (swipe.move(motionEvent.x, motionEvent.y, pressed = target != null && view.isPressed))
                     view.isPressed = false
             }
             MotionEvent.ACTION_POINTER_DOWN, MotionEvent.ACTION_CANCEL -> {

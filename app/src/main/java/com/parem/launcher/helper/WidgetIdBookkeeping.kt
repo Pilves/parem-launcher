@@ -12,29 +12,50 @@ object WidgetIdBookkeeping {
         try { query() } catch (e: Exception) { onFailure(e); null }
 
     /** All saved widgets, including temporarily unavailable ones, occupy capacity. */
-    fun canAdd(ids: List<Int>): Boolean = ids.size < 6
+    fun canAdd(ids: List<Int>): Boolean =
+        NativeCore.widgetFits(saved = ids.size, measured = false, room = 0, height = 0)
 
     /** Results carry no widget ID, so a second operation cannot overlap the first. */
     fun canStartOperation(hasPendingOp: Boolean, hasPendingResult: Boolean): Boolean =
-        !hasPendingOp && !hasPendingResult
+        NativeCore.widgetStart(hasPendingOp, hasPendingResult)
+
+    // The stage numbers are stored in MainActivity.pendingWidgetOp across process death.
+    internal const val BIND = 1
+    internal const val CONFIGURE = 2
+    internal const val LEGACY_RESTORE_BIND = 3
+
+    internal enum class PendingAction { RELEASE_AND_RECONCILE, RELEASE, DENIED, BOUND, FINISH, IGNORE }
+
+    /** A cancelled configuration or legacy restore must skip the provider lookup.
+     * A throwing lookup propagates to the activity so the result can be retried. */
+    internal inline fun <T : Any> pendingResult(
+        stage: Int, success: Boolean, provider: () -> T?,
+    ): Pair<PendingAction, T?> {
+        val plan = NativeCore.widgetResult(stage, success, checked = false, present = false)
+        if (plan >= 0) return PendingAction.entries[plan] to null
+        val info = provider()
+        val action = NativeCore.widgetResult(stage, success, checked = true, present = info != null)
+        return PendingAction.entries[action] to info
+    }
 
     /** A pending ID can be released only while it is not saved on home. */
-    fun canReleasePending(savedIds: List<Int>, pendingId: Int): Boolean = pendingId !in savedIds
+    fun canReleasePending(savedIds: List<Int>, pendingId: Int): Boolean =
+        NativeCore.orphanIds(intArrayOf(pendingId), savedIds.toIntArray(), false, pendingId).isNotEmpty()
 
     /** A swap never appends when its original target has been removed. */
     fun replaceId(ids: List<Int>, oldId: Int, newId: Int): List<Int>? =
-        if (oldId in ids) ids.map { if (it == oldId) newId else it } else null
+        NativeCore.replaceWidget(ids.toIntArray(), oldId, newId)?.asList()
 
     /** A legacy saved index cannot safely identify the original target after reorder. */
     fun pendingTarget(savedId: Int?, legacyIndex: Int): Int =
-        savedId ?: if (legacyIndex >= 0) -2 else -1
+        NativeCore.widgetTarget(savedId != null, savedId ?: 0, legacyIndex)
 
     /**
      * Host IDs nothing refers to: not on the home screen and not the one
      * mid-bind/configure. Allocated by an add or restore that never finished.
      */
     fun orphanIds(hostIds: IntArray, ids: List<Int>, pendingId: Int): List<Int> =
-        hostIds.filter { it !in ids && it != pendingId }
+        NativeCore.orphanIds(hostIds, ids.toIntArray(), true, pendingId).asList()
 }
 
 /**

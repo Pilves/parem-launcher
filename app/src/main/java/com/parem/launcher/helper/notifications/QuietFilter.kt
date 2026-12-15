@@ -1,5 +1,7 @@
 package com.parem.launcher.helper.notifications
 
+import com.parem.launcher.helper.NativeCore
+
 /**
  * Decides which notifications the quiet-notification listener moves out of
  * the shade. Android-free: the listener resolves the platform facts (launcher
@@ -26,10 +28,6 @@ object QuietFilter {
         "com.android.cellbroadcastreceiver.module",
     )
 
-    // Literal values of Notification.CATEGORY_CALL / ALARM / NAVIGATION / TRANSPORT /
-    // SYSTEM / ERROR, so this object stays free of android.* imports.
-    private val EXEMPT_CATEGORIES = setOf("call", "alarm", "navigation", "transport", "sys", "err")
-
     /** [NEVER_TOUCH] plus our own package and the current default dialer and SMS app. */
     fun alwaysAllowed(ownPackage: String, defaultDialer: String?, defaultSms: String?): Set<String> =
         NEVER_TOUCH + listOfNotNull(ownPackage, defaultDialer, defaultSms).filter { it.isNotEmpty() }
@@ -51,10 +49,7 @@ object QuietFilter {
         allowed: () -> Set<String>,
         alwaysAllowed: () -> Set<String>,
     ): Boolean {
-        if (category != null && category in EXEMPT_CATEGORIES) return false
-        if (isMedia) return false
-        if (isOngoing || !isClearable) return false
-        if (isGroupSummary) return false
+        if (NativeCore.quiet(category.orEmpty(), isOngoing, isClearable, isGroupSummary, isMedia)) return false
         if (pkg in allowed()) return false
         if (pkg in alwaysAllowed()) return false
         return hasLauncherActivity()

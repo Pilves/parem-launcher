@@ -62,6 +62,7 @@ jobs:
           export KEYSTORE_FILE
           ./gradlew assembleFullRelease
           ./gradlew bundlePlayRelease
+          scripts/check-rust-apk.sh app/build/outputs/apk/full/release/*.apk app/build/outputs/bundle/playRelease/*.aab
 
       - name: Upload release APK, Play bundle and R8 mappings
         if: github.event_name == 'workflow_dispatch'

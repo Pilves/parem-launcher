@@ -110,10 +110,8 @@ object AppLimitManager {
 
     private fun getAllLimitsInternal(context: Context): Map<String, Int> {
         cachedLimits?.let { return it }
-        // An entry with a second '=' keeps it in the value, which then fails toIntOrNull and is dropped
-        return CsvPairs.parse(context.paremPrefs().getString(KEY_APP_LIMITS, "").orEmpty(), '=')
-            .mapNotNull { (pkg, minutes) -> minutes.toIntOrNull()?.takeIf { pkg.isNotEmpty() }?.let { pkg to it } }
-            .toMap().also { cachedLimits = it }
+        return StoredEntries.limits(context.paremPrefs().getString(KEY_APP_LIMITS, "").orEmpty())
+            .also { cachedLimits = it }
     }
 
     // Drops the cache rather than keeping [limits], so the next read is parsed from what was stored

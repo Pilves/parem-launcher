@@ -15,11 +15,13 @@ object HomeKeyInput {
      * query), or null when the key should be left to the system.
      */
     fun drawerQuery(isMenuKey: Boolean, unicodeChar: Int, hasShortcutModifier: Boolean): String? {
-        if (hasShortcutModifier) return null
-        if (isMenuKey) return ""
         // Letters and digits only: space, '!' and symbols switch the omnibox into
         // web/bang/calc modes, which a stray key press at home shouldn't do
-        if (unicodeChar <= 0 || !Character.isLetterOrDigit(unicodeChar)) return null
-        return String(Character.toChars(unicodeChar))
+        val alphanumeric = unicodeChar > 0 && Character.isLetterOrDigit(unicodeChar)
+        return when (NativeCore.homeKey(isMenuKey, alphanumeric, hasShortcutModifier)) {
+            1 -> ""
+            2 -> String(Character.toChars(unicodeChar))
+            else -> null
+        }
     }
 }

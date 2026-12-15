@@ -8,13 +8,13 @@ object DrawerRows {
 
     /** Only the launch drawer may expose the entry; hidden locked spaces stay undiscoverable. */
     fun showPrivateEntry(query: String, label: String, locked: Boolean, hiddenWhenLocked: Boolean): Boolean {
-        if (locked && hiddenWhenLocked) return false
-        if (query.isEmpty()) return true
-        if (query.startsWith(" ") || query.startsWith("!")) return false
         val term = query.trim()
         // Require the first complete word: ordinary single-letter app searches
         // must not gain a container row or lose their automatic app launch.
-        return term.length >= label.substringBefore(' ').length && label.startsWith(term, ignoreCase = true)
+        return NativeCore.privateEntry(
+            locked, hiddenWhenLocked, query.isEmpty(), query.startsWith(" ") || query.startsWith("!"),
+            term.length, label.substringBefore(' ').length, label.startsWith(term, ignoreCase = true),
+        )
     }
 
     /**
@@ -24,7 +24,7 @@ object DrawerRows {
      * gestures and folders (trap #3).
      */
     fun <T> gate(apps: List<T>, isLaunchDrawer: Boolean, isPrivate: (T) -> Boolean): List<T> =
-        if (isLaunchDrawer) apps else apps.filterNot(isPrivate)
+        if (isLaunchDrawer) apps else AppListRebuilder.visibleRows(apps, false, isPrivate)
 
     /**
      * Hidden apps reach only the Hidden apps list and the silent-app picker:
@@ -35,7 +35,34 @@ object DrawerRows {
      * in AppListRebuilder.
      */
     fun <T> withoutHidden(apps: List<T>, hiddenApps: Set<String>, isPrivate: (T) -> Boolean, hiddenKey: (T) -> String): List<T> =
-        if (hiddenApps.isEmpty()) apps else apps.filterNot { !isPrivate(it) && hiddenKey(it) in hiddenApps }
+        if (hiddenApps.isEmpty()) apps else AppListRebuilder.visibleRows(apps, true, isPrivate) { hiddenKey(it) in hiddenApps }
+
+    /**
+     * Order matched app rows before appending shortcuts. Use open counts only
+     * when the entire usage snapshot is empty. Only weights cross JNI.
+     */
+    internal inline fun <T> byUsage(
+        apps: List<T>,
+        enabled: Boolean,
+        usageStats: Map<String, Long>,
+        openCounts: Map<String, Int>,
+        packageName: (T) -> String,
+    ): MutableList<T> {
+        if (!enabled || apps.size < 2) return apps.toMutableList()
+        val source: Map<String, Number> = if (usageStats.isNotEmpty()) usageStats else openCounts
+        if (source.isEmpty()) return apps.toMutableList()
+
+        val weights = LongArray(apps.size)
+        var sorted = true
+        apps.forEachIndexed { i, app ->
+            weights[i] = source[packageName(app)]?.toLong() ?: 0L
+            if (i > 0 && weights[i - 1] < weights[i]) sorted = false
+        }
+        if (sorted) return apps.toMutableList()
+
+        val order = NativeCore.usageOrder(weights)
+        return MutableList(apps.size) { apps[order[it]] }
+    }
 
     /**
      * Regular rows, then [header] (if any), then private rows, then shortcut
@@ -51,15 +78,20 @@ object DrawerRows {
         headerFirst: Boolean = false,
         isShortcut: (T) -> Boolean = { false },
     ): List<T> {
-        val (shortcutRows, appRows) = apps.partition(isShortcut)
-        val (privateRows, regular) = appRows.partition(isPrivate)
-        return buildList {
-            if (headerFirst) header?.let { add(it) }
-            addAll(regular)
-            if (!headerFirst) header?.let { add(it) }
-            addAll(privateRows)
-            addAll(shortcutRows)
-            padding?.let { add(it) }
+        // Classify shortcuts first. Private classification only runs for app rows.
+        val kinds = IntArray(apps.size)
+        apps.forEachIndexed { i, app -> if (isShortcut(app)) kinds[i] = 2 }
+        apps.forEachIndexed { i, app -> if (kinds[i] == 0 && isPrivate(app)) kinds[i] = 1 }
+        if (header == null && padding == null && kinds.all { it == 0 }) return apps.toList()
+        val order = NativeCore.drawerOrder(kinds, header != null, padding != null, headerFirst)
+        return buildList(order.size) {
+            for (i in order) {
+                when (i) {
+                    -1 -> add(requireNotNull(header))
+                    -2 -> add(requireNotNull(padding))
+                    else -> add(apps[i])
+                }
+            }
         }
     }
 }

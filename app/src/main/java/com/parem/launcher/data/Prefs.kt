@@ -8,6 +8,7 @@ import androidx.core.content.edit
 import com.parem.launcher.helper.CsvPairs
 import com.parem.launcher.helper.FontChoice
 import com.parem.launcher.helper.SettingsImport
+import com.parem.launcher.helper.StoredEntries
 import com.parem.launcher.helper.TextScale
 import org.json.JSONObject
 import kotlin.properties.ReadWriteProperty
@@ -291,7 +292,7 @@ class Prefs(context: Context) {
         if (swipeRightAction == -1) Constants.GestureAction.OPEN_APP else swipeRightAction
 
     fun getWidgetIdList(): MutableList<Int> =
-        widgetIds.split(",").mapNotNull { it.trim().toIntOrNull() }.toMutableList()
+        StoredEntries.widgetIds(widgetIds)
 
     fun setWidgetIdList(ids: List<Int>) {
         widgetIds = ids.joinToString(",")

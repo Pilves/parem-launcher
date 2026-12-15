@@ -29,29 +29,23 @@ sealed interface OmniboxMode {
  */
 object OmniboxResolver {
 
-    // Digits with optional leading + and spaces, at least 4 digits total.
-    // Hyphenated numbers lose to the calculator (they parse as subtraction).
-    private val DIAL_REGEX = Regex("^\\+?[0-9][0-9 ]{2,}[0-9]$")
-
-    // A digit-led query made of digits, spaces and operator characters only:
-    // a number or sum still being typed ("5", "+372 5", "2+2"). Letters make
-    // it an app query again ("1p" for 1Password).
-    private val NUMERIC_QUERY = Regex("^\\+?[0-9][0-9 +\\-*/.,%^()]*$")
-
     /**
      * Arabic-Indic and Persian digits and the Arabic decimal separator, as ASCII.
      * Every matcher below is ASCII, so without this a Persian keyboard's "٥+٥"
      * is not a sum and "+٣٧٢ ٥٥٥ ١٢٣٤" is not a phone number.
      */
-    fun normalizeDigits(query: String): String = buildString(query.length) {
-        for (c in query) append(
-            when (c) {
-                in '\u0660'..'\u0669' -> '0' + (c - '\u0660')
-                in '\u06F0'..'\u06F9' -> '0' + (c - '\u06F0')
-                '\u066B' -> '.'
-                else -> c
-            }
-        )
+    fun normalizeDigits(query: String): String {
+        if (query.none { it in '\u0660'..'\u0669' || it in '\u06F0'..'\u06F9' || it == '\u066B' }) return query
+        return buildString(query.length) {
+            for (c in query) append(
+                when (c) {
+                    in '\u0660'..'\u0669' -> '0' + (c - '\u0660')
+                    in '\u06F0'..'\u06F9' -> '0' + (c - '\u06F0')
+                    '\u066B' -> '.'
+                    else -> c
+                }
+            )
+        }
     }
 
     /**
@@ -59,14 +53,8 @@ object OmniboxResolver {
      * phone number, so a single matching app must not auto-launch:
      * the user is typing a value, not an app name.
      */
-    fun blocksAutoLaunch(query: String): Boolean {
-        val trimmed = normalizeDigits(query).trim()
-        if (trimmed.isEmpty()) return false
-        return NUMERIC_QUERY.matches(trimmed)
-            || ExpressionEvaluator.looksLikeExpression(trimmed)
-            || UnitConverter.looksLikeConversion(trimmed)
-            || CurrencyConverter.looksLikeCurrency(trimmed)
-    }
+    fun blocksAutoLaunch(query: String): Boolean =
+        !autoLaunchAllowed(query, enabled = true, screenReaderOn = false)
 
     /**
      * The single-match auto-launch decision: the setting must be on,
@@ -74,7 +62,9 @@ object OmniboxResolver {
      * and the query must not be a value (see [blocksAutoLaunch]).
      */
     fun autoLaunchAllowed(query: String, enabled: Boolean, screenReaderOn: Boolean): Boolean =
-        enabled && !screenReaderOn && !blocksAutoLaunch(query)
+        NativeCore.queryAllowed(
+            QueryAlphabet.amount(normalizeDigits(query).trim()), QueryAlphabet.unicodeSpaces, enabled, screenReaderOn,
+        )
 
     fun resolve(
         rawQuery: String,
@@ -86,37 +76,31 @@ object OmniboxResolver {
         val query = normalizeDigits(rawQuery)
         val trimmed = query.trim()
 
-        if (ExpressionEvaluator.looksLikeExpression(trimmed)) {
-            ExpressionEvaluator.evaluate(trimmed)?.let { value ->
+        val plan = NumericQuery.Plan(trimmed, web = query.startsWith(" "))
+        when (plan.mode) {
+            NumericQuery.EXPRESSION -> ExpressionEvaluator.evaluate(trimmed)?.let { value ->
                 return OmniboxMode.Calc(ExpressionEvaluator.format(value))
             }
-        }
-        // Letters-only unit tokens keep this disjoint from both the calculator
-        // (digits/operators only) and the dial matcher below (digits/spaces
-        // only), so there's no ordering conflict between the three.
-        if (UnitConverter.looksLikeConversion(trimmed)) {
-            UnitConverter.convert(trimmed)?.let { result ->
-                return OmniboxMode.Conversion(result.format())
+            NumericQuery.DIAL -> return OmniboxMode.Dial(trimmed)
+            NumericQuery.PARTIAL, NumericQuery.NONE -> Unit
+            NumericQuery.UNIT, NumericQuery.CURRENCY -> plan.amount?.let { amount ->
+                // Unit aliases win over a currency code with the same spelling.
+                UnitConverter.convert(amount)?.let { return OmniboxMode.Conversion(it.format()) }
+                if (CurrencyConverter.isCurrency(amount)) {
+                    if (rates == null) return OmniboxMode.CurrencyNoRates
+                    CurrencyConverter.convert(amount, rates)?.let {
+                        return OmniboxMode.Currency(it.format(), it.date)
+                    }
+                }
             }
         }
-        // After units so a unit alias always wins; ECB codes are letters too,
-        // so this is just as disjoint from calc and dial.
-        if (CurrencyConverter.looksLikeCurrency(trimmed)) {
-            if (rates == null) return OmniboxMode.CurrencyNoRates
-            CurrencyConverter.convert(trimmed, rates)?.let { result ->
-                return OmniboxMode.Currency(result.format(), result.date)
+        when (plan.fallback) {
+            NumericQuery.Fallback.WEB -> return OmniboxMode.WebSearch
+            NumericQuery.Fallback.ACTION -> QuickActionParser.parse(query, now)?.let {
+                return OmniboxMode.QuickAction(it)
             }
+            NumericQuery.Fallback.SEARCH -> Unit
         }
-        if (DIAL_REGEX.matches(trimmed) && trimmed.count { it.isDigit() } >= 4) {
-            return OmniboxMode.Dial(trimmed)
-        }
-        // Checked on the raw query: the leading space is the trigger.
-        if (query.startsWith(" ") && trimmed.isNotEmpty()) {
-            return OmniboxMode.WebSearch
-        }
-        // Keyword first, so disjoint from the modes above; above contacts so a
-        // contact named "Timer" can't take "timer 10m"
-        QuickActionParser.parse(query, now)?.let { return OmniboxMode.QuickAction(it) }
         // Contacts rank below every other mode and below the app list (which the
         // filter still populates): the matching contact only fills the tip line.
         if (contacts.isNotEmpty() && ContactMatcher.looksLikeContactQuery(trimmed)) {
