@@ -9,6 +9,7 @@ pub const FAKE_HOME: &str = "com/parem/launcher/helper/FakeHomeActivity";
 pub const WIDGET_HOST: &str = "com/parem/launcher/rust/WidgetHost";
 pub const WIDGET_VIEW: &str = "com/parem/launcher/rust/WidgetView";
 pub const CHANGES: &str = "com/parem/launcher/rust/AppChanges";
+pub const PROFILES: &str = "com/parem/launcher/rust/ProfileChanges";
 pub const HOME_ACTIONS: &str = "com/parem/launcher/rust/HomeActions";
 pub const CLOCK_FORMAT: &str = "com/parem/launcher/rust/ClockFormat";
 pub const CLOCK: &str = "com/parem/launcher/rust/ClockUpdates";
@@ -688,8 +689,8 @@ pub fn clock_format() -> Vec<u8> {
     class.finish()
 }
 
-pub fn clock() -> Vec<u8> {
-    let mut class = Class::new(CLOCK, "android/content/BroadcastReceiver");
+pub fn activity_receiver(name: &str) -> Vec<u8> {
+    let mut class = Class::new(name, "android/content/BroadcastReceiver");
     activity_owner(&mut class);
     class.native(
         PUBLIC,

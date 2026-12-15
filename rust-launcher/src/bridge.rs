@@ -312,6 +312,23 @@ pub extern "system" fn clock_format<'j>(
     })
 }
 
+#[unsafe(export_name = "Java_com_parem_launcher_rust_ProfileChanges_onReceive")]
+pub extern "system" fn profiles_changed<'j>(
+    env: JNIEnv<'j>,
+    receiver: Obj<'j>,
+    _context: Obj<'j>,
+    _intent: Obj<'j>,
+) {
+    guard(env, "profiles changed", |env| {
+        let owner = env
+            .get_field(&receiver, "owner", "Landroid/app/Activity;")?
+            .l()?;
+        with_owner(env, &owner, "profiles changed", |ui| {
+            ui.invalidate_profiles()
+        })
+    })
+}
+
 #[unsafe(export_name = "Java_com_parem_launcher_rust_ClockUpdates_onReceive")]
 pub extern "system" fn clock_changed<'j>(
     env: JNIEnv<'j>,

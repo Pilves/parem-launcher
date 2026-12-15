@@ -166,7 +166,10 @@ impl Build {
             (adapters::WIDGET_HOST, adapters::widget_host()),
             (adapters::WIDGET_VIEW, adapters::widget_view()),
             (adapters::WATCH, adapters::watch()),
-            (adapters::CLOCK, adapters::clock()),
+            (
+                adapters::CLOCK,
+                adapters::activity_receiver(adapters::CLOCK),
+            ),
             (adapters::CLOCK_FORMAT, adapters::clock_format()),
             (adapters::TORCH, adapters::torch()),
             (adapters::HOME_ACTIONS, adapters::home_actions()),
@@ -183,6 +186,10 @@ impl Build {
         ];
         if self.edition != Edition::Isolated {
             classes.extend([
+                (
+                    adapters::PROFILES,
+                    adapters::activity_receiver(adapters::PROFILES),
+                ),
                 (adapters::FAKE_HOME, adapters::fake_home()),
                 (adapters::LOCK, adapters::lock()),
                 (adapters::ADMIN, adapters::admin()),

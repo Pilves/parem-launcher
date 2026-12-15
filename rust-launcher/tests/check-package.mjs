@@ -204,6 +204,8 @@ export function classes(dump, edition, gradle) {
   for (const required of ['ParemApp', 'MainActivity', 'rust/Listener', 'rust/Adapter', 'rust/ClockUpdates', 'rust/ClockFormat']) {
     check(names.includes('com/parem/launcher/' + required), 'Missing DEX adapter ' + required);
   }
+  check(names.includes('com/parem/launcher/rust/ProfileChanges') === (edition !== 'isolated'),
+    'Unexpected profile receiver for ' + edition);
   for (const name of [PAIRING.replaceAll('.', '/'), 'com/parem/launcher/rust/LocalServices']) {
     check(names.includes(name) === full, 'Unexpected pairing DEX class configuration for ' + name);
   }

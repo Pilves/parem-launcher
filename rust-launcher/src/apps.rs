@@ -229,14 +229,101 @@ impl<'j> Ui<'_, 'j> {
         self.state.monitor = Some(self.env.new_global_ref(callback)?);
         Ok(())
     }
+    // Private Space locks and unlocks need not deliver a package callback.
+    // Keep this receiver for the activity lifetime, including trips to Settings.
+    fn register_profiles(&mut self) -> Result {
+        const NOT_EXPORTED: i32 = 4;
+        let receiver = self.env.new_object(
+            "com/parem/launcher/rust/ProfileChanges",
+            "(Landroid/app/Activity;)V",
+            &[self.activity.into()],
+        )?;
+        let receiver = self.env.new_global_ref(receiver)?;
+        let filter = self
+            .env
+            .new_object("android/content/IntentFilter", "()V", &[])?;
+        for action in [
+            "android.intent.action.PROFILE_AVAILABLE",
+            "android.intent.action.PROFILE_UNAVAILABLE",
+        ] {
+            let name = self.js(action)?;
+            self.env.call_method(
+                &filter,
+                "addAction",
+                "(Ljava/lang/String;)V",
+                &[(&name).into()],
+            )?;
+        }
+        self.env.call_method(self.activity, "registerReceiver",
+            "(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;I)Landroid/content/Intent;",
+            &[receiver.as_obj().into(), (&filter).into(), NOT_EXPORTED.into()])?;
+        self.state.profile_monitor = Some(receiver);
+        Ok(())
+    }
+
+    fn watches_profiles(&self) -> bool {
+        self.state.sdk >= 35 && self.state.package != "com.parem.launcher.rust.isolated"
+    }
+
+    pub(super) fn profile_quiet(&mut self, user: i32) -> Result<bool> {
+        let service = self.service("user")?;
+        let profile = self.user_handle(user)?;
+        self.env
+            .call_method(
+                &service,
+                "isQuietModeEnabled",
+                "(Landroid/os/UserHandle;)Z",
+                &[(&profile).into()],
+            )?
+            .z()
+    }
+
+    pub(super) fn needs_profile_refresh(&mut self) -> bool {
+        if self.watches_profiles() && self.state.profile_monitor.is_none() {
+            return true;
+        }
+        // Pausing strips private labels. Only a complete snapshot of profiles
+        // still known to be locked is safe to reuse without reading them again.
+        for index in 0..self.state.private_users.len() {
+            let user = self.state.private_users[index];
+            if !self.state.apps_ready {
+                return true;
+            }
+            match self.profile_quiet(user) {
+                Ok(true) => {}
+                Ok(false) => return true,
+                Err(_) => {
+                    let _ = self.env.exception_clear();
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
     pub fn monitor_apps(&mut self) -> Result {
         PACKAGE_STAMP.fetch_add(1, Ordering::Relaxed);
         if let Err(e) = self.register_monitor() {
             bridge::report(self.env, "listen for app changes", Some(&e));
         }
+        if self.watches_profiles()
+            && let Err(e) = self.register_profiles()
+        {
+            bridge::report(self.env, "listen for profile changes", Some(&e));
+        }
         Ok(())
     }
     pub fn unmonitor_apps(&mut self) -> Result {
+        if let Some(receiver) = self.state.profile_monitor.take()
+            && let Err(e) = self.env.call_method(
+                self.activity,
+                "unregisterReceiver",
+                "(Landroid/content/BroadcastReceiver;)V",
+                &[receiver.as_obj().into()],
+            )
+        {
+            bridge::report(self.env, "unregister profiles", Some(&e));
+        }
         if let Some(callback) = self.state.monitor.take() {
             let launcher = self.service("launcherapps")?;
             self.env.call_method(
@@ -268,6 +355,12 @@ impl<'j> Ui<'_, 'j> {
         PACKAGE_STAMP.fetch_add(1, Ordering::Relaxed);
         crate::services::apps_changed();
         self.state.icons = Icons::default();
+        self.invalidate_profiles()
+    }
+
+    // Profile changes replace the drawer snapshot, without evicting personal
+    // icons or invalidating the package-scoped usage history.
+    pub(super) fn invalidate_profiles(&mut self) -> Result {
         self.state.apps_ready = false;
         self.state.stale = true;
         self.state.app_generation = self.state.app_generation.wrapping_add(1);
@@ -288,6 +381,7 @@ impl<'j> Ui<'_, 'j> {
     pub fn hide_private_apps(&mut self) -> Result {
         if self.state.apps.iter().any(|a| a.private) {
             self.state.apps.retain(|a| !a.private);
+            self.dismiss_private_checklist()?;
             // Private drawables never enter the cache. Invalidate their
             // pending deliveries without rereading the personal icon pack.
             self.state.icons.cancel();
@@ -358,6 +452,14 @@ impl<'j> Ui<'_, 'j> {
                     ui.state.private_users = snapshot.private;
                     if !ui.state.resumed {
                         snapshot.apps.retain(|a| !a.private);
+                    }
+                    // A configuration reload can observe a lock even before
+                    // the broadcast arrives. Close any picker with stale labels.
+                    if !ui.state.dialogs.is_empty()
+                        && ui.state.apps.iter().any(|a| a.private)
+                        && ui.state.apps != snapshot.apps
+                    {
+                        ui.dismiss_private_checklist()?;
                     }
                     let icons_changed = ui.state.page == Page::Home
                         && ui.boolean("SHOW_ICONS", false)

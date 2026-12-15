@@ -356,6 +356,10 @@ fn android_accepts_the_callback_set_for_each_edition() -> Result {
         assert!(required.contains("Java_com_parem_launcher_rust_GrayscaleWatch_onReceive"));
         assert!(required.contains("Java_com_parem_launcher_rust_GrayscaleWatch_run"));
         assert!(required.contains("Java_com_parem_launcher_rust_ClockUpdates_onReceive"));
+        assert_eq!(
+            required.contains("Java_com_parem_launcher_rust_ProfileChanges_onReceive"),
+            !isolated
+        );
         assert!(required.contains("Java_com_parem_launcher_rust_ClockFormat_onChange"));
         assert_eq!(dump.contains(adapters::LOCAL_SERVICES), full);
         assert_eq!(dump.contains("'onServiceResolved'"), full);

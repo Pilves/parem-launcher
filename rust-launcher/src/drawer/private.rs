@@ -4,21 +4,8 @@ use super::{Row, index::fold, set_query};
 use crate::{Page, Result, Ui, home_rules};
 use jni::objects::JValue;
 
-fn quiet(ui: &mut Ui, user: i32) -> Result<bool> {
-    let service = ui.service("user")?;
-    let profile = ui.user_handle(user)?;
-    ui.env
-        .call_method(
-            &service,
-            "isQuietModeEnabled",
-            "(Landroid/os/UserHandle;)Z",
-            &[JValue::Object(&profile)],
-        )?
-        .z()
-}
-
 pub(super) fn locked(ui: &mut Ui, user: i32) -> bool {
-    quiet(ui, user).unwrap_or_else(|_| {
+    ui.profile_quiet(user).unwrap_or_else(|_| {
         let _ = ui.env.exception_clear();
         true
     })

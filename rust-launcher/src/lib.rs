@@ -140,6 +140,7 @@ struct State {
     loading_apps: bool,
     on_apps: Option<PendingLaunch>,
     monitor: Option<GlobalRef>,
+    profile_monitor: Option<GlobalRef>,
     stale: bool,
     user: i32,
     sdk: i32,
@@ -257,9 +258,7 @@ impl Ui<'_, '_> {
             crash::show_pending(self)?;
         }
         if self.state.initialized
-            && (self.state.stale
-                || self.state.monitor.is_none()
-                || !self.state.private_users.is_empty())
+            && (self.state.stale || self.state.monitor.is_none() || self.needs_profile_refresh())
         {
             self.reload_apps()?;
         }

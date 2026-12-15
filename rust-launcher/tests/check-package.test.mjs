@@ -137,17 +137,21 @@ test('only Full declares the permission and private receiver together', () => {
 
 test('DEX is limited to Rust-generated adapters and Gradle resource classes', () => {
   const describe = name => "Class descriptor  : 'L" + name + ";'\n";
-  const core = ['MainActivity', 'ParemApp', 'rust/Listener', 'rust/Adapter', 'rust/ClockUpdates', 'rust/ClockFormat']
+  const preview = ['MainActivity', 'ParemApp', 'rust/Listener', 'rust/Adapter', 'rust/ClockUpdates', 'rust/ClockFormat']
     .map(name => describe('com/parem/launcher/' + name)).join('');
+  const core = preview + describe('com/parem/launcher/rust/ProfileChanges');
   const full = core + describe('com/parem/launcher/rust/LocalServices') +
     describe('com/parem/launcher/helper/GrayscalePairing$Receiver');
+  classes(preview, 'isolated');
   classes(core, 'play');
+  assert.throws(() => classes(preview, 'play'), /profile receiver/);
+  assert.throws(() => classes(core, 'isolated'), /profile receiver/);
   classes(full, 'full');
   assert.throws(() => classes(core + core, 'play'), /Duplicate DEX/);
   classes(core + describe('com/parem/launcher/R$string'), 'play', true);
   assert.throws(() => classes(full, 'play'), /pairing/);
   assert.throws(() => classes(core, 'full'), /pairing/);
-  assert.throws(() => classes(core + describe('com/parem/launcher/rust/Jobs'), 'isolated'), /Isolated/);
+  assert.throws(() => classes(preview + describe('com/parem/launcher/rust/Jobs'), 'isolated'), /Isolated/);
   for (const bad of ['androidx/core/Text', 'kotlin/Unit', 'com/parem/launcher/HomeKt']) {
     assert.throws(() => classes(core + describe(bad), 'play'), /Unexpected DEX/);
   }
