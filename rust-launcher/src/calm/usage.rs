@@ -23,9 +23,23 @@ pub(crate) type SharedUsage = Arc<Usage>;
 pub(crate) struct State {
     /// The last reading this activity received. NoAccess and Failed read as empty.
     today: Option<SharedUsage>,
-    read_at: i64,
-    read_day: i64,
+    scanned: Option<ScanTime>,
+    // Only the Home/drawer refresh owns the saved sort weights. A launch
+    // gate or the Settings page can update today's reading independently.
+    saved: Option<SharedUsage>,
     pub(super) graph: super::graph::State,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+struct ScanTime {
+    at: i64,
+    day: i64,
+}
+
+impl ScanTime {
+    fn fresh(self, now: i64, day: i64) -> bool {
+        !wellbeing::stale_reading(now, self.at, true, self.day == day)
+    }
 }
 
 /// "No access", "could not read" and "no usage" are different answers for a launch gate.
@@ -447,24 +461,31 @@ impl ReadCache {
         query: impl FnOnce(&mut E) -> Result<Usage>,
     ) -> Reading {
         if !granted(io) {
+            self.cached = None;
             return Reading::NoAccess;
         }
-        let stale = wellbeing::stale_reading(now, self.cached_at, true, day == self.cached_day);
-        if self.cached.is_none() || stale {
-            let result =
-                query(io).map_or(Reading::Failed, |usage| Reading::Available(Arc::new(usage)));
-            // Access revoked during the scan must not read as zero use.
-            if !granted(io) {
-                return Reading::NoAccess;
-            }
-            self.cached = Some(result);
-            self.cached_at = now;
-            self.cached_day = day;
+        if let Some(reading) = &self.cached
+            && self.scanned().fresh(now, day)
+        {
+            return reading.clone();
         }
-        match &self.cached {
-            Some(reading) if granted(io) => reading.clone(),
-            Some(_) => Reading::NoAccess,
-            None => Reading::Failed,
+        let result = query(io).map_or(Reading::Failed, |usage| Reading::Available(Arc::new(usage)));
+        // A cache hit needs one permission check. A new scan also needs
+        // this check after reading, since revocation can mimic an empty day.
+        if !granted(io) {
+            self.cached = None;
+            return Reading::NoAccess;
+        }
+        self.cached = Some(result.clone());
+        self.cached_at = now;
+        self.cached_day = day;
+        result
+    }
+
+    fn scanned(&self) -> ScanTime {
+        ScanTime {
+            at: self.cached_at,
+            day: self.cached_day,
         }
     }
 }
@@ -562,11 +583,17 @@ static TODAY: Mutex<Today> = Mutex::new(Today {
 
 /// Must run off the main thread.
 pub(super) fn read_today(env: &mut JNIEnv, context: &Obj, packages: i64) -> Reading {
+    timed_today(env, context, packages).0
+}
+
+// Preserve the scan's original age across Settings, the gate, Home and
+// the drawer. Delivering an existing snapshot must never renew its minute.
+fn timed_today(env: &mut JNIEnv, context: &Obj, packages: i64) -> (Reading, Option<ScanTime>) {
     let mut today = TODAY.lock().unwrap_or_else(PoisonError::into_inner);
     let Today { cache, scan } = &mut *today;
     let Ok(day) = epoch_day(env) else {
         clear(env);
-        return Reading::Failed;
+        return (Reading::Failed, None);
     };
     let reading = cache.read(
         env,
@@ -581,8 +608,9 @@ pub(super) fn read_today(env: &mut JNIEnv, context: &Obj, packages: i64) -> Read
     // A read that finds no access sends the next scan in cold.
     if reading == Reading::NoAccess {
         scan.last_ok = false;
+        return (reading, None);
     }
-    reading
+    (reading, Some(cache.scanned()))
 }
 
 // Completed days do not change, so the screen-time sheet keeps them for the process.
@@ -772,6 +800,15 @@ fn cached_csv(usage: &Usage) -> String {
     super::numbers_csv(usage.iter().map(|(k, v)| (k, *v)))
 }
 
+// Preserve the Kotlin CSV order on disk when it already holds these
+// totals. Subsequent unchanged scans compare shared snapshots directly.
+fn weights_changed(saved: Option<&SharedUsage>, csv: &str, today: &SharedUsage) -> bool {
+    match saved {
+        Some(known) => known != today,
+        None => parse_cached(csv) != **today,
+    }
+}
+
 /// The usage-access sheet, or one stacked over the open sheet (the limit picker's).
 pub(super) fn usage_access(ui: &mut Ui, over_parent: bool) -> Result {
     use crate::sheet::Row;
@@ -818,8 +855,8 @@ impl<'j> Ui<'_, 'j> {
     ) -> Result {
         let packages = crate::apps::package_stamp();
         self.background_work(
-            move |env, context| Ok(read_today(env, context, packages)),
-            move |ui, reading| {
+            move |env, context| Ok(timed_today(env, context, packages)),
+            move |ui, (reading, scanned)| {
                 // Access can also be revoked between the scan and this callback.
                 let reading = if reading != Reading::NoAccess && !ui.usage_granted() {
                     Reading::NoAccess
@@ -830,11 +867,13 @@ impl<'j> Ui<'_, 'j> {
                     Reading::Available(usage) => usage.clone(),
                     _ => SharedUsage::default(),
                 };
-                let day = epoch_day(ui.env)?;
                 let state = &mut ui.state.calm.usage;
                 state.today = Some(usage);
-                state.read_at = now_ms();
-                state.read_day = day;
+                state.scanned = if reading == Reading::NoAccess {
+                    None
+                } else {
+                    scanned
+                };
                 done(ui, reading)
             },
         )
@@ -862,9 +901,8 @@ impl<'j> Ui<'_, 'j> {
         }
         let now = now_ms();
         let state = &self.state.calm.usage;
-        if state.today.is_some()
-            && !wellbeing::stale_reading(now, state.read_at, true, true)
-            && epoch_day(self.env)? == state.read_day
+        if let Some(scanned) = state.scanned
+            && scanned.fresh(now, epoch_day(self.env)?)
         {
             return Ok(());
         }
@@ -872,15 +910,21 @@ impl<'j> Ui<'_, 'j> {
         self.read_usage(move |ui, _| {
             use crate::prefs::Value;
             let today = ui.state.calm.usage.today.clone().unwrap_or_default();
-            // The drawer sorts by this before the first reading lands.
-            if parse_cached(super::saved_csv(ui, "CACHED_USAGE_STATS")) != *today {
+            // Keep the persisted timestamp with the weights it describes.
+            // Idle Home ticks need no disk writes.
+            let state = &ui.state.calm.usage;
+            if weights_changed(
+                state.saved.as_ref(),
+                super::saved_csv(ui, "CACHED_USAGE_STATS"),
+                &today,
+            ) {
+                let timestamp = state.scanned.map_or(now, |scan| scan.at);
                 ui.set_group([
-                    ("SCREEN_TIME_LAST_UPDATED", Value::Long(now)),
+                    ("SCREEN_TIME_LAST_UPDATED", Value::Long(timestamp)),
                     ("CACHED_USAGE_STATS", Value::String(cached_csv(&today))),
                 ])?;
-            } else {
-                ui.set_long("SCREEN_TIME_LAST_UPDATED", now)?;
             }
+            ui.state.calm.usage.saved = Some(today.clone());
             if before.as_ref() == Some(&today) {
                 return Ok(());
             }
@@ -1269,6 +1313,56 @@ mod tests {
         assert_eq!(first["a"], 9);
         assert_eq!(later["a"], 20);
         assert!(next.is_empty());
+    }
+
+    #[test]
+    fn cached_delivery_keeps_the_original_minute_and_day() {
+        let mut cache = ReadCache {
+            cached_at: 0,
+            cached_day: i64::MIN,
+            cached: None,
+        };
+        let mut calls = 0;
+        let granted = |n: &mut usize| {
+            *n += 1;
+            true
+        };
+        let _ = cache.read(&mut calls, 100, 8, granted, |_| Ok(Usage::new()));
+        assert_eq!(calls, 2);
+        let _ = cache.read(&mut calls, 59_100, 8, granted, |_| {
+            panic!("already scanned")
+        });
+        assert_eq!(calls, 3);
+        let scan = cache.scanned();
+        assert!(scan.fresh(60_100, 8));
+        assert!(!scan.fresh(60_101, 8));
+        assert!(!scan.fresh(59_101, 9));
+        assert!(!scan.fresh(99, 8));
+        assert_eq!(
+            cache.read(&mut calls, 59_101, 8, |_| false, |_| panic!()),
+            Reading::NoAccess
+        );
+        assert!(cache.cached.is_none());
+        let next = cache.read(&mut calls, 59_102, 8, granted, |_| Ok(map(&[("a", 30)])));
+        assert_eq!(next, Reading::Available(Arc::new(map(&[("a", 30)]))));
+        assert_eq!(calls, 5);
+    }
+
+    #[test]
+    fn idle_refresh_preserves_weights_but_a_gate_only_read_does_not_save_them() {
+        let initial = Arc::new(map(&[("a", 1), ("b", 2)]));
+        assert!(!weights_changed(None, "b=2,a=1", &initial));
+        assert!(!weights_changed(Some(&initial), "", &initial));
+        let changed = Arc::new(map(&[("b", 9)]));
+        assert!(weights_changed(Some(&initial), "a=1,b=2", &changed));
+        assert!(weights_changed(None, "a=1,b=2", &changed));
+        assert!(!weights_changed(Some(&changed), "b=9", &changed));
+        assert!(weights_changed(
+            Some(&changed),
+            "b=9",
+            &SharedUsage::default()
+        ));
+        assert!(!weights_changed(None, "", &SharedUsage::default()));
     }
 
     #[test]

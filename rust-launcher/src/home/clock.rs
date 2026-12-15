@@ -424,25 +424,28 @@ pub(crate) fn refresh_clock(ui: &mut Ui) -> Result {
         ui.state.home.labels.role_visible = false;
     }
     super::updates::observe(ui);
+    // Hidden Home labels have no screen-time consumer. The drawer and
+    // app-limit checks request their own readings when needed.
+    if !ui.state.home.labels.visible {
+        return Ok(());
+    }
     let granted = ui.usage_granted();
-    if ui.state.home.labels.visible {
-        update_date(ui)?;
-        update_weather(ui)?;
-        update_usage(ui, granted)?;
-        // Some devices may refuse receiver registration. Only those need a timer.
-        if ui.state.home.updates.is_none() && ui.state.resumed && !ui.state.home.clock_scheduled {
-            ui.state.home.clock_scheduled = true;
-            ui.after(MINUTE - now_ms().rem_euclid(MINUTE) + 50, |ui| {
-                ui.state.home.clock_scheduled = false;
-                if ui.state.resumed {
-                    refresh_clock(ui)?;
-                }
-                Ok(())
-            })?;
-        }
+    update_date(ui)?;
+    update_weather(ui)?;
+    update_usage(ui, granted)?;
+    // Some devices may refuse receiver registration. Only those need a timer.
+    if ui.state.home.updates.is_none() && ui.state.resumed && !ui.state.home.clock_scheduled {
+        ui.state.home.clock_scheduled = true;
+        ui.after(MINUTE - now_ms().rem_euclid(MINUTE) + 50, |ui| {
+            ui.state.home.clock_scheduled = false;
+            if ui.state.resumed {
+                refresh_clock(ui)?;
+            }
+            Ok(())
+        })?;
     }
     ui.refresh_usage_if_granted(granted, |ui| {
-        if ui.state.page == Page::Home {
+        if ui.state.page == Page::Home && ui.state.home.labels.visible {
             let granted = ui.usage_granted();
             update_usage(ui, granted)?;
         }
