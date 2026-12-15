@@ -1,0 +1,91 @@
+name: Rust launcher
+on:
+  pull_request:
+    paths:
+      - 'rust-launcher/**'
+      - 'app/src/main/rust/**'
+      - 'app/src/main/res/**'
+      - 'app/src/full/res/**'
+      - 'app/src/test/resources/fixtures/v6.0.2-settings.json'
+      - 'scripts/perf-budget.mjs'
+      - 'app/build.gradle'
+      - 'app/rust.gradle'
+      - 'build.gradle'
+      - 'gradle.properties'
+      - 'gradlew'
+      - 'gradle/**'
+      - 'settings.gradle'
+      - '.github/workflows/rust-launcher.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  launcher:
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        working-directory: rust-launcher
+    steps:
+      - uses: actions/checkout@v4
+      - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      - uses: actions/setup-java@v4
+        with:
+          java-version: '17'
+          distribution: 'temurin'
+          cache: gradle
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Android and Rust tools
+        run: |
+          sdkmanager 'platforms;android-36' 'build-tools;36.0.0' 'ndk;29.0.14206865'
+          rustup component add clippy rustfmt
+      - name: Test both channels and the adapter generator
+        run: |
+          cargo fmt --check
+          cargo fmt --manifest-path tools/Cargo.toml --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --all-targets --features full -- -D warnings
+          cargo clippy --locked --manifest-path tools/Cargo.toml --all-targets -- -D warnings
+          cargo test --locked
+          cargo test --locked --features full
+          cargo test --locked --manifest-path tools/Cargo.toml
+          node --test tests/*.test.mjs tests/parity/*.test.mjs
+          node tests/jni-names.mjs
+      - name: Build and verify the four-ABI APKs
+        run: |
+          cargo run --locked --manifest-path tools/Cargo.toml
+          cargo run --locked --manifest-path tools/Cargo.toml -- --full
+          cargo run --locked --manifest-path tools/Cargo.toml -- --isolated --release
+          node tests/check-package.mjs play target/apk/parem-rust-debug.apk
+          node tests/check-package.mjs full target/apk/parem-rust-full-debug.apk
+          node tests/check-package.mjs isolated target/apk/parem-rust-isolated-release.apk
+      - name: Verify the Android update packages
+        working-directory: .
+        run: |
+          ./gradlew -PrustLauncher :rust-launcher:assemblePlayDebug :rust-launcher:assembleFullDebug :rust-launcher:assembleFullRelease :rust-launcher:bundlePlayRelease
+          cd rust-launcher
+          node tests/check-package.mjs play --gradle build/outputs/apk/play/debug/*.apk build/outputs/bundle/playRelease/*.aab
+          node tests/check-package.mjs full --gradle build/outputs/apk/full/debug/*.apk build/outputs/apk/full/release/*.apk
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Test Home, drawer, resize and settings on Android
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: 34
+          profile: pixel_6
+          target: google_apis
+          arch: x86_64
+          disable-animations: true
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: node rust-launcher/tests/android-smoke.mjs --serial emulator-5554 --resize
