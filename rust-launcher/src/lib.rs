@@ -119,6 +119,7 @@ struct State {
     strings: HashMap<String, String>,
     bindings: Bindings,
     main_handler: Option<GlobalRef>,
+    pending_keyboard: Option<GlobalRef>,
     dialogs: Vec<GlobalRef>,
     on_dismiss: HashMap<usize, Dismiss>,
     package: String,
@@ -285,6 +286,7 @@ impl Ui<'_, '_> {
     fn pause(&mut self) -> Result {
         self.cancel_launch();
         self.state.resumed = false;
+        self.state.pending_keyboard = None;
         self.pause_calm();
         self.hide_private_apps()?;
         Ok(())
@@ -311,6 +313,7 @@ impl Ui<'_, '_> {
     fn refresh(&mut self) -> Result {
         self.dismiss_all()?;
         self.state.refresh_pending = false;
+        self.state.pending_keyboard = None;
         self.state.bindings.new_screen();
         self.update_style()?;
         self.prepare_icons()?;

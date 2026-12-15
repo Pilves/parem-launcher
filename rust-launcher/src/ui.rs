@@ -302,29 +302,58 @@ impl<'j> Ui<'_, 'j> {
             return Ok(());
         }
         self.env.call_method(view, "requestFocus", "()Z", &[])?;
+        self.state.pending_keyboard = None;
         if keyboard {
-            // Wait for attachment before asking InputMethodManager to show.
             let view = self.env.new_global_ref(view)?;
-            self.after(80, move |ui| {
-                if ui
-                    .env
-                    .call_method(&view, "hasWindowFocus", "()Z", &[])?
-                    .z()?
-                {
-                    let ime = ui.service("input_method")?;
-                    ui.env.call_method(
-                        &ime,
-                        "showSoftInput",
-                        "(Landroid/view/View;I)Z",
-                        &[view.as_obj().into(), 1.into()],
-                    )?;
-                }
-                Ok(())
-            })?;
+            if self.state.bindings.in_dialog() {
+                // A sheet has its own window, independent of the activity.
+                self.post_keyboard(view, 80)?;
+            } else if self
+                .env
+                .call_method(&view, "hasWindowFocus", "()Z", &[])?
+                .z()?
+            {
+                self.post_keyboard(view, 0)?;
+            } else {
+                // Cold restoration can take longer than any fixed delay.
+                self.state.pending_keyboard = Some(view);
+            }
         }
         Ok(())
     }
+
+    pub(crate) fn window_focused(&mut self) -> Result {
+        if let Some(view) = self.state.pending_keyboard.take() {
+            self.post_keyboard(view, 0)?;
+        }
+        Ok(())
+    }
+
+    // Android connects the editor to the IME at the end of window focus
+    // dispatch. Wait one message and ignore replaced fields or paused screens.
+    fn post_keyboard(&mut self, view: jni::objects::GlobalRef, delay: i64) -> Result {
+        self.after(delay, move |ui| {
+            if ui.state.resumed
+                && ui.env.call_method(&view, "isFocused", "()Z", &[])?.z()?
+                && ui
+                    .env
+                    .call_method(&view, "hasWindowFocus", "()Z", &[])?
+                    .z()?
+            {
+                let ime = ui.service("input_method")?;
+                ui.env.call_method(
+                    &ime,
+                    "showSoftInput",
+                    "(Landroid/view/View;I)Z",
+                    &[view.as_obj().into(), 1.into()],
+                )?;
+            }
+            Ok(())
+        })
+    }
+
     pub fn hide_keyboard(&mut self) -> Result {
+        self.state.pending_keyboard = None;
         let view = self
             .env
             .call_method(

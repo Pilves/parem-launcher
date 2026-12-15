@@ -99,9 +99,18 @@ impl<'j> Ui<'_, 'j> {
                 &[false.into()],
             )?;
         }
-        // SOFT_INPUT_STATE_ALWAYS_HIDDEN | SOFT_INPUT_ADJUST_RESIZE
+        // A restored drawer can be the first window. ALWAYS_HIDDEN here
+        // would race its explicit request when the activity gets focus.
+        const ADJUST_RESIZE: i32 = 0x10;
+        const ALWAYS_HIDDEN: i32 = 3;
+        let mode =
+            if self.state.page == crate::Page::Drawer && self.boolean("AUTO_SHOW_KEYBOARD", true) {
+                ADJUST_RESIZE
+            } else {
+                ADJUST_RESIZE | ALWAYS_HIDDEN
+            };
         self.env
-            .call_method(&window, "setSoftInputMode", "(I)V", &[19.into()])?;
+            .call_method(&window, "setSoftInputMode", "(I)V", &[mode.into()])?;
         let config = self
             .env
             .call_method(

@@ -287,6 +287,7 @@ fn android_accepts_the_callback_set_for_each_edition() -> Result {
         let required = exports::declarations(&dump)?;
         assert_eq!(required.len(), dump.matches("NATIVE)").count());
         assert!(required.contains("Java_com_parem_launcher_MainActivity_create"));
+        assert!(required.contains("Java_com_parem_launcher_MainActivity_windowFocus"));
         assert!(required.contains("Java_com_parem_launcher_rust_LockTarget_initInfo"));
         assert!(required.contains("Java_com_parem_launcher_rust_SwitchRow_initInfo"));
         assert!(required.contains("Java_com_parem_launcher_rust_WidgetHost_providers"));

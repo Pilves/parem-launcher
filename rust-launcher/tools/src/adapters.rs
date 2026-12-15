@@ -238,6 +238,13 @@ pub fn activity() -> Vec<u8> {
     );
     class.forward("onStart", "start", "()V", &[], AfterSuper);
     class.forward("onResume", "resume", "()V", &[], AfterSuper);
+    class.forward(
+        "onWindowFocusChanged",
+        "windowFocus",
+        "(Z)V",
+        &[INT_1],
+        AfterSuper,
+    );
     class.forward("onPause", "pause", "()V", &[], BeforeSuper);
     class.forward("onStop", "stop", "()V", &[], BeforeSuper);
     class.forward("onDestroy", "destroy", "()V", &[], BeforeSuper);
