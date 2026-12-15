@@ -237,17 +237,24 @@ fn load_week(env: &mut JNIEnv, context: &Obj, packages: i64) -> Result<Option<We
     day_maps.push(today);
     for per_app in &day_maps {
         for (package, &ms) in per_app.iter() {
-            let total = weekly.entry(package.clone()).or_default();
-            *total = total.wrapping_add(ms);
+            // Most packages recur across the week: clone a name only once.
+            match weekly.get_mut(package) {
+                Some(total) => *total = total.wrapping_add(ms),
+                None => {
+                    weekly.insert(package.clone(), ms);
+                }
+            }
         }
     }
 
     let mut labels: HashMap<String, Option<String>> = HashMap::new();
     let mut label = |env: &mut JNIEnv, package: &str| {
-        labels
-            .entry(package.to_owned())
-            .or_insert_with(|| label_of(env, context, package))
-            .clone()
+        if let Some(known) = labels.get(package) {
+            return known.clone();
+        }
+        let label = label_of(env, context, package);
+        labels.insert(package.to_owned(), label.clone());
+        label
     };
     // Lists are resolved here so a day tap swaps them without PackageManager calls.
     let mut top = |env: &mut JNIEnv, usage: &Usage| {

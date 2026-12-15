@@ -743,27 +743,30 @@ pub(super) fn day(env: &mut JNIEnv, now: i64, back: i32, label: bool) -> Result<
     })
 }
 
+/// The usage-access app op.
+pub(super) fn usage_allowed(env: &mut JNIEnv, context: &Obj) -> Result<bool> {
+    let ops = service(env, context, "appops")?;
+    let op = env.new_string("android:get_usage_stats")?;
+    let uid = env
+        .call_static_method("android/os/Process", "myUid", "()I", &[])?
+        .i()?;
+    let package = env
+        .call_method(context, "getPackageName", "()Ljava/lang/String;", &[])?
+        .l()?;
+    let mode = env
+        .call_method(
+            &ops,
+            "unsafeCheckOpNoThrow",
+            "(Ljava/lang/String;ILjava/lang/String;)I",
+            &[(&op).into(), uid.into(), (&package).into()],
+        )?
+        .i()?;
+    Ok(mode == 0)
+}
+
 /// The usage-access app op. Any error reads as no access.
 pub(super) fn granted(env: &mut JNIEnv, context: &Obj) -> bool {
-    let check = env.with_local_frame(8, |env| {
-        let ops = service(env, context, "appops")?;
-        let op = env.new_string("android:get_usage_stats")?;
-        let uid = env
-            .call_static_method("android/os/Process", "myUid", "()I", &[])?
-            .i()?;
-        let package = env
-            .call_method(context, "getPackageName", "()Ljava/lang/String;", &[])?
-            .l()?;
-        let mode = env
-            .call_method(
-                &ops,
-                "unsafeCheckOpNoThrow",
-                "(Ljava/lang/String;ILjava/lang/String;)I",
-                &[(&op).into(), uid.into(), (&package).into()],
-            )?
-            .i()?;
-        Ok::<_, jni::errors::Error>(mode == 0)
-    });
+    let check = env.with_local_frame(8, |env| usage_allowed(env, context));
     check.unwrap_or_else(|_| {
         clear(env);
         false

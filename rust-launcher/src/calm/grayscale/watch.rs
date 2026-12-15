@@ -2,7 +2,7 @@
 //! Android screen broadcasts wake the worker. There is no timer while the
 //! display is off, and no registered receiver after a return to the launcher.
 use super::{APP_FG, Prefs, Raw, is_marked, set_app_foreground};
-use crate::{Obj, Result, Ui, bridge};
+use crate::{Obj, Result, Ui, bridge, calm::usage::usage_allowed};
 use jni::{JNIEnv, objects::GlobalRef};
 use std::{
     collections::HashMap,
@@ -102,26 +102,6 @@ fn home_held(env: &mut JNIEnv, context: &Obj) -> Result<bool> {
         &[(&home).into()],
     )?
     .z()
-}
-
-fn usage_allowed(env: &mut JNIEnv, context: &Obj) -> Result<bool> {
-    let ops = service(env, context, "appops")?;
-    let op = env.new_string("android:get_usage_stats")?;
-    let uid = env
-        .call_static_method("android/os/Process", "myUid", "()I", &[])?
-        .i()?;
-    let package = env
-        .call_method(context, "getPackageName", "()Ljava/lang/String;", &[])?
-        .l()?;
-    Ok(env
-        .call_method(
-            &ops,
-            "unsafeCheckOpNoThrow",
-            "(Ljava/lang/String;ILjava/lang/String;)I",
-            &[(&op).into(), uid.into(), (&package).into()],
-        )?
-        .i()?
-        == 0)
 }
 
 impl Scan {
