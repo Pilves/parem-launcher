@@ -6,8 +6,8 @@
 //   node scripts/perf-budget.mjs [--package <id>] [--out <file>] [--baseline <file>] [--write-baseline]
 //
 // --out also saves a screenshot of each frame-timing phase next to the file.
-// The CI gate (scripts/perf-compare.sh) uses measurePair and gate instead: a
-// pinned reference and the candidate, installed side by side.
+// measurePair and gate compare a pinned reference and the candidate,
+// installed side by side.
 //
 // Compares against scripts/perf-baseline.json and exits 1 when a gated metric
 // regresses by more than 20%. The absolute budgets (BUDGETS) are for a
@@ -225,8 +225,8 @@ function requireScreen(pkg, resource) {
 function seedPrefs(pkg) {
   // Skip the role chooser and onboarding, as SmokeTest does; never overwrite
   // existing prefs. Fails harmlessly on a non-debuggable build.
-  const version = readFileSync(resolve(root, 'app/src/main/java/com/parem/launcher/data/Constants.kt'), 'utf8')
-    .match(/const val ONBOARDING_VERSION = (\d+)/)[1];
+  const version = readFileSync(resolve(root, 'rust-launcher/src/onboarding.rs'), 'utf8')
+    .match(/^const VERSION: i32 = (\d+);/m)[1];
   const file = 'shared_prefs/com.parem.launcher.xml';
   const xml = `<?xml version=\\"1.0\\" encoding=\\"utf-8\\" standalone=\\"yes\\" ?><map>`
     + `<boolean name=\\"FIRST_OPEN\\" value=\\"false\\" />`

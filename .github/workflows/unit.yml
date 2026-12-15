@@ -41,30 +41,37 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
       # Catches a changed wrapper jar before it merges and runs in release.yml with the keys.
       - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - uses: actions/setup-java@v4
         with:
           java-version: '17'
           distribution: 'temurin'
-          cache: gradle
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - name: Test harness scripts
-        run: node --test scripts/*.test.mjs scripts/test-inventory/*.test.mjs
-      - name: Check the Rust core
-        working-directory: app/src/main/rust
-        env:
-          CARGO_TARGET_DIR: ${{ runner.temp }}/rust-tests
+      # The adapter generator's tests build with the SDK tools, and the JNI
+      # name check reads the platform API list.
+      - name: Install Android and Rust tools
+        # Here rustup adds the components to the toolchain pinned in rust-toolchain.toml.
+        working-directory: rust-launcher
         run: |
-          rustup component add rustfmt clippy
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;29.0.14206865'
+          rustup component add clippy rustfmt
+      - name: Test harness scripts
+        run: node --test scripts/*.test.mjs
+      - name: Test both channels and the adapter generator
+        working-directory: rust-launcher
+        run: |
           cargo fmt --check
+          cargo fmt --manifest-path tools/Cargo.toml --check
           cargo clippy --locked --all-targets -- -D warnings
+          cargo clippy --locked --all-targets --features full -- -D warnings
+          cargo clippy --locked --manifest-path tools/Cargo.toml --all-targets -- -D warnings
           cargo test --locked
-      - name: Test both flavors and build both debug APKs
-        run: ./gradlew testFullDebugUnitTest testPlayDebugUnitTest assembleFullDebug assemblePlayDebug
-      - name: Check Play APK
-        run: scripts/check-play-build.sh app/build/outputs/apk/play/debug/app-play-debug.apk
-      - name: Check native libraries in both APKs
-        run: scripts/check-rust-apk.sh app/build/outputs/apk/{full,play}/debug/*.apk
+          cargo test --locked --features full
+          cargo test --locked --manifest-path tools/Cargo.toml
+          node --test tests/*.test.mjs tests/parity/*.test.mjs
+          node tests/jni-names.mjs

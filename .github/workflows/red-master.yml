@@ -11,10 +11,6 @@ on:
       - Handoff
       - Smoke tests
       - Rust release smoke
-      - Quiet notification fixture
-      - Widget provider fixture
-      - Widget picker profile and captures
-      - Drawer picker UX captures
       - Pages
     types: [completed]
     branches: [master]

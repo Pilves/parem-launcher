@@ -10,11 +10,11 @@ adb_ci() { timeout --kill-after=2s 10s adb -s "$serials" "$@"; }
 [[ $(adb_ci shell getprop ro.kernel.qemu | tr -d '\r') == 1 ]] || { echo 'Not an emulator' >&2; exit 1; }
 adb_ci shell settings put global hide_error_dialogs 1 || exit 1
 [[ $(adb_ci shell settings get global hide_error_dialogs | tr -d '\r') == 1 ]] || { echo 'Could not verify dialog setting' >&2; exit 1; }
-mkdir -p app/build/ci-incidents || exit 1
+mkdir -p build/ci-incidents || exit 1
 # Clear only once, before the workload. A continuous stream limits ring-buffer loss.
 adb_ci logcat -b events -c || exit 1
-adb_ci logcat -b events -d -v threadtime -s am_crash:I am_anr:I '*:S' > app/build/ci-incidents/probe.txt || exit 1
-adb -s "$serials" logcat -b main -b events -v threadtime -s ParemCiIncidentMonitor:I am_crash:I am_anr:I '*:S' > app/build/ci-incidents/stream.txt 2> app/build/ci-incidents/collector-error.txt &
+adb_ci logcat -b events -d -v threadtime -s am_crash:I am_anr:I '*:S' > build/ci-incidents/probe.txt || exit 1
+adb -s "$serials" logcat -b main -b events -v threadtime -s ParemCiIncidentMonitor:I am_crash:I am_anr:I '*:S' > build/ci-incidents/stream.txt 2> build/ci-incidents/collector-error.txt &
 collector=$!
 collector_live=1
 stop_collector() {
@@ -35,7 +35,7 @@ marker() {
   local token=$1
   adb_ci shell log -p i -t ParemCiIncidentMonitor "$token" || return 1
   for _ in {1..50}; do
-    grep -F 'ParemCiIncidentMonitor' app/build/ci-incidents/stream.txt | grep -Fq "$token" && return 0
+    grep -F 'ParemCiIncidentMonitor' build/ci-incidents/stream.txt | grep -Fq "$token" && return 0
     kill -0 "$collector" 2>/dev/null || return 1
     sleep 0.1
   done
@@ -51,7 +51,7 @@ PAREM_INCIDENT_MONITORED=1 "$@"
 workload_status=$?
 collector_status=0
 marker "end-$nonce" || collector_status=1
-adb_ci logcat -b events -d -v threadtime -s am_crash:I am_anr:I '*:S' > app/build/ci-incidents/final.txt || collector_status=1
+adb_ci logcat -b events -d -v threadtime -s am_crash:I am_anr:I '*:S' > build/ci-incidents/final.txt || collector_status=1
 stop_collector
 if ! awk -v pkg="$pkg" '
   /am_(crash|anr)[[:space:]]*:/ {
@@ -62,6 +62,6 @@ if ! awk -v pkg="$pkg" '
     if (process == pkg || index(process, pkg ":") == 1) { print "Parem crash/ANR: " $0 > "/dev/stderr"; bad=1 }
   }
   END { exit bad ? 1 : 0 }
-' app/build/ci-incidents/stream.txt app/build/ci-incidents/final.txt; then collector_status=1; fi
+' build/ci-incidents/stream.txt build/ci-incidents/final.txt; then collector_status=1; fi
 if [ "$collector_status" -ne 0 ]; then echo 'Incident detected or collector unavailable' >&2; exit 1; fi
 exit "$workload_status"

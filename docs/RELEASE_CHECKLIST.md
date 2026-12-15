@@ -24,10 +24,7 @@ Run the following checks on the candidate commit before the device pass.
   two fresh checkouts. After release, supply the tag to compare the
   published APK as well.
 
-The existing Smoke tests, Legacy text size device transfer, Large text small
-phone capture and Upgrade from v5.5.1 workflows exercise the Kotlin
-comparison app. Keep their results separate. On the Rust candidate also
-check a 320 × 640 dp display at Large text, an Android transfer with legacy
+On the Rust candidate also check a 320 × 640 dp display at Large text, an Android transfer with legacy
 text size, and a backup round trip with each preference type and excluded
 device keys. Complete the physical restore and upgrade tests below.
 
@@ -159,14 +156,10 @@ device keys. Complete the physical restore and upgrade tests below.
 
 ## Performance
 
-The Kotlin comparison smoke workflow also runs `scripts/perf-budget.mjs` on the emulator and
-fails when a gated metric is more than 20% (and more than its noise floor)
-worse than the pinned reference (996ef0c), measured on the same emulator after
-functional tests warm Android. Both APKs use the current scroll driver. The
-reference and candidate numbers, and screenshots of each frame phase, are in
-its `perf-result` artifact and job summary. Invalid measurements fail the gate.
-`scripts/perf-baseline.json` is the default baseline for manual runs;
-CI passes its same-runner reference with `--baseline`.
+CI has no performance gate since the Kotlin app left the tree. Run
+`scripts/perf-budget.mjs` by hand on an installed build; it compares against
+`scripts/perf-baseline.json`. The [Rust measurement guide](../rust-launcher/tests/performance.md)
+covers paired release comparisons.
 
 Do not change `scripts/perf-baseline.json` to make a failing run pass. A
 change to the pinned reference or the regression thresholds needs explicit
@@ -455,7 +448,7 @@ spare devices and accounts; if unavailable, leave those boxes open.
 
 These were written for one release each and no result is on record.
 
-- [ ] On a spare phone with the published, signed v5.5.1 full APK, configure home slots, a folder, a bound widget and a non-default theme; install this release's signed full APK over it without clearing data. Home opens and all four survive. The v5.5.1 CI test uses the Kotlin comparison app and a debug key. It cannot verify this Rust upgrade or the release key.
+- [ ] On a spare phone with the published, signed v5.5.1 full APK, configure home slots, a folder, a bound widget and a non-default theme; install this release's signed full APK over it without clearing data. Home opens and all four survive. No CI test covers this upgrade, and only a release-signed build can verify the key.
 - [ ] Existing and newly added widgets render after resize, rotation and a process restart.
 - [ ] Hidden-only searches offer the hint; locked Private Space never exposes a hidden-app hint; unlock refreshes the list
 - [ ] App-limit and Focus gates work for home, folders, gestures, notification opens and web routes; test default browser, blocked default, and no default

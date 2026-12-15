@@ -22,51 +22,50 @@ mod sheet;
 mod ui;
 mod widgets;
 
-// Share the algorithms directly. The hybrid APK's JNI wrapper and Android
-// app sources are deliberately outside the standalone launcher's build.
-#[path = "../../app/src/main/rust/src/action.rs"]
+// Android-free algorithms shared by both channels, with their own tests.
+#[path = "core/action.rs"]
 #[allow(dead_code)]
 mod action;
-#[path = "../../app/src/main/rust/src/gesture.rs"]
+#[path = "core/gesture.rs"]
 #[allow(dead_code)]
 mod gesture;
-#[path = "../../app/src/main/rust/src/home.rs"]
+#[path = "core/home.rs"]
 #[allow(dead_code)]
 mod home_rules;
-#[path = "../../app/src/main/rust/src/import.rs"]
+#[path = "core/import.rs"]
 #[allow(dead_code)]
 mod import;
-#[path = "../../app/src/main/rust/src/lookback.rs"]
+#[path = "core/lookback.rs"]
 #[allow(dead_code)]
 mod lookback;
-#[path = "../../app/src/main/rust/src/math.rs"]
+#[path = "core/math.rs"]
 #[allow(dead_code)]
 mod math;
-#[path = "../../app/src/main/rust/src/policy.rs"]
+#[path = "core/policy.rs"]
 #[allow(dead_code)]
 mod policy;
-#[path = "../../app/src/main/rust/src/preferences.rs"]
+#[path = "core/preferences.rs"]
 #[allow(dead_code)]
 mod preferences;
-#[path = "../../app/src/main/rust/src/query.rs"]
+#[path = "core/query.rs"]
 #[allow(dead_code)]
 mod query;
-#[path = "../../app/src/main/rust/src/schedule.rs"]
+#[path = "core/schedule.rs"]
 #[allow(dead_code)]
 mod schedule;
-#[path = "../../app/src/main/rust/src/search.rs"]
+#[path = "core/search.rs"]
 #[allow(dead_code)]
 mod search;
-#[path = "../../app/src/main/rust/src/stored.rs"]
+#[path = "core/stored.rs"]
 #[allow(dead_code)]
 mod stored;
-#[path = "../../app/src/main/rust/src/usage.rs"]
+#[path = "core/usage.rs"]
 #[allow(dead_code)]
 mod usage;
-#[path = "../../app/src/main/rust/src/wallpaper.rs"]
+#[path = "core/wallpaper.rs"]
 #[allow(dead_code)]
 mod wallpaper;
-#[path = "../../app/src/main/rust/src/wellbeing.rs"]
+#[path = "core/wellbeing.rs"]
 #[allow(dead_code)]
 mod wellbeing;
 

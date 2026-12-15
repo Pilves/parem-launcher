@@ -25,7 +25,7 @@ the current policy before submission. This is separate from F-Droid’s policy.
   dependencies. No Play Services, Firebase, analytics or crash SDKs.
 - **Dependency information.** `dependenciesInfo { includeInApk = false }`
   in `rust-launcher/build.gradle` keeps the dependency block out of the
-  Full APK. The old recipe builds `app/build.gradle` at its pinned tag.
+  Full APK. The old recipe builds the Kotlin `app/build.gradle` at its pinned tag.
 - **Fastlane metadata** in `fastlane/metadata/android/` (title, summary,
   description, icon, feature graphic, screenshots, per-versionCode
   changelogs). F-Droid reads it from the tag, so a release must add
@@ -52,8 +52,8 @@ scripts/check-reproducible.sh [ref] [signed.apk]
 ```
 
 The checker follows the release workflow at the requested commit. Rust
-releases use `-PrustLauncher :rust-launcher:assembleFullRelease`. Older
-tags build the Kotlin app with that tag's flavour setup. Use Actions →
+releases use `:rust-launcher:assembleFullRelease`. Older tags build the
+Kotlin app with that tag's flavour setup. Use Actions →
 Reproducible build → Run workflow with the release tag.
 
 Two fresh clones at different paths must produce byte-identical unsigned
@@ -78,9 +78,8 @@ the build directories on a mismatch for inspection with `diffoscope`.
    before filling the draft recipe.
 2. Run the "Reproducible build" workflow with that tag. It must pass.
    A Rust release needs a new offline build recipe. Build the Full
-   release from the repository root with `-PrustLauncher` and
-   `:rust-launcher:assembleFullRelease`. Keep the shared `app/` source and
-   resources available. Provide the pinned NDK, SDK, Rust toolchain, four
+   release from the repository root with
+   `:rust-launcher:assembleFullRelease`. Provide the pinned NDK, SDK, Rust toolchain, four
    Android targets and locked crate sources before the offline build.
    Check the [build requirements](../../rust-launcher/README.md#prerequisites)
    and the generated callback classes. Validate the recipe with F-Droid's

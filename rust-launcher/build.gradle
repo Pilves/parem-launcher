@@ -1,20 +1,19 @@
-// Include with -PrustLauncher. The debug output can update a :app debug
-// install made with the same local key. Sign release outputs after inspection.
+// The debug output can update a v6.3.1 debug install made with the same local
+// key. Sign release outputs after inspection (scripts/sign-rust-release.sh).
 apply plugin: 'com.android.application'
-evaluationDependsOn(':app')
-def original = project(':app').android
 def generated = layout.buildDirectory.dir('generated/launcher').get().asFile
 
 android {
     namespace 'com.parem.launcher'
     compileSdk 36
-    ndkVersion original.ndkVersion
+    ndkVersion "29.0.14206865"
     defaultConfig {
-        applicationId original.defaultConfig.applicationId
-        versionCode original.defaultConfig.versionCode
-        versionName original.defaultConfig.versionName
-        minSdk original.defaultConfig.minSdkVersion.apiLevel
-        targetSdk original.defaultConfig.targetSdkVersion.apiLevel
+        applicationId "com.parem.launcher"
+        // Bump both before tagging; tests/check-package.mjs reads them here.
+        versionCode 113
+        versionName "v6.3.1"
+        minSdk 29
+        targetSdk 36
     }
     buildFeatures {
         buildConfig = false
@@ -22,7 +21,7 @@ android {
     }
     buildTypes {
         debug {
-            applicationIdSuffix original.buildTypes.debug.applicationIdSuffix
+            applicationIdSuffix ".debug"
         }
         release {
             // Cargo strips every ABI already. AGP would otherwise duplicate
@@ -42,8 +41,8 @@ android {
             res.srcDirs = ['res']
         }
         // The channel-specific strings take precedence over shared text.
-        fullDebug.res.srcDir '../app/src/full/res'
-        fullRelease.res.srcDir '../app/src/full/res'
+        fullDebug.res.srcDir 'res-full'
+        fullRelease.res.srcDir 'res-full'
     }
     packaging {
         jniLibs.useLegacyPackaging = false
@@ -61,7 +60,7 @@ android {
     def prepare = tasks.register("prepare${channel.capitalize()}Launcher", Exec) {
         workingDir projectDir
         environment 'ANDROID_HOME', android.sdkDirectory
-        environment 'PAREM_VERSION_NAME', original.defaultConfig.versionName
+        environment 'PAREM_VERSION_NAME', android.defaultConfig.versionName
         ['CARGO_BUILD_TARGET', 'KEYSTORE_FILE', 'KEYSTORE_PASSWORD', 'KEY_ALIAS', 'KEY_PASSWORD'].each {
             environment.remove(it)
         }

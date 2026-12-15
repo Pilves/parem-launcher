@@ -1,8 +1,6 @@
-# Release smoke tests (app/src/androidTest) and the performance regression
-# gate (scripts/perf-budget.mjs) on x86_64 emulators.
-# A pull request runs one leg: pixel_6 API 34, Play flavour, every test, no
-# performance comparison. A push to master and a manual run use the whole
-# matrix: four emulators, both flavours, and the comparison on pixel_6.
+# Emulator checks of the Rust launcher on every pull request and master push:
+# Home, drawer, resize and settings (rust-launcher/tests/android-smoke.mjs),
+# then an in-place update from the published v6.3.1 (scripts/upgrade/run-rust.sh).
 # Not on tag push: release.yml is already publishing by then. Run it by hand
 # on the RC commit before tagging.
 name: Smoke tests
@@ -16,15 +14,6 @@ on:
     # A change to documentation alone cannot change the app.
     paths-ignore: ['docs/**', '*.md']
   workflow_dispatch:
-    inputs:
-      drawer_stress_runs:
-        description: Instead of the suite, run the drawer tests this many times per device, each in a fresh process
-        type: string
-        default: '0'
-      perf_aa:
-        description: A/A check of the performance gate, with this commit as its own reference
-        type: boolean
-        default: false
 
 permissions:
   contents: read
@@ -60,98 +49,53 @@ jobs:
     needs: changes
     if: needs.changes.outputs.code == 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: ${{ matrix.perf && 100 || 85 }}
-    strategy:
-      fail-fast: false
-      # The first list is the pull request leg, the second is master and manual
-      # runs. single_device false skips @SingleDevice tests, so only pixel_6 runs
-      # every test; full false skips the Full suite.
-      # scripts/test-inventory/check.test.mjs checks the legs still cover every test.
-      matrix: >-
-        ${{ fromJSON(github.event_name == 'pull_request'
-        && '{"include": [{"profile": "pixel_6", "api-level": 34, "perf": false, "single_device": true, "full": false}]}'
-        || '{"include": [
-        {"profile": "pixel_6", "api-level": 34, "perf": true, "single_device": true, "full": true},
-        {"profile": "7.6in Foldable", "api-level": 34, "perf": false, "single_device": false, "full": true},
-        {"profile": "pixel_tablet", "api-level": 34, "perf": false, "single_device": false, "full": true},
-        {"profile": "pixel_tablet", "api-level": 36, "perf": false, "single_device": false, "full": true}]}') }}
+    timeout-minutes: 85
     steps:
       - uses: actions/checkout@v4
-
-      - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        with:
+          persist-credentials: false
+      - name: Check out the published v6.3.1 source
+        uses: actions/checkout@v4
+        with:
+          ref: 3d73308b3b1aac6c77b879da13acf04607f7004c
+          path: build/previous-v631
+          persist-credentials: false
+      - uses: actions/setup-java@v4
         with:
           java-version: '17'
           distribution: 'temurin'
           cache: gradle
-
-      - name: Harness script tests
-        run: node --test scripts/perf-budget.test.mjs scripts/run-instrumented.test.mjs scripts/test-inventory/check.test.mjs
-
-      - name: Grant execute permission for gradlew
-        run: chmod +x gradlew
-
-      # Keep the first Cargo/NDK build outside the timed device inventory step.
-      - name: Build native libraries
-        run: ./gradlew :app:packageRust
-
-      # The reference installs as com.parem.launcher.perfref, beside the candidate.
-      - name: Build pinned performance reference
-        if: matrix.perf
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Install Android tools
         run: |
-          if [ "${{ inputs.perf_aa }}" = true ]; then
-            ref=$GITHUB_SHA task=assembleFullDebug apk=app/build/outputs/apk/full/debug/app-full-debug.apk
-          else
-            ref=996ef0cf0b1b130d07c1d035bfcc456438c8ebff task=assembleDebug apk=app/build/outputs/apk/debug/app-debug.apk
-          fi
-          git fetch origin "$ref"
-          git worktree add ../perf-reference "$ref"
-          (cd ../perf-reference && ./gradlew --init-script "$GITHUB_WORKSPACE/scripts/perf-apk.init.gradle" -PperfBuildType=debug -PperfSuffix=.perfref "$task")
-          cp "../perf-reference/$apk" ../perf-reference.apk
-          aapt2=$(ls "$ANDROID_HOME"/build-tools/*/aapt2 | sort -V | tail -1)
-          "$aapt2" dump badging ../perf-reference.apk | head -1 | tee /dev/stderr | grep -q "name='com.parem.launcher.perfref'"
-
+          "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;29.0.14206865'
+      - name: Build the Rust launcher and the v6.3.1 update source
+        run: |
+          (cd rust-launcher && cargo run --locked --manifest-path tools/Cargo.toml)
+          ./gradlew :rust-launcher:assemblePlayDebug
+          (cd build/previous-v631 && ./gradlew :app:assemblePlayDebug)
       - name: Enable KVM
         run: |
           echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
-
-      - name: Instrumented tests
+      - name: Test Home, drawer, resize, settings and the update from v6.3.1
         uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
         with:
-          api-level: ${{ matrix.api-level }}
-          profile: ${{ matrix.profile }}
+          api-level: 34
+          profile: pixel_6
           target: google_apis
           arch: x86_64
           disable-animations: true
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          # The wrapper keeps continuous logcat running through the performance comparison.
-          script: bash scripts/run-instrumented.sh "${{ inputs.drawer_stress_runs }}" "${{ matrix.perf }}" "${{ matrix.single_device }}" "${{ matrix.full }}"
+          script: |
+            node rust-launcher/tests/android-smoke.mjs --serial emulator-5554 --resize
+            bash scripts/upgrade/run-rust.sh --disposable-emulator emulator-5554 build/previous-v631/app/build/outputs/apk/play/debug/app-play-debug.apk rust-launcher/build/outputs/apk/play/debug/rust-launcher-play-debug.apk
 
-      - name: Upload test reports
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: smoke-test-reports-${{ matrix.profile }}-${{ matrix.api-level }}
-          path: |
-            app/build/reports/androidTests/
-            app/build/smoke-diagnostics/
-            app/build/ci-incidents/
-          if-no-files-found: ignore
-          retention-days: 14
-
-      - name: Upload perf result
-        if: always() && matrix.perf
-        uses: actions/upload-artifact@v4
-        with:
-          name: perf-result-${{ matrix.profile }}-${{ matrix.api-level }}
-          path: app/build/perf/
-          if-no-files-found: ignore
-          retention-days: 30
-
-  # The one check branch protection requires from this workflow. The legs above
-  # have matrix names, and a skipped run reports none of them.
+  # The one check branch protection requires from this workflow. It reports
+  # even when the documentation-only skip leaves the smoke job unrun.
   smoke-gate:
     name: smoke gate
     if: always()

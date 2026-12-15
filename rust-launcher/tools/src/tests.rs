@@ -202,7 +202,7 @@ fn linked_manifests_use_the_test_ids_and_only_the_expected_permissions() -> Resu
 
 #[test]
 fn full_resources_overlay_the_matching_shared_locales_only_in_full() -> Result {
-    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../app/src");
+    let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("..");
     for edition in EDITIONS {
         let full = edition == Edition::Full;
         let resources = android_dump("resources", edition, false, |build, stage| {
@@ -221,16 +221,16 @@ fn full_resources_overlay_the_matching_shared_locales_only_in_full() -> Result {
             assert_eq!(resources.contains(&format!("string/{key}")), full, "{key}");
         }
         for locale in ["values", "values-de", "values-et"] {
-            for layer in ["main", "full"] {
+            for layer in ["shared-res", "res-full"] {
                 let text =
-                    fs::read_to_string(source.join(format!("{layer}/res/{locale}/strings.xml")))?;
+                    fs::read_to_string(source.join(format!("{layer}/{locale}/strings.xml")))?;
                 let (_, after) = text
                     .split_once(r#"<string name="onboarding_row_grayscale_caption">"#)
                     .unwrap();
                 let (caption, _) = after.split_once("</string>").unwrap();
                 assert_eq!(
                     resources.contains(caption),
-                    (layer == "full") == full,
+                    (layer == "res-full") == full,
                     "{edition:?} {locale} {layer}"
                 );
             }
@@ -287,7 +287,7 @@ fn system_component_names_and_accessibility_scope_match_the_launcher() {
     assert!(quiet.contains(r#"android:enabled="false""#));
     assert!(quiet.contains("android.permission.BIND_NOTIFICATION_LISTENER_SERVICE"));
     assert!(ACCESSIBILITY.contains(r#"android:packageNames="com.parem.launcher.rust""#));
-    let upgrade = include_str!("../../../app/src/main/res/xml/accessibility_service_config.xml");
+    let upgrade = include_str!("../../gradle/accessibility_service_config.xml");
     let (_, upgrade) = upgrade.split_once("<accessibility-service").unwrap();
     assert!(
         upgrade.contains(r#"android:packageNames="com.parem.launcher.debug,com.parem.launcher""#)

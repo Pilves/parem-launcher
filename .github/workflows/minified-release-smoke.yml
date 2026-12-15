@@ -42,7 +42,7 @@ jobs:
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;29.0.14206865'
       - name: Build and verify the Rust release and test driver
         run: |
-          ./gradlew --no-daemon -PrustLauncher -PreleaseSmoke :rust-launcher:assemble${{ matrix.task }}Release :release-smoke-driver:assembleDebug :release-smoke-driver:assembleDebugAndroidTest
+          ./gradlew --no-daemon -PreleaseSmoke :rust-launcher:assemble${{ matrix.task }}Release :release-smoke-driver:assembleDebug :release-smoke-driver:assembleDebugAndroidTest
           scripts/sign-rust-release.sh --test ${{ matrix.flavour }}-apk
           node rust-launcher/tests/check-package.mjs ${{ matrix.flavour }} --release build/test-signed/${{ matrix.flavour }}.apk
       - name: Enable KVM
@@ -66,7 +66,7 @@ jobs:
         with:
           name: minified-release-${{ matrix.flavour }}-logs
           path: |
-            app/build/reports/minified-release/
-            app/build/ci-incidents/
+            build/reports/minified-release/
+            build/ci-incidents/
           if-no-files-found: warn
           retention-days: 14

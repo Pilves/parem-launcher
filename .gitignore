@@ -15,14 +15,13 @@
 /build
 /release-smoke-driver/build/
 /captures
-/app/release
+
 .externalNativeBuild
 .cxx
 google-services.json
 nul
 keystore.b64
 *.png
-!app/**/*.png
 
 # agent worktrees
 .claude/worktrees/

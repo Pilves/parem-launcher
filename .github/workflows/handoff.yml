@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-node@v4
         with: { node-version: '22' }
       # The same harness tests as unit.yml, which a documentation-only change skips.
-      - run: node --test scripts/*.test.mjs scripts/test-inventory/*.test.mjs
+      - run: node --test scripts/*.test.mjs
       - run: node scripts/build-handoff.mjs
       - name: Check generated documentation
         run: git diff --exit-code -- HANDOFF.md docs/ROADMAP.md

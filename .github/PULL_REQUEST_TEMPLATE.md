@@ -15,7 +15,7 @@ run. Exit 0 or it is not ready.
 
 ## Verified
 
-- Which build was exercised (Rust update, Rust preview or Kotlin comparison) and on what device, emulator and orientation.
+- Which build was exercised (Rust update or Rust preview) and on what device, emulator and orientation.
 - What was **not** verified. Be explicit; the next person plans around it.
 
 ## Checklist

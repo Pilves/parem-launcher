@@ -6,9 +6,8 @@ and calls Android's view, widget and service APIs through JNI. One
 `singleTask` activity hosts the screens. Android also starts components
 such as the notification listener and job service without the activity.
 
-`:app` keeps the Kotlin launcher for comparison and provides shared
-resources, version settings and Android-free Rust algorithms. Its Kotlin
-sources, layouts and JNI wrapper stay out of the Rust launcher. The optional
+The Kotlin launcher that shipped up to v6.3.1 is on the `release/6.3`
+branch, kept only for a hotfix release. The optional
 `:release-smoke-driver` module (`-PreleaseSmoke`) tests installed builds.
 
 ## Code map
@@ -38,10 +37,9 @@ Start in [rust-launcher/src/](rust-launcher/src/). A module such as
 
 ### Shared Rust core
 
-The launcher imports modules from [app/src/main/rust/src/](app/src/main/rust/src/)
-by path in `rust-launcher/src/lib.rs`. Keep them independent of Android.
-The same source files run in the Kotlin comparison app through a separate
-JNI wrapper.
+`rust-launcher/src/lib.rs` imports the modules in
+[rust-launcher/src/core/](rust-launcher/src/core/) by path. Keep them
+independent of Android, with their unit tests beside the code.
 
 | Modules | Decisions and data |
 | --- | --- |
@@ -51,26 +49,6 @@ JNI wrapper.
 | `usage.rs`, `lookback.rs` | Foreground sessions in event order, daily totals and the check for events before the query window |
 | `wallpaper.rs` | Image sampling before Android decodes the bitmap |
 | `import.rs`, `preferences.rs`, `stored.rs` | JSON bounds, preference types, value ranges and stored list formats |
-
-### Kotlin comparison app
-
-Android code starts in [app/src/main/java/com/parem/launcher/](app/src/main/java/com/parem/launcher/).
-`MainActivity.kt` hosts Navigation fragments, ViewBinding and the widget
-host. `MainViewModel.kt` loads apps and dispatches selections. The screen
-controllers live in `ui/`, `ui/home/` and `ui/settings/`. `data/Prefs.kt`
-and managers in `helper/` own settings and feature state.
-
-Keep the declarations in `helper/NativeCore.kt` aligned with
-`app/src/main/rust/src/lib.rs`, including array formats and enum ordinals.
-`scripts/rust-bridge.test.mjs` compares JNI types. Cover new calls in
-`NativeCoreTest` on ART, including null and error cases. Check the ARM64 run
-after changing bindings or the compiler. JNI booleans, including
-`ExceptionCheck`, are unsigned bytes. Other register bits can be nonzero
-on ARM64.
-
-The comparison app's JVM tests are in `app/src/test/` and `app/src/testFull/`,
-and its instrumented tests are in `app/src/androidTest/`. See the
-[parity runs](rust-launcher/tests/parity/README.md) for cross-app comparisons.
 
 ## Conventions
 
@@ -100,18 +78,18 @@ and its instrumented tests are in `app/src/androidTest/`. See the
   `prefs.rs`. Use `Ui::set_group` for related writes. Base first-run defaults
   on the original snapshot, before adding keys. A store containing only
   device state is fresh for text size.
-- Update the shared schema in `app/src/main/rust/src/preferences.rs` and
+- Update the shared schema in `core/preferences.rs` and
   register numeric keys in `documents/settings.rs` (`LONG_KEYS`,
-  `FLOAT_KEYS`). Keep comparison types in `Prefs.kt` aligned. Exercise a
-  settings round trip with values small enough to fit in an Int.
+  `FLOAT_KEYS`). Keep the types v6.3.1 wrote, so an update and its exports
+  still read. Exercise a settings round trip with values small enough to
+  fit in an Int.
 - `EXCLUDED` lists settings that stay local during export/import.
   `prefs.rs` also lists `DEVICE_KEYS`, excluded from JSON and cleared
-  after restore or device transfer. Mirror shared rules in
-  `Prefs.exportExcludeKeys` and `Prefs.deviceOnlyKeys`.
+  after restore or device transfer.
 - History and quiet-notification keys have separate preference files,
   excluded from settings export, cloud backup and device transfer. Review
   both `backup_rules.xml` and `data_extraction_rules.xml` in
-  `app/src/main/res/xml/` before adding a file. Opt-in crash reports live
+  `rust-launcher/shared-res/xml/` before adding a file. Opt-in crash reports live
   in `noBackupFilesDir`.
 - Keep the numeric job IDs in `network.rs` stable. The Rust launcher uses
   Android's JobScheduler. On the first resume after a Kotlin upgrade, retire
@@ -137,10 +115,6 @@ and its instrumented tests are in `app/src/androidTest/`. See the
   recovery actions, and taps on an installed widget have separate paths.
   Selecting a camera app in the drawer, a slot or an app gesture goes
   through the normal launch gate.
-- In the comparison app, a fragment checks its binding before updating
-  views. Use `BottomSheetMenu` and tie sheets to the view lifecycle with
-  `dismissOnDestroy`. A separate dialog needs e-ink motion handling and
-  `CustomFont.follow`. Gate launches before `MainViewModel.selectedApp`.
 
 ## Traps a new maintainer should know
 
@@ -150,11 +124,10 @@ and its instrumented tests are in `app/src/androidTest/`. See the
    the click type, package, class and `lock_layout_description` before
    locking. Hide the node through the `LockTarget` delegate. Setting
    `IMPORTANT_FOR_ACCESSIBILITY_NO` on this target suppresses the event.
-   Gradle uses `app/src/main/res/xml/accessibility_service_config.xml` for
+   Gradle uses `rust-launcher/gradle/accessibility_service_config.xml` for
    release and debug package filters. Cargo uses the file of the same name
    in `rust-launcher/res/xml/`. Keep the scope limited to clicks inside Parem. An active device
-   admin can lock when the service is unavailable. The Kotlin equivalent
-   is `HomeGesturesController.lockPhone()` and `HomeFragment`'s `R.id.lock`.
+   admin can lock when the service is unavailable.
 2. **Preserve widget ownership.** Keep host ID 1024, Android allocations,
    `WIDGET_IDS`, `WIDGET_HEIGHTS` and `WIDGET_PROVIDERS` aligned. Include
    legacy `WIDGET_ID` and pending binds in orphan checks. Update the store
@@ -162,13 +135,9 @@ and its instrumented tests are in `app/src/androidTest/`. See the
    evict its cached view. Reuse a healthy view only for the same provider,
    profile, package stamp and configuration. Android shares the widget
    callback across activities for host 1024. Only the most recent registration
-   can stop listening. In the comparison app use
-   `HomeWidgetController.restoreWidgets()` and the host's
-   `deleteAppWidgetId` to keep `WidgetViewCache` in sync.
+   can stop listening.
 3. **Home slots are numbered 1 through 8.** `Slot::save` in `home/slots.rs`
-   keeps `APP_<field>_<slot>` and the folder JSON in sync. Kotlin's
-   `FLAG_SET_HOME_APP_1` through `FLAG_SET_HOME_APP_8` also serve as slot
-   numbers when renaming. Preserve the single page and the overflow notice.
+   keeps `APP_<field>_<slot>` and the folder JSON in sync. Preserve the single page and the overflow notice.
 4. **Screen time replays usage events.** `calm/usage.rs` and
    `calm/usage/reader.rs` feed the shared session and lookback algorithms.
    Android's summary API gives different totals. Keep event order and
@@ -190,7 +159,7 @@ and its instrumented tests are in `app/src/androidTest/`. See the
    `drawer/results.rs` filters apps and selects a hint. `omnibox::resolve`
    uses the shared `query.rs` and `math.rs` rules. Tap or press Enter to copy.
 3. **Toggle a setting.** Find its English resource key in
-   `app/src/main/res/values/strings.xml` or `rust-launcher/res/values/`.
+   `rust-launcher/shared-res/values/strings.xml` or `rust-launcher/res/values/`.
    Search `settings/table.rs` for that key. `settings/actions.rs` handles the
    click. `settings.rs` refreshes the visible and spoken values that changed.
 
@@ -202,8 +171,7 @@ leave it, return and verify the result after restarting the launcher.
 The next release upgrades v6.3.1 directly to `:rust-launcher`. Both versions
 use `com.parem.launcher`, the same component names and the same preference
 and widget stores. Keep the signing key for each distribution channel.
-`:app` still holds the shared version and SDK settings, resources and portable
-Rust code. Its Kotlin UI is useful for comparisons and regression tests.
+`rust-launcher/build.gradle` holds the version and SDK settings.
 
 ### Build and test
 
@@ -211,7 +179,7 @@ Use the [Rust build guide](rust-launcher/README.md) for prerequisites, paths
 and the four package IDs. The two distribution tasks are
 
 ```sh
-./gradlew -PrustLauncher :rust-launcher:assembleFullRelease :rust-launcher:bundlePlayRelease
+./gradlew :rust-launcher:assembleFullRelease :rust-launcher:bundlePlayRelease
 ```
 
 Gradle generates adapters and resources per edition. Cargo builds locked
@@ -222,11 +190,12 @@ DEX classes, lock service, ABI libraries and 16 KiB alignment. Use
 `--release` for the production ID, version and release flags.
 
 Full includes on-device grayscale setup, its private receiver, notification
-permission and wording from `app/src/full/res/`. Play excludes them.
-The [Rust CI workflow](.github/workflows/rust-launcher.yml) checks both
-editions and the adapter generator, runs Android UI tests and updates a
-v6.3.1 debug install on an emulator. JVM, instrumentation and Rust core
-tests for the comparison app remain in the existing workflows.
+permission and wording from `rust-launcher/res-full/`. Play excludes them.
+[Unit CI](.github/workflows/unit.yml) tests both editions and the adapter
+generator. [Smoke CI](.github/workflows/smoke.yml) runs Android UI tests
+and updates a v6.3.1 debug install on an emulator. The
+[Rust CI workflow](.github/workflows/rust-launcher.yml) builds and checks
+every package.
 
 `debug-build.yml` uploads the two Rust debug APKs as `app-debug` for 14 days.
 A manual run also signs a Full release APK and a Play bundle with disposable
@@ -242,7 +211,7 @@ workflow exercises each edition using a separate test driver.
    Pages publishes on merge to master, so keep claims accurate for users
    on the published version too.
 2. Patric runs [the device checklist](docs/RELEASE_CHECKLIST.md). Then
-   increase `versionCode` and set `versionName` in `app/build.gradle`.
+   increase `versionCode` and set `versionName` in `rust-launcher/build.gradle`.
    Add `fastlane/metadata/android/en-US/changelogs/<versionCode>.txt` and
    `docs/releases/<tag>-notes.md`. Move the changelog entries under the
    version and start a fresh `[Unreleased]` section.

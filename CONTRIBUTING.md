@@ -11,20 +11,19 @@ and lists the traps around locking, widget IDs and app profiles.
 
 ## Where to make a change
 
-- Start in `rust-launcher/src/` for the release app. Use `-PrustLauncher`
-  and a qualified Gradle task such as `:rust-launcher:assemblePlayDebug`.
-- Both launchers use Android-free algorithms from `app/src/main/rust/src/`,
-  strings and resources from `app/src/main/res/` and Full overrides from
-  `app/src/full/res/`. Check both implementations after changing a shared
-  algorithm, resource or preference format.
-- `:app` builds the Kotlin comparison app. Its JVM and instrumented tests
-  exercise that implementation and the shared Rust core. Use the
-  [parity harness](rust-launcher/tests/parity/README.md) to compare workflows
-  with the Rust app on a disposable emulator.
+- Start in `rust-launcher/src/`. Build with a qualified Gradle task such as
+  `:rust-launcher:assemblePlayDebug`.
+- Android-free algorithms are in `rust-launcher/src/core/`, translated
+  strings and launcher icons in `rust-launcher/shared-res/`, and Full
+  overrides in `rust-launcher/res-full/`.
+- The Kotlin app that shipped up to v6.3.1 is on the `release/6.3` branch.
+  The [parity harness](rust-launcher/tests/parity/README.md) compares its
+  workflows with the Rust app on a disposable emulator.
 
 ## Verification
 
-CI runs the instrumented tests on emulators. UI, accessibility, device
+CI runs the Rust tests on every pull request and an emulator smoke test,
+including the update from v6.3.1. UI, accessibility, device
 permissions and hardware-specific behaviour also need the device checks in
 [docs/RELEASE_CHECKLIST.md](docs/RELEASE_CHECKLIST.md).
 

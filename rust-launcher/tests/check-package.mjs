@@ -163,10 +163,10 @@ export function lockFilter(xml, gradle) {
 
 // Match both release artifacts to the same version the owner bumps before tagging.
 function releaseVersion(tag) {
-  const config = readFileSync(new URL('../../app/build.gradle', import.meta.url), 'utf8');
+  const config = readFileSync(new URL('../build.gradle', import.meta.url), 'utf8');
   const code = Number(config.match(/^\s*versionCode\s+(\d+)\s*$/m)?.[1]);
   const name = config.match(/^\s*versionName\s+"([^"]+)"\s*$/m)?.[1];
-  check(Number.isSafeInteger(code) && code > 0 && name, 'Missing release version in app/build.gradle');
+  check(Number.isSafeInteger(code) && code > 0 && name, 'Missing release version in rust-launcher/build.gradle');
   if (tag !== undefined) {
     check(code > 113 && tag === name, 'The release must update v6.3.1 (113) and match the tag ' + tag);
     for (const path of ['docs/releases/' + name + '-notes.md', 'fastlane/metadata/android/en-US/changelogs/' + code + '.txt']) {

@@ -9,8 +9,9 @@ launcher depends on it. Use the separate timing harness for performance.
 
 Run from `rust-launcher/` on Linux with Bash, Docker, GNU coreutils, awk,
 Node 22, `JAVA_HOME` pointing to a JDK and `ANDROID_HOME` containing platform 36
-and build tools 36.0.0. Build both debug APKs first. Keep those files and the
-runner unchanged during capture.
+and build tools 36.0.0. Build both debug APKs first: the Kotlin one from a
+checkout of `release/6.3` (`./gradlew :app:assemblePlayDebug`), the Rust one
+here. Keep those files and the runner unchanged during capture.
 
 Use an unlocked, offline Docker emulator with ADB inside the container,
 `NetworkMode=none`, one English owner profile and no installed or retained data
@@ -28,7 +29,7 @@ container=parem-test-emulator
 output=$(mktemp -d)
 PARITY_DISPOSABLE=1 SERIAL=emulator-5554 tests/parity/run.sh \
   "$container" "$output" \
-  ../app/build/outputs/apk/play/debug/app-play-debug.apk \
+  ../../parem-6.3/app/build/outputs/apk/play/debug/app-play-debug.apk \
   target/apk/parem-rust-debug.apk \
   first-run drawer-search queries
 ```
