@@ -3,6 +3,7 @@
 use crate::{MATCH, Obj, Page, Result, Ui, WRAP, now_ms, sheet::Row};
 const VERSION: i32 = 3;
 const KEY: &str = "ONBOARDING_VERSION_SEEN";
+const GUIDE_TOPICS: i32 = 6220;
 const GUIDES: [&str; 8] = [
     "home",
     "search",
@@ -23,6 +24,14 @@ pub(crate) struct State {
 const SETUP_STATE: &str = "com.parem.launcher.setup";
 
 impl State {
+    fn guide_label(&self) -> &'static str {
+        if self.guide {
+            "onboarding_guide_expanded"
+        } else {
+            "onboarding_guide_collapsed"
+        }
+    }
+
     fn flags(&self) -> i32 {
         i32::from(self.calm) | i32::from(self.guide) << 1 | i32::from(self.requested.is_some()) << 2
     }
@@ -162,6 +171,7 @@ enum Step {
     Quiet,
     Lock,
     Grayscale,
+    Guide,
 }
 
 const STEPS: [Step; 5] = [
@@ -187,6 +197,7 @@ impl Step {
             Self::Quiet => ("onboarding_row_quiet", "onboarding_row_quiet_caption"),
             Self::Lock => ("double_tap_lock", "onboarding_lock_caption"),
             Self::Grayscale => ("grayscale", "onboarding_row_grayscale_caption"),
+            Self::Guide => ("onboarding_feature_guide", ""),
         }
     }
 
@@ -215,6 +226,7 @@ impl Step {
                     "off"
                 }
             }
+            Self::Guide => ui.state.onboarding.guide_label(),
             _ => "onboarding_set_up",
         }
     }
@@ -232,7 +244,38 @@ impl Step {
             }
             Self::Lock => ui.set_lock_action("DOUBLE_TAP_ACTION"),
             Self::Grayscale => ui.grayscale_settings(),
+            Self::Guide => {
+                let topics = ui.find(GUIDE_TOPICS)?;
+                if topics.is_null() {
+                    return Ok(());
+                }
+                let expanded = !ui.state.onboarding.guide;
+                show_guide(ui, &topics, expanded)?;
+                ui.state.onboarding.guide = expanded;
+                self.refresh(ui)
+            }
         }
+    }
+
+    fn add(self, ui: &mut Ui, parent: &Obj) -> Result {
+        let (key, subtitle) = self.labels();
+        let status = self.status(ui);
+        setup_row(ui, parent, key, subtitle, status, Some(self), move |ui| {
+            self.open(ui)
+        })
+    }
+
+    fn refresh(self, ui: &mut Ui) -> Result {
+        let row = ui.find(self.id())?;
+        let status = ui.find(self.id() + 1)?;
+        if row.is_null() || status.is_null() {
+            return Ok(());
+        }
+        let (key, subtitle) = self.labels();
+        let value = self.status(ui);
+        let state = ui.s(value);
+        ui.set_text(&status, &state)?;
+        describe_status(ui, &row, key, subtitle, &state)
     }
 }
 
@@ -241,16 +284,7 @@ pub(crate) fn refresh_rows(ui: &mut Ui) -> Result {
         return Ok(());
     }
     for step in STEPS {
-        let row = ui.find(step.id())?;
-        let status = ui.find(step.id() + 1)?;
-        if row.is_null() || status.is_null() {
-            continue;
-        }
-        let (key, subtitle) = step.labels();
-        let value = step.status(ui);
-        let state = ui.s(value);
-        ui.set_text(&status, &state)?;
-        describe_status(ui, &row, key, subtitle, &state)?;
+        step.refresh(ui)?;
     }
     Ok(())
 }
@@ -348,37 +382,31 @@ fn calm(ui: &mut Ui, parent: &Obj) -> Result {
     label(ui, parent, "onboarding_calm_title", 28.0, 0)?;
     label(ui, parent, "onboarding_calm_body", 18.0, 16)?;
     for step in STEPS {
-        let (key, subtitle) = step.labels();
-        let status = step.status(ui);
-        setup_row(ui, parent, key, subtitle, status, Some(step), move |ui| {
-            step.open(ui)
-        })?;
+        step.add(ui, parent)?;
     }
     label(ui, parent, "onboarding_footer", 14.0, 10)?;
-    let guide = ui.state.onboarding.guide;
-    setup_row(
-        ui,
-        parent,
-        "onboarding_feature_guide",
-        "",
-        if guide {
-            "onboarding_guide_expanded"
-        } else {
-            "onboarding_guide_collapsed"
-        },
-        None,
-        move |ui| {
-            ui.state.onboarding.guide = !guide;
-            ui.refresh()
-        },
-    )?;
-    if guide {
-        for key in GUIDES {
+    Step::Guide.add(ui, parent)?;
+    let topics = ui.column()?;
+    ui.set_id(&topics, GUIDE_TOPICS)?;
+    show_guide(ui, &topics, ui.state.onboarding.guide)?;
+    ui.add(parent, &topics, MATCH, WRAP)?;
+    button(ui, parent, "onboarding_done", true, finish)
+}
+
+/// Build the topics on first expansion (including a restored open guide).
+/// The same scroll view, toggle and actions survive subsequent toggles.
+fn show_guide(ui: &mut Ui, topics: &Obj, expanded: bool) -> Result {
+    if expanded {
+        let built = ui
+            .env
+            .call_method(topics, "getChildCount", "()I", &[])?
+            .i()? as usize;
+        for key in GUIDES.into_iter().skip(built) {
             let topic = format!("onboarding_guide_{key}");
             let label = topic.clone();
             setup_row(
                 ui,
-                parent,
+                topics,
                 &label,
                 "",
                 "onboarding_guide_read",
@@ -387,7 +415,14 @@ fn calm(ui: &mut Ui, parent: &Obj) -> Result {
             )?;
         }
     }
-    button(ui, parent, "onboarding_done", true, finish)
+    ui.env
+        .call_method(
+            topics,
+            "setVisibility",
+            "(I)V",
+            &[if expanded { 0 } else { 8 }.into()],
+        )?
+        .v()
 }
 
 pub fn render(ui: &mut Ui) -> Result {
@@ -415,6 +450,23 @@ pub fn render(ui: &mut Ui) -> Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn guide_label_tracks_expansion_and_restoration_independently_of_setup_actions() {
+        let mut state = State::from_flags(5, false);
+        for (expanded, label) in [
+            (true, "onboarding_guide_expanded"),
+            (false, "onboarding_guide_collapsed"),
+            (true, "onboarding_guide_expanded"),
+        ] {
+            state.guide = !state.guide;
+            assert_eq!(state.guide, expanded);
+            assert_eq!(state.guide_label(), label);
+            state = State::from_flags(state.flags(), false);
+            assert_eq!(state.guide_label(), label);
+            assert!(state.calm && state.requested.is_some());
+        }
+    }
+
     #[test]
     fn recreation_keeps_setup_and_retries_and_respects_new_home_role() {
         for flags in 0..8 {

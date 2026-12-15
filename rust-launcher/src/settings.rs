@@ -39,7 +39,10 @@ pub(crate) struct State {
 }
 
 pub(crate) fn render(ui: &mut Ui) -> Result {
-    ui.set_boolean("HOME_GUIDANCE_LONG_PRESS", false)?;
+    // Home usually cleared this hint before opening its menu.
+    if ui.boolean("HOME_GUIDANCE_LONG_PRESS", true) {
+        ui.set_boolean("HOME_GUIDANCE_LONG_PRESS", false)?;
+    }
     // Set only for the silent-app pick that may have just returned here
     ui.state.picker_include_hidden = false;
     ui.state.settings.admin_removed = false;
