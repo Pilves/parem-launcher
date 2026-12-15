@@ -2,11 +2,12 @@
 // The compiler cannot check JNI: class, method and field names and their types are plain
 // strings, and a typo is a crash on the phone. This looks up every one of them in the SDK's
 // own API list, finds calls that are newer than minSdk without a version check around them,
-// and checks that each ui.s("key") is a real string resource.
+// and checks that each ui.s("key") is a real string resource. A comment on the function that
+// says "API 35" or "hidden API" accepts a call its caller guards, or one outside the SDK.
 // From rust-launcher: node tests/jni-names.mjs [files or folders, default src]
 // Needs ANDROID_HOME and JAVA_HOME (for javap), as the build does.
 import { execFileSync } from 'node:child_process';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join, relative, resolve } from 'node:path';
 
 const MIN_SDK = 29;
@@ -75,11 +76,10 @@ function lineOf(source, at) {
   return source.slice(0, at).split('\n').length;
 }
 
-/** The function around an offset. Rust formatting puts `fn` at the start of its line. */
+/** The function around an offset up to it, with the comment above. Rustfmt puts `fn` at the start of its line. */
 function enclosing(source, at) {
-  const start = Math.max(...[...source.slice(0, at).matchAll(/^\s*(?:pub(?:\([\w ]+\))? )?(?:unsafe )?(?:extern "system" )?fn /gm)]
-    .map((match) => match.index), 0);
-  return source.slice(start, at);
+  const start = [...source.slice(0, at).matchAll(/(?:^[ \t]*\/\/[^\n]*\n)*^[ \t]*(?:pub(?:\([\w ]+\))? )?(?:unsafe )?(?:extern "system" )?fn /gm)].at(-1);
+  return source.slice(start?.index ?? 0, at);
 }
 
 /** Offset just past the bracket that opens at `open`. String literals are stepped over. */
@@ -169,10 +169,12 @@ export function check(source, classes, strings, fieldType = () => true) {
   const expand = (text) => text.replace(/\{(\w+)\}/g, (whole, name) => names.get(name) ?? whole);
   const report = (at, text) => findings.push({ line: lineOf(source, at), text });
   const guard = (at, what, since) => {
-    if (since > MIN_SDK && !/\bsdk\b/i.test(enclosing(source, at))) {
+    // A function may leave the check to its caller if its comment says so ("API 35").
+    if (since > MIN_SDK && !new RegExp(`\\bsdk\\b|\\bAPI ${since}\\b`, 'i').test(enclosing(source, at))) {
       report(at, `${what} needs Android API ${since} and its function has no sdk check`);
     }
   };
+  const hidden = (at) => /\bhidden API\b/i.test(enclosing(source, at));
 
   list.forEach(({ text: raw, at }, i) => {
     const text = expand(raw);
@@ -204,22 +206,29 @@ export function check(source, classes, strings, fieldType = () => true) {
           const since = isStatic
             ? member(classes, owner, 'methods', name + text)
             : anywhere(classes, 'methods', name + text);
-          if (since === undefined) report(where, `no method ${isStatic ? `${owner}.` : ''}${name}${text}`);
-          else guard(where, `${name}${text}`, since);
+          if (since === undefined && !hidden(where)) report(where, `no method ${isStatic ? `${owner}.` : ''}${name}${text}`);
+          else if (since !== undefined) guard(where, `${name}${text}`, since);
         }
       }
       return;
     }
-    if (FIELD_TYPE.test(text) && before !== undefined && NAME.test(before)
-      && /[gs]et_(?:static_)?field\s*\([^;]*$/.test(source.slice(Math.max(0, at - 400), at))) {
-      const owner = twoBefore !== undefined && CLASS.test(twoBefore) ? twoBefore : undefined;
-      if (['owner', 'token', 'nativeHandle'].includes(before)) return;
-      const since = owner
-        ? member(classes, owner, 'fields', before)
-        : anywhere(classes, 'fields', before);
-      if (since === undefined) report(at, `no field ${owner ? `${owner}.` : ''}${before}`);
-      else if (!fieldType(owner, before, text)) report(at, `field ${before} is not of type ${text}`);
-      else guard(at, `field ${before}`, since);
+    if (FIELD_TYPE.test(text) && /[gs]et_(?:static_)?field\s*\([^;]*$/.test(source.slice(Math.max(0, at - 400), at))) {
+      const variable = source.slice(0, at).match(/(\w+)\s*,\s*$/)?.[1];
+      const adjacent = before !== undefined && /^\s*,\s*$/.test(source.slice(list[i - 1].end, at));
+      const fields = adjacent
+        ? [{ text: before, at: list[i - 1].at, owner: twoBefore }]
+        : (variable ? possible(source, list, at, variable) : []);
+      if (!fields.length) skipped.push(lineOf(source, at));
+      for (const { text: name, at: where, owner: literal } of fields) {
+        if (!NAME.test(name) || ['owner', 'token', 'nativeHandle'].includes(name)) continue;
+        const owner = literal !== undefined && CLASS.test(literal) ? literal : undefined;
+        const since = owner
+          ? member(classes, owner, 'fields', name)
+          : anywhere(classes, 'fields', name);
+        if (since === undefined) report(where, `no field ${owner ? `${owner}.` : ''}${name}`);
+        else if (!fieldType(owner, name, text)) report(where, `field ${name} is not of type ${text}`);
+        else guard(where, `field ${name}`, since);
+      }
     }
   });
 
@@ -262,13 +271,19 @@ function stringKeys(folder) {
 }
 
 function main() {
-  const root = resolve(import.meta.dirname, '..');
   const sdk = process.env.ANDROID_HOME;
   if (!sdk) throw new Error('set ANDROID_HOME to the Android SDK');
   const classes = parseApi(readFileSync(join(sdk, 'platforms/android-36/data/api-versions.xml'), 'utf8'));
-  const strings = new Set([join(root, '../app/src/main/res/values'), join(root, 'res/values')].flatMap(stringKeys));
   const fieldType = fieldTypes(classes, sdk);
-  const paths = process.argv.length > 2 ? process.argv.slice(2) : [join(root, 'src')];
+  const paths = process.argv.length > 2
+    ? process.argv.slice(2).map((path) => resolve(path))
+    : [resolve(import.meta.dirname, '../src')];
+  let root = paths[0];
+  while (!existsSync(join(root, 'AndroidManifest.xml'))) {
+    if (root === resolve(root, '..')) throw new Error(`${paths[0]} is not inside the launcher crate`);
+    root = resolve(root, '..');
+  }
+  const strings = new Set([join(root, '../app/src/main/res/values'), join(root, 'res/values')].flatMap(stringKeys));
   let count = 0;
   for (const file of paths.flatMap(rustFiles)) {
     const name = relative(process.cwd(), file);

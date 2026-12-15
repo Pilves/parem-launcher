@@ -80,3 +80,23 @@ test('a name that cannot be followed is listed, not passed silently', () => {
   assert.deepEqual([...found], []);
   assert.deepEqual(found.skipped, [1]);
 });
+
+test('field names are followed as well', () => {
+  const source = (name) => `fn a() {
+    for edge in ["width", "${name}"] { env.get_field(&v, edge, "I"); }
+    let one = |field| env.get_field(&v, field, "I");
+    one("${name}");
+  }`;
+  assert.deepEqual(problems(source('width')), []);
+  assert.deepEqual(problems(source('depth')), ['no field depth', 'no field depth']);
+});
+
+test('a comment on the function can vouch for a guarded or hidden call', () => {
+  const newer = 'fn a() { call_method(&v, "setStateDescription", "(Ljava/lang/CharSequence;)V"); }';
+  assert.equal(problems(newer).length, 1);
+  assert.deepEqual(problems(`/// API 30 and newer, as the caller checks.\n${newer}`), []);
+  assert.equal(problems(`/// API 30\nfn b() {}\n${newer}`).length, 1);
+  const secret = 'fn a() { call_method(&v, "expand", "()V"); }';
+  assert.equal(problems(secret).length, 1);
+  assert.deepEqual(problems(`// Hidden API, as in the Kotlin app.\n${secret}`), []);
+});
