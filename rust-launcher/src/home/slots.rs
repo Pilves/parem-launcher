@@ -1,5 +1,9 @@
 //! Home shortcuts retain their activity and user, including inside folders.
-use crate::{App, Result, Ui, home_rules, prefs::Value as Pref, query};
+use crate::{
+    App, Result, Ui, home_rules,
+    prefs::{Store, Value as Pref},
+    query,
+};
 use serde_json::{Value, json};
 
 pub(super) const MAX_SLOTS: usize = 8;
@@ -170,14 +174,22 @@ pub(super) struct Slot {
     pub folder: Option<Folder>,
 }
 
+// Read the current snapshot on every tap without cloning the entire JSON
+// string or allocating a parse error for the common no-folder case.
+fn folders(prefs: &Store) -> Value {
+    match prefs.values.get(FOLDERS) {
+        Some(Pref::String(raw)) if !raw.is_empty() => serde_json::from_str(raw).unwrap_or_default(),
+        _ => Value::Null,
+    }
+}
+
 impl Slot {
     pub fn read(ui: &Ui, slot: usize) -> Self {
-        let folders: Value = serde_json::from_str(&ui.string(FOLDERS)).unwrap_or_default();
-        Self::from_store(ui, slot, &folders)
+        Self::from_store(ui, slot, &folders(&ui.state.prefs))
     }
 
     pub fn all(ui: &Ui) -> Vec<Self> {
-        let folders: Value = serde_json::from_str(&ui.string(FOLDERS)).unwrap_or_default();
+        let folders = folders(&ui.state.prefs);
         (1..=count(ui))
             .map(|slot| Self::from_store(ui, slot, &folders))
             .collect()
@@ -193,7 +205,10 @@ impl Slot {
                 user: field("USER"),
                 url: field("URL"),
             },
-            folder: Folder::from_json(&folders[slot.to_string()]),
+            folder: folders
+                .as_object()
+                .and_then(|map| map.get(&slot.to_string()))
+                .and_then(Folder::from_json),
         }
     }
 
@@ -209,7 +224,7 @@ impl Slot {
         if !(1..=MAX_SLOTS).contains(&slot) {
             return Ok(());
         }
-        let mut folders: Value = serde_json::from_str(&ui.string(FOLDERS)).unwrap_or_default();
+        let mut folders = folders(&ui.state.prefs);
         if !folders.is_object() {
             folders = json!({});
         }
@@ -550,6 +565,29 @@ mod tests {
             assert_eq!(link.saved_owner(0, "launcher"), None);
             assert_eq!(link.current(&rows, 0), None);
         }
+    }
+
+    #[test]
+    fn folder_snapshot_tracks_edits_and_handles_absent_or_invalid_data() {
+        let mut prefs = Store::default();
+        assert_eq!(folders(&prefs), Value::Null);
+        for value in [
+            Pref::String(String::new()),
+            Pref::Int(1),
+            Pref::String("{".into()),
+        ] {
+            prefs.values.insert(FOLDERS.into(), value);
+            assert_eq!(folders(&prefs), Value::Null);
+        }
+        for name in ["Books", "Travel"] {
+            let saved = json!({"2": {"name": name, "apps": []}});
+            prefs
+                .values
+                .insert(FOLDERS.into(), Pref::String(saved.to_string()));
+            assert_eq!(folders(&prefs), saved);
+        }
+        prefs.values.remove(FOLDERS);
+        assert_eq!(folders(&prefs), Value::Null);
     }
 
     #[test]

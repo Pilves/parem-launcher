@@ -85,7 +85,9 @@ pub(crate) fn option<'j>(
 }
 
 fn home_menu(ui: &mut Ui) -> Result {
-    ui.set_boolean("HOME_GUIDANCE_LONG_PRESS", false)?;
+    if ui.boolean("HOME_GUIDANCE_LONG_PRESS", true) {
+        ui.set_boolean("HOME_GUIDANCE_LONG_PRESS", false)?;
+    }
     ui.sheet(|ui, sheet| {
         let title = ui.s("app_menu_home");
         sheet.title(ui, &title)?;
@@ -102,7 +104,9 @@ fn home_menu(ui: &mut Ui) -> Result {
 }
 
 fn drawer(ui: &mut Ui) -> Result {
-    ui.set_boolean("HOME_GUIDANCE_SWIPE", false)?;
+    if ui.boolean("HOME_GUIDANCE_SWIPE", true) {
+        ui.set_boolean("HOME_GUIDANCE_SWIPE", false)?;
+    }
     ui.go(Page::Drawer)
 }
 
@@ -133,18 +137,24 @@ fn shadow(ui: &mut Ui, view: &Obj) -> Result {
     Ok(())
 }
 
-fn shortcut<'j>(ui: &mut Ui<'_, 'j>, slot: usize, item: &Slot, sp: f32) -> Result<Obj<'j>> {
+fn shortcut<'j>(
+    ui: &mut Ui<'_, 'j>,
+    slot: usize,
+    item: &Slot,
+    sp: f32,
+    end: &Obj,
+) -> Result<Obj<'j>> {
     let empty = !item.occupied();
-    let label = if empty {
-        ui.s(if locked(ui) {
+    let text = if empty {
+        let label = ui.s(if locked(ui) {
             "home_layout_locked"
         } else {
             "long_press_to_select_app"
-        })
+        });
+        ui.title(&label, sp)?
     } else {
-        item.title().to_owned()
+        ui.title(item.title(), sp)?
     };
-    let text = ui.title(&label, sp)?;
     ui.set_id(&text, FIRST_SLOT + slot as i32 - 1)?;
     ui.gravity(&text, alignment(ui) | CENTER_VERTICAL)?;
     if empty {
@@ -164,19 +174,11 @@ fn shortcut<'j>(ui: &mut Ui<'_, 'j>, slot: usize, item: &Slot, sp: f32) -> Resul
         .call_method(&text, "setMaxLines", "(I)V", &[2.into()])?;
     ui.env
         .call_method(&text, "setFocusable", "(Z)V", &[true.into()])?;
-    let end = ui
-        .env
-        .get_static_field(
-            "android/text/TextUtils$TruncateAt",
-            "END",
-            "Landroid/text/TextUtils$TruncateAt;",
-        )?
-        .l()?;
     ui.env.call_method(
         &text,
         "setEllipsize",
         "(Landroid/text/TextUtils$TruncateAt;)V",
-        &[JValue::Object(&end)],
+        &[JValue::Object(end)],
     )?;
     input::attach(ui, &text, Some(slot))?;
     Ok(text)
@@ -272,7 +274,7 @@ impl Space {
 /// navigation with the other screen bindings.
 struct Fitter {
     space: Space,
-    rows: Vec<i32>,
+    rows: [i32; slots::MAX_SLOTS],
     titles: Vec<String>,
     last: Cell<Option<i32>>,
     initial: i32,
@@ -336,10 +338,10 @@ impl Fitter {
             set_height(ui, &widget, new.widget_height, None)?;
         }
         if last.is_none() || old.capacity != new.capacity {
-            let mut rows = self.rows.clone();
+            let mut rows = self.rows;
             let hidden = fit(&mut rows, new.capacity, |i| self.titles[i].clone());
             if old.capacity != new.capacity {
-                let mut previous = self.rows.clone();
+                let mut previous = self.rows;
                 home_rules::fit_slots(&mut previous, old.capacity);
                 for (i, (&row, was)) in rows.iter().zip(previous).enumerate() {
                     if row != was {
@@ -434,8 +436,12 @@ struct Layout {
 
 /// Keep occupied shortcuts ahead of the empty-slot hint. A change in the
 /// available space never rewrites the saved slots or their ordering.
-fn fit(rows: &mut [i32], capacity: i32, title: impl Fn(usize) -> String) -> Vec<String> {
-    let old = rows.to_vec();
+fn fit<const N: usize>(
+    rows: &mut [i32; N],
+    capacity: i32,
+    title: impl Fn(usize) -> String,
+) -> Vec<String> {
+    let old = *rows;
     home_rules::fit_slots(rows, capacity);
     old.iter()
         .zip(rows)
@@ -451,6 +457,9 @@ fn fit(rows: &mut [i32], capacity: i32, title: impl Fn(usize) -> String) -> Vec<
 }
 
 fn overflow_notice(ui: &mut Ui, root: &Obj, capacity: i32, hidden: Vec<String>) -> Result {
+    if hidden.is_empty() && ui.state.home.hidden.is_empty() {
+        return Ok(());
+    }
     let now = crate::now_ms();
     let previous = ui.find(NOTICE)?;
     if !previous.is_null() {
@@ -584,6 +593,17 @@ fn prompt<'j>(ui: &mut Ui<'_, 'j>) -> Result<Option<Obj<'j>>> {
     Ok(Some(text))
 }
 
+fn shortcut_rows(slots: &[Slot], locked: bool) -> [i32; slots::MAX_SLOTS] {
+    // Keep unused positions hidden. Letting them participate in render_slots
+    // would add an empty-slot hint beyond the user's chosen shortcut count.
+    let mut rows = [2; slots::MAX_SLOTS];
+    for (row, slot) in rows.iter_mut().zip(slots) {
+        *row = i32::from(slot.occupied());
+    }
+    home_rules::render_slots(&mut rows[..slots.len()], locked);
+    rows
+}
+
 pub(crate) fn render(ui: &mut Ui) -> Result {
     ui.state.home.touch.reset();
     input::configure(ui)?;
@@ -613,11 +633,7 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
     ui.weight(&content, &column, 0, MATCH, 1.)?;
 
     let slots = Slot::all(ui);
-    let mut rows: Vec<_> = slots
-        .iter()
-        .map(|slot| i32::from(slot.occupied()))
-        .collect();
-    home_rules::render_slots(&mut rows, locked(ui));
+    let rows = shortcut_rows(&slots, locked(ui));
     let visible = rows.iter().filter(|&&row| row != 2).count();
     let sp = if ui.state.tablet { 32. } else { 28. };
     let padding = if ui.state.tablet { 14 } else { 12 };
@@ -631,11 +647,22 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
     let mut shortcuts = Vec::with_capacity(visible);
     let mut extra = [0; slots::MAX_SLOTS];
     let mut filled = 0;
+    let mut end = Obj::null();
     for (index, &kind) in rows.iter().enumerate() {
         if kind == 2 {
             continue;
         }
-        let view = shortcut(ui, index + 1, &slots[index], sp)?;
+        if end.is_null() {
+            end = ui
+                .env
+                .get_static_field(
+                    "android/text/TextUtils$TruncateAt",
+                    "END",
+                    "Landroid/text/TextUtils$TruncateAt;",
+                )?
+                .l()?;
+        }
+        let view = shortcut(ui, index + 1, &slots[index], sp, &end)?;
         let height = measured_in(ui, &view, width)?.max(row_height);
         let rank = if kind == 0 {
             filled += 1;
@@ -670,7 +697,7 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
     ui.state.home.capacity = Some(layout.capacity.clamp(1, 8));
     ui.state.home.widget_room = None;
     ui.weight(&screen, &content, MATCH, 0, 1.)?;
-    let mut fitted = rows.clone();
+    let mut fitted = rows;
     home_rules::fit_slots(&mut fitted, layout.capacity);
     let above = ui.int("WIDGET_PLACEMENT", 0) == 0;
     let widgets = if widget_height > 0 {
@@ -708,19 +735,24 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
         ui.add(&screen, footer, MATCH, footer_height)?;
     }
     ui.add(&root, &screen, MATCH, MATCH)?;
-    let overlay = ui.view("android/widget/ImageView")?;
-    ui.set_id(&overlay, OVERLAY)?;
-    ui.env.call_method(
-        &overlay,
-        "setImportantForAccessibility",
-        "(I)V",
-        &[2.into()],
-    )?;
-    ui.add(&root, &overlay, MATCH, MATCH)?;
+    if ui.state.home.touch.letters_enabled {
+        let overlay = ui.view("android/widget/ImageView")?;
+        ui.set_id(&overlay, OVERLAY)?;
+        ui.env.call_method(
+            &overlay,
+            "setImportantForAccessibility",
+            "(I)V",
+            &[2.into()],
+        )?;
+        ui.add(&root, &overlay, MATCH, MATCH)?;
+    }
     let fitter = Rc::new(Fitter {
         space,
         rows,
-        titles: slots.iter().map(|slot| slot.title().to_owned()).collect(),
+        titles: slots
+            .into_iter()
+            .map(|slot| slot.folder.map_or(slot.link.name, |folder| folder.name))
+            .collect(),
         last: Cell::new(None),
         initial,
         queued: Cell::new(false),
@@ -822,6 +854,20 @@ mod tests {
         space.extra[0] = 32;
         assert_eq!(space.minimum(), space.min_widget + 103);
         assert_eq!(space.fitted(10).capacity, 1);
+    }
+
+    #[test]
+    fn unused_positions_never_create_a_hint_or_overflow_notice() {
+        assert_eq!(shortcut_rows(&[], false), [2; slots::MAX_SLOTS]);
+        let mut app = Slot::default();
+        app.link.name = "Books".into();
+        let slots = [app, Slot::default(), Slot::default()];
+        assert_eq!(shortcut_rows(&slots[..1], false), [0, 2, 2, 2, 2, 2, 2, 2]);
+        assert_eq!(shortcut_rows(&slots, true), [0, 2, 2, 2, 2, 2, 2, 2]);
+        let mut rows = shortcut_rows(&slots, false);
+        assert_eq!(rows, [0, 1, 2, 2, 2, 2, 2, 2]);
+        assert!(fit(&mut rows, 1, |i| slots[i].title().to_owned()).is_empty());
+        assert_eq!(rows, [0, 2, 2, 2, 2, 2, 2, 2]);
     }
 
     #[test]

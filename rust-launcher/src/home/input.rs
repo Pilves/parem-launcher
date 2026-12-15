@@ -17,7 +17,7 @@ pub(super) struct Tracker {
     moved: bool,
     start: Point,
     letter: Stroke,
-    letters_enabled: bool,
+    pub(super) letters_enabled: bool,
     previous_tap: Option<(i64, Point)>,
     slop: f32,
     double_slop: f32,
@@ -64,14 +64,15 @@ impl Tracker {
     }
 
     fn move_to(&mut self, point: Point) -> bool {
-        let past = home_rules::past_slop(
+        if self.moved {
+            return false;
+        }
+        self.moved = home_rules::past_slop(
             point[0] - self.start[0],
             point[1] - self.start[1],
             self.slop,
         );
-        let release_feedback = !self.moved && past;
-        self.moved |= past;
-        release_feedback
+        self.moved
     }
 
     fn swipe(&self, end: Point, velocity: Point) -> i32 {
@@ -84,6 +85,28 @@ impl Tracker {
             self.min_distance,
             self.min_velocity,
         )
+    }
+
+    fn needs_velocity(&self, end: Point) -> bool {
+        // Only a short, axis-aligned swipe can depend on fling speed.
+        // Ask the shared policy at rest and at the threshold so its geometry
+        // and inclusive boundaries remain the single source of truth.
+        self.moved
+            && !self.letter.captured
+            && self.swipe(end, [0.; 2]) < 0
+            && self.swipe(end, [self.min_velocity; 2]) >= 0
+    }
+
+    pub(super) fn trail_points(&self, first: bool, history: usize) -> &[f64] {
+        let points = &self.letter.points;
+        // On first crossing the threshold draw the whole path. Later batches
+        // need only the previous endpoint, historical samples and new endpoint.
+        let start = if first {
+            0
+        } else {
+            points.len().saturating_sub((history + 2) * 2)
+        };
+        &points[start..]
     }
 }
 
@@ -306,7 +329,9 @@ fn dispatch(ui: &mut Ui, e: Touch, slot: Option<usize>) -> Result {
     }
     match e.action {
         2 => {
-            track(ui, false)?;
+            if !ui.state.home.touch.letter.captured {
+                track(ui, false)?;
+            }
             if ui.state.home.touch.move_to(point) {
                 pressed(ui, slot, false)?;
             }
@@ -337,28 +362,24 @@ fn dispatch(ui: &mut Ui, e: Touch, slot: Option<usize>) -> Result {
                 }
                 let state = &mut ui.state.home.touch;
                 state.letter.advance(state.start, point, state.threshold);
-                if state.letter.started {
-                    // Draw only the new segments after the threshold crossing.
-                    let points = &state.letter.points;
-                    let first = if state.ink.is_some() {
-                        points.len().saturating_sub((samples as usize + 2) * 2)
-                    } else {
-                        0
-                    };
-                    let segment = points[first..].to_vec();
-                    if trail::extend(ui, &segment).is_err() {
-                        ui.env.exception_clear()?;
-                    }
+                if state.letter.started && trail::extend(ui, samples as usize).is_err() {
+                    ui.env.exception_clear()?;
                 }
             }
         }
         1 => {
-            track(ui, false)?;
-            pressed(ui, slot, false)?;
-            let velocity = release_velocity(ui, true)?;
+            if !ui.state.home.touch.moved {
+                pressed(ui, slot, false)?;
+            }
             let state = &mut ui.state.home.touch;
             state.active = false;
             state.move_to(point);
+            let sample = state.needs_velocity(point);
+            if sample {
+                track(ui, false)?;
+            }
+            let velocity = release_velocity(ui, sample)?;
+            let state = &mut ui.state.home.touch;
             let tap = !state.moved;
             let direction = state.swipe(point, velocity);
             let captured = state.letter.captured;
@@ -396,7 +417,9 @@ fn dispatch(ui: &mut Ui, e: Touch, slot: Option<usize>) -> Result {
             }
         }
         3 | 5 => {
-            pressed(ui, slot, false)?;
+            if !ui.state.home.touch.moved {
+                pressed(ui, slot, false)?;
+            }
             release_velocity(ui, false)?;
             if ui.state.home.touch.ink.is_some() {
                 trail::clear(ui)?;
@@ -422,9 +445,13 @@ fn mapped(text: &str, letter: char) -> Option<Link> {
     })
 }
 
-fn swipe_link(ui: &Ui, left: bool) -> Link {
+fn swipe_field(ui: &Ui, left: bool, key: &str) -> String {
     let direction = if left { "LEFT" } else { "RIGHT" };
-    let field = |key| ui.string(&format!("APP_{key}_SWIPE_{direction}"));
+    ui.string(&format!("APP_{key}_SWIPE_{direction}"))
+}
+
+fn swipe_link(ui: &Ui, left: bool) -> Link {
+    let field = |key| swipe_field(ui, left, key);
     Link {
         name: field("NAME"),
         package: field("PACKAGE"),
@@ -449,8 +476,8 @@ pub(super) fn swipe_name(ui: &Ui, left: bool) -> Option<String> {
     let (_, 0) = swipe_action(ui, left)? else {
         return None;
     };
-    let app = swipe_link(ui, left);
-    (!app.name.is_empty() && !app.package.is_empty()).then_some(app.name)
+    let name = swipe_field(ui, left, "NAME");
+    (!name.is_empty() && !swipe_field(ui, left, "PACKAGE").is_empty()).then_some(name)
 }
 
 pub(super) fn swipe_app(ui: &mut Ui, left: bool) -> Result {
@@ -538,6 +565,44 @@ mod tests {
         t.down([10., 60.], 100, true);
         assert!(!t.held(token));
         assert!(t.held(t.serial));
+    }
+    #[test]
+    fn only_a_short_swipe_can_need_a_release_velocity_sample() {
+        let mut t = Tracker {
+            slop: 8.,
+            min_distance: 48.,
+            min_velocity: 200.,
+            ..Tracker::default()
+        };
+        for dx in [-48., -47., -16., -9., -8., 0., 8., 9., 16., 47., 48.] {
+            for dy in [-48., -47., -16., -9., -8., 0., 8., 9., 16., 47., 48.] {
+                let end = [dx, dy];
+                t.down([0.; 2], 0, true);
+                t.move_to(end);
+                let sample = t.needs_velocity(end);
+                let slow = t.swipe(end, [0.; 2]);
+                let fast = t.swipe(end, [-200., 200.]);
+                assert_eq!(sample, slow != fast, "{end:?}");
+                for v in [[0., 201.], [-201., 0.], [199., 199.], [200., -200.]] {
+                    let measured = t.swipe(end, v);
+                    assert_eq!(if sample { measured } else { slow }, measured);
+                }
+                t.letter.captured = true;
+                assert!(!t.needs_velocity(end));
+            }
+        }
+    }
+    #[test]
+    fn trail_borrows_the_whole_start_then_only_connected_new_edges() {
+        let mut t = Tracker::default();
+        for i in 0..6 {
+            t.letter.add([i as f32, 0.]);
+        }
+        assert_eq!(t.trail_points(true, 0), t.letter.points);
+        assert_eq!(t.trail_points(false, 0), [4., 0., 5., 0.]);
+        assert_eq!(t.trail_points(false, 2), [2., 0., 3., 0., 4., 0., 5., 0.]);
+        // Decimation can leave fewer points than the latest batch.
+        assert_eq!(t.trail_points(false, 9), t.letter.points);
     }
     #[test]
     fn letter_capture_and_decimation_keep_endpoints() {

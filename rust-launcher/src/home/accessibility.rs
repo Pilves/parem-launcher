@@ -40,17 +40,24 @@ pub(super) fn attach(ui: &mut Ui, view: &Obj) -> Result {
     Ok(())
 }
 
+fn exploring(ui: &mut Ui, manager: &Obj) -> Result<bool> {
+    ui.env
+        .call_method(manager, "isTouchExplorationEnabled", "()Z", &[])?
+        .z()
+}
+
 pub(super) fn enabled(ui: &mut Ui) -> bool {
-    ui.service("accessibility")
-        .and_then(|manager| {
-            ui.env
-                .call_method(manager, "isTouchExplorationEnabled", "()Z", &[])?
-                .z()
-        })
+    let enabled = ui
+        .service("accessibility")
+        .and_then(|manager| exploring(ui, &manager))
         .unwrap_or_else(|_| {
             let _ = ui.env.exception_clear();
             false
-        })
+        });
+    // Home can render before onStart registers the listener. Compare its
+    // first reading with the footer already drawn, even when TalkBack is on.
+    ui.state.home.accessibility.exploration = enabled;
+    enabled
 }
 
 fn listen(ui: &mut Ui, begin: bool) -> Result {
@@ -69,7 +76,7 @@ fn listen(ui: &mut Ui, begin: bool) -> Result {
     };
     ui.state.home.accessibility.listening = begin && registered;
     if begin {
-        let current = enabled(ui);
+        let current = exploring(ui, &manager)?;
         exploration_changed(ui, current)?;
     }
     Ok(())

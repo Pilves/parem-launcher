@@ -2,9 +2,11 @@
 //! letter threshold. Reuse it for each additional MotionEvent in that stroke.
 use super::OVERLAY;
 use crate::{Obj, Result, Ui};
-use jni::objects::{GlobalRef, JValue};
+use jni::objects::{GlobalRef, JValue, WeakRef};
 
 pub(super) struct Ink {
+    // A stroke can be interrupted by navigation. Never pin the old Home tree.
+    overlay: WeakRef,
     canvas: GlobalRef,
     paint: GlobalRef,
 }
@@ -21,6 +23,10 @@ fn dimensions(width: i32, height: i32) -> (i32, i32) {
 }
 
 fn create(ui: &mut Ui, overlay: &Obj) -> Result<Ink> {
+    let target = ui
+        .env
+        .new_weak_ref(overlay)?
+        .ok_or(jni::errors::Error::NullPtr("gesture overlay"))?;
     let width = ui
         .env
         .call_method(overlay, "getWidth", "()I", &[])?
@@ -126,23 +132,30 @@ fn create(ui: &mut Ui, overlay: &Obj) -> Result<Ink> {
         &[(&bitmap).into()],
     )?;
     Ok(Ink {
+        overlay: target,
         canvas: ui.env.new_global_ref(canvas)?,
         paint: ui.env.new_global_ref(paint)?,
     })
 }
 
-pub(super) fn extend(ui: &mut Ui, points: &[f64]) -> Result {
-    let overlay = ui.find(OVERLAY)?;
-    if overlay.is_null() {
-        return Ok(());
-    }
-    if ui.state.home.touch.ink.is_none() {
+pub(super) fn extend(ui: &mut Ui, history: usize) -> Result {
+    let first = ui.state.home.touch.ink.is_none();
+    if first {
+        let overlay = ui.find(OVERLAY)?;
+        if overlay.is_null() {
+            return Ok(());
+        }
         let ink = create(ui, &overlay)?;
         ui.state.home.touch.ink = Some(ink);
     }
-    let Some(ink) = &ui.state.home.touch.ink else {
+    let touch = &ui.state.home.touch;
+    let Some(ink) = &touch.ink else {
         return Ok(());
     };
+    let Some(overlay) = ink.overlay.upgrade_local(ui.env)? else {
+        return Ok(());
+    };
+    let points = touch.trail_points(first, history);
     for edge in points.windows(4).step_by(2) {
         ui.env.call_method(
             &ink.canvas,
@@ -162,13 +175,12 @@ pub(super) fn extend(ui: &mut Ui, points: &[f64]) -> Result {
 }
 
 pub(super) fn clear(ui: &mut Ui) -> Result {
-    if ui.state.home.touch.ink.take().is_none() {
+    let Some(ink) = ui.state.home.touch.ink.take() else {
         return Ok(());
-    }
-    let overlay = ui.find(OVERLAY)?;
-    if overlay.is_null() {
+    };
+    let Some(overlay) = ink.overlay.upgrade_local(ui.env)? else {
         return Ok(());
-    }
+    };
     let animation = ui
         .env
         .call_method(
@@ -191,12 +203,14 @@ pub(super) fn clear(ui: &mut Ui) -> Result {
 }
 
 pub(super) fn reject(ui: &mut Ui) -> Result {
-    if ui.state.home.touch.ink.is_none() {
+    let Some(ink) = &ui.state.home.touch.ink else {
         return Ok(());
-    }
-    let overlay = ui.find(OVERLAY)?;
-    if overlay.is_null()
-        || ui.state.eink
+    };
+    let Some(overlay) = ink.overlay.upgrade_local(ui.env)? else {
+        ui.state.home.touch.ink = None;
+        return Ok(());
+    };
+    if ui.state.eink
         || !ui
             .env
             .call_static_method(
