@@ -31,25 +31,17 @@ impl Ui<'_, '_> {
                 .f()?,
         ))
     }
-}
 
-impl Touch {
-    pub(super) fn read(env: &mut JNIEnv, motion: &Obj) -> Result<Self> {
-        let action = env
-            .call_method(motion, "getActionMasked", "()I", &[])?
-            .i()?;
-        Ok(Self {
-            action,
-            raw_x: env.call_method(motion, "getRawX", "()F", &[])?.f()?,
-            raw_y: env.call_method(motion, "getRawY", "()F", &[])?.f()?,
-            time: env.call_method(motion, "getEventTime", "()J", &[])?.j()?,
-        })
+    pub(crate) fn motion_raw_y(&mut self) -> Result<f32> {
+        self.env
+            .call_method(&self.motion, "getRawY", "()F", &[])?
+            .f()
     }
 }
 
 pub(super) enum Event {
     Action,
-    Touch(Touch),
+    Motion,
     Text(String),
     Item(i32),
 }
@@ -319,13 +311,36 @@ impl<'j> Ui<'_, 'j> {
         v: &Obj,
         f: impl Fn(&mut Ui, Touch) -> Result<bool> + 'static,
     ) -> Result {
+        self.on_motion(v, move |ui, action| {
+            let touch = Touch {
+                action,
+                raw_x: ui.env.call_method(&ui.motion, "getRawX", "()F", &[])?.f()?,
+                raw_y: ui.motion_raw_y()?,
+                time: ui
+                    .env
+                    .call_method(&ui.motion, "getEventTime", "()J", &[])?
+                    .j()?,
+            };
+            f(ui, touch)
+        })
+    }
+    /// Lists and widgets only read the coordinates they actually need.
+    pub(crate) fn on_motion(
+        &mut self,
+        v: &Obj,
+        f: impl Fn(&mut Ui, i32) -> Result<bool> + 'static,
+    ) -> Result {
         self.listen(
             v,
             "setOnTouchListener",
             "(Landroid/view/View$OnTouchListener;)V",
             Rc::new(move |ui, e| {
-                if let Event::Touch(t) = e {
-                    f(ui, t)
+                if let Event::Motion = e {
+                    let action = ui
+                        .env
+                        .call_method(&ui.motion, "getActionMasked", "()I", &[])?
+                        .i()?;
+                    f(ui, action)
                 } else {
                     Ok(false)
                 }

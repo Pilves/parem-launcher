@@ -448,14 +448,14 @@ fn resize_handle(ui: &mut Ui, frame: &Obj, frame_id: i32, id: i32, initial: i32)
     let start_y = Cell::new(0f32);
     let height = Cell::new(initial);
     let dragging = Cell::new(false);
-    ui.on_touch(&handle, move |ui, event| {
+    ui.on_motion(&handle, move |ui, action| {
         let wrapper = ui.find(frame_id)?;
         if wrapper.is_null() {
             return Ok(false);
         }
-        match event.action {
+        match action {
             0 => {
-                start_y.set(event.raw_y);
+                start_y.set(ui.motion_raw_y()?);
                 dragging.set(false);
                 ui.env.call_method(
                     wrapper,
@@ -465,7 +465,7 @@ fn resize_handle(ui: &mut Ui, frame: &Obj, frame_id: i32, id: i32, initial: i32)
                 )?;
             }
             2 => {
-                let delta = (event.raw_y - start_y.get()) / ui.state.density;
+                let delta = (ui.motion_raw_y()? - start_y.get()) / ui.state.density;
                 if !dragging.get() && delta.abs() < 4. {
                     return Ok(true);
                 }
@@ -503,7 +503,7 @@ fn resize_handle(ui: &mut Ui, frame: &Obj, frame_id: i32, id: i32, initial: i32)
                     store.resize(id, height.get());
                     store.save(ui)?;
                     ui.refresh()?;
-                } else if event.action == 1 {
+                } else if action == 1 {
                     options(ui, id)?;
                 }
             }

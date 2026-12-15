@@ -1,8 +1,8 @@
 //! The generated Android classes have no state or decision-making beyond
 //! lifecycle forwarding. These are their native implementations.
 use crate::{
-    Obj, Page, Result, State, Touch, Ui, apps, documents, drawer, events::Event, home_rules,
-    services, widgets,
+    Obj, Page, Result, State, Ui, apps, documents, drawer, events::Event, home_rules, services,
+    widgets,
 };
 use jni::{
     JNIEnv,
@@ -104,6 +104,7 @@ fn with_owner<'j, R: Default>(
             env,
             activity: owner,
             motion: Obj::null(),
+            motion_view: Obj::null(),
             state,
         })
     })
@@ -218,10 +219,10 @@ macro_rules! listener{
 }
 listener!(onClick(ui,t,_view:Obj<'j>)->(){ui.run_event(t,Event::Action,false)?;Ok(())});
 listener!(onLongClick(ui,t,_view:Obj<'j>)->jboolean{Ok(ui.run_event(t,Event::Action,false)?.into())});
-listener!(onTouch(ui,t,_view:Obj<'j>,motion:Obj<'j>)->jboolean{
-    let event=Touch::read(ui.env,&motion)?;
+listener!(onTouch(ui,t,view:Obj<'j>,motion:Obj<'j>)->jboolean{
     ui.motion=motion;
-    Ok(ui.run_event(t,Event::Touch(event),false)?.into())
+    ui.motion_view=view;
+    Ok(ui.run_event(t,Event::Motion,false)?.into())
 });
 listener!(onItemClick(ui,t,_list:Obj<'j>,_child:Obj<'j>,pos:i32,_id:i64)->(){
     ui.run_event(t,Event::Item(pos),false)?;Ok(())

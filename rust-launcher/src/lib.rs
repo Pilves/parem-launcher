@@ -170,7 +170,9 @@ struct State {
 struct Ui<'a, 'j> {
     env: &'a mut JNIEnv<'j>,
     activity: &'a Obj<'j>,
+    // Borrowed from Android for this callback only.
     motion: Obj<'j>,
+    motion_view: Obj<'j>,
     state: &'a mut State,
 }
 

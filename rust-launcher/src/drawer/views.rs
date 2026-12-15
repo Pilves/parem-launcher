@@ -319,7 +319,7 @@ pub(super) fn build(ui: &mut Ui) -> Result {
     ui.adapter(&list, 0, bind)?;
     ui.on_item_click(&list, |ui, pos| select(ui, pos, false))?;
     ui.on_item_long(&list, |ui, pos| select(ui, pos, true))?;
-    ui.on_touch(&list, input::touch)?;
+    ui.on_motion(&list, input::touch)?;
     ui.weight(&root, &list, MATCH, 0, 1.)?;
     input::show(ui, &root, &edit)
 }

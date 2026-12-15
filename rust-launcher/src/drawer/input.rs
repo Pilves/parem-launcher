@@ -1,5 +1,5 @@
-use super::{FIELD, LIST, Row, choose};
-use crate::{Obj, Page, Result, Touch, Ui, home_rules};
+use super::{FIELD, Row, choose};
+use crate::{Obj, Page, Result, Ui, home_rules};
 use jni::objects::JValue;
 
 fn screen_reader(ui: &mut Ui) -> Result<bool> {
@@ -243,7 +243,7 @@ impl Pull {
     }
 }
 
-fn translate(ui: &mut Ui, list: &Obj, pixels: f32) -> Result {
+fn translate(ui: &mut Ui, pixels: f32) -> Result {
     // Always reset a previous translation, even if motion is now disabled.
     if pixels == 0.
         || (!ui.state.eink
@@ -257,24 +257,32 @@ fn translate(ui: &mut Ui, list: &Obj, pixels: f32) -> Result {
                 )?
                 .z()?)
     {
-        ui.env
-            .call_method(list, "setTranslationY", "(F)V", &[JValue::Float(pixels)])?;
+        ui.env.call_method(
+            &ui.motion_view,
+            "setTranslationY",
+            "(F)V",
+            &[JValue::Float(pixels)],
+        )?;
     }
     Ok(())
 }
 
-pub(super) fn touch(ui: &mut Ui, event: Touch) -> Result<bool> {
-    if event.action != DOWN && ui.state.drawer.pull.start.is_none() {
+pub(super) fn touch(ui: &mut Ui, action: i32) -> Result<bool> {
+    if action != DOWN && ui.state.drawer.pull.start.is_none() {
         return Ok(false);
     }
-    let list = ui.find(LIST)?;
-    if list.is_null() {
-        return Ok(false);
-    }
-    let top = matches!(event.action, DOWN | MOVE)
+    // Android already supplied the bound ListView. Only DOWN/MOVE consume y.
+    let moving = matches!(action, DOWN | MOVE);
+    let raw_y = if moving { ui.motion_raw_y()? } else { 0. };
+    let top = moving
         && !ui
             .env
-            .call_method(&list, "canScrollVertically", "(I)Z", &[JValue::Int(-1)])?
+            .call_method(
+                &ui.motion_view,
+                "canScrollVertically",
+                "(I)Z",
+                &[JValue::Int(-1)],
+            )?
             .z()?;
     let slop = ui.dp(8) as f32;
     let threshold = ui.dp(64) as f32;
@@ -282,16 +290,20 @@ pub(super) fn touch(ui: &mut Ui, event: Touch) -> Result<bool> {
         .state
         .drawer
         .pull
-        .step(event.action, event.raw_y, top, slop, threshold);
+        .step(action, raw_y, top, slop, threshold);
     if change.hide_keyboard {
         ui.hide_keyboard()?;
     }
     if change.haptic {
-        ui.env
-            .call_method(&list, "performHapticFeedback", "(I)Z", &[JValue::Int(3)])?;
+        ui.env.call_method(
+            &ui.motion_view,
+            "performHapticFeedback",
+            "(I)Z",
+            &[JValue::Int(3)],
+        )?;
     }
     if let Some(pixels) = change.translation {
-        translate(ui, &list, pixels)?;
+        translate(ui, pixels)?;
     }
     if change.close {
         ui.state.drawer.query.clear();

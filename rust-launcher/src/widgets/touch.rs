@@ -74,7 +74,7 @@ pub(super) fn observe(ui: &mut Ui, frame: &Obj, id: i32) -> Result {
             .i()?,
     );
     let hold = Rc::new(Cell::new(Hold::default()));
-    ui.on_touch(&overlay, move |ui, event| {
+    ui.on_motion(&overlay, move |ui, action| {
         let Some(cached) = ui.state.widgets.views.get(&id) else {
             return Ok(true);
         };
@@ -82,12 +82,12 @@ pub(super) fn observe(ui: &mut Ui, frame: &Obj, id: i32) -> Result {
         let mut current = hold.get();
         // Once a child starts scrolling, forward its MotionEvents untouched
         // without two extra JNI calls on every move.
-        let (x, y) = if current.needs_position(event.action) {
+        let (x, y) = if current.needs_position(action) {
             ui.motion_xy()?
         } else {
             (0., 0.)
         };
-        if event.action == 0 {
+        if action == 0 {
             let stamp = ui
                 .env
                 .call_method(&ui.motion, "getDownTime", "()J", &[])?
@@ -140,7 +140,7 @@ pub(super) fn observe(ui: &mut Ui, frame: &Obj, id: i32) -> Result {
                 options(ui, id)
             })?;
         } else {
-            current.observe(event.action, x, y, slop);
+            current.observe(action, x, y, slop);
         }
         hold.set(current);
         if !current.consumed && !ui.motion.is_null() {
