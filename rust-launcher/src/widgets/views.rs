@@ -554,6 +554,35 @@ pub(super) fn options(ui: &mut Ui, id: i32) -> Result {
     })
 }
 
+// A cached host view also retains its parent chain. Keep the provider's
+// live view and measured size, but release the old Home tree on navigation.
+pub(crate) fn detach(ui: &mut Ui) {
+    for cached in ui.state.widgets.views.values() {
+        if let Err(error) = keep_parent(ui.env, &cached.view, &Obj::null()) {
+            crate::bridge::report(ui.env, "detach widget", Some(&error));
+        }
+    }
+}
+
+fn keep_parent(env: &mut JNIEnv, view: &GlobalRef, expected: &Obj) -> Result<bool> {
+    let parent = env
+        .call_method(view, "getParent", "()Landroid/view/ViewParent;", &[])?
+        .l()?;
+    if parent.is_null() {
+        return Ok(false);
+    }
+    if !expected.is_null() && env.is_same_object(&parent, expected)? {
+        return Ok(true);
+    }
+    env.call_method(
+        parent,
+        "removeView",
+        "(Landroid/view/View;)V",
+        &[view.as_obj().into()],
+    )?;
+    Ok(false)
+}
+
 fn attach(
     ui: &mut Ui,
     container: &Obj,
@@ -585,19 +614,7 @@ fn attach(
             ui.env.get_field(&cached.view, "showedError", "Z")?.z()?,
         ) {
         let view = cached.view;
-        let parent = ui
-            .env
-            .call_method(&view, "getParent", "()Landroid/view/ViewParent;", &[])?
-            .l()?;
-        let attached = ui.env.is_same_object(&parent, container)?;
-        if !parent.is_null() && !attached {
-            ui.env.call_method(
-                parent,
-                "removeView",
-                "(Landroid/view/View;)V",
-                &[view.as_obj().into()],
-            )?;
-        }
+        let attached = keep_parent(ui.env, &view, container)?;
         (view, Some(cached.dimensions), attached)
     } else {
         let host = host(ui)?;

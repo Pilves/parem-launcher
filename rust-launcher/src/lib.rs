@@ -344,6 +344,7 @@ impl Ui<'_, '_> {
             self.state.picker_include_hidden = false;
             self.state.picker_current = None;
         }
+        let leaving_home = page != Page::Home && self.state.page == Page::Home;
         let returning_home = page == Page::Home && self.state.page != Page::Home;
         self.state.page = page;
         self.state.visit = self.state.visit.wrapping_add(1);
@@ -354,7 +355,9 @@ impl Ui<'_, '_> {
             drawer::reset(self, key)?;
         }
         self.refresh()?;
-        if returning_home {
+        if leaving_home {
+            widgets::detach(self);
+        } else if returning_home {
             self.refresh_weather()?;
         }
         Ok(())

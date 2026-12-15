@@ -39,7 +39,7 @@ pub(crate) fn height_px(ui: &Ui) -> i32 {
     store.ids.iter().map(|&id| ui.dp(store.height(id))).sum()
 }
 
-pub(crate) use views::{measure_width, render};
+pub(crate) use views::{detach, measure_width, render};
 
 /// Profile enumeration and provider lookup are independent. If the
 /// provider arrived first, retry any work widget with the resolved users.
