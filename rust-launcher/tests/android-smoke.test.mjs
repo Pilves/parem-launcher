@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { checkApk, exerciseUi, freshInstall, nodes, options, resized, searchPair } from './android-smoke.mjs';
+import { checkApk, exerciseUi, freshInstall, missingScreen, nodes, options, resized, searchPair } from './android-smoke.mjs';
 
 const pkg = 'com.parem.launcher.rust';
 const serial = 'emulator-5554';
@@ -139,6 +139,17 @@ const xml = (...children) => '<hierarchy>' + children.join('') + '</hierarchy>';
 const node = (text, type = 'TextView', desc = '', top = 100) =>
   `<node package="${pkg}" class="android.widget.${type}" text="${text}" content-desc="${desc}" enabled="true" clickable="true" focused="true" bounds="[10,${top}][210,${top + 80}]"/>`;
 
+test('empty-screen diagnostics distinguish system failures without exposing UI contents', () => {
+  assert.equal(missingScreen(''), 'incomplete UI dump');
+  assert.equal(missingScreen(xml()), 'empty UI dump');
+  assert.equal(missingScreen(xml(node('private').replace(pkg, 'other.app'))), 'another window in front');
+  assert.equal(missingScreen(xml(node('private').replace(pkg, 'com.android.systemui'))), 'System UI in front');
+  const alert = '<node package="android" resource-id="android:id/aerr_wait" text="Wait"/>';
+  assert.equal(missingScreen(xml(alert)), 'Android app error dialog');
+  assert.equal(missingScreen(xml(alert, node('System UI').replace(pkg, 'android'))), 'System UI error dialog');
+  assert.equal(missingScreen(xml(node('private').replace('enabled="true"', 'enabled="false"'))), 'no enabled launcher views');
+});
+
 test('selectors decode XML and exclude system, disabled, clipped and truncated nodes', () => {
   const item = node('A &amp; B&#10;C');
   const tree = nodes(xml(item, item.replace('enabled="true"', 'enabled="false"'),
@@ -150,12 +161,13 @@ test('selectors decode XML and exclude system, disabled, clipped and truncated n
   assert.deepEqual(searchPair(apps), { wanted: 'Calendar', removed: 'Clock', prefix: 'cale' });
 });
 
-for (const [action, clear, focus] of [
-  ['Set as default launcher', 'Clear search', 'Focus mode'],
-  ['Make Parem your home screen', 'Clear query', 'Focus mode'],
-  ['Make Parem your home screen', 'Clear query', 'Focus mode, Off'],
+for (const [action, clear, focus, keyboard, showWithHardware, imeChecks] of [
+  ['Set as default launcher', 'Clear search', 'Focus mode', 'keysexposed-qwerty', '0', 0],
+  ['Make Parem your home screen', 'Clear query', 'Focus mode', 'keysexposed-qwerty', '1', 1],
+  ['Make Parem your home screen', 'Clear query', 'Focus mode, Off', 'keyshidden-nokeys', 'null', 2],
 ]) test(`UI walk with "${action}" and "${focus}" only touches expected controls and never submits a query`, async () => {
   const home = xml(node(action), node('Long press to select app'));
+  const returnedHome = xml(node(action, 'TextView', '', 180), node('Long press to select app'));
   const tips = xml(node('Long press to select app'), node('Long press the background for settings'));
   const search = (text, ...rows) => xml(node(text, 'EditText', 'Search apps…'), node('', 'ListView', '', 300),
     ...rows.map(label => node(label, 'TextView', '', 360)));
@@ -163,16 +175,29 @@ for (const [action, clear, focus] of [
   const settings = xml(node('', 'LinearLayout', focus));
   const snapshots = [
     xml(node('Make Parem your home screen'), node('Not now')), xml(node('Done')), home, drawer,
+    // Focus can arrive before the software keyboard is visible.
+    ...(imeChecks === 2 ? [drawer] : []),
     xml(node('2+2', 'EditText', 'Search apps…'), node('×', 'TextView', clear), node('= 4'), node('', 'ListView')),
     drawer, search(' cale', 'Calendar'), drawer, home,
+    // The old drawer can still be on screen when the second launch returns.
+    ...(imeChecks ? [drawer, returnedHome, drawer, home] : []),
     xml(node('2+2', 'EditText', 'Search apps…'), node('= 4'), node('', 'ListView')), home,
     tips, xml(node('Settings')), settings,
     xml(node('Duration'), node('25 minutes')), settings,
   ];
   const actions = [];
+  let checks = 0;
+  let launches = 0;
   await exerciseUi((...args) => {
+    if (args.join(' ') === 'settings get secure show_ime_with_hard_keyboard') return showWithHardware;
+    if (args.join(' ') === 'am get-config') return 'config: en-rUS-finger-' + keyboard + '-v34';
+    if (args[0].startsWith('dumpsys input_method')) {
+      assert.match(actions.at(-1), /^swipe /);
+      return '  mInputShown=' + (++checks >= imeChecks);
+    }
     if (args[0] === 'am') {
-      assert.ok(args.includes('android.intent.category.LAUNCHER'));
+      launches++;
+      assert.deepEqual(args.slice(-4), ['-c', 'android.intent.category.LAUNCHER', '-n', pkg + '/com.parem.launcher.MainActivity']);
       return 'Status: ok';
     }
     if (args[0].startsWith('uiautomator dump ')) return snapshots.shift();
@@ -180,10 +205,13 @@ for (const [action, clear, focus] of [
     actions.push(args.slice(1).join(' '));
     return '';
   }, false);
+  assert.equal(checks, imeChecks ? imeChecks + 1 : 0);
+  assert.equal(launches, imeChecks ? 2 : 1);
   assert.deepEqual(snapshots, []);
   assert.deepEqual(actions, [
     'tap 110 140', 'tap 110 140', 'swipe 110 162 110 124 360', 'text 2+2', 'tap 110 140',
     'text %scale', 'keyevent KEYCODE_BACK', 'keyevent KEYCODE_BACK',
+    ...(imeChecks ? ['swipe 110 162 110 124 360', 'swipe 110 242 110 204 360', 'keyevent KEYCODE_BACK'] : []),
     'text 2+2', 'keyevent KEYCODE_BACK', 'swipe 110 140 110 140 850', 'swipe 110 140 110 140 850',
     'tap 110 140', 'tap 110 140', 'keyevent KEYCODE_BACK',
   ]);

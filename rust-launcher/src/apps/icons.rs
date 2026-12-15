@@ -144,9 +144,9 @@ fn index_item(names: &mut HashMap<String, String>, component: &str, drawable: St
         .unwrap_or(component)
         .trim_end_matches('}');
     if let Some((package, _)) = path.split_once('/') {
-        names
-            .entry(package.to_owned())
-            .or_insert_with(|| drawable.clone());
+        if !names.contains_key(package) {
+            names.insert(package.to_owned(), drawable.clone());
+        }
         names.insert(path.to_owned(), drawable);
     }
 }

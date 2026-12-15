@@ -13,7 +13,12 @@ use jni::{
 // continue to measure Home against the space it has after that sheet closes.
 const HOME_FRAME: i32 = 1007;
 const BARS_AND_CUTOUT: i32 = 0x87;
-const KEYBOARD: i32 = 0x08;
+pub(super) const KEYBOARD: i32 = 0x08;
+
+pub(super) fn keyboard_target(env: &mut JNIEnv, view: &Obj) -> Result<bool> {
+    Ok(env.call_method(view, "isFocused", "()Z", &[])?.z()?
+        && env.call_method(view, "hasWindowFocus", "()Z", &[])?.z()?)
+}
 
 fn frame_insets(id: i32) -> i32 {
     if id == HOME_FRAME {
@@ -395,22 +400,39 @@ impl<'j> Ui<'_, 'j> {
         self.env.call_method(view, "requestFocus", "()Z", &[])?;
         self.state.pending_keyboard = None;
         if keyboard {
-            let view = self.env.new_global_ref(view)?;
-            if self.state.bindings.in_dialog() {
-                // A sheet has its own window, independent of the activity.
-                self.post_keyboard(view, 80)?;
-            } else if self
-                .env
-                .call_method(&view, "hasWindowFocus", "()Z", &[])?
-                .z()?
-            {
-                self.post_keyboard(view, 0)?;
-            } else {
-                // Cold restoration can take longer than any fixed delay.
-                self.state.pending_keyboard = Some(view);
-            }
+            self.defer_keyboard(view)?;
         }
         Ok(())
+    }
+
+    pub(crate) fn defer_keyboard(&mut self, view: &Obj) -> Result {
+        let view = self.env.new_global_ref(view)?;
+        if self.state.bindings.in_dialog() {
+            // A sheet has its own window, independent of the activity.
+            self.post_keyboard(view, 80)?;
+        } else if self
+            .env
+            .call_method(&view, "hasWindowFocus", "()Z", &[])?
+            .z()?
+        {
+            self.post_keyboard(view, 0)?;
+        } else {
+            // Cold restoration can take longer than any fixed delay.
+            self.state.pending_keyboard = Some(view);
+        }
+        Ok(())
+    }
+
+    pub(crate) fn show_keyboard(&mut self, view: &Obj) -> Result<bool> {
+        let ime = self.service("input_method")?;
+        self.env
+            .call_method(
+                &ime,
+                "showSoftInput",
+                "(Landroid/view/View;I)Z",
+                &[view.into(), 1.into()], // SHOW_IMPLICIT
+            )?
+            .z()
     }
 
     pub(crate) fn window_focused(&mut self) -> Result {
@@ -424,20 +446,8 @@ impl<'j> Ui<'_, 'j> {
     // dispatch. Wait one message and ignore replaced fields or paused screens.
     fn post_keyboard(&mut self, view: jni::objects::GlobalRef, delay: i64) -> Result {
         self.after(delay, move |ui| {
-            if ui.state.resumed
-                && ui.env.call_method(&view, "isFocused", "()Z", &[])?.z()?
-                && ui
-                    .env
-                    .call_method(&view, "hasWindowFocus", "()Z", &[])?
-                    .z()?
-            {
-                let ime = ui.service("input_method")?;
-                ui.env.call_method(
-                    &ime,
-                    "showSoftInput",
-                    "(Landroid/view/View;I)Z",
-                    &[view.as_obj().into(), 1.into()],
-                )?;
+            if ui.state.resumed && keyboard_target(ui.env, view.as_obj())? {
+                ui.show_keyboard(view.as_obj())?;
             }
             Ok(())
         })

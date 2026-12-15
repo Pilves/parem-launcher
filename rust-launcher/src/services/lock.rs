@@ -218,16 +218,17 @@ fn bound(ui: &mut Ui) -> Result<bool> {
         .l()?;
     let count = ui.env.call_method(&list, "size", "()I", &[])?.i()?;
     for index in 0..count {
-        let info = ui
-            .env
-            .call_method(&list, "get", "(I)Ljava/lang/Object;", &[index.into()])?
-            .l()?;
-        let id = ui
-            .env
-            .call_method(&info, "getId", "()Ljava/lang/String;", &[])?
-            .l()?;
-        let id = java_string(ui.env, id)?;
-        if our_service(&ui.state.package, &id) {
+        // Free each entry's references before the next one.
+        let ours = ui.env.with_local_frame(4, |env| -> Result<bool> {
+            let info = env
+                .call_method(&list, "get", "(I)Ljava/lang/Object;", &[index.into()])?
+                .l()?;
+            let id = env
+                .call_method(&info, "getId", "()Ljava/lang/String;", &[])?
+                .l()?;
+            Ok(our_service(&ui.state.package, &java_string(env, id)?))
+        })?;
+        if ours {
             return Ok(true);
         }
     }

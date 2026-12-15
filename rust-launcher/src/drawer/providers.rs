@@ -1,6 +1,6 @@
 //! Optional, drawer-scoped sources. Only visible parents can contribute a
 //! shortcut. Contact data stays in memory and phone numbers are never indexed.
-use super::index::{Index, Term, fold};
+use super::index::{Index, Normalizer, Term, fold};
 use crate::{App, Obj, Page, Result, Ui, apps::java_string, search, sheet::Row};
 use jni::{JNIEnv, objects::JValue};
 use std::{
@@ -197,6 +197,7 @@ fn scan_contacts(env: &mut JNIEnv, cursor: &Obj, ticket: &Weak<()>) -> Result<Pe
     let mut people = People::default();
     let mut seen = HashSet::new();
     let mut names = Vec::new();
+    let mut nfd = Normalizer::default();
     while people.rows.len() < 2000 {
         if ticket.strong_count() == 0 {
             return Ok(People::default());
@@ -212,7 +213,7 @@ fn scan_contacts(env: &mut JNIEnv, cursor: &Obj, ticket: &Weak<()>) -> Result<Pe
         let Some((name, phone)) = row else {
             continue;
         };
-        people.keys.push(env, &name)?;
+        people.keys.push_with(env, &mut nfd, &name)?;
         names.push(name.to_lowercase().encode_utf16().collect::<Vec<_>>());
         people.rows.push((name, phone));
     }
@@ -566,6 +567,7 @@ fn load_shortcuts(
     let mut fresh = Profiles::new();
     let mut complete = true;
     let mut order = Vec::new();
+    let mut nfd = Normalizer::default();
     for i in 0..env.call_method(&profiles, "size", "()I", &[])?.i()? {
         if ticket.strong_count() == 0 {
             return Ok((Shortcuts::default(), None));
@@ -619,11 +621,11 @@ fn load_shortcuts(
             let Some((app, app_label)) = parent.apps.get(&row.package) else {
                 continue;
             };
-            shortcuts.keys.push(env, &row.label)?;
+            shortcuts.keys.push_with(env, &mut nfd, &row.label)?;
             shortcuts
                 .keys
-                .push(env, &format!("{app_label} {}", row.label))?;
-            shortcuts.keys.push(env, app_label)?;
+                .push_with(env, &mut nfd, &format!("{app_label} {}", row.label))?;
+            shortcuts.keys.push_with(env, &mut nfd, app_label)?;
             order.push((fold(app_label).encode_utf16().collect::<Vec<_>>(), row.rank));
             shortcuts.rows.push(Shortcut {
                 app: *app,

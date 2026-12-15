@@ -752,8 +752,14 @@ impl<'j> Ui<'_, 'j> {
 
     /// Nothing may slide or fade on e-ink, or when the user turned any system animation off.
     pub(crate) fn still(&mut self) -> Result<bool> {
+        Ok(self.motion_scale()? == 0.)
+    }
+
+    /// Framework animators use this scale automatically. A frame callback
+    /// needs it explicitly, including the zero that disables motion.
+    pub(crate) fn motion_scale(&mut self) -> Result<f32> {
         if self.state.eink {
-            return Ok(true);
+            return Ok(0.);
         }
         let resolver = get(
             self,
@@ -762,26 +768,21 @@ impl<'j> Ui<'_, 'j> {
             "()Landroid/content/ContentResolver;",
             &[],
         )?;
-        for key in [
-            "window_animation_scale",
-            "transition_animation_scale",
-            "animator_duration_scale",
-        ] {
+        let mut scale = |key| -> Result<f32> {
             let key = self.js(key)?;
-            let scale = self
-                .env
+            self.env
                 .call_static_method(
                     "android/provider/Settings$Global",
                     "getFloat",
                     "(Landroid/content/ContentResolver;Ljava/lang/String;F)F",
                     &[(&resolver).into(), (&key).into(), 1f32.into()],
                 )?
-                .f()?;
-            if scale == 0. {
-                return Ok(true);
-            }
+                .f()
+        };
+        if scale("window_animation_scale")? == 0. || scale("transition_animation_scale")? == 0. {
+            return Ok(0.);
         }
-        Ok(false)
+        scale("animator_duration_scale")
     }
 
     /// `fill` gives the sheet the whole height, for a list that scrolls inside it.

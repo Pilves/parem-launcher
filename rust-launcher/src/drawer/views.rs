@@ -278,10 +278,12 @@ pub(super) fn build(ui: &mut Ui) -> Result {
     } else {
         ui.add(&root, &header, MATCH, WRAP)?;
     }
+    // Start search while Android can still prepare the keyboard alongside
+    // the list. Both are attached before the first traversal.
+    input::show(ui, &root, &edit)?;
     let list = ui.view("android/widget/ListView")?;
     ui.set_id(&list, LIST)?;
-    // The drawer already fades the edges. ListView's extra scrollbar
-    // starts a fade animation even after a search leaves one result.
+    // The scrollbar starts a fade even when a search leaves one result.
     ui.env.call_method(
         &list,
         "setVerticalScrollBarEnabled",
@@ -296,18 +298,22 @@ pub(super) fn build(ui: &mut Ui) -> Result {
     )?;
     ui.env
         .call_method(&list, "setClipToPadding", "(Z)V", &[JValue::Bool(0)])?;
+    // Fading a translucent list can stall the first drawer frame while
+    // Android resizes it for the keyboard. Keep the effect in pickers.
     ui.env.call_method(
         &list,
         "setVerticalFadingEdgeEnabled",
         "(Z)V",
-        &[JValue::Bool(1)],
+        &[(!launch).into()],
     )?;
-    ui.env.call_method(
-        &list,
-        "setFadingEdgeLength",
-        "(I)V",
-        &[JValue::Int(ui.dp(20))],
-    )?;
+    if !launch {
+        ui.env.call_method(
+            &list,
+            "setFadingEdgeLength",
+            "(I)V",
+            &[JValue::Int(ui.dp(20))],
+        )?;
+    }
     ui.pad(
         &list,
         margin - 20,
@@ -320,8 +326,7 @@ pub(super) fn build(ui: &mut Ui) -> Result {
     ui.on_item_click(&list, |ui, pos| select(ui, pos, false))?;
     ui.on_item_long(&list, |ui, pos| select(ui, pos, true))?;
     ui.on_motion(&list, input::touch)?;
-    ui.weight(&root, &list, MATCH, 0, 1.)?;
-    input::show(ui, &root, &edit)
+    ui.weight(&root, &list, MATCH, 0, 1.)
 }
 
 fn select(ui: &mut Ui, pos: i32, long: bool) -> Result {

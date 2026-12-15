@@ -25,6 +25,7 @@ pub const QUIET: &str = "com/parem/launcher/helper/notifications/QuietNotificati
 pub const JOBS: &str = "com/parem/launcher/rust/Jobs";
 pub const ADAPTER: &str = "com/parem/launcher/rust/Adapter";
 pub const LISTENER: &str = "com/parem/launcher/rust/Listener";
+pub const KEYBOARD: &str = "com/parem/launcher/rust/Keyboard";
 
 const PUBLIC: u16 = 0x0001;
 const PRIVATE: u16 = 0x0002;
@@ -46,6 +47,7 @@ const ICONST_1: u8 = 0x04;
 const DUP: u8 = 0x59;
 const NEW: u8 = 0xbb;
 const IFEQ: u8 = 0x99;
+const IFNULL: u8 = 0xc6;
 const GETFIELD: u8 = 0xb4;
 const I2L: u8 = 0x85;
 const IRETURN: u8 = 0xac;
@@ -289,6 +291,68 @@ pub fn activity() -> Vec<u8> {
     body.extend(instruction(INVOKESPECIAL, parent));
     body.push(IRETURN);
     class.code(PUBLIC, "onKeyDown", key, 3, 3, &body);
+    class.finish()
+}
+
+// Keep this API 30 interface off Listener, which also loads on Android 10.
+pub fn keyboard() -> Vec<u8> {
+    // A slow IME must not keep a detached drawer and its activity alive.
+    let mut class = Class::new(KEYBOARD, "java/lang/ref/WeakReference");
+    for interface in [
+        "android/view/WindowInsetsAnimationControlListener",
+        "android/view/Choreographer$FrameCallback",
+    ] {
+        let listener = class.class_ref(interface);
+        class.interfaces.push(listener);
+    }
+    let next = class.field(PRIVATE, "imeNext", "Landroid/os/Message;");
+    class.field(PRIVATE, "imeShown", "Z");
+    class.field(PRIVATE, "imeDuration", "J");
+    class.field(PRIVATE, "imeStart", "J");
+    let controller = class.field(
+        PRIVATE,
+        "imeController",
+        "Landroid/view/WindowInsetsAnimationController;",
+    );
+    let init = class.member_ref(10, class.parent, "<init>", "(Ljava/lang/Object;)V");
+    let mut body = vec![THIS, OBJECT_1];
+    body.extend(instruction(INVOKESPECIAL, init));
+    body.push(RETURN);
+    class.code(PUBLIC, "<init>", "(Landroid/view/View;)V", 2, 2, &body);
+    class.native(
+        PUBLIC,
+        "onReady",
+        "(Landroid/view/WindowInsetsAnimationController;I)V",
+    );
+    class.native(PUBLIC, "doFrame", "(J)V");
+    let mut clear = vec![THIS, ACONST_NULL];
+    clear.extend(instruction(PUTFIELD, controller));
+    // Drop the editor on either terminal callback, even before GC runs.
+    let release = class.member_ref(10, class.parent, "clear", "()V");
+    clear.push(THIS);
+    clear.extend(instruction(INVOKEVIRTUAL, release));
+    // Only a second swipe can register a message. Never replay it.
+    let message = class.class_ref("android/os/Message");
+    let send = class.member_ref(10, message, "sendToTarget", "()V");
+    clear.push(THIS);
+    clear.extend(instruction(GETFIELD, next));
+    clear.extend(instruction(IFNULL, 15)); // 3 + 7 to send + 5 to clear
+    clear.push(THIS);
+    clear.extend(instruction(GETFIELD, next));
+    clear.extend(instruction(INVOKEVIRTUAL, send));
+    clear.extend([THIS, ACONST_NULL]);
+    clear.extend(instruction(PUTFIELD, next));
+    clear.push(RETURN);
+    for method in ["onCancelled", "onFinished"] {
+        class.code(
+            PUBLIC,
+            method,
+            "(Landroid/view/WindowInsetsAnimationController;)V",
+            2,
+            2,
+            &clear,
+        );
+    }
     class.finish()
 }
 
