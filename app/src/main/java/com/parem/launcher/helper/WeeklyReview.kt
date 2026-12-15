@@ -35,16 +35,6 @@ object WeeklyReview {
     )
 
     /**
-     * The days of [lastWeek] (ordered oldest to newest) that are on record: the
-     * unbroken run of non-empty days ending at the newest. A day with no usage
-     * at all reads as "not on record" — the event log can't tell a phone left
-     * off all day from a pruned day, and treating both the same never inflates
-     * the comparison with an invented zero.
-     */
-    fun recordedDays(lastWeek: List<Map<String, Long>>): List<Map<String, Long>> =
-        lastWeek.takeLastWhile { day -> day.values.any { it > 0L } }
-
-    /**
      * Compares [thisWeek] against [lastWeek], both lists of per-day
      * package -> foreground-ms maps ordered oldest to newest. [todayFraction]
      * is how much of today (the last day of [thisWeek]) has elapsed, 0..1;
@@ -57,32 +47,42 @@ object WeeklyReview {
         lastWeek: List<Map<String, Long>>,
         todayFraction: Double = 1.0,
     ): Result? {
-        val recorded = recordedDays(lastWeek)
-        if (recorded.size < MIN_HISTORY_DAYS) return null
-
-        val thisTotals = perAppTotals(thisWeek)
-        val lastTotals = perAppTotals(recorded)
-        // A shared package order gives equal deltas the same UTF-16 tie-break as String.compareTo.
-        val names = (thisTotals.keys + lastTotals.keys).sorted()
-        val result = NativeCore.weekly(
-            LongArray(names.size) { thisTotals[names[it]] ?: 0L },
-            LongArray(names.size) { lastTotals[names[it]] ?: 0L },
-            recorded.size, todayFraction,
-        ) ?: return null
+        if (lastWeek.size < MIN_HISTORY_DAYS) return null
+        // Avoid packing a report when an empty day already rules out a comparison.
+        for (i in 1..MIN_HISTORY_DAYS) if (lastWeek[lastWeek.size - i].isEmpty()) return null
+        val ids = linkedMapOf<String, Long>()
+        val current = pack(thisWeek, ids)
+        val previous = pack(lastWeek, ids)
+        val result = NativeCore.weeklyDays(current, previous, ids.size, todayFraction) ?: return null
+        // Rust orders by delta. Only ties need Kotlin's UTF-16 name comparison.
+        val names = ids.keys.toList()
         val risers = mutableListOf<AppChange>()
         val fallers = mutableListOf<AppChange>()
-        for (i in 3 until result.size step 2) {
-            val change = AppChange(names[result[i].toInt()], result[i + 1])
-            (if (change.deltaMsPerDay > 0) risers else fallers).add(change)
+        var i = 4
+        while (i < result.size) {
+            val delta = result[i + 1]
+            val changes = if (delta > 0) risers else fallers
+            val start = changes.size
+            do {
+                changes.add(AppChange(names[result[i].toInt()], delta))
+                i += 2
+            } while (i < result.size && result[i + 1] == delta)
+            if (changes.size - start > 1) changes.subList(start, changes.size).sortBy { it.pkg }
         }
-        return Result(result[0], result[1], recorded.size, result[2].toInt(), risers, fallers)
+        return Result(result[0], result[1], result[3].toInt(), result[2].toInt(), risers, fallers)
     }
 
-    private fun perAppTotals(days: List<Map<String, Long>>): Map<String, Long> {
-        val totals = mutableMapOf<String, Long>()
+    /** Preserve gaps. Only the unbroken positive-usage run ending at the newest day counts. */
+    private fun pack(days: List<Map<String, Long>>, ids: MutableMap<String, Long>): LongArray {
+        val records = LongArray(days.size + 2 * days.sumOf { it.size })
+        var index = 0
         for (day in days) {
-            for ((pkg, ms) in day) totals[pkg] = (totals[pkg] ?: 0L) + ms
+            records[index++] = day.size.toLong()
+            for ((pkg, ms) in day) {
+                records[index++] = ids.getOrPut(pkg) { ids.size.toLong() }
+                records[index++] = ms
+            }
         }
-        return totals
+        return records
     }
 }

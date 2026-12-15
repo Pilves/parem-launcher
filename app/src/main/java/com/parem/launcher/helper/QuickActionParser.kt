@@ -18,7 +18,6 @@ sealed interface QuickAction {
 object QuickActionParser {
 
     private val WHITESPACE = Regex("\\s+")
-    private val unicodeDigits = Regex("\\d").matches("１")
 
     fun parse(query: String, now: LocalDateTime): QuickAction? {
         if (query.startsWith(" ")) return null
@@ -30,7 +29,7 @@ object QuickActionParser {
         val timer = first == "timer" || first == "taimer"
         val text = tokens.joinToString(" ") { token ->
             val lower = token.lowercase(Locale.ROOT)
-            if (unicodeDigits || (timer && token.all(Char::isDigit))) lower.asciiDigits() else lower
+            if (QueryAlphabet.unicodeDigits || (timer && token.all(Char::isDigit))) lower.asciiDigits() else lower
         }
         val (kind, time, days, next) = NativeCore.action(text, now.dayOfWeek.value, now.hour * 60 + now.minute)
             ?: return null
@@ -51,9 +50,5 @@ object QuickActionParser {
         NativeCore.prefix(query.lowercase(Locale.ROOT).replace(WHITESPACE, " "))
 
     /** "10 min", "1 h 30 min", "45 s": never "10:00", which reads as minutes or hours. */
-    fun durationText(seconds: Int): String = listOfNotNull(
-        (seconds / 3600).takeIf { it > 0 }?.let { "$it h" },
-        (seconds % 3600 / 60).takeIf { it > 0 }?.let { "$it min" },
-        (seconds % 60).takeIf { it > 0 }?.let { "$it s" },
-    ).joinToString(" ")
+    fun durationText(seconds: Int): String = NativeCore.durationText(seconds)
 }

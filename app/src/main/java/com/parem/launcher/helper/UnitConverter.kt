@@ -25,27 +25,12 @@ object UnitConverter {
         }
     }
 
-    // number, source-unit word, optional "to"/"in" connector, target-unit word.
-    // Letters-only unit tokens keep this disjoint from the calculator (digits/
-    // operators only) and the dial matcher (digits/spaces only) — a string
-    // needs a letter unit on both sides to even reach unit lookup below.
-    private val CONVERSION_REGEX = Regex(
-        "^([+-]?\\d+(?:[.,]\\d+)?)\\s*([a-zA-Z]+)\\s+(?:(?:to|in)\\s+)?([a-zA-Z]+)$",
-        RegexOption.IGNORE_CASE
-    )
-
-    internal class Amount(val text: String, val from: String, val to: String) {
+    internal class Amount(val text: String, val from: String, val to: String, val currency: Boolean) {
         // Shape checks need no value. Units and currency share a single parse.
         val value: Double? by lazy(LazyThreadSafetyMode.NONE) { TypedNumber.parse(text) }
     }
 
-    // Currency codes are a subset of this grammar. Match the user's input only
-    // once, keeping the runtime's Unicode digit, whitespace and case tables.
-    internal fun parse(trimmed: String): Amount? {
-        val match = CONVERSION_REGEX.matchEntire(trimmed) ?: return null
-        val (text, from, to) = match.destructured
-        return Amount(text, from, to)
-    }
+    internal fun parse(trimmed: String): Amount? = NumericQuery.Plan(trimmed).amount
 
     fun looksLikeConversion(input: String): Boolean = parse(input.trim()) != null
 

@@ -8,6 +8,16 @@ import org.junit.Test
 
 class OmniboxResolverTest {
 
+    @Test
+    fun unresolvedValuesRetainWebFallbackWhileSuccessfulValuesWin() {
+        val rates = CurrencyConverter.Rates("2026-03-01", mapOf("USD" to 1.5))
+        for (text in listOf(" 1/0", " 1 kg in cm", " 5 eur gbp", " timer 2m")) {
+            assertEquals(text, OmniboxMode.WebSearch, OmniboxResolver.resolve(text, emptyList(), rates))
+        }
+        assertEquals(OmniboxMode.Calc("4"), OmniboxResolver.resolve(" ٢+٢", emptyList()))
+        assertEquals(OmniboxMode.CurrencyNoRates, OmniboxResolver.resolve(" 2 eur usd", emptyList()))
+    }
+
     private val contacts = listOf(
         Contact("John Smith", "555 1000"),
         Contact("Kim Mi", "555 2000"),

@@ -33,6 +33,17 @@ class ShortcutMatcherTest {
     }
 
     @Test
+    fun snapshotKeepsOriginalOrderForEqualLabelsAndRanksAcrossQueries() {
+        val raw = listOf(raw("x", "2", "Home", 10), raw("y", "1", "Home", 10), raw("x", "3", "Home", 0))
+        val prepared = ShortcutMatcher.entries(raw, mapOf("x|$user" to "Maps", "y|$user" to "maps"))
+        assertEquals(raw, prepared.map { it.raw })
+        assertEquals(listOf("3", "2", "1"), ids("home", prepared))
+        assertEquals(listOf("3", "2"), ids("maps home", prepared, 2))
+        assertEquals(emptyList<String>(), ids("home", prepared, 0))
+        assertEquals(listOf("3", "1", "2"), ids("home", prepared.reversed()))
+    }
+
+    @Test
     fun appLabelQueryListsNoShortcuts() {
         assertEquals(emptyList<String>(), ids("maps"))
         assertEquals(emptyList<String>(), ids("spotify"))

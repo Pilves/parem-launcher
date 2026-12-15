@@ -36,20 +36,20 @@ object FocusModeManager {
 
     private fun activeNow(p: SharedPreferences): Boolean {
         val now = Calendar.getInstance()
-        return timedActive(p, now.timeInMillis) || scheduleActive(p, now)
+        return timedActive(p, now.timeInMillis) || scheduleEnd(p, now) != null
     }
 
     private fun timedActive(p: SharedPreferences, nowMs: Long): Boolean {
         if (!p.getBoolean(KEY_ENABLED, false)) return false
         val endTime = p.getLong(KEY_END_TIME, END_TIME_UNLIMITED)
-        return endTime == END_TIME_UNLIMITED || nowMs < endTime
+        return NativeCore.focusTimer(endTime, nowMs) > 0
     }
 
-    private fun scheduleActive(p: SharedPreferences, now: Calendar): Boolean {
-        if (!p.getBoolean(KEY_SCHEDULE_ENABLED, false)) return false
-        if (now.timeInMillis < p.getLong(KEY_SKIP_UNTIL, 0L)) return false
+    private fun scheduleEnd(p: SharedPreferences, now: Calendar, pause: Boolean = false): Int? {
+        if (!p.getBoolean(KEY_SCHEDULE_ENABLED, false)) return null
+        if (now.timeInMillis < p.getLong(KEY_SKIP_UNTIL, 0L)) return null
         val (day, minute) = FocusSchedule.dayAndMinute(now)
-        return FocusSchedule.isActive(schedule(p), day, minute)
+        return FocusSchedule.storedEnd(p.getString(KEY_SCHEDULE, ""), day, minute, pause)
     }
 
     private fun schedule(p: SharedPreferences) = FocusSchedule.parse(p.getString(KEY_SCHEDULE, ""))
@@ -80,13 +80,7 @@ object FocusModeManager {
     fun pauseSchedule(context: Context) {
         val p = context.paremPrefs()
         val now = Calendar.getInstance()
-        if (!scheduleActive(p, now)) return
-        val windows = schedule(p)
-        val (day, minute) = FocusSchedule.dayAndMinute(now)
-        val runEnd = FocusSchedule.activeUntil(windows, day, minute) ?: return
-        val end = if (runEnd == FocusSchedule.NO_END) {
-            FocusSchedule.currentWindowEnd(windows, day, minute) ?: return
-        } else runEnd
+        val end = scheduleEnd(p, now, pause = true) ?: return
         p.edit { putLong(KEY_SKIP_UNTIL, FocusSchedule.toEpochMs(now, end)) }
     }
 
@@ -121,9 +115,7 @@ object FocusModeManager {
         if (timed && timedEnd == END_TIME_UNLIMITED) return ActiveLabel.Unlimited
         val timedLabel = (timedEnd - System.currentTimeMillis()).takeIf { timed && it > 0 }
             ?.let { ActiveLabel.Timed(context.formattedTimeSpent(it)) }
-        if (!scheduleActive(p, now)) return timedLabel
-        val (day, minute) = FocusSchedule.dayAndMinute(now)
-        val runEnd = FocusSchedule.activeUntil(schedule(p), day, minute) ?: return timedLabel
+        val runEnd = scheduleEnd(p, now) ?: return timedLabel
         if (runEnd == FocusSchedule.NO_END) return ActiveLabel.ScheduledNoEnd
         val scheduledEnd = FocusSchedule.toEpochMs(now, runEnd)
         return if (timedLabel != null && timedEnd > scheduledEnd) timedLabel
@@ -135,11 +127,7 @@ object FocusModeManager {
      * @param durationMinutes Duration in minutes. Pass -1 for unlimited (until manually disabled).
      */
     fun enable(context: Context, durationMinutes: Int) {
-        val endTime = if (durationMinutes == -1) {
-            END_TIME_UNLIMITED
-        } else {
-            System.currentTimeMillis() + durationMinutes * 60_000L
-        }
+        val endTime = NativeCore.focusDeadline(System.currentTimeMillis(), durationMinutes)
         context.paremPrefs()
             .edit {
                 putBoolean(KEY_ENABLED, true)
@@ -232,7 +220,8 @@ object FocusModeManager {
     fun checkAndExpire(context: Context) {
         val prefs = context.paremPrefs()
         val endTime = prefs.getLong(KEY_END_TIME, END_TIME_UNLIMITED)
-        if (prefs.getBoolean(KEY_ENABLED, false) && endTime != END_TIME_UNLIMITED &&
-            System.currentTimeMillis() > endTime) disable(context)
+        // At the exact deadline the timer has stopped, but cleanup waits until strictly later.
+        if (prefs.getBoolean(KEY_ENABLED, false) &&
+            NativeCore.focusTimer(endTime, System.currentTimeMillis()) < 0) disable(context)
     }
 }

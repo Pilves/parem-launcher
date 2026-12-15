@@ -6,14 +6,18 @@ object DrawerPickerSelection {
 
     fun uniqueIndex(saved: Identity?, candidates: List<Identity>, personalUser: String): Int? {
         if (saved == null || saved.packageName.isBlank()) return null
-        // Legacy blank users launch in the personal profile, not whichever profile remains.
-        val user = saved.user?.takeIf { it.isNotBlank() } ?: personalUser
-        val matches = candidates.indices.filter { index ->
-            val candidate = candidates[index]
-            candidate.packageName == saved.packageName &&
-                (saved.activity.isNullOrBlank() || candidate.activity == saved.activity) &&
-                candidate.user == user
+        // Only equality bits cross JNI. Rust handles legacy blank users and ambiguous matches.
+        val matches = IntArray(candidates.size)
+        candidates.forEachIndexed { index, candidate ->
+            if (candidate.packageName == saved.packageName) {
+                var flags = 1
+                if (candidate.activity == saved.activity) flags = flags or 2
+                if (candidate.user == saved.user) flags = flags or 4
+                if (candidate.user == personalUser) flags = flags or 8
+                matches[index] = flags
+            }
         }
-        return matches.singleOrNull()
+        return NativeCore.pickerIndex(matches, !saved.activity.isNullOrBlank(), !saved.user.isNullOrBlank())
+            .takeIf { it >= 0 }
     }
 }

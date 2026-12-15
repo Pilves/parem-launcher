@@ -36,6 +36,7 @@ import com.parem.launcher.data.Prefs
 import com.parem.launcher.databinding.FragmentHomeBinding
 import com.parem.launcher.helper.PackageChangeTracker
 import com.parem.launcher.helper.WidgetIdBookkeeping
+import com.parem.launcher.helper.WidgetIdBookkeeping.PendingAction
 import com.parem.launcher.helper.WidgetPickerLabels
 import com.parem.launcher.helper.dpToPx
 import com.parem.launcher.helper.getColorFromAttr
@@ -142,9 +143,8 @@ class HomeWidgetController(
         const val REPLACE_INDEX = "replaceIndex" // legacy state without a stable target ID
         const val REPLACE_ID = "replaceId"
 
-        const val BIND = 1          // add/swap: ACTION_APPWIDGET_BIND for WIDGET_ID
-        const val CONFIGURE = 2     // add/swap: configure activity for the bound WIDGET_ID
-        const val RESTORE_BIND = 3  // legacy rebind started by an older process
+        const val BIND = WidgetIdBookkeeping.BIND
+        const val CONFIGURE = WidgetIdBookkeeping.CONFIGURE
     }
 
     private fun setPendingOp(stage: Int, widgetId: Int, replaceId: Int = -1) {
@@ -172,39 +172,30 @@ class HomeWidgetController(
             op.getInt(PendingOp.REPLACE_ID).takeIf { op.containsKey(PendingOp.REPLACE_ID) },
             op.getInt(PendingOp.REPLACE_INDEX, -1),
         )
-        if (op.getInt(PendingOp.STAGE) == PendingOp.RESTORE_BIND) {
-            // A restore bind started by an older version cannot prove the old
-            // widget's profile. Release only the newly allocated pending ID.
-            releasePendingWidget(widgetId)
-            requestReconcile()
-            return
-        }
-        // A cancelled configure may return no data; release the new allocation without querying its provider.
-        if (op.getInt(PendingOp.STAGE) == PendingOp.CONFIGURE && !success) {
-            releasePendingWidget(widgetId)
-            return
-        }
-        // A framework failure is not evidence that the pending widget is gone.
-        val info = try { mainActivity.appWidgetManager.getAppWidgetInfo(widgetId) }
-        catch (e: Exception) {
-            CrashReporter.reportNonFatal("HomeWidgetController: pending widget info failed", e)
-            mainActivity.pendingWidgetOp = op
-            mainActivity.pendingWidgetResult = success
-            return
-        }
-        when (op.getInt(PendingOp.STAGE)) {
-            PendingOp.BIND -> {
-                if (success && info != null) {
-                    onWidgetBound(widgetId, info, replaceId)
-                } else {
-                    releasePendingWidget(widgetId)
-                    context.showToast(context.getString(R.string.widget_bind_permission_denied))
-                }
+        val (action, info) = WidgetIdBookkeeping.pendingResult(op.getInt(PendingOp.STAGE), success) {
+            // A framework failure is not evidence that the pending widget is gone.
+            try { mainActivity.appWidgetManager.getAppWidgetInfo(widgetId) }
+            catch (e: Exception) {
+                CrashReporter.reportNonFatal("HomeWidgetController: pending widget info failed", e)
+                mainActivity.pendingWidgetOp = op
+                mainActivity.pendingWidgetResult = success
+                return
             }
-            PendingOp.CONFIGURE -> {
-                if (info != null) finishWidgetSetup(widgetId, info, replaceId)
-                else releasePendingWidget(widgetId)
+        }
+        when (action) {
+            PendingAction.RELEASE_AND_RECONCILE -> {
+                // A legacy restore cannot prove the old widget's profile.
+                releasePendingWidget(widgetId)
+                requestReconcile()
             }
+            PendingAction.RELEASE -> releasePendingWidget(widgetId)
+            PendingAction.DENIED -> {
+                releasePendingWidget(widgetId)
+                context.showToast(context.getString(R.string.widget_bind_permission_denied))
+            }
+            PendingAction.BOUND -> onWidgetBound(widgetId, checkNotNull(info), replaceId)
+            PendingAction.FINISH -> finishWidgetSetup(widgetId, checkNotNull(info), replaceId)
+            PendingAction.IGNORE -> Unit
         }
     }
 

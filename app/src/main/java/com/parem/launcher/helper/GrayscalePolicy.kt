@@ -29,8 +29,11 @@ object GrayscalePolicy {
         NONE,
     }
 
-    fun desired(manual: Boolean, onFocus: Boolean, focusActive: Boolean, onLimit: Boolean, limitOverride: Boolean, appForeground: Boolean): Boolean =
-        manual || (onFocus && focusActive) || (onLimit && limitOverride) || appForeground
+    fun desired(manual: Boolean, onFocus: Boolean, focusActive: Boolean, onLimit: Boolean, limitOverride: Boolean, appForeground: Boolean): Boolean {
+        // Reconciliation also runs at startup with no grayscale features enabled.
+        if (!manual && !onFocus && !onLimit && !appForeground) return false
+        return NativeCore.grayscaleWanted(manual, onFocus, focusActive, onLimit, limitOverride, appForeground)
+    }
 
     /** Per-app marks, stored as a CSV of package names like the mindful-pause list. */
     fun isMarked(csv: String?, pkg: String): Boolean = !csv.isNullOrEmpty() && pkg in MindfulPause.parse(csv)

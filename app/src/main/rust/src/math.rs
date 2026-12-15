@@ -1,13 +1,77 @@
-//! Arithmetic for the omnibox. Kotlin handles platform regexes for unit
-//! words, the exchange-rate cache and number formatting.
+//! Arithmetic and conversion grammar for the omnibox. Kotlin handles
+//! platform-specific Unicode classes and display formatting.
 
 /// Ordinals match NumericQuery in the Kotlin adapter.
-#[derive(Debug, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum NumericQuery {
     None,
     Partial,
     Expression,
     Dial,
+    Unit,
+    Currency,
+}
+
+/// Keep the public Kotlin code list and the recognizer in sync.
+pub(crate) const CURRENCY_CODES: &str = "EUR USD JPY CZK DKK GBP HUF PLN RON SEK CHF ISK NOK TRY AUD BRL CAD CNY HKD IDR ILS INR KRW MXN MYR NZD PHP SGD THB ZAR";
+
+fn known_code(word: &str) -> bool {
+    if word.encode_utf16().count() != 3 {
+        return false;
+    }
+    let code = word.to_uppercase();
+    CURRENCY_CODES.split_ascii_whitespace().any(|c| c == code)
+}
+
+/// [end of number, start/end of source unit, start of target unit]. Indices
+/// refer to UTF-16 so Kotlin can take the tokens from the original string.
+pub(crate) struct Amount {
+    pub(crate) spans: [i32; 4],
+    pub(crate) currency: bool,
+}
+
+/// The grammar consumes at most three words. The middle one, when present,
+/// is a connector. In "5 cm in", "in" is the destination unit.
+pub(crate) fn amount(text: &str) -> Option<Amount> {
+    let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
+    let mut rest = unsigned.trim_start_matches(|c: char| c.is_ascii_digit());
+    if rest.len() == unsigned.len() {
+        return None;
+    }
+    if let Some(decimal) = rest.strip_prefix(['.', ',']) {
+        rest = decimal.trim_start_matches(|c: char| c.is_ascii_digit());
+        if rest.len() == decimal.len() {
+            return None;
+        }
+    }
+    let end = text.len() - rest.len(); // number and sign are ASCII
+    let space = |c: char| matches!(c, ' ' | '\t'..='\r');
+    if rest.ends_with(space) {
+        return None;
+    }
+    let mut words = rest.split(space).filter(|word| !word.is_empty());
+    let from = words.next()?;
+    let mut to = words.next()?;
+    if let Some(target) = words.next() {
+        if !(to.eq_ignore_ascii_case("to") || to.eq_ignore_ascii_case("in"))
+            || words.next().is_some()
+        {
+            return None;
+        }
+        to = target;
+    }
+    // Non-ASCII characters admitted by the runtime's case-insensitive
+    // [a-zA-Z] character class were checked by Kotlin before this call.
+    if !from.chars().chain(to.chars()).all(char::is_alphabetic) {
+        return None;
+    }
+    let start = end + rest.len() - rest.trim_start_matches(space).len();
+    let from_end = start + from.encode_utf16().count();
+    let to_start = text[..text.len() - to.len()].encode_utf16().count();
+    Some(Amount {
+        spans: [end as i32, start as i32, from_end as i32, to_start as i32],
+        currency: unsigned.len() == text.len() && known_code(from) && known_code(to),
+    })
 }
 
 /// Classify a trimmed query in one pass. A leading sign alone doesn't make

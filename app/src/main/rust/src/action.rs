@@ -19,6 +19,38 @@ const KEYWORDS: &[(&str, Command)] = &[
     ("tuleta meelde ", Command::Remind),
 ];
 
+/// Skip token preparation for ordinary searches. Kotlin still folds the
+/// complete command with the runtime's Locale.ROOT before parsing.
+pub(crate) fn candidate(text: &str, unicode_spaces: bool) -> bool {
+    if !text.starts_with(char::is_alphabetic) {
+        return false;
+    }
+    let Some((word, _)) = text.split_once(|c: char| {
+        matches!(c, ' ' | '\t'..='\r') || unicode_spaces && c.is_whitespace()
+    }) else {
+        return false;
+    };
+    let word = word.to_lowercase();
+    KEYWORDS.iter().any(|(keyword, _)| {
+        keyword
+            .split_once(' ')
+            .is_some_and(|(first, _)| first == word)
+    })
+}
+
+pub(crate) fn duration_text(seconds: i32) -> String {
+    [
+        (seconds / 3600, "h"),
+        (seconds % 3600 / 60, "min"),
+        (seconds % 60, "s"),
+    ]
+    .into_iter()
+    .filter(|(value, _)| *value > 0)
+    .map(|(value, unit)| format!("{value} {unit}"))
+    .collect::<Vec<_>>()
+    .join(" ")
+}
+
 /// Prefix checks use the untrimmed query. A leading space requests a web search.
 pub(crate) fn is_prefix(text: &str) -> bool {
     !text.is_empty()

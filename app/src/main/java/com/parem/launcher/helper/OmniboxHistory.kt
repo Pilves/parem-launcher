@@ -17,13 +17,15 @@ object OmniboxHistory {
         data class Query(val text: String) : Entry
     }
 
-    fun decode(raw: String): List<Entry> = raw.lineSequence().mapNotNull { line ->
-        when {
-            line.startsWith("a:") && line.length > 2 -> Entry.App(line.substring(2))
-            line.startsWith("q:") && line.length > 2 -> Entry.Query(line.substring(2))
-            else -> null
+    fun decode(raw: String): List<Entry> {
+        if (raw.isEmpty()) return emptyList()
+        val spans = NativeCore.historyLines(raw.toCharArray())
+        return List(spans.size / 2) { row ->
+            val start = spans[row * 2]
+            val text = raw.substring(start + 2, spans[row * 2 + 1])
+            if (raw[start] == 'a') Entry.App(text) else Entry.Query(text)
         }
-    }.toList()
+    }
 
     fun encode(entries: List<Entry>): String = entries.joinToString("\n") {
         when (it) {
@@ -34,13 +36,28 @@ object OmniboxHistory {
 
     /** Moves [entry] to the front (dropping its older copy) and caps the list. */
     fun push(entries: List<Entry>, entry: Entry, max: Int = MAX_ENTRIES): List<Entry> {
+        // A type tag and end offset per candidate keep every UTF-16 code unit
+        // intact, even before the new query's pasted newlines are flattened.
+        val ends = IntArray(entries.size + 1)
+        val rows = buildString {
+            fun row(value: Entry, index: Int) {
+                when (value) {
+                    is Entry.App -> append('a').append(value.key)
+                    is Entry.Query -> append('q').append(value.text)
+                }
+                ends[index] = length
+            }
+            row(entry, 0)
+            entries.forEachIndexed { i, previous -> row(previous, i + 1) }
+        }
+        val order = NativeCore.historyPush(rows.toCharArray(), ends, max)
+        if (order.isEmpty()) return entries
+        require(max >= 0)
+        if (max == 0) return emptyList()
         val clean = when (entry) {
             is Entry.App -> entry
-            // One line per entry: a pasted newline must not split it
-            is Entry.Query -> Entry.Query(entry.text.replace('\n', ' ').trimEnd())
+            is Entry.Query -> Entry.Query(entry.text.take(order[0]).replace('\n', ' '))
         }
-        if (clean is Entry.Query && clean.text.isBlank()) return entries
-        if (clean is Entry.App && clean.key.isBlank()) return entries
-        return (listOf(clean) + entries.filter { it != clean }).take(max)
+        return List(order.size) { i -> if (i == 0) clean else entries[order[i]] }
     }
 }

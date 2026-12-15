@@ -21,6 +21,29 @@ class SettingsImportTest {
         }
     }
 
+    @Test fun batchKeepsKeyBoundariesTypesAndInputOrder() {
+        val entries = linkedMapOf<String, Any>(
+            "a\u0000b" to 4, "APP_URL_8" to "https://example.test/🦀",
+            "APP_URL_99" to false, "RENAME_\uDFFF" to "🦀", "legacy" to 2.25,
+            "customLong" to 50, "customFloat" to 3L, "unknownSet" to listOf("x", "x", "y")
+        )
+        val valid = SettingsImport.validate(entries, setOf("customLong"), setOf("customFloat"))
+        assertEquals(entries.keys.toList(), valid.keys.toList())
+        assertEquals(2.25f, valid["legacy"])
+        assertEquals(50L, valid["customLong"])
+        assertEquals(3f, valid["customFloat"])
+        assertEquals(setOf("x", "y"), valid["unknownSet"])
+        assertEquals("🦀", valid["RENAME_\uDFFF"])
+        assertEquals(false, valid["APP_URL_99"])
+        for (invalid in listOf(Double.NaN, Double.MAX_VALUE, Float.MIN_VALUE, mapOf("a" to "b"))) {
+            assertThrows(IllegalArgumentException::class.java) { validate(mapOf("legacy" to invalid)) }
+        }
+        val error = assertThrows(IllegalArgumentException::class.java) {
+            validate(linkedMapOf("FOLDER_DATA" to "[".repeat(17), "APP_THEME" to 100))
+        }
+        assertEquals("Settings are nested too deeply", error.message)
+    }
+
     @Test fun checksImportedNumericDomainsWithoutRejectingLegacyValues() {
         val valid = mapOf("HOME_APPS_NUM" to 0, "HOME_ALIGNMENT" to 0x800003,
             "APP_LABEL_ALIGNMENT" to 17, "DATE_TIME_VISIBILITY" to 2,

@@ -142,6 +142,23 @@ class DrawerRowsTest {
     }
 
     @Test
+    fun decorationKeepsCallbackOrderAndNeverTreatsShortcutsAsPrivateRows() {
+        val shortcut = Row("shortcut", isPrivate = true, isShortcut = true)
+        val calls = mutableListOf<String>()
+        val rows = DrawerRows.decorate(
+            listOf(regularC, shortcut, privateA, regularB),
+            isPrivate = { calls.add("private ${it.name}"); it.isPrivate },
+            header = header, padding = padding, headerFirst = true,
+            isShortcut = { calls.add("shortcut ${it.name}"); it.isShortcut },
+        )
+        assertEquals(listOf(header, regularC, regularB, privateA, shortcut, padding), rows)
+        assertEquals(
+            listOf("shortcut c", "shortcut shortcut", "shortcut a", "shortcut b", "private c", "private a", "private b"),
+            calls,
+        )
+    }
+
+    @Test
     fun decorate_searching_noHeaderNoPadding_privateStillLast() {
         assertEquals(
             listOf(regularB, privateA),

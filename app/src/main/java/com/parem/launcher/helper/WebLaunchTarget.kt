@@ -20,9 +20,11 @@ object WebLaunchTarget {
      * block rather than open an unpinned intent under focus.
      */
     fun target(handler: String?, candidates: List<String>, allowed: ((String) -> Boolean)?): String? {
-        val isAllowed = allowed ?: { _: String -> true }
-        if (!handler.isNullOrEmpty() && handler != CHOOSER) return if (isAllowed(handler)) handler else null
-        if (allowed == null) return ""
-        return candidates.firstOrNull(allowed)
+        return when (NativeCore.webTarget(handler.orEmpty(), allowed != null)) {
+            0 -> ""
+            1 -> handler?.takeIf { allowed?.invoke(it) != false }
+            2 -> candidates.firstOrNull(allowed ?: return null)
+            else -> null
+        }
     }
 }

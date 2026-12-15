@@ -11,9 +11,7 @@ package com.parem.launcher.helper
  */
 object WeatherStaleness {
 
-    private const val STALE_THRESHOLD_MS = 3 * 60 * 60 * 1000L
-    private const val EXPIRED_THRESHOLD_MS = 24 * 60 * 60 * 1000L
-
+    // Ordinals match wellbeing.rs weather_level.
     enum class Level { FRESH, STALE, EXPIRED }
 
     /**
@@ -21,12 +19,6 @@ object WeatherStaleness {
      * age is unknown (e.g. a cache written before this timestamp existed).
      * Unknown age is treated conservatively as STALE, not FRESH.
      */
-    fun classify(ageMs: Long?): Level {
-        if (ageMs == null || ageMs < 0) return Level.STALE
-        return when {
-            ageMs < STALE_THRESHOLD_MS -> Level.FRESH
-            ageMs < EXPIRED_THRESHOLD_MS -> Level.STALE
-            else -> Level.EXPIRED
-        }
-    }
+    fun classify(ageMs: Long?): Level =
+        if (ageMs == null) Level.STALE else Level.entries[NativeCore.weatherLevel(ageMs)]
 }

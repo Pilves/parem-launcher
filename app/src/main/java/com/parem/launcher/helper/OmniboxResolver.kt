@@ -34,15 +34,18 @@ object OmniboxResolver {
      * Every matcher below is ASCII, so without this a Persian keyboard's "٥+٥"
      * is not a sum and "+٣٧٢ ٥٥٥ ١٢٣٤" is not a phone number.
      */
-    fun normalizeDigits(query: String): String = buildString(query.length) {
-        for (c in query) append(
-            when (c) {
-                in '\u0660'..'\u0669' -> '0' + (c - '\u0660')
-                in '\u06F0'..'\u06F9' -> '0' + (c - '\u06F0')
-                '\u066B' -> '.'
-                else -> c
-            }
-        )
+    fun normalizeDigits(query: String): String {
+        if (query.none { it in '\u0660'..'\u0669' || it in '\u06F0'..'\u06F9' || it == '\u066B' }) return query
+        return buildString(query.length) {
+            for (c in query) append(
+                when (c) {
+                    in '\u0660'..'\u0669' -> '0' + (c - '\u0660')
+                    in '\u06F0'..'\u06F9' -> '0' + (c - '\u06F0')
+                    '\u066B' -> '.'
+                    else -> c
+                }
+            )
+        }
     }
 
     /**
@@ -50,10 +53,8 @@ object OmniboxResolver {
      * phone number, so a single matching app must not auto-launch:
      * the user is typing a value, not an app name.
      */
-    fun blocksAutoLaunch(query: String): Boolean {
-        val trimmed = normalizeDigits(query).trim()
-        return NumericQuery.classify(trimmed) != NumericQuery.NONE || UnitConverter.parse(trimmed) != null
-    }
+    fun blocksAutoLaunch(query: String): Boolean =
+        !autoLaunchAllowed(query, enabled = true, screenReaderOn = false)
 
     /**
      * The single-match auto-launch decision: the setting must be on,
@@ -61,7 +62,9 @@ object OmniboxResolver {
      * and the query must not be a value (see [blocksAutoLaunch]).
      */
     fun autoLaunchAllowed(query: String, enabled: Boolean, screenReaderOn: Boolean): Boolean =
-        enabled && !screenReaderOn && !blocksAutoLaunch(query)
+        NativeCore.queryAllowed(
+            QueryAlphabet.amount(normalizeDigits(query).trim()), QueryAlphabet.unicodeSpaces, enabled, screenReaderOn,
+        )
 
     fun resolve(
         rawQuery: String,
@@ -73,13 +76,14 @@ object OmniboxResolver {
         val query = normalizeDigits(rawQuery)
         val trimmed = query.trim()
 
-        when (NumericQuery.classify(trimmed)) {
+        val plan = NumericQuery.Plan(trimmed, web = query.startsWith(" "))
+        when (plan.mode) {
             NumericQuery.EXPRESSION -> ExpressionEvaluator.evaluate(trimmed)?.let { value ->
                 return OmniboxMode.Calc(ExpressionEvaluator.format(value))
             }
             NumericQuery.DIAL -> return OmniboxMode.Dial(trimmed)
-            NumericQuery.PARTIAL -> Unit
-            NumericQuery.NONE -> UnitConverter.parse(trimmed)?.let { amount ->
+            NumericQuery.PARTIAL, NumericQuery.NONE -> Unit
+            NumericQuery.UNIT, NumericQuery.CURRENCY -> plan.amount?.let { amount ->
                 // Unit aliases win over a currency code with the same spelling.
                 UnitConverter.convert(amount)?.let { return OmniboxMode.Conversion(it.format()) }
                 if (CurrencyConverter.isCurrency(amount)) {
@@ -90,13 +94,13 @@ object OmniboxResolver {
                 }
             }
         }
-        // Checked on the raw query: the leading space is the trigger.
-        if (query.startsWith(" ") && trimmed.isNotEmpty()) {
-            return OmniboxMode.WebSearch
+        when (plan.fallback) {
+            NumericQuery.Fallback.WEB -> return OmniboxMode.WebSearch
+            NumericQuery.Fallback.ACTION -> QuickActionParser.parse(query, now)?.let {
+                return OmniboxMode.QuickAction(it)
+            }
+            NumericQuery.Fallback.SEARCH -> Unit
         }
-        // Keyword first, so disjoint from the modes above; above contacts so a
-        // contact named "Timer" can't take "timer 10m"
-        QuickActionParser.parse(query, now)?.let { return OmniboxMode.QuickAction(it) }
         // Contacts rank below every other mode and below the app list (which the
         // filter still populates): the matching contact only fills the tip line.
         if (contacts.isNotEmpty() && ContactMatcher.looksLikeContactQuery(trimmed)) {

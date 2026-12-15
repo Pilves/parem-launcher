@@ -39,25 +39,25 @@ object ShortcutMatcher {
             Entry(r, appLabel, SearchMatcher.key(appLabel), SearchMatcher.key(r.shortLabel), SearchMatcher.key("$appLabel ${r.shortLabel}"))
         }
         // Defer packing the three keys per shortcut until a filter can use them.
-        return SearchMatcher.Indexed(entries, lazy { SearchMatcher.Index(keys(entries)) })
+        return SearchMatcher.Indexed(entries, lazy { index(entries) })
     }
 
-    private fun keys(entries: List<Entry>) = entries.flatMap { listOf(it.shortKey, it.combinedKey, it.appKey) }
+    private fun index(entries: List<Entry>) = SearchMatcher.Index(
+        entries.flatMap { listOf(it.shortKey, it.combinedKey, it.appKey) },
+        entries.indices.sortedWith(
+            compareBy<Int, String>(String.CASE_INSENSITIVE_ORDER) { entries[it].appLabel }
+                .thenBy { entries[it].raw.rank },
+        ).toIntArray(),
+    )
 
     fun filter(entries: List<Entry>, query: String, limit: Int = 5): List<Entry> {
         val prepared = SearchMatcher.Query(query)
         if (prepared.key.normalized.length < MIN_QUERY || entries.isEmpty()) return emptyList()
-        val multiToken = prepared.key.words.size >= 2
-        val index = (entries as? SearchMatcher.Indexed)?.index ?: SearchMatcher.Index(keys(entries))
-        val ranks = index.ranks(prepared)
-        return entries.asSequence()
-            .filterIndexed { i, _ ->
-                // Per shortcut: its own text, the combined label, and the parent veto.
-                val base = i * 3
-                (ranks[base] >= 0 || (multiToken && ranks[base + 1] >= 0)) && ranks[base + 2] < 0
-            }
-            .sortedWith(compareBy<Entry, String>(String.CASE_INSENSITIVE_ORDER) { it.appLabel }.thenBy { it.raw.rank })
-            .take(limit)
-            .toList()
+        require(limit >= 0)
+        if (limit == 0) return emptyList()
+        val index = (entries as? SearchMatcher.Indexed)?.index ?: index(entries)
+        return NativeCore.shortcutMatches(
+            index.ranks(prepared), index.displayOrder, prepared.key.words.size >= 2, limit,
+        ).map { entries[it] }
     }
 }

@@ -103,7 +103,8 @@ helper/
   most daily),
   SettingsSearch (matches a query to a settings row),
   CrashReporter (opt-in crash capture to noBackupFilesDir),
-  WidgetIdBookkeeping.kt (widget ID reconciliation + WidgetViewCache).
+  StoredEntries (widget IDs, app limits, open counts and gesture mappings),
+  WidgetIdBookkeeping.kt (pending results, widget ID reconciliation + WidgetViewCache).
   MyAccessibilityService.kt  Locks the screen (see "Traps" below).
   FakeHomeActivity.kt        Default-launcher switching trick.
 
@@ -119,17 +120,19 @@ listener/
 
 ## Rust core
 
-The Kotlin helpers keep their caller-facing APIs. Only `helper/NativeCore.kt` declares native methods. Its JNI names, array formats and enum ordinals must match `app/src/main/rust/src/lib.rs` and the corresponding modules. Each call owns its input for the duration of that call. Rust retains no Java references or user data.
+The Kotlin helpers keep their caller-facing APIs. Only `helper/NativeCore.kt` declares native methods. Match their names, array formats and enum ordinals in `app/src/main/rust/src/lib.rs` and the corresponding modules. Rust retains no Java references or user data. `scripts/rust-bridge.test.mjs` compares argument and result types. Add coverage in `NativeCoreTest` for every new call, including null and error cases where applicable.
 
 Keep JNI booleans as unsigned bytes at the boundary, including the return value of `ExceptionCheck`. An ARM64 caller cannot rely on the other register bits being zero. The smoke suite repeats `NativeCoreTest` with the ARM64 library on emulators that advertise ARM64 support. Check that run when changing JNI bindings or the compiler.
 
-- `gesture.rs` recognizes a completed stroke. `policy.rs` takes the facts for swipe, launch, app menu, grayscale and quiet-notification decisions. Android performs all effects.
-- `search.rs` ranks one packed UTF-16 snapshot per query and sorts usage weights. Kotlin keeps profile and hidden-app gates, Unicode normalization, raw ignore-case matches and platform collation. The drawer's label index must change under the same lock and generation as its gated rows.
-- `math.rs` handles numeric query classification, arithmetic, units and currency calculations. `action.rs` parses quick actions. Kotlin keeps the original title, localized text, rate cache and date objects.
-- `schedule.rs` evaluates weekly focus windows and solar times. Kotlin supplies local wall time and the date's offset at noon.
-- `usage.rs` replays each query in log order, aggregates foreground spans and compares weeks. `lookback.rs` compacts pairs of tagged package IDs and timestamps into the same buffer, one row per package. IDs are local to the query. Run the guardian before Android reuses its event object.
+- `gesture.rs` classifies turns, compacts long strokes and recognizes letters. The overlay reuses one coordinate buffer. Historical motion samples affect recognition. Only the current sample controls capture. The last pair is reserved for release.
+- `home.rs` handles app visibility, profile decisions, picker and drawer rows, placement, widget setup, input and display rules. Android retains profile identities, view references, provider lookups and recovery from service failures.
+- `policy.rs` handles swipe, launch, app menu, grayscale and quiet-notification decisions. The quiet list passes tracking flags and timestamps. Notification keys, message content and platform actions stay in Kotlin.
+- `search.rs` ranks packed UTF-16 labels, selects settings, contacts and shortcuts, and orders usage weights. Kotlin owns normalization, raw ignore-case comparisons and platform collation. The drawer's index must change under the same lock and generation as its gated rows. Contact numbers stay outside the index.
+- `query.rs`, `math.rs` and `action.rs` handle omnibox modes, auto-launch, arithmetic, units, currencies, quick actions, history and web targets. Kotlin supplies the runtime's Unicode classes, validates URIs, owns the rates cache and formats localized output.
+- `schedule.rs` evaluates focus windows, timers and solar times. Kotlin supplies local wall time and the date's offset at noon. `wellbeing.rs` handles focus and grayscale state, mindful pauses, weather rounding, screen-time freshness, speech and weekly comparisons.
+- `usage.rs` replays each query in log order and aggregates foreground spans and daily totals. `lookback.rs` compacts pairs of tagged package IDs and timestamps into the same buffer, one row per package. IDs are local to the query. Run the guardian before Android reuses its event object.
 - `wallpaper.rs` picks a sample size from the source and screen dimensions before Android decodes an image.
-- `import.rs` checks JSON nesting on the bounded bytes. Kotlin owns strict UTF-8 decoding, preference types, validation and storage.
+- `import.rs` checks JSON nesting on bounded bytes. `preferences.rs` checks the import schema, numeric domains and CSV pairs. `stored.rs` parses saved widget lists, gesture mappings, counts and limits. Kotlin decodes UTF-8 strictly, supplies registered Long and Float keys, materializes validated values and commits them to SharedPreferences.
 
 ## Conventions
 

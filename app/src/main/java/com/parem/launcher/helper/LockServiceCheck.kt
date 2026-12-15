@@ -38,11 +38,5 @@ object LockServiceCheck {
         connectedBefore: Boolean,
         offExplained: Boolean,
         adminActive: Boolean,
-    ): Outcome = when {
-        enabled && bound -> Outcome.LOCK
-        adminActive -> Outcome.LOCK_ADMIN
-        !connectedBefore -> Outcome.CONSENT
-        offExplained -> Outcome.OFF_EXPLAINED
-        else -> Outcome.EXPLAIN_OFF
-    }
+    ): Outcome = Outcome.entries[NativeCore.lockService(enabled, bound, connectedBefore, offExplained, adminActive)]
 }

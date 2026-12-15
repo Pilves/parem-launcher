@@ -36,15 +36,18 @@ object SearchMatcher {
         return data
     }
 
-    /** One rank per input row, including duplicate labels in different profiles. */
-    internal class Index(private val keys: List<LabelKey>) {
+    private val NO_ORDER = IntArray(0)
+
+    /** One rank per key. Contacts and shortcuts also freeze Android's tie order once per snapshot. */
+    internal class Index(private val keys: List<LabelKey>, val displayOrder: IntArray = NO_ORDER) {
         private val data = pack(keys)
 
-        fun ranks(query: Query, settings: Boolean = false): IntArray {
+        fun settingMatch(query: Query) = NativeCore.settingMatch(data, query.packed)
+
+        fun ranks(query: Query): IntArray {
             if (keys.isEmpty()) return IntArray(0)
-            val hits = NativeCore.ranks(data, query.packed, settings)
+            val hits = NativeCore.ranks(data, query.packed)
             check(hits.size == keys.size)
-            if (settings) return hits
             // A raw ASCII hit implies a normalized hit. Unicode ignoreCase can
             // still match when lowercase() differs, e.g. final sigma or dotless i.
             val rawMayMatchAscii = !query.key.ascii &&

@@ -19,8 +19,8 @@ object ScreenTimeGraphText {
      * with no data still gets a spoken value.
      */
     fun spokenDuration(millis: Long): Pair<Long, Long> {
-        val totalMinutes = millis / 60_000
-        return Pair(totalMinutes / 60, totalMinutes % 60)
+        val (hours, minutes) = NativeCore.spokenTime(millis, home = false)
+        return hours to minutes
     }
 
     /**
@@ -28,11 +28,6 @@ object ScreenTimeGraphText {
      * split the width inside [sidePadding] evenly so bars can be thin while
      * the whole column stays tappable.
      */
-    fun columnIndex(x: Float, width: Int, sidePadding: Float, count: Int): Int? {
-        if (count <= 0) return null
-        val slotWidth = (width - sidePadding * 2) / count
-        if (slotWidth <= 0f) return null
-        val index = ((x - sidePadding) / slotWidth).toInt()
-        return index.takeIf { x >= sidePadding && it in 0 until count }
-    }
+    fun columnIndex(x: Float, width: Int, sidePadding: Float, count: Int): Int? =
+        NativeCore.graphColumn(x, width, sidePadding, count).takeIf { it >= 0 }
 }

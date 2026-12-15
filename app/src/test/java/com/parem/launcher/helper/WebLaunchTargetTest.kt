@@ -53,4 +53,18 @@ class WebLaunchTargetTest {
     fun knownAllowedDefaultStillWorksWhenCandidateLookupIsEmpty() {
         assertEquals("com.android.chrome", WebLaunchTarget.target("com.android.chrome", emptyList()) { true })
     }
+
+    @Test
+    fun focusChecksOnlyTheDefaultOrCandidatesThroughTheFirstAllowedOne() {
+        val checked = mutableListOf<String>()
+        val allowed = { name: String ->
+            checked.add(name)
+            name == browsers[0]
+        }
+        assertNull(WebLaunchTarget.target("blocked", browsers, allowed))
+        assertEquals(listOf("blocked"), checked)
+        checked.clear()
+        assertEquals(browsers[0], WebLaunchTarget.target("", browsers, allowed))
+        assertEquals(listOf(browsers[0]), checked)
+    }
 }

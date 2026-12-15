@@ -88,8 +88,25 @@ class SwipeDispatchTest {
 
     @Test fun pressedFeedbackEndsStrictlyPastRadialSlopEvenWithoutQualifiedSwipe() {
         swipe.down(10f, 10f)
-        assertFalse(swipe.movedPastSlop(18f, 10f))
-        assertTrue(swipe.movedPastSlop(16f, 16f))
+        assertFalse(swipe.move(18f, 10f, pressed = true))
+        assertTrue(swipe.heldStill())
+        assertTrue(swipe.move(16f, 16f, pressed = true))
+        assertFalse(swipe.heldStill())
         assertNull(swipe.release(16f, 16f))
+    }
+
+    @Test fun clearingPressedFeedbackDoesNotRestoreAHoldOrCancelAReleaseSwipe() {
+        swipe.down(10f, 10f)
+        assertTrue(swipe.move(30f, 10f, pressed = true))
+        assertFalse(swipe.move(10f, 10f, pressed = false))
+        assertFalse(swipe.heldStill())
+        assertFalse(swipe.move(10f, 10f, pressed = true))
+        assertTrue(swipe.move(70f, 10f, pressed = true))
+        assertEquals(Direction.RIGHT, swipe.release(70f, 10f))
+        swipe.down(0f, 0f)
+        swipe.cancel()
+        assertFalse(swipe.move(100f, 0f))
+        assertFalse(swipe.heldStill())
+        assertNull(swipe.release(100f, 0f))
     }
 }

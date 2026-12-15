@@ -105,24 +105,90 @@ fn contains(text: &[i32], q: &[i32], failure: &mut Vec<usize>) -> bool {
     false
 }
 
-/// Emit one rank per input row, keeping duplicates and ties in list order.
 /// A malformed query or label invalidates the batch, including earlier results.
-pub(crate) fn ranks(mut labels: &[i32], mut query: &[i32], settings: bool) -> Vec<i32> {
-    let Some(key) = Key::take(&mut query) else {
-        return Vec::new();
-    };
+fn visit(
+    mut labels: &[i32],
+    mut query: &[i32],
+    settings: bool,
+    mut emit: impl FnMut(i32),
+) -> Option<()> {
+    let key = Key::take(&mut query)?;
     if !query.is_empty() {
-        return Vec::new();
+        return None;
     }
-    let mut result = Vec::new();
     let mut failure = Vec::new();
     while !labels.is_empty() {
-        let Some(label) = Key::take(&mut labels) else {
-            return Vec::new();
-        };
-        result.push(label.rank(key, settings, &mut failure));
+        let label = Key::take(&mut labels)?;
+        emit(label.rank(key, settings, &mut failure));
+    }
+    Some(())
+}
+
+/// Emit one rank per input row, keeping duplicates and ties in list order.
+pub(crate) fn ranks(labels: &[i32], query: &[i32], settings: bool) -> Vec<i32> {
+    let mut result = Vec::new();
+    if visit(labels, query, settings, |rank| result.push(rank)).is_none() {
+        return Vec::new();
     }
     result
+}
+
+/// A title prefix wins over an ordered word match, even in a later row.
+/// Aliases follow their title in the packed index, so ties keep row order.
+pub(crate) fn setting(labels: &[i32], query: &[i32]) -> i32 {
+    let (mut index, mut best, mut best_rank) = (0, -1, 2);
+    let valid = visit(labels, query, true, |rank| {
+        if rank >= 0 && rank < best_rank {
+            best = index;
+            best_rank = rank;
+        }
+        index += 1;
+    });
+    valid.map_or(-1, |_| best)
+}
+
+/// The immutable snapshot holds Android's tie order. Walk its index once
+/// per rank, stopping as soon as the requested number of contacts is found.
+pub(crate) fn contacts(ranks: &[i32], order: &[i32], limit: i32) -> Option<Vec<i32>> {
+    if ranks.len() != order.len() || limit < 0 {
+        return None;
+    }
+    let limit = (limit as usize).min(order.len());
+    let mut matches = Vec::new();
+    if limit == 0 {
+        return Some(matches);
+    }
+    for wanted in 0..=2 {
+        for &i in order {
+            if *ranks.get(i as usize)? == wanted {
+                matches.push(i);
+                if matches.len() == limit {
+                    return Some(matches);
+                }
+            }
+        }
+    }
+    Some(matches)
+}
+
+/// One triple per shortcut. A parent-app hit vetoes the shortcut, and
+/// crossing from the app name to the shortcut requires multiple tokens.
+pub(crate) fn shortcuts(ranks: &[i32], order: &[i32], multi: bool, limit: i32) -> Option<Vec<i32>> {
+    let (rows, rest) = ranks.as_chunks::<3>();
+    if !rest.is_empty() || rows.len() != order.len() || limit < 0 {
+        return None;
+    }
+    let mut matches = Vec::new();
+    for &i in order {
+        if matches.len() == limit as usize {
+            break;
+        }
+        let &[label, combined, app] = rows.get(i as usize)?;
+        if app < 0 && (label >= 0 || (multi && combined >= 0)) {
+            matches.push(i);
+        }
+    }
+    Some(matches)
 }
 
 /// Stable descending order keeps the drawer's original tie order, including
@@ -152,6 +218,44 @@ mod tests {
 
     fn rows(labels: &[&str]) -> Vec<i32> {
         labels.iter().flat_map(|s| key(s)).collect()
+    }
+
+    #[test]
+    fn setting_prefers_the_first_full_prefix_without_accepting_partial_batches() {
+        let mut labels = rows(&["show apps", "apps", "apps list", "show list"]);
+        assert_eq!(setting(&labels, &key("ap")), 1);
+        assert_eq!(setting(&labels, &key("li")), 2);
+        assert_eq!(setting(&labels, &key("sh li")), 3);
+        assert_eq!(setting(&labels, &key("none")), -1);
+        labels.push(50);
+        assert_eq!(setting(&labels, &key("ap")), -1);
+    }
+
+    #[test]
+    fn contacts_use_rank_then_display_order_and_never_reserve_an_untrusted_limit() {
+        let ranks = [1, 0, -1, 2, 0, 0];
+        let order = [2, 3, 4, 1, 0, 5];
+        assert_eq!(contacts(&ranks, &order, 0), Some(vec![]));
+        assert_eq!(contacts(&ranks, &order, 1), Some(vec![4]));
+        assert_eq!(
+            contacts(&ranks, &order, i32::MAX),
+            Some(vec![4, 1, 5, 0, 3])
+        );
+        assert_eq!(contacts(&ranks, &order[..2], 1), None);
+        assert_eq!(contacts(&[1], &[-1], 1), None);
+        assert_eq!(contacts(&ranks, &order, -1), None);
+    }
+
+    #[test]
+    fn shortcuts_exclude_parent_queries_and_respect_the_display_limit() {
+        let ranks = [0, 1, 2, -1, 1, -1, 1, 2, -1];
+        let order = [0, 1, 2];
+        assert_eq!(shortcuts(&ranks, &order, false, 5), Some(vec![2]));
+        assert_eq!(shortcuts(&ranks, &order, true, 1), Some(vec![1]));
+        assert_eq!(shortcuts(&ranks, &[2, 1, 0], true, 5), Some(vec![2, 1]));
+        assert_eq!(shortcuts(&ranks, &order, true, 0), Some(vec![]));
+        assert_eq!(shortcuts(&ranks[1..], &order, false, 1), None);
+        assert_eq!(shortcuts(&ranks, &[3, 1, 2], true, 1), None);
     }
 
     #[test]

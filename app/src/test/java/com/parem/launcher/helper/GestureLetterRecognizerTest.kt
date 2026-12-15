@@ -1,6 +1,7 @@
 package com.parem.launcher.helper
 
 import com.parem.launcher.helper.GestureLetterRecognizer.Point
+import com.parem.launcher.helper.GestureLetterRecognizer.Move
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Test
@@ -8,6 +9,52 @@ import kotlin.math.cos
 import kotlin.math.sin
 
 class GestureLetterRecognizerTest {
+    @Test fun strokeReusesOnlyItsCurrentPrefixAndAlwaysKeepsTheRelease() {
+        val stroke = GestureLetterRecognizer.Stroke()
+        for (samples in listOf(512, 513, 255, 768, 4097, 2)) {
+            stroke.clear()
+            val original = mutableListOf<Point>()
+            for (i in 0 until samples) {
+                val x = i * 200f / samples
+                val y = 200f - 2f * kotlin.math.abs(x - 100f)
+                if (original.size >= 512) {
+                    val reduced = original.filterIndexed { index, _ -> index % 2 == 0 }
+                    original.clear()
+                    original.addAll(reduced)
+                }
+                original.add(Point(x.toDouble(), y.toDouble()))
+                stroke.add(x, y)
+            }
+            original.add(Point(200.0, 0.0))
+            val expected = GestureLetterRecognizer.recognize(original)
+            assertEquals('V', expected)
+            assertEquals("move count $samples", expected, stroke.finish(200f, 0f))
+        }
+        stroke.clear()
+        stroke.add(0f, 0f)
+        assertNull(stroke.finish(200f, 0f))
+    }
+
+    @Test fun startUsesRoundedRadialDistanceAndIgnoresTheLastStrokesAnchor() {
+        fun start(x: Float, y: Float) = GestureLetterRecognizer.classifyMove(
+            0f, 0f, 500f, -300f, x, y, 30f, started = false,
+        )
+        assertEquals(Move.WAIT, start(Math.nextDown(30f), 0f))
+        assertEquals(Move.START, start(Math.nextDown(30f), 0.009f))
+        assertEquals(Move.START, start(18f, 24f))
+    }
+
+    @Test fun secondSegmentNeedsEnoughLengthAndARealTurn() {
+        fun move(x: Float, y: Float) = GestureLetterRecognizer.classifyMove(
+            -30f, 0f, 0f, 0f, x, y, 30f, started = true,
+        )
+        assertEquals(Move.WAIT, move(0f, Math.nextDown(21f)))
+        assertEquals(Move.CAPTURE, move(0f, 21f))
+        assertEquals(Move.ADVANCE_ANCHOR, move(21f, 21f))
+        assertEquals(Move.CAPTURE, move(21f, 21.01f))
+        assertEquals(Move.CAPTURE, move(-21f, 0f))
+    }
+
     private fun stroke(vararg xy: Int) = xy.toList().chunked(2).map { Point(it[0].toDouble(), it[1].toDouble()) }
     // Independently drawn fixtures, deliberately unevenly sampled and imperfect.
     private val letters = mapOf(

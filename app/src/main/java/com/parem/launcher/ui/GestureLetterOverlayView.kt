@@ -9,12 +9,11 @@ import android.view.MotionEvent
 import android.view.View
 import com.parem.launcher.R
 import com.parem.launcher.helper.GestureLetterRecognizer
-import com.parem.launcher.helper.GestureLetterRecognizer.Point
+import com.parem.launcher.helper.GestureLetterRecognizer.Move
 import com.parem.launcher.helper.Haptics
 import com.parem.launcher.helper.dpToPx
 import com.parem.launcher.helper.getColorFromAttr
 import com.parem.launcher.helper.skipAnimations
-import kotlin.math.hypot
 
 /**
  * Transparent overlay view for detecting letter-shaped gestures on the home screen.
@@ -49,7 +48,7 @@ class GestureLetterOverlayView @JvmOverloads constructor(
     val isCapturing: Boolean
         get() = isTracking && isLetterCandidate
 
-    private val points = mutableListOf<Point>()
+    private val stroke by lazy(LazyThreadSafetyMode.NONE) { GestureLetterRecognizer.Stroke() }
     private val drawPath = Path()
     private var isTracking = false
     private var hasExceededThreshold = false
@@ -93,8 +92,8 @@ class GestureLetterOverlayView @JvmOverloads constructor(
                 alpha = 1f
                 startX = event.x
                 startY = event.y
-                points.clear()
-                points.add(Point(event.x.toDouble(), event.y.toDouble()))
+                stroke.clear()
+                stroke.add(startX, startY)
                 drawPath.reset()
                 drawPath.moveTo(event.x, event.y)
                 isTracking = true
@@ -111,34 +110,28 @@ class GestureLetterOverlayView @JvmOverloads constructor(
 
                 // Android batches move samples; keep their curves instead of just the last point.
                 for (i in 0 until event.historySize) recordPoint(event.getHistoricalX(i), event.getHistoricalY(i))
-                recordPoint(event.x, event.y)
+                val x = event.x
+                val y = event.y
+                recordPoint(x, y)
 
-                if (!hasExceededThreshold) {
-                    val dx = event.x - startX
-                    val dy = event.y - startY
-                    if (hypot(dx, dy) >= dragThreshold) {
-                        hasExceededThreshold = true
-                        trailVisible = true
-                        anchorX = event.x
-                        anchorY = event.y
-                        // Request that parent not intercept further events
-                        parent?.requestDisallowInterceptTouchEvent(true)
-                    }
-                } else if (!isLetterCandidate) {
-                    val ax = anchorX - startX
-                    val ay = anchorY - startY
-                    val bx = event.x - anchorX
-                    val by = event.y - anchorY
-                    val lenB = hypot(bx, by)
-                    if (lenB >= dragThreshold * 0.7f) {
-                        val lenA = hypot(ax, ay)
-                        val cos = (ax * bx + ay * by) / (lenA * lenB)
-                        if (cos < 0.707f) {
-                            isLetterCandidate = true  // path turned >45° — this is a letter
-                        } else {
-                            anchorX = event.x  // still straight; slide the anchor forward
-                            anchorY = event.y
+                if (!isLetterCandidate) {
+                    val move = GestureLetterRecognizer.classifyMove(
+                        startX, startY, anchorX, anchorY, x, y, dragThreshold, hasExceededThreshold,
+                    )
+                    when (move) {
+                        Move.WAIT -> Unit
+                        Move.START -> {
+                            hasExceededThreshold = true
+                            trailVisible = true
+                            anchorX = x
+                            anchorY = y
+                            parent?.requestDisallowInterceptTouchEvent(true)
                         }
+                        Move.ADVANCE_ANCHOR -> {
+                            anchorX = x
+                            anchorY = y
+                        }
+                        Move.CAPTURE -> isLetterCandidate = true
                     }
                 }
 
@@ -158,12 +151,11 @@ class GestureLetterOverlayView @JvmOverloads constructor(
 
                 var accepted = false
                 if (wasExceeded) {
-                    points.add(Point(event.x.toDouble(), event.y.toDouble()))
-                    val letter = GestureLetterRecognizer.recognize(points)
+                    val letter = stroke.finish(event.x, event.y)
                     accepted = letter != null && onLetterDetected?.invoke(letter) == true
                 }
 
-                points.clear()
+                stroke.clear()
                 hasExceededThreshold = false
                 isLetterCandidate = false
                 if (wasLetterAttempt && !accepted) rejectTrail() else clearTrail()
@@ -174,7 +166,7 @@ class GestureLetterOverlayView @JvmOverloads constructor(
                 isTracking = false
                 hasExceededThreshold = false
                 isLetterCandidate = false
-                points.clear()
+                stroke.clear()
                 clearTrail()
                 return false
             }
@@ -183,13 +175,7 @@ class GestureLetterOverlayView @JvmOverloads constructor(
     }
 
     private fun recordPoint(x: Float, y: Float) {
-        // Bound storage without freezing recognition at the beginning of a long stroke.
-        if (points.size >= 512) {
-            val reduced = points.filterIndexed { index, _ -> index % 2 == 0 }
-            points.clear()
-            points.addAll(reduced)
-        }
-        points.add(Point(x.toDouble(), y.toDouble()))
+        stroke.add(x, y)
         drawPath.lineTo(x, y)
     }
 

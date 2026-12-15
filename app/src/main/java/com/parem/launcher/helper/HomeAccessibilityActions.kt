@@ -13,14 +13,13 @@ object HomeAccessibilityActions {
 
     /** Pass null for a swipe app that isn't configured; see [configuredApp]. */
     fun forView(swipeLeftApp: String?, swipeRightApp: String?): List<Action> =
-        listOfNotNull(
-            Action(Kind.ALL_APPS),
-            Action(Kind.SETTINGS),
-            Action(Kind.NOTIFICATIONS),
-            Action(Kind.ADD_WIDGET),
-            swipeLeftApp?.let { Action(Kind.SWIPE_LEFT_APP, it) },
-            swipeRightApp?.let { Action(Kind.SWIPE_RIGHT_APP, it) },
-        )
+        NativeCore.accessibilityActions(swipeLeftApp != null, swipeRightApp != null).map {
+            when (val kind = Kind.entries[it]) {
+                Kind.SWIPE_LEFT_APP -> Action(kind, requireNotNull(swipeLeftApp))
+                Kind.SWIPE_RIGHT_APP -> Action(kind, requireNotNull(swipeRightApp))
+                else -> Action(kind)
+            }
+        }
 
     /**
      * The name to announce for a swipe that opens a chosen app, or null when the
@@ -28,5 +27,5 @@ object HomeAccessibilityActions {
      * (it then falls back to camera/dialer, which has no name to announce).
      */
     fun configuredApp(enabled: Boolean, opensApp: Boolean, packageName: String, appName: String): String? =
-        if (enabled && opensApp && packageName.isNotEmpty()) appName.ifEmpty { packageName } else null
+        if (NativeCore.accessibleSwipe(enabled, opensApp, packageName.isNotEmpty())) appName.ifEmpty { packageName } else null
 }

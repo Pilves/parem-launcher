@@ -8,11 +8,11 @@ class DrawerPull(private val threshold: Float) {
     fun pull(delta: Float): Boolean {
         val before = distance
         distance = (distance + delta).coerceAtLeast(0f)
-        return before < threshold && distance >= threshold
+        return distance > before && NativeCore.pullThreshold(before, distance, threshold, released = false)
     }
 
     fun release(fingerReleased: Boolean): Boolean {
-        val close = fingerReleased && distance >= threshold
+        val close = fingerReleased && NativeCore.pullThreshold(distance, distance, threshold, released = true)
         distance = 0f
         return close
     }

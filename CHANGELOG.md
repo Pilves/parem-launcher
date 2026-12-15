@@ -3,7 +3,7 @@
 ## [Unreleased]
 
 - Hidden apps are no longer offered when you choose an app for a home slot, a swipe, double tap or a gesture letter. An app you hide where it already sits stays there.
-- The drawer calculator can handle deeply nested expressions without overflowing the stack. Gesture recognition, search and screen-time calculations now run in Rust.
+- The drawer calculator can handle deeply nested expressions without overflowing the stack. Rust now handles gestures, search, home and widget layout, focus, screen-time calculations and settings validation.
 
 ## v6.3.1 — 2026-12-10
 

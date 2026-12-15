@@ -75,6 +75,12 @@ class MindfulPauseTest {
     }
 
     @Test
+    fun parse_keepsUtf16UnitsAndFirstOccurrenceOrder() {
+        val csv = "\u001c🦀\u00a0,, \ud800 ,\u0085,\udc00,🦀"
+        assertEquals(listOf("🦀", "\ud800", "\u0085", "\udc00"), MindfulPause.parse(csv).toList())
+    }
+
+    @Test
     fun serialize_roundTripsSorted() {
         val csv = MindfulPause.serialize(setOf("z.app", "a.app"))
         assertEquals("a.app,z.app", csv)

@@ -33,35 +33,28 @@ object ContactMatcher {
     }
 
     /** Contacts whose name matches [query], best matches first, capped at [limit]. */
-    fun match(query: String, contacts: List<Contact>, limit: Int = 5): List<Contact> {
-        val ranks = ranks(query, contacts)
-        return ranks.indices.filter { ranks[it] >= 0 }
-            .sortedWith(compareBy({ ranks[it] }, { contacts[it].sortName }))
-            .take(limit)
-            .map { contacts[it] }
-    }
+    fun match(query: String, contacts: List<Contact>, limit: Int = 5): List<Contact> =
+        matches(query, contacts, limit).map { contacts[it] }
 
     /** The omnibox needs just the first hit. Keep the earliest equal contact
      * as the stable sort does, without building a list of pairs per keystroke. */
-    fun best(query: String, contacts: List<Contact>): Contact? {
-        val ranks = ranks(query, contacts)
-        var best = -1
-        for (i in ranks.indices) {
-            if (ranks[i] < 0) continue
-            if (best < 0 || ranks[i] < ranks[best] ||
-                (ranks[i] == ranks[best] && contacts[i].sortName < contacts[best].sortName)
-            ) best = i
-        }
-        return contacts.getOrNull(best)
-    }
+    fun best(query: String, contacts: List<Contact>): Contact? =
+        matches(query, contacts, limit = 1).firstOrNull()?.let { contacts[it] }
 
     /** Build the searchable snapshot alongside the provider query, off the main thread. */
     internal fun prepared(contacts: List<Contact>): List<Contact> =
-        SearchMatcher.Indexed(contacts, contacts.map { it.searchKey })
+        SearchMatcher.Indexed(contacts, lazyOf(index(contacts)))
 
-    private fun ranks(query: String, contacts: List<Contact>): IntArray {
-        if (!looksLikeContactQuery(query)) return IntArray(0)
-        val index = (contacts as? SearchMatcher.Indexed)?.index ?: SearchMatcher.Index(contacts.map { it.searchKey })
-        return index.ranks(SearchMatcher.Query(query.trim()))
+    // Keep provider order for duplicate names. Phone numbers never enter the index.
+    private fun index(contacts: List<Contact>) = SearchMatcher.Index(
+        contacts.map { it.searchKey },
+        contacts.indices.sortedBy { contacts[it].sortName }.toIntArray(),
+    )
+
+    private fun matches(query: String, contacts: List<Contact>, limit: Int): IntArray {
+        require(limit >= 0)
+        if (limit == 0 || contacts.isEmpty() || !looksLikeContactQuery(query)) return IntArray(0)
+        val index = (contacts as? SearchMatcher.Indexed)?.index ?: index(contacts)
+        return NativeCore.contactMatches(index.ranks(SearchMatcher.Query(query.trim())), index.displayOrder, limit)
     }
 }

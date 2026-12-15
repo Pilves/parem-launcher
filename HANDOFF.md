@@ -78,12 +78,12 @@ per package; the rest of each of those fragments is still in
   Verified by script: both layouts expand to the same attributes per element as before (only no-op `padding="0dp"` and `tools:` attributes dropped), and all 49 converted `Prefs` properties keep their key, type and default.
   Not verified: nothing ran on a physical device; seven checks are added to `docs/RELEASE_CHECKLIST.md`, "Never checked on a device". The weather sheet looks different on purpose (rounded sheet, drag handle).
   Left out after a closer read: the two Home swipe listeners stay separate until someone can test swipes on a phone; a shared failure-capture rule for device tests does not work, because a JUnit rule runs after the failing screen is gone; `AppOpenCounter` keeps its own parser, since the shared one splits a key containing `=` differently.
-- **M7-WP18 (PR #125):** Full and Play build a shared Rust core for gesture recognition, search and usage ordering, the omnibox, focus and solar schedules, screen time, import scanning and launcher policies.
-  The Kotlin helpers keep their APIs and Android owns lifecycle, permissions, storage, text normalization and local time.
-  Keep the methods in `NativeCore.kt`, the exports in `lib.rs` and their array layouts and enum order in sync.
+- **M7-WP18 (PR #125):** Full and Play share a Rust core for gestures, home, widgets, search, the omnibox, focus, screen time, weather rounding, import validation and notification policies.
+  Android owns lifecycle, permissions, storage, text normalization, local time and platform actions. Existing preference formats and widget stage numbers are unchanged.
+  Keep the array layouts and enum order in `NativeCore.kt` and `lib.rs` in sync. The bridge test compares the JNI types.
   Gradle needs rustup and the pinned NDK. Host JVM tests load the same crate and `NativeCoreTest` checks it on ART.
   Check ARM64 array calls when updating JNI bindings. The jni 0.22 bindings misread exception flags on the Android 16 ARM64 translation layer.
-  The five native integration tests passed on a physical Android 15 ARM64 tablet in an isolated test package.
+  All 15 native integration tests passed on an Android 15 ARM64 tablet in an isolated test package. The suite exercises all 90 JNI methods.
   The owner’s full device pass, production signing and an F-Droid build remain outstanding.
 
 <!-- handoff:end -->

@@ -9,11 +9,11 @@ object HomeCapacity {
 
     /** Padding in a target column that clears a clock measured in window coordinates. */
     fun topPadding(clockBottom: Int, columnTop: Int, gap: Int): Int =
-        (clockBottom - columnTop + gap).coerceAtLeast(0)
+        NativeCore.topPadding(clockBottom, columnTop, gap)
 
     /** Rows of [rowHeightPx] that fit in [usableHeightPx]; 0 when nothing is measured yet. */
     fun fitting(usableHeightPx: Int, rowHeightPx: Int): Int =
-        if (usableHeightPx <= 0 || rowHeightPx <= 0) 0 else usableHeightPx / rowHeightPx
+        NativeCore.fittingSlots(usableHeightPx, rowHeightPx)
 
     /** Labels of the occupied slots among the first [shown] that fall beyond [capacity]. */
     fun hiddenLabels(slotLabels: List<String>, shown: Int, capacity: Int): List<String> {
@@ -22,9 +22,9 @@ object HomeCapacity {
     }
 
     fun canAddWidget(roomPx: Int?, widgetHeightPx: Int): Boolean =
-        roomPx == null || widgetHeightPx <= roomPx
+        NativeCore.widgetFits(saved = 0, measured = roomPx != null, room = roomPx ?: 0, height = widgetHeightPx)
 
     /** Pixels left under [rows] rows of [rowHeightPx]; negative when they already overflow. */
     fun room(usableHeightPx: Int, rowHeightPx: Int, rows: Int): Int =
-        usableHeightPx - rows * rowHeightPx
+        NativeCore.widgetRoom(usableHeightPx, rowHeightPx, rows)
 }

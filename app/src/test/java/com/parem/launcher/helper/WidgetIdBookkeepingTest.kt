@@ -1,5 +1,6 @@
 package com.parem.launcher.helper
 
+import com.parem.launcher.helper.WidgetIdBookkeeping.PendingAction
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -7,6 +8,44 @@ import org.junit.Assert.assertFalse
 import org.junit.Test
 
 class WidgetIdBookkeepingTest {
+
+    @Test
+    fun cancelledConfigureAndLegacyRestoreReleaseWithoutLookingUpTheProvider() {
+        val cancelled = WidgetIdBookkeeping.pendingResult<String>(WidgetIdBookkeeping.CONFIGURE, false) {
+            error("unexpected provider lookup")
+        }
+        assertEquals(PendingAction.RELEASE to null, cancelled)
+        for (success in listOf(true, false)) {
+            val restore = WidgetIdBookkeeping.pendingResult<String>(WidgetIdBookkeeping.LEGACY_RESTORE_BIND, success) {
+                error("unexpected provider lookup")
+            }
+            assertEquals(PendingAction.RELEASE_AND_RECONCILE to null, restore)
+        }
+    }
+
+    @Test
+    fun onlyAConfirmedProviderCanFinishWidgetSetup() {
+        assertEquals(PendingAction.BOUND to "app",
+            WidgetIdBookkeeping.pendingResult(WidgetIdBookkeeping.BIND, true) { "app" })
+        assertEquals(PendingAction.FINISH to "app",
+            WidgetIdBookkeeping.pendingResult(WidgetIdBookkeeping.CONFIGURE, true) { "app" })
+        assertEquals(PendingAction.DENIED,
+            WidgetIdBookkeeping.pendingResult(WidgetIdBookkeeping.BIND, false) { "app" }.first)
+        assertEquals(PendingAction.DENIED,
+            WidgetIdBookkeeping.pendingResult<String>(WidgetIdBookkeeping.BIND, true) { null }.first)
+        assertEquals(PendingAction.RELEASE,
+            WidgetIdBookkeeping.pendingResult<String>(WidgetIdBookkeeping.CONFIGURE, true) { null }.first)
+        assertEquals(PendingAction.IGNORE, WidgetIdBookkeeping.pendingResult(0, true) { "app" }.first)
+    }
+
+    @Test
+    fun failedProviderLookupPropagatesForRetry() {
+        val failure = IllegalStateException("service unavailable")
+        val result = runCatching {
+            WidgetIdBookkeeping.pendingResult<String>(WidgetIdBookkeeping.BIND, true) { throw failure }
+        }
+        assertEquals(failure, result.exceptionOrNull())
+    }
 
     @Test
     fun unavailableAndThrowingQueriesStayUnknown() {
@@ -74,6 +113,18 @@ class WidgetIdBookkeepingTest {
     @Test
     fun orphanIds_noPending() {
         assertEquals(listOf(2), WidgetIdBookkeeping.orphanIds(intArrayOf(1, 2), listOf(1), pendingId = -1))
+    }
+
+    @Test
+    fun reconciliationPreservesHostOrderDuplicatesAndTheOriginalStores() {
+        val host = intArrayOf(8, 3, 5, 3, 7, 6)
+        val saved = listOf(5, 8, 5)
+        assertEquals(listOf(3, 3, 6), WidgetIdBookkeeping.orphanIds(host, saved, 7))
+        assertEquals(listOf(4, 8, 4), WidgetIdBookkeeping.replaceId(saved, 5, 4))
+        assertEquals(listOf(8, 3, 5, 3, 7, 6), host.toList())
+        assertEquals(listOf(5, 8, 5), saved)
+        assertEquals(Int.MIN_VALUE, WidgetIdBookkeeping.pendingTarget(Int.MIN_VALUE, 0))
+        assertTrue(WidgetIdBookkeeping.canReleasePending(saved, Int.MIN_VALUE))
     }
 
     private fun cacheWith(vararg entries: Pair<Int, String>) = WidgetViewCache<String>().apply {

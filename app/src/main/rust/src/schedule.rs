@@ -5,6 +5,25 @@ const DAY: i32 = 1440;
 const WEEK: i32 = 7 * DAY;
 const INACTIVE: i32 = i32::MIN;
 const NO_END: i32 = -1;
+const UNLIMITED: i64 = -1;
+
+/// Manual focus ends at its deadline, but the persisted enabled flag is
+/// cleared only *after* the deadline. The signs distinguish these cases.
+pub(crate) fn timer(end: i64, now: i64) -> i32 {
+    if end == UNLIMITED {
+        1
+    } else {
+        end.cmp(&now) as i32
+    }
+}
+
+pub(crate) fn deadline(now: i64, minutes: i32) -> i64 {
+    if minutes == -1 {
+        UNLIMITED
+    } else {
+        now.wrapping_add(i64::from(minutes) * 60_000)
+    }
+}
 
 fn valid([days, start, end]: [i32; 3]) -> bool {
     (1..=0x7f).contains(&days) && (0..DAY).contains(&start) && (0..DAY).contains(&end)
@@ -30,6 +49,13 @@ pub(crate) fn parse(text: &str) -> Vec<i32> {
         }
     }
     result
+}
+
+/// The launch gate and label need the end of the run. Pausing an always-on
+/// schedule instead lasts until the latest currently active window ends.
+pub(crate) fn stored_run(text: &str, day: i32, minute: i32, pause: bool) -> i32 {
+    let [run, current] = focus(&parse(text), day, minute);
+    if pause && run == NO_END { current } else { run }
 }
 
 /// Return the end of the merged run and the latest end of any individual
@@ -109,6 +135,29 @@ pub(crate) fn sunlight(lat: f64, lng: f64, day_of_year: i32, offset_seconds: i32
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn manual_expiry_is_strictly_later_than_the_last_active_instant() {
+        let end = deadline(10, 5);
+        assert_eq!(end, 300_010);
+        assert_eq!(timer(end, end - 1), 1);
+        assert_eq!(timer(end, end), 0);
+        assert_eq!(timer(end, end + 1), -1);
+        assert_eq!(deadline(42, -1), UNLIMITED);
+        assert_eq!(timer(UNLIMITED, i64::MAX), 1);
+        assert_eq!(deadline(100, 0), 100);
+        assert_eq!(deadline(i64::MAX, 1), i64::MIN + 59_999);
+    }
+
+    #[test]
+    fn direct_schedule_check_merges_before_choosing_the_pause_boundary() {
+        let always = "127,1320,420;127,420,1320";
+        assert_eq!(stored_run(always, 6, 1340, false), NO_END);
+        assert_eq!(stored_run(always, 6, 1340, true), DAY + 420);
+        assert_eq!(stored_run("1,1,6;1,6,12", 0, 3, true), 12);
+        assert_eq!(stored_run("1,1,6;1,6,12", 0, 12, true), INACTIVE);
+        assert_eq!(stored_run("unusable", 1, 100, false), INACTIVE);
+    }
 
     #[test]
     fn parses_only_complete_valid_records_and_preserves_order() {

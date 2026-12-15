@@ -120,13 +120,68 @@ pub(crate) fn launch(allowed: bool, gated: bool, has_pause: bool, over_limit: bo
 /// True for a notification that must stay visible. Only eligible posts
 /// require the listener to consult preferences and other Android services.
 pub(crate) fn quiet(
-    exempt_category: bool,
+    category: &str,
     ongoing: bool,
     clearable: bool,
     group_summary: bool,
     media: bool,
 ) -> bool {
-    exempt_category || ongoing || !clearable || group_summary || media
+    // Notification.CATEGORY_CALL, ALARM, NAVIGATION, TRANSPORT, SYSTEM and ERROR.
+    ongoing
+        || !clearable
+        || group_summary
+        || media
+        || matches!(
+            category,
+            "call" | "alarm" | "navigation" | "transport" | "sys" | "err"
+        )
+}
+
+/// Reboot can temporarily empty Android's snoozed list. A wall clock jump
+/// backwards must not discard a key or revive a mark for a different post.
+pub(crate) fn snooze_live(at: i64, now: i64, lifetime: i64) -> bool {
+    now.wrapping_sub(at) <= lifetime
+}
+
+/// Each pair is [snoozed at, listed by Android]. No notification keys or
+/// messages cross JNI. Missing and expired keys lose their marks together.
+pub(crate) fn kept_snoozes(records: &[i64], now: i64, lifetime: i64) -> Option<Vec<i32>> {
+    let (pairs, rest) = records.as_chunks::<2>();
+    if !rest.is_empty() {
+        return None;
+    }
+    Some(
+        pairs
+            .iter()
+            .enumerate()
+            .filter_map(|(i, &[at, listed])| {
+                (listed != 0 || snooze_live(at, now, lifetime)).then_some(i as i32)
+            })
+            .collect(),
+    )
+}
+
+/// One record per snoozed notification, including shade snoozes the user
+/// initiated. Only previously tracked keys can appear in the quiet list.
+pub(crate) fn waiting(records: &[i64]) -> Option<Vec<i32>> {
+    let (rows, rest) = records.as_chunks::<4>();
+    if !rest.is_empty() {
+        return None;
+    }
+    let mut order = Vec::new();
+    for (i, &[state, mark, when, _]) in rows.iter().enumerate() {
+        match state {
+            0 => continue,
+            1 => (),
+            2 if mark == when => continue,
+            2 => (),
+            _ => return None,
+        }
+        order.push(i as i32);
+    }
+    // Same post time keeps the listener's original order.
+    order.sort_by_key(|&i| std::cmp::Reverse(rows[i as usize][3]));
+    Some(order)
 }
 
 /// QuietKeys.Posted ordinals. The pass-through window includes its last
@@ -203,12 +258,32 @@ mod tests {
 
     #[test]
     fn any_exemption_skips_the_quiet_lookups() {
-        assert!(!quiet(false, false, true, false, false));
-        assert!(quiet(true, false, true, false, false));
-        assert!(quiet(false, true, true, false, false));
-        assert!(quiet(false, false, false, false, false));
-        assert!(quiet(false, false, true, true, false));
-        assert!(quiet(false, false, true, false, true));
+        assert!(!quiet("", false, true, false, false));
+        for category in ["call", "alarm", "navigation", "transport", "sys", "err"] {
+            assert!(quiet(category, false, true, false, false));
+        }
+        assert!(quiet("msg", true, true, false, false));
+        assert!(quiet("", false, false, false, false));
+        assert!(quiet("", false, true, true, false));
+        assert!(quiet("", false, true, false, true));
+    }
+
+    #[test]
+    fn snoozes_survive_reboot_through_the_last_millisecond() {
+        let rows = [0, 1, 0, 0, 50, 0, 51, 0, 200, 0];
+        assert_eq!(kept_snoozes(&rows, 100, 50), Some(vec![0, 2, 3, 4]));
+        assert_eq!(kept_snoozes(&rows[..3], 100, 50), None);
+        assert!(snooze_live(i64::MAX, i64::MIN, 1));
+    }
+
+    #[test]
+    fn quiet_list_hides_the_current_mark_and_untracked_keys() {
+        let rows = [
+            0, 0, 0, 50, 1, 0, 0, 1, 2, 0, 0, 30, 2, 0, 1, 10, 1, 0, 0, 10,
+        ];
+        assert_eq!(waiting(&rows), Some(vec![3, 4, 1]));
+        assert_eq!(waiting(&[0]), None);
+        assert_eq!(waiting(&[3, 0, 0, 1]), None);
     }
 
     #[test]

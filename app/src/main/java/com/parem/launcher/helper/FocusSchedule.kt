@@ -38,6 +38,12 @@ object FocusSchedule {
     fun isActive(windows: List<Window>, dayOfWeek: Int, minuteOfDay: Int): Boolean =
         activeUntil(windows, dayOfWeek, minuteOfDay) != null
 
+    /** Evaluate stored windows directly, without rebuilding a list and sending it back across JNI. */
+    internal fun storedEnd(text: String?, day: Int, minute: Int, pause: Boolean): Int? {
+        if (text.isNullOrEmpty()) return null
+        return NativeCore.focusRun(text.asciiDigits(), day, minute, pause).takeUnless { it == Int.MIN_VALUE }
+    }
+
     /** End of the merged run in wall-clock minutes since midnight, or [NO_END] at the 7-day horizon. */
     fun activeUntil(windows: List<Window>, dayOfWeek: Int, minuteOfDay: Int): Int? =
         ends(windows, dayOfWeek, minuteOfDay)?.get(0)

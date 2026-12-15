@@ -7,6 +7,50 @@ const MIN_MARGIN: f64 = 0.025;
 type Point = [f64; 2];
 type Path = [Point; SAMPLES];
 
+/// Ordinals match GestureLetterRecognizer.Move. Only the current move
+/// determines capture. Historical points still feed the final recognizer.
+#[derive(Debug, PartialEq)]
+pub(crate) enum Move {
+    Wait,
+    Start,
+    AdvanceAnchor,
+    Capture,
+}
+
+pub(crate) fn stroke_move(
+    [start_x, start_y]: [f32; 2],
+    [anchor_x, anchor_y]: [f32; 2],
+    [x, y]: [f32; 2],
+    threshold: f32,
+    started: bool,
+) -> Move {
+    // Kotlin's Float hypot rounds the double result before each comparison.
+    let length = |dx: f32, dy: f32| f64::from(dx).hypot(f64::from(dy)) as f32;
+    if !started {
+        return if length(x - start_x, y - start_y) >= threshold {
+            Move::Start
+        } else {
+            Move::Wait
+        };
+    }
+
+    let (bx, by) = (x - anchor_x, y - anchor_y);
+    let len_b = length(bx, by);
+    if len_b >= threshold * 0.7 {
+        let (ax, ay) = (anchor_x - start_x, anchor_y - start_y);
+        let cosine = (ax * bx + ay * by) / (length(ax, ay) * len_b);
+        // Preserve the original rounded threshold, including a straight
+        // swipe that changes direction by exactly 45 degrees.
+        if cosine < 0.707 {
+            Move::Capture
+        } else {
+            Move::AdvanceAnchor
+        }
+    } else {
+        Move::Wait
+    }
+}
+
 fn arc(from: f64, to: f64) -> [Point; 33] {
     std::array::from_fn(|i| {
         let angle = (from + (to - from) * i as f64 / 32.0).to_radians();
@@ -71,6 +115,20 @@ static TEMPLATES: LazyLock<Vec<(char, Path)>> = LazyLock::new(|| {
         ('Z', path(&[[0., 0.], [1., 0.], [0., 1.], [1., 1.]])),
     ]
 });
+
+/// A full overlay buffer keeps the even-numbered samples, making room
+/// for more history without losing the start or truncating the stroke.
+pub(crate) fn compact(coords: &mut [f64]) -> Option<usize> {
+    let (points, tail) = coords.as_chunks_mut::<2>();
+    if !tail.is_empty() {
+        return None;
+    }
+    let kept = points.len().div_ceil(2);
+    for i in 1..kept {
+        points[i] = points[2 * i];
+    }
+    Some(kept * 2)
+}
 
 /// Recognize a single stroke of interleaved x,y coordinates in screen order.
 /// Reject swipes, degenerate strokes and ambiguous matches before launching.
@@ -210,6 +268,38 @@ fn normalize(points: &[Point], min_length: f64) -> Option<Path> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn compact_keeps_xy_pairs_and_the_initial_point() {
+        let mut coords = [1., 2., 3., 4., 5., 6., 7., 8., 9., 10.];
+        assert_eq!(compact(&mut coords), Some(6));
+        assert_eq!(&coords[..6], &[1., 2., 5., 6., 9., 10.]);
+        assert_eq!(compact(&mut coords[..6]), Some(4));
+        assert_eq!(&coords[..4], &[1., 2., 9., 10.]);
+        assert_eq!(compact(&mut coords[..3]), None);
+        assert_eq!(compact(&mut []), Some(0));
+    }
+
+    #[test]
+    fn drag_starts_at_the_rounded_float_distance_and_ignores_a_stale_anchor() {
+        let start = |x, y| stroke_move([0., 0.], [50., 70.], [x, y], 30., false);
+        assert_eq!(start(30_f32.next_down(), 0.), Move::Wait);
+        assert_eq!(start(30_f32.next_down(), 0.009), Move::Start);
+        assert_eq!(start(18., 24.), Move::Start);
+        assert_eq!(start(f32::NAN, 1.), Move::Wait);
+    }
+
+    #[test]
+    fn only_a_long_enough_turn_takes_a_swipe_away_from_the_listener() {
+        let turn = |x, y| stroke_move([-30., 0.], [0., 0.], [x, y], 30., true);
+        assert_eq!(turn(0., 21_f32.next_down()), Move::Wait);
+        assert_eq!(turn(0., 21.), Move::Capture);
+        assert_eq!(turn(-21., 0.), Move::Capture);
+        assert_eq!(turn(21., 0.), Move::AdvanceAnchor);
+        assert_eq!(turn(21., 21.), Move::AdvanceAnchor);
+        assert_eq!(turn(21., 21.01), Move::Capture);
+        assert_eq!(turn(0., f32::NAN), Move::Wait);
+    }
 
     #[test]
     fn handwritten_strokes_work_in_either_direction() {

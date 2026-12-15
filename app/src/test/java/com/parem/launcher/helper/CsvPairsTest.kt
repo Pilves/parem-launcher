@@ -7,6 +7,14 @@ import org.junit.Test
 class CsvPairsTest {
 
     @Test
+    fun keepsUtf16OffsetsAndEmptyTrimmedKeys() {
+        assertEquals(listOf("🦀" to "\uD800", "" to "", "k" to "x:y"),
+            CsvPairs.parse("\u001c🦀 : \uD800\u00a0,\u2002:,k:x:y", ':'))
+        assertEquals(listOf("a" to "b"), CsvPairs.parse("a\u0000b", '\u0000'))
+        assertEquals(emptyList<Pair<String, String>>(), CsvPairs.parse("a,b", ','))
+    }
+
+    @Test
     fun trimmed_stripsSpacesAroundKeyAndValue() {
         assertEquals(listOf("1" to "2"), CsvPairs.parse(" 1 : 2 ", ':'))
     }

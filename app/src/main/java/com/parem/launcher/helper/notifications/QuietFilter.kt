@@ -28,10 +28,6 @@ object QuietFilter {
         "com.android.cellbroadcastreceiver.module",
     )
 
-    // Literal values of Notification.CATEGORY_CALL / ALARM / NAVIGATION / TRANSPORT /
-    // SYSTEM / ERROR, so this object stays free of android.* imports.
-    private val EXEMPT_CATEGORIES = setOf("call", "alarm", "navigation", "transport", "sys", "err")
-
     /** [NEVER_TOUCH] plus our own package and the current default dialer and SMS app. */
     fun alwaysAllowed(ownPackage: String, defaultDialer: String?, defaultSms: String?): Set<String> =
         NEVER_TOUCH + listOfNotNull(ownPackage, defaultDialer, defaultSms).filter { it.isNotEmpty() }
@@ -53,8 +49,7 @@ object QuietFilter {
         allowed: () -> Set<String>,
         alwaysAllowed: () -> Set<String>,
     ): Boolean {
-        val exemptCategory = category != null && category in EXEMPT_CATEGORIES
-        if (NativeCore.quiet(exemptCategory, isOngoing, isClearable, isGroupSummary, isMedia)) return false
+        if (NativeCore.quiet(category.orEmpty(), isOngoing, isClearable, isGroupSummary, isMedia)) return false
         if (pkg in allowed()) return false
         if (pkg in alwaysAllowed()) return false
         return hasLauncherActivity()

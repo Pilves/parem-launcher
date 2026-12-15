@@ -1,7 +1,5 @@
 package com.parem.launcher.helper
 
-import kotlin.math.hypot
-
 /** Touch-stream state shared by background and slot swipe dispatch. Thresholds stay in [SwipeThresholds]. */
 internal class SwipeDispatch(
     private val touchSlop: Float,
@@ -24,8 +22,13 @@ internal class SwipeDispatch(
         moved = false
     }
 
-    fun move(x: Float, y: Float) {
-        if (movedPastSlop(x, y)) moved = true
+    /** Return whether to clear pressed feedback. Once movement has ruled out a
+     * hold, only a currently pressed view still needs the distance check. */
+    fun move(x: Float, y: Float, pressed: Boolean = false): Boolean {
+        if (moved && !pressed) return false
+        val past = movedPastSlop(x, y)
+        if (past) moved = true
+        return pressed && past
     }
 
     /** True while this touch could still become a long press: down, tracked, and never moved. */
@@ -45,10 +48,10 @@ internal class SwipeDispatch(
         velocityY = y
     }
 
-    fun movedPastSlop(x: Float, y: Float): Boolean = hypot(x - downX, y - downY) > touchSlop
+    fun movedPastSlop(x: Float, y: Float): Boolean = NativeCore.pastSlop(x - downX, y - downY, touchSlop)
 
     /** How much longer a touch must stay down to count as held, given how long the app has seen it. */
-    fun remainingHold(seenForMs: Long, timeoutMs: Long): Long = (timeoutMs - seenForMs).coerceAtLeast(0L)
+    fun remainingHold(seenForMs: Long, timeoutMs: Long): Long = NativeCore.remainingHold(seenForMs, timeoutMs)
 
     fun release(x: Float, y: Float): SwipeThresholds.Direction? {
         val direction = if (active) SwipeThresholds.classify(
