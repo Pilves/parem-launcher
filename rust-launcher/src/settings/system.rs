@@ -369,12 +369,6 @@ pub(super) fn toggle_admin(ui: &mut Ui) -> Result<bool> {
     Ok(true)
 }
 
-/// Intended: home::capacity(ui), the slots that fit beside widgets and the
-/// clock. 8 is MainViewModel.homeAppsCapacity before home has measured.
-pub(super) fn home_capacity(_ui: &mut Ui) -> i32 {
-    8
-}
-
 pub(super) fn quiet_on(ui: &mut Ui) -> Result<bool> {
     Ok(quiet(ui)? == Quiet::On)
 }

@@ -396,7 +396,7 @@ impl<'j> Ui<'_, 'j> {
         let package = app.package.clone();
         let target = app.clone();
         let epoch = self.state.launch_epoch;
-        self.screen(|ui| {
+        self.persistent(|ui| {
             ui.background_work(
                 move |env, ctx| match super::list::latest_activity(
                     env,

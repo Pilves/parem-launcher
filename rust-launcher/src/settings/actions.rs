@@ -248,7 +248,7 @@ fn choose(
 }
 
 fn home_apps(ui: &mut Ui) -> Result {
-    let capacity = system::home_capacity(ui);
+    let capacity = crate::home::capacity(ui);
     let current = ui.int("HOME_APPS_NUM", 4);
     let title = ui.s("apps_on_home_screen");
     ui.sheet(|ui, sheet| {

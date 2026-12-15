@@ -135,14 +135,33 @@ impl<'j> Ui<'_, 'j> {
         let depth = self.state.dialogs.len() + 1;
         self.state.bindings.clear(Group::Dialog(depth));
         self.state.bindings.clear(Group::Rows(depth));
-        self.scoped(Group::Dialog(depth), f)
+        let result = self.scoped(Group::Dialog(depth), f);
+        if result.is_err() && self.state.dialogs.len() < depth {
+            self.state.bindings.close_dialog(depth);
+            self.state.on_dismiss.remove(&depth);
+        }
+        result
     }
     pub fn after_dismiss(&mut self, f: impl Fn(&mut Ui) -> Result + 'static) -> Result {
         let depth = match self.state.bindings.current {
             Group::Dialog(depth) => depth,
             _ => self.state.dialogs.len(),
         };
-        self.state.on_dismiss.insert(depth, Rc::new(f));
+        if depth == 0 {
+            return Ok(());
+        }
+        // A settings row may add a refresh after a sheet has registered
+        // its own cleanup. Preserve the cleanup and run it first.
+        let prior = self.state.on_dismiss.remove(&depth);
+        self.state.on_dismiss.insert(
+            depth,
+            Rc::new(move |ui| {
+                if let Some(cleanup) = &prior {
+                    cleanup(ui)?;
+                }
+                f(ui)
+            }),
+        );
         Ok(())
     }
     pub(crate) fn screen<R>(&mut self, f: impl FnOnce(&mut Self) -> Result<R>) -> Result<R> {

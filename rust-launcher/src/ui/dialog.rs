@@ -51,7 +51,6 @@ impl Ui<'_, '_> {
         Ok(())
     }
     pub(crate) fn dismiss_all(&mut self) -> Result {
-        self.state.refresh_pending = false;
         while let Some(dialog) = self.state.dialogs.last() {
             self.env.call_method(dialog, "dismiss", "()V", &[])?;
             self.pop_modal()?;

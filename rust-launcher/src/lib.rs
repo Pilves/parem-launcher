@@ -228,24 +228,30 @@ impl Ui<'_, '_> {
     fn resume(&mut self) -> Result {
         self.state.resumed = true;
         let default = self.is_default_home();
-        if self
+        let role_changed = self
             .state
             .default_home
             .replace(default)
-            .is_some_and(|old| old != default)
-        {
+            .is_some_and(|old| old != default);
+        let theme_changed = self.state.initialized
+            && network::theme(self)?.is_some_and(|dark| dark != self.state.dark);
+        if role_changed {
             // A role grant may reveal profiles that the previous snapshot
             // could not enumerate. A role loss must hide them immediately.
             self.state.stale = true;
             self.hide_private_apps()?;
-            if self.state.page == Page::Home && self.state.dialogs.is_empty() {
-                self.refresh()?;
-            }
+        }
+        let refresh = theme_changed || (role_changed && self.state.page == Page::Home);
+        let redraw = refresh && self.state.dialogs.is_empty();
+        if redraw {
+            self.refresh()?;
+        } else if refresh {
+            self.state.refresh_pending = true;
         }
         drawer::resume(self)?;
         settings::resume(self)?;
         onboarding::resume(self)?;
-        if self.state.page == Page::Home {
+        if self.state.page == Page::Home && !redraw {
             home::update_clock(self)?;
             self.refresh_usage(home::update_clock)?;
         }
@@ -280,7 +286,14 @@ impl Ui<'_, '_> {
         self.dismiss_all()?;
         self.state.picker = None;
         self.state.stack.clear();
-        home::reset(self)?;
+        let cleared_undo = home::reset(self);
+        if self.state.page == Page::Home && !self.state.refresh_pending && !cleared_undo {
+            // A second HOME intent is also delivered on the way back from
+            // another app. Keep the existing View hierarchy and its widgets.
+            self.cancel_launch();
+            self.state.visit = self.state.visit.wrapping_add(1);
+            return Ok(());
+        }
         self.go(Page::Home)
     }
 
@@ -329,7 +342,11 @@ impl Ui<'_, '_> {
         if matches!(page, Page::Drawer | Page::Hidden | Page::Picker) {
             drawer::reset(self)?;
         }
-        self.refresh()
+        self.refresh()?;
+        if returning_home {
+            self.refresh_weather()?;
+        }
+        Ok(())
     }
 
     fn back(&mut self) -> Result {
@@ -338,10 +355,7 @@ impl Ui<'_, '_> {
         }
         let page = self.state.page;
         match page {
-            Page::Home => {
-                home::back(self)?;
-                return Ok(());
-            }
+            Page::Home => return Ok(()),
             Page::Drawer | Page::Hidden | Page::Picker if drawer::back(self)? => return Ok(()),
             Page::Picker => self.state.picker = None,
             Page::Onboarding => return onboarding::back(self),

@@ -61,7 +61,7 @@ impl Link {
 
     fn current<'a>(&self, apps: &'a [App], owner: i32) -> Option<&'a App> {
         // An update can replace the launcher activity. Prefer the original
-        // entry, then another entry of that package in the SAME profile.
+        // entry, then another entry of that package in the same profile.
         let mut fallback = None;
         for app in apps {
             if app.private || app.package != self.package {
@@ -118,7 +118,7 @@ impl Link {
             }
             return super::message(ui, "unable_to_open_link");
         }
-        if ui.state.apps_ready {
+        if !ui.state.loading_apps {
             return self.launch_current(ui);
         }
         if let Some(saved) = self.saved_owner(ui.state.user, &ui.state.package) {
@@ -369,11 +369,11 @@ mod tests {
             private: true,
             ..app(10, "Main")
         };
-        let rows = [app(0, "Main"), private, app(10, "New")];
         assert_eq!(link.saved_owner(0, "launcher"), None);
         assert_eq!(link.current(&[], 0), None);
-        assert_eq!(link.current(&rows[..2], 0), None);
-        assert_eq!(link.current(&rows, 0), Some(&rows[2]));
+        assert_eq!(link.current(&[app(0, "Main"), private], 0), None);
+        let rows = [app(0, "Main"), app(10, "New")];
+        assert_eq!(link.current(&rows, 0), Some(&rows[1]));
         for invalid in ["10", "UserHandle{00}", "UserHandle{10}x", "UserHandle{-1}"] {
             link.user = invalid.into();
             assert_eq!(link.saved_owner(0, "launcher"), None);

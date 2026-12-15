@@ -209,9 +209,14 @@ fn focus_active(env: &mut JNIEnv, context: &Obj) -> Result<bool> {
 
 /// Returns whether the focus-end job is needed.
 fn reconcile_locked(env: &mut JNIEnv, context: &Obj) -> Result<bool> {
-    let current = read_screen(env, context)?;
-    let active = focus_active(env, context)?;
     let t = Triggers::read(&mut Raw::open(env, context)?)?;
+    // When no trigger or restoration is due, skip two secure settings
+    // provider calls on every resume. Never skip a pending restoration.
+    if !t.on_focus && !t.desired(false) && !t.applied && !t.suppressed {
+        return Ok(false);
+    }
+    let current = read_screen(env, context)?;
+    let active = t.on_focus && focus_active(env, context)?;
     let action = t.plan(active, current);
     match action {
         APPLY_AND_SAVE => {
