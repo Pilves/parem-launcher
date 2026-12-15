@@ -88,10 +88,88 @@ fn subscribe(ui: &mut Ui, show_battery: bool) -> Result {
     Ok(())
 }
 
+// The format setting may change without a time broadcast, for example
+// from another window. Keep one observer per Activity across quick app
+// switches. It watches only the time format and has no periodic work.
+fn resolver<'j>(ui: &mut Ui<'_, 'j>) -> Result<Obj<'j>> {
+    ui.env
+        .call_method(
+            ui.activity,
+            "getContentResolver",
+            "()Landroid/content/ContentResolver;",
+            &[],
+        )?
+        .l()
+}
+
+fn watch_format(ui: &mut Ui) -> Result {
+    let handler = ui.handler()?;
+    let observer = ui.env.new_object(
+        "com/parem/launcher/rust/ClockFormat",
+        "(Landroid/app/Activity;Landroid/os/Handler;)V",
+        &[ui.activity.into(), handler.as_obj().into()],
+    )?;
+    let observer = ui.env.new_global_ref(observer)?;
+    let key = ui.js("time_12_24")?;
+    let uri = ui
+        .env
+        .call_static_method(
+            "android/provider/Settings$System",
+            "getUriFor",
+            "(Ljava/lang/String;)Landroid/net/Uri;",
+            &[(&key).into()],
+        )?
+        .l()?;
+    let resolver = resolver(ui)?;
+    ui.env.call_method(
+        resolver,
+        "registerContentObserver",
+        "(Landroid/net/Uri;ZLandroid/database/ContentObserver;)V",
+        &[(&uri).into(), false.into(), observer.as_obj().into()],
+    )?;
+    ui.state.home.format = Some(observer);
+    Ok(())
+}
+
+pub(crate) fn release_clock(ui: &mut Ui) {
+    stop_clock(ui);
+    if let Some(observer) = ui.state.home.format.take()
+        && let Err(error) = resolver(ui).and_then(|resolver| {
+            ui.env.call_method(
+                resolver,
+                "unregisterContentObserver",
+                "(Landroid/database/ContentObserver;)V",
+                &[observer.as_obj().into()],
+            )
+        })
+    {
+        bridge::report(ui.env, "clock.release", Some(&error));
+    }
+}
+
+pub(crate) fn format_changed(ui: &mut Ui, observer: &Obj) -> Result {
+    if ui.state.resumed
+        && ui.state.page == Page::Home
+        && ui.state.home.labels.show_time
+        && let Some(active) = &ui.state.home.format
+        && ui.env.is_same_object(active, observer)?
+    {
+        super::clock::update_date(ui)?;
+    }
+    Ok(())
+}
+
 pub(super) fn observe(ui: &mut Ui) {
     if !ui.state.resumed || !ui.state.home.labels.visible {
         stop_clock(ui);
         return;
+    }
+    if ui.state.home.labels.show_time
+        && ui.state.home.format.is_none()
+        && let Err(error) = watch_format(ui)
+    {
+        // TIME_TICK and onResume also check the preference.
+        bridge::report(ui.env, "clock.format", Some(&error));
     }
     let show = !ui.boolean("STATUS_BAR", false);
     if ui

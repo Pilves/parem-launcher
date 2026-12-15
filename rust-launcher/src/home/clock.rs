@@ -1,10 +1,11 @@
-//! TextClock owns system time/time-zone notifications. The companion labels
-//! update independently when their inputs change.
+//! Home uses one clock, date and battery subscription. Format labels only
+//! when their values change, including after a locale or time-zone change.
 use super::{alignment, option, shadow, slots::Link};
 use crate::{MATCH, Obj, Page, Result, Ui, WRAP, network, now_ms};
 
 const WEATHER: i32 = 1001;
 const DATE: i32 = 1002;
+const TIME: i32 = 1006;
 const USAGE: i32 = 1003;
 const ROLE: i32 = 1004;
 const MINUTE: i64 = 60_000;
@@ -122,6 +123,7 @@ pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
         && ui.can_be_home();
     ui.state.home.labels = Labels {
         visible: matches!(mode, 1 | 2),
+        show_time: mode == 1,
         role_visible: role,
         ..Labels::default()
     };
@@ -142,18 +144,10 @@ pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
         let row = ui.row()?;
         ui.gravity(&row, alignment(ui) | super::CENTER_VERTICAL)?;
         if mode == 1 {
-            let time = ui.view("android/widget/TextClock")?;
-            for (method, format) in [("setFormat12Hour", "h:mm"), ("setFormat24Hour", "HH:mm")] {
-                let pattern = ui.js(format)?;
-                ui.env.call_method(
-                    &time,
-                    method,
-                    "(Ljava/lang/CharSequence;)V",
-                    &[(&pattern).into()],
-                )?;
-            }
-            // TextClock keeps Android's automatic time and locale changes.
-            // Use the same main face as ui.title while preserving its type.
+            let time = ui.view("android/widget/TextView")?;
+            ui.set_id(&time, TIME)?;
+            ui.env
+                .call_method(&time, "setFocusable", "(Z)V", &[true.into()])?;
             ui.apply_type(
                 &time,
                 if compact {
@@ -224,16 +218,96 @@ fn battery(ui: &mut Ui) -> Result<i32> {
 #[derive(Default)]
 pub(super) struct Labels {
     pub(super) visible: bool,
+    pub(super) show_time: bool,
     role_visible: bool,
     date: Option<(i64, i32)>,
+    date_text: String,
+    time: Option<(i32, i32, bool)>,
     weather: Option<(String, bool)>,
     usage: Option<i64>,
 }
 
+// Use the original h:mm and HH:mm patterns, with the locale's decimal
+// digits. There is no need to parse a date-time pattern on every tick.
+fn time_text(hour: i32, minute: i32, full: bool, zero: u16) -> String {
+    let ascii = if full {
+        format!("{hour:02}:{minute:02}")
+    } else {
+        format!("{}:{minute:02}", (hour + 11) % 12 + 1)
+    };
+    if zero == b'0' as u16 {
+        return ascii;
+    }
+    ascii
+        .chars()
+        .map(|ch| {
+            ch.to_digit(10)
+                .and_then(|n| char::from_u32(u32::from(zero) + n))
+                .unwrap_or(ch)
+        })
+        .collect()
+}
+
+fn update_time(ui: &mut Ui, now: &Obj) -> Result {
+    if !ui.state.home.labels.show_time {
+        return Ok(());
+    }
+    let hour = ui.env.call_method(now, "getHour", "()I", &[])?.i()?;
+    let minute = ui.env.call_method(now, "getMinute", "()I", &[])?.i()?;
+    let full = ui
+        .env
+        .call_static_method(
+            "android/text/format/DateFormat",
+            "is24HourFormat",
+            "(Landroid/content/Context;)Z",
+            &[ui.activity.into()],
+        )?
+        .z()?;
+    let key = (hour, minute, full);
+    if ui.state.home.labels.time == Some(key) {
+        return Ok(());
+    }
+    let digits = ui
+        .env
+        .call_static_method(
+            "java/time/format/DecimalStyle",
+            "ofDefaultLocale",
+            "()Ljava/time/format/DecimalStyle;",
+            &[],
+        )?
+        .l()?;
+    let zero = ui
+        .env
+        .call_method(&digits, "getZeroDigit", "()C", &[])?
+        .c()?;
+    let text = ui.js(&time_text(hour, minute, full, zero))?;
+    let time = ui.find(TIME)?;
+    for method in ["setText", "setContentDescription"] {
+        ui.env.call_method(
+            &time,
+            method,
+            "(Ljava/lang/CharSequence;)V",
+            &[(&text).into()],
+        )?;
+    }
+    ui.state.home.labels.time = Some(key);
+    Ok(())
+}
+
 pub(super) fn update_date(ui: &mut Ui) -> Result {
+    let now = ui
+        .env
+        .call_static_method(
+            "java/time/LocalDateTime",
+            "now",
+            "()Ljava/time/LocalDateTime;",
+            &[],
+        )?
+        .l()?;
+    update_time(ui, &now)?;
     let today = ui
         .env
-        .call_static_method("java/time/LocalDate", "now", "()Ljava/time/LocalDate;", &[])?
+        .call_method(&now, "toLocalDate", "()Ljava/time/LocalDate;", &[])?
         .l()?;
     // Check the local day on every resume, including after a time-zone change.
     let day = ui.env.call_method(&today, "toEpochDay", "()J", &[])?.j()?;
@@ -250,26 +324,30 @@ pub(super) fn update_date(ui: &mut Ui) -> Result {
     if ui.state.home.labels.date == Some((day, level)) {
         return Ok(());
     }
-    let pattern = ui.js("EEE, d MMM")?;
-    let formatter = ui
-        .env
-        .call_static_method(
-            "java/time/format/DateTimeFormatter",
-            "ofPattern",
-            "(Ljava/lang/String;)Ljava/time/format/DateTimeFormatter;",
-            &[(&pattern).into()],
-        )?
-        .l()?;
-    let date = ui
-        .env
-        .call_method(
-            today,
-            "format",
-            "(Ljava/time/format/DateTimeFormatter;)Ljava/lang/String;",
-            &[(&formatter).into()],
-        )?
-        .l()?;
-    let mut date = ui.str(&date)?.replace(".,", ",");
+    // A battery broadcast can change the suffix many times in one day.
+    if ui.state.home.labels.date.is_none_or(|(old, _)| old != day) {
+        let pattern = ui.js("EEE, d MMM")?;
+        let formatter = ui
+            .env
+            .call_static_method(
+                "java/time/format/DateTimeFormatter",
+                "ofPattern",
+                "(Ljava/lang/String;)Ljava/time/format/DateTimeFormatter;",
+                &[(&pattern).into()],
+            )?
+            .l()?;
+        let date = ui
+            .env
+            .call_method(
+                today,
+                "format",
+                "(Ljava/time/format/DateTimeFormatter;)Ljava/lang/String;",
+                &[(&formatter).into()],
+            )?
+            .l()?;
+        ui.state.home.labels.date_text = ui.str(&date)?.replace(".,", ",");
+    }
+    let mut date = ui.state.home.labels.date_text.clone();
     if (1..=100).contains(&level) {
         date = ui
             .s("day_battery")
@@ -374,4 +452,26 @@ pub(crate) fn refresh_clock(ui: &mut Ui) -> Result {
         }
         Ok(())
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn clock_uses_the_system_hour_cycle_and_decimal_digits() {
+        let latin = u16::from(b'0');
+        for (hour, full, short) in [
+            (0, "00:05", "12:05"),
+            (1, "01:05", "1:05"),
+            (11, "11:05", "11:05"),
+            (12, "12:05", "12:05"),
+            (13, "13:05", "1:05"),
+            (23, "23:05", "11:05"),
+        ] {
+            assert_eq!(time_text(hour, 5, true, latin), full);
+            assert_eq!(time_text(hour, 5, false, latin), short);
+        }
+        assert_eq!(time_text(14, 38, true, 0x0660), "١٤:٣٨");
+        assert_eq!(time_text(14, 38, false, 0x0660), "٢:٣٨");
+    }
 }

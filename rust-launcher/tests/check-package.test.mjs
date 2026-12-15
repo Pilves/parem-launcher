@@ -103,7 +103,7 @@ test('only Full declares the permission and private receiver together', () => {
 
 test('DEX is limited to Rust-generated adapters and Gradle resource classes', () => {
   const describe = name => "Class descriptor  : 'L" + name + ";'\n";
-  const core = ['MainActivity', 'ParemApp', 'rust/Listener', 'rust/Adapter', 'rust/ClockUpdates']
+  const core = ['MainActivity', 'ParemApp', 'rust/Listener', 'rust/Adapter', 'rust/ClockUpdates', 'rust/ClockFormat']
     .map(name => describe('com/parem/launcher/' + name)).join('');
   const full = core + describe('com/parem/launcher/rust/LocalServices') +
     describe('com/parem/launcher/helper/GrayscalePairing$Receiver');

@@ -10,6 +10,7 @@ pub const WIDGET_HOST: &str = "com/parem/launcher/rust/WidgetHost";
 pub const WIDGET_VIEW: &str = "com/parem/launcher/rust/WidgetView";
 pub const CHANGES: &str = "com/parem/launcher/rust/AppChanges";
 pub const HOME_ACTIONS: &str = "com/parem/launcher/rust/HomeActions";
+pub const CLOCK_FORMAT: &str = "com/parem/launcher/rust/ClockFormat";
 pub const CLOCK: &str = "com/parem/launcher/rust/ClockUpdates";
 pub const TORCH: &str = "com/parem/launcher/rust/Torch";
 pub const SWITCH_ROW: &str = "com/parem/launcher/rust/SwitchRow";
@@ -663,6 +664,27 @@ pub fn home_actions() -> Vec<u8> {
     body.extend(instruction(INVOKESPECIAL, parent));
     body.push(IRETURN);
     class.code(PUBLIC, "performAccessibilityAction", action, 4, 4, &body);
+    class.finish()
+}
+
+pub fn clock_format() -> Vec<u8> {
+    let mut class = Class::new(CLOCK_FORMAT, "android/database/ContentObserver");
+    let owner = class.field(PUBLIC | FINAL, "owner", "Landroid/app/Activity;");
+    let parent = class.member_ref(10, class.parent, "<init>", "(Landroid/os/Handler;)V");
+    let mut init = vec![THIS, OBJECT_2];
+    init.extend(instruction(INVOKESPECIAL, parent));
+    init.extend([THIS, OBJECT_1]);
+    init.extend(instruction(PUTFIELD, owner));
+    init.push(RETURN);
+    class.code(
+        PUBLIC,
+        "<init>",
+        "(Landroid/app/Activity;Landroid/os/Handler;)V",
+        2,
+        3,
+        &init,
+    );
+    class.native(PUBLIC, "onChange", "(Z)V");
     class.finish()
 }
 

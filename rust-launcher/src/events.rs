@@ -367,7 +367,7 @@ impl<'j> Ui<'_, 'j> {
             },
         )
     }
-    fn handler(&mut self) -> Result<GlobalRef> {
+    pub(crate) fn handler(&mut self) -> Result<GlobalRef> {
         if let Some(handler) = &self.state.main_handler {
             return Ok(handler.clone());
         }

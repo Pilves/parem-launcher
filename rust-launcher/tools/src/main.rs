@@ -165,6 +165,7 @@ impl Build {
             (adapters::WIDGET_VIEW, adapters::widget_view()),
             (adapters::WATCH, adapters::watch()),
             (adapters::CLOCK, adapters::clock()),
+            (adapters::CLOCK_FORMAT, adapters::clock_format()),
             (adapters::TORCH, adapters::torch()),
             (adapters::HOME_ACTIONS, adapters::home_actions()),
             (
