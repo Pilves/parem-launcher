@@ -444,21 +444,32 @@ pub(super) fn publish(ui: &mut Ui, text: String, scroll_to_start: bool) -> Resul
             })
         })?;
     }
-    if ui.state.drawer.reveal_space
-        && let Some(index) = ui
-            .state
-            .drawer
-            .rows
-            .iter()
-            .position(|row| matches!(row, Row::Space { locked: false, .. }))
-    {
-        ui.state.drawer.reveal_space = false;
-        ui.env.call_method(
-            &list,
-            "setSelectionFromTop",
-            "(II)V",
-            &[JValue::Int(index as i32), JValue::Int(0)],
-        )?;
+    if std::mem::take(&mut ui.state.drawer.reveal_space) {
+        // ListView may restore its previous position while handling a new
+        // adapter count. Recheck the target after that layout, using the
+        // current rows in case a profile changed while the post was queued.
+        let edit = ui.state.drawer.edit;
+        ui.after(0, move |ui| {
+            let drawer = &ui.state.drawer;
+            if ui.state.resumed
+                && drawer.edit == edit
+                && let Some(index) = drawer
+                    .rows
+                    .iter()
+                    .position(|row| matches!(row, Row::Space { locked: false, .. }))
+            {
+                let list = ui.find(LIST)?;
+                if !list.is_null() {
+                    ui.env.call_method(
+                        &list,
+                        "setSelectionFromTop",
+                        "(II)V",
+                        &[JValue::Int(index as i32), JValue::Int(0)],
+                    )?;
+                }
+            }
+            Ok(())
+        })?;
     } else if scroll_to_start
         && (ui
             .env
