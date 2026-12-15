@@ -27,8 +27,8 @@ pub(crate) enum Job {
     FocusEnd = 3,
 }
 
-/// Jobs are not persisted across reboot, so the first resume of each process
-/// schedules them again from the stored settings.
+/// Reconcile persisted requests against preferences once per process, and
+/// again when settings change or Android refuses a submission.
 static RECONCILED: AtomicBool = AtomicBool::new(false);
 static REQUEST: AtomicU64 = AtomicU64::new(0);
 const STALE: &str = "SCHEDULED_JOBS_STALE";

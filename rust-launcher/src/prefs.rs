@@ -29,6 +29,7 @@ const DEVICE_KEYS: &[&str] = &[
     "SCHEDULED_JOBS_STALE",
     "RUST_WIDGET_PENDING",
     "RUST_WIDGET_RESULT",
+    "RUST_WALLPAPER_RETRIES",
 ];
 
 pub(crate) fn device_key(key: &str) -> bool {
@@ -382,6 +383,7 @@ mod tests {
             "SCHEDULED_JOBS_STALE",
             "HOME_GUIDANCE_SWIPE",
             "RUST_WIDGET_PENDING",
+            "RUST_WALLPAPER_RETRIES",
             "GRAYSCALE_APPLIED",
         ] {
             assert!(device_key(key));

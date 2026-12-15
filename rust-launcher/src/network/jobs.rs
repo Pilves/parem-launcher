@@ -9,7 +9,7 @@ use jni::{
 };
 use std::sync::{
     Mutex,
-    atomic::{AtomicU32, AtomicU64, Ordering},
+    atomic::{AtomicU64, Ordering},
 };
 
 const SERVICE: &str = "com.parem.launcher.rust.Jobs";
@@ -23,14 +23,14 @@ const WORK_DATABASE: &[&str] = &[
     "androidx.work.workdb-shm",
     "androidx.work.workdb-journal",
 ];
-/// WallpaperWorker gave up once runAttemptCount passed 3, until the next period.
-const MAX_RETRIES: u32 = 3;
+/// One initial attempt and three retries. Finish the last failure without
+/// waking the phone an extra time just to decide the budget is spent.
+const MAX_RETRIES: i32 = 3;
+const RETRIES: &str = "RUST_WALLPAPER_RETRIES";
 
 /// Jobs running now, by id, with a token so a stopped run cannot finish a newer one.
 static RUNNING: Mutex<Vec<(i32, u64)>> = Mutex::new(Vec::new());
 static NEXT: AtomicU64 = AtomicU64::new(1);
-/// Kept in memory: WorkManager kept it in its database. A new process starts again at 0.
-static WALLPAPER_ATTEMPTS: AtomicU32 = AtomicU32::new(0);
 
 fn scheduler<'j>(env: &mut JNIEnv<'j>, context: &Obj) -> Result<Obj<'j>> {
     let name = env.new_string("jobscheduler")?;
@@ -74,6 +74,15 @@ fn call(
 const BUILDER: &str = "Landroid/app/job/JobInfo$Builder;";
 
 fn submit(env: &mut JNIEnv, context: &Obj, builder: &Obj) -> Result {
+    // Match WorkManager's behavior when the phone reboots before a scheduled
+    // theme switch or the end of Focus. No separate alarm or boot receiver.
+    call(
+        env,
+        builder,
+        "setPersisted",
+        &format!("(Z){BUILDER}"),
+        &[true.into()],
+    )?;
     let info = env
         .call_method(builder, "build", "()Landroid/app/job/JobInfo;", &[])?
         .l()?;
@@ -124,7 +133,7 @@ pub(crate) fn cancel(env: &mut JNIEnv, context: &Obj, job: Job) -> Result {
     })
 }
 
-/// Ours and waiting. Not persisted across reboot: `reconcile` restores it on the next launch.
+/// Replace requests from earlier builds that did not survive reboot.
 fn pending(env: &mut JNIEnv, context: &Obj, job: Job) -> Result<bool> {
     env.with_local_frame(8, |env| {
         let scheduler = scheduler(env, context)?;
@@ -136,7 +145,7 @@ fn pending(env: &mut JNIEnv, context: &Obj, job: Job) -> Result<bool> {
                 &[(job as i32).into()],
             )?
             .l()?;
-        if info.is_null() {
+        if info.is_null() || !env.call_method(&info, "isPersisted", "()Z", &[])?.z()? {
             return Ok(false);
         }
         let service = env
@@ -156,9 +165,13 @@ fn pending(env: &mut JNIEnv, context: &Obj, job: Job) -> Result<bool> {
 
 /// Every 8 hours on any network with the battery not low, linear one-hour
 /// backoff. KEEP: a waiting run stays as it is.
-fn keep_wallpaper(env: &mut JNIEnv, context: &Obj) -> Result {
+fn keep_wallpaper(env: &mut JNIEnv, context: &Obj, prefs: &Prefs) -> Result {
     if pending(env, context, Job::Wallpaper)? {
         return Ok(());
+    }
+    // Starting a new period after disabling the feature gets a fresh budget.
+    if prefs.int(env, RETRIES, 0)? != 0 {
+        prefs.put_int(env, RETRIES, 0)?;
     }
     env.with_local_frame(16, |env| {
         let b = builder(env, context, Job::Wallpaper)?;
@@ -282,7 +295,7 @@ pub(super) fn reconcile(env: &mut JNIEnv, context: &Obj, replace_theme: bool) ->
     let fresh = retire_work_manager(env, context)? || replace_theme;
     let prefs = Prefs::open(env, context)?;
     let wallpaper = if prefs.boolean(env, "DAILY_WALLPAPER", false)? {
-        keep_wallpaper(env, context)
+        keep_wallpaper(env, context, &prefs)
     } else {
         cancel(env, context, Job::Wallpaper)
     };
@@ -323,32 +336,33 @@ fn release(id: i32, token: u64) -> bool {
     running.len() != before
 }
 
-/// The wallpaper attempt count decides between retry and waiting for the next period.
+fn next_retry(previous: i32, outcome: wallpaper::Outcome) -> i32 {
+    if matches!(outcome, wallpaper::Outcome::Retry) && (0..MAX_RETRIES).contains(&previous) {
+        previous + 1
+    } else {
+        0
+    }
+}
+
+/// Keep the budget across process deaths, scoped to this device and request.
 fn work(env: &mut JNIEnv, service: &Obj, job: Job, token: u64) -> Result<bool> {
     match job {
         Job::Wallpaper => {
-            if WALLPAPER_ATTEMPTS.load(Ordering::Relaxed) > MAX_RETRIES {
-                WALLPAPER_ATTEMPTS.store(0, Ordering::Relaxed);
-                return Ok(false);
-            }
+            let revision = wallpaper::revision();
             let prefs = Prefs::open(env, service)?;
+            let previous = prefs.int(env, RETRIES, 0)?;
             let sdk = env
                 .get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?
                 .i()?;
             let outcome = wallpaper::run(env, service, &prefs, sdk, token)?;
-            if !current(job, token) {
+            if !current(job, token) || revision != wallpaper::revision() {
                 return Ok(false);
             }
-            match outcome {
-                wallpaper::Outcome::Done => {
-                    WALLPAPER_ATTEMPTS.store(0, Ordering::Relaxed);
-                    Ok(false)
-                }
-                wallpaper::Outcome::Retry => {
-                    WALLPAPER_ATTEMPTS.fetch_add(1, Ordering::Relaxed);
-                    Ok(true)
-                }
+            let next = next_retry(previous, outcome);
+            if previous != next {
+                prefs.put_int(env, RETRIES, next)?;
             }
+            Ok(next != 0)
         }
         Job::Theme => {
             let prefs = Prefs::open(env, service)?;
@@ -447,6 +461,22 @@ pub extern "system" fn on_stop_job<'j>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn stop_after_three_wallpaper_retries_and_reset_on_success() {
+        use wallpaper::Outcome::{Done, Retry};
+        let mut stored = 0;
+        for expected in [1, 2, 3, 0] {
+            stored = next_retry(stored, Retry);
+            assert_eq!(stored, expected);
+        }
+        for previous in [0, 1, 2, 3, -1, i32::MAX] {
+            assert_eq!(next_retry(previous, Done), 0);
+        }
+        assert_eq!(next_retry(-1, Retry), 0);
+        assert_eq!(next_retry(i32::MAX, Retry), 0);
+        assert!(crate::prefs::device_key(RETRIES));
+    }
 
     #[test]
     fn only_a_successful_schedule_can_be_cached() {

@@ -164,7 +164,12 @@ fn linked_manifests_use_the_test_ids_and_only_the_expected_permissions() -> Resu
             }
             // Network-constrained JobScheduler requests require network state
             // access for apps targeting Android 14 or newer.
-            for permission in ["INTERNET", "ACCESS_NETWORK_STATE", "SET_WALLPAPER"] {
+            for permission in [
+                "INTERNET",
+                "ACCESS_NETWORK_STATE",
+                "SET_WALLPAPER",
+                "RECEIVE_BOOT_COMPLETED",
+            ] {
                 let name = format!("android.permission.{permission}");
                 assert_eq!(xml.contains(&name), !isolated, "{permission}");
             }
