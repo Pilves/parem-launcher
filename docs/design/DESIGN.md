@@ -1,8 +1,7 @@
 # Parem design rules
 
 These rules follow the Rust launcher. Source paths below start in
-[`rust-launcher/src/`](../../rust-launcher/src/). The Kotlin comparison
-app keeps the corresponding layouts and styles in `app/src/main/res/`.
+[`rust-launcher/src/`](../../rust-launcher/src/).
 The earlier proposal is at `archive/docs-2026-12-09:docs/design/DESIGN.md`.
 
 ## Text scale
@@ -41,9 +40,6 @@ The earlier proposal is at `archive/docs-2026-12-09:docs/design/DESIGN.md`.
 - `drawer/views.rs` and `settings/table.rs` calculate side padding from
   available width and height. Onboarding centres its content at about
   560dp maximum width with at least 32dp on each side.
-- The Kotlin layouts use `content_side_padding`. Android gives smallest
-  width priority over available width, so keep the tablet overrides in
-  combined qualifiers such as `values-sw600dp-w840dp/`.
 
 ## Colour
 
@@ -77,7 +73,6 @@ The earlier proposal is at `archive/docs-2026-12-09:docs/design/DESIGN.md`.
   Android's window, transition or animator scale is zero.
 - Sheet and time-picker animations live in `rust-launcher/res/anim/`.
   `sheet.rs` handles row motion and skips window animations when still.
-  The Kotlin comparison app uses `ui/Motion.kt` and `res/values/integers.xml`.
 
 ## Haptics
 

@@ -1,20 +1,14 @@
+# Builds and checks every Rust package. unit.yml runs the tests and smoke.yml
+# the emulator checks, both on every pull request.
 name: Rust launcher
 on:
   pull_request:
     paths:
       - 'rust-launcher/**'
-      - 'app/src/main/rust/**'
-      - 'app/src/main/res/**'
-      - 'app/src/full/res/**'
-      - 'app/src/test/resources/fixtures/v6.0.2-settings.json'
-      - 'scripts/perf-budget.mjs'
       - 'scripts/sign-rust-release.sh'
-      - 'scripts/upgrade/run-rust.sh'
       - '.github/workflows/release.yml'
       - '.github/workflows/debug-build.yml'
       - '.github/workflows/minified-release-smoke.yml'
-      - 'app/build.gradle'
-      - 'app/rust.gradle'
       - 'build.gradle'
       - 'gradle.properties'
       - 'gradlew'
@@ -41,12 +35,6 @@ jobs:
       - uses: actions/checkout@v4
         with:
           persist-credentials: false
-      - name: Check out the published v6.3.1 source
-        uses: actions/checkout@v4
-        with:
-          ref: 3d73308b3b1aac6c77b879da13acf04607f7004c
-          path: build/previous-v631
-          persist-credentials: false
       - uses: gradle/actions/wrapper-validation@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
       - uses: actions/setup-java@v4
         with:
@@ -59,19 +47,6 @@ jobs:
       - name: Install Android and Rust tools
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;29.0.14206865'
-          rustup component add clippy rustfmt
-      - name: Test both channels and the adapter generator
-        run: |
-          cargo fmt --check
-          cargo fmt --manifest-path tools/Cargo.toml --check
-          cargo clippy --locked --all-targets -- -D warnings
-          cargo clippy --locked --all-targets --features full -- -D warnings
-          cargo clippy --locked --manifest-path tools/Cargo.toml --all-targets -- -D warnings
-          cargo test --locked
-          cargo test --locked --features full
-          cargo test --locked --manifest-path tools/Cargo.toml
-          node --test tests/*.test.mjs tests/parity/*.test.mjs
-          node tests/jni-names.mjs
       - name: Build and verify the four-ABI APKs
         run: |
           cargo run --locked --manifest-path tools/Cargo.toml
@@ -83,8 +58,7 @@ jobs:
       - name: Verify the Android update packages
         working-directory: .
         run: |
-          ./gradlew -PrustLauncher :rust-launcher:assemblePlayDebug :rust-launcher:assembleFullDebug :rust-launcher:assembleFullRelease :rust-launcher:bundlePlayRelease
-          (cd build/previous-v631 && ./gradlew :app:assemblePlayDebug)
+          ./gradlew :rust-launcher:assemblePlayDebug :rust-launcher:assembleFullDebug :rust-launcher:assembleFullRelease :rust-launcher:bundlePlayRelease
           scripts/sign-rust-release.sh --test full-apk
           scripts/sign-rust-release.sh --test play-bundle
           cd rust-launcher
@@ -92,20 +66,3 @@ jobs:
           node tests/check-package.mjs full --gradle build/outputs/apk/full/debug/*.apk
           node tests/check-package.mjs play --release build/outputs/bundle/playRelease/*.aab ../build/test-signed/play.aab
           node tests/check-package.mjs full --release build/outputs/apk/full/release/*.apk ../build/test-signed/full.apk
-      - name: Enable KVM
-        run: |
-          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
-          sudo udevadm control --reload-rules
-          sudo udevadm trigger --name-match=kvm
-      - name: Test Home, drawer, resize and settings on Android
-        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
-        with:
-          api-level: 34
-          profile: pixel_6
-          target: google_apis
-          arch: x86_64
-          disable-animations: true
-          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
-          script: |
-            node rust-launcher/tests/android-smoke.mjs --serial emulator-5554 --resize
-            bash scripts/upgrade/run-rust.sh --disposable-emulator emulator-5554 build/previous-v631/app/build/outputs/apk/play/debug/app-play-debug.apk rust-launcher/build/outputs/apk/play/debug/rust-launcher-play-debug.apk

@@ -30,7 +30,7 @@ jobs:
       # Gradle and Cargo run without either keystore or its passwords.
       - name: Build and verify both Rust releases
         run: |
-          ./gradlew --no-daemon -PrustLauncher :rust-launcher:assembleFullRelease :rust-launcher:bundlePlayRelease
+          ./gradlew --no-daemon :rust-launcher:assembleFullRelease :rust-launcher:bundlePlayRelease
           cd rust-launcher
           node tests/check-package.mjs full --release --tag "$GITHUB_REF_NAME" build/outputs/apk/full/release/*.apk
           node tests/check-package.mjs play --release --tag "$GITHUB_REF_NAME" build/outputs/bundle/playRelease/*.aab

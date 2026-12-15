@@ -29,16 +29,15 @@ jobs:
       - name: Install Android tools
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;29.0.14206865'
-      - name: Test Rust and the comparison app
+      - name: Test Rust
+        working-directory: rust-launcher
         run: |
-          ./gradlew testFullDebugUnitTest testPlayDebugUnitTest
-          cd rust-launcher
           cargo test --locked
           cargo test --locked --features full
           cargo test --locked --manifest-path tools/Cargo.toml
       - name: Build and verify both Rust debug APKs
         run: |
-          ./gradlew -PrustLauncher :rust-launcher:assembleFullDebug :rust-launcher:assemblePlayDebug
+          ./gradlew :rust-launcher:assembleFullDebug :rust-launcher:assemblePlayDebug
           cd rust-launcher
           node tests/check-package.mjs full --gradle build/outputs/apk/full/debug/*.apk
           node tests/check-package.mjs play --gradle build/outputs/apk/play/debug/*.apk
@@ -55,7 +54,7 @@ jobs:
       - name: Rehearse both Rust releases with disposable keys
         if: github.event_name == 'workflow_dispatch'
         run: |
-          ./gradlew --no-daemon -PrustLauncher :rust-launcher:assembleFullRelease :rust-launcher:bundlePlayRelease
+          ./gradlew --no-daemon :rust-launcher:assembleFullRelease :rust-launcher:bundlePlayRelease
           scripts/sign-rust-release.sh --test full-apk
           scripts/sign-rust-release.sh --test play-bundle
           node rust-launcher/tests/check-package.mjs full --release build/test-signed/full.apk

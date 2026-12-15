@@ -211,9 +211,8 @@ impl Build {
     }
 
     fn shared_resources(&self, stage: &Path) -> Result<PathBuf> {
-        // Only shared text, colors, locales and launcher icons. AndroidX
-        // layouts, preference screens and the original manifest stay out.
-        let source = self.root.join("../app/src/main/res");
+        // Shared text, colors, locales and launcher icons.
+        let source = self.root.join("shared-res");
         let res = stage.join("shared");
         for entry in fs::read_dir(&source)? {
             let dir = entry?.path();
@@ -251,7 +250,7 @@ impl Build {
         let res = self.shared_resources(stage)?;
         let mut inputs = vec![(res, "shared.zip"), (self.root.join("res"), "launcher.zip")];
         if self.edition == Edition::Full {
-            inputs.push((self.root.join("../app/src/full/res"), "full.zip"));
+            inputs.push((self.root.join("res-full"), "full.zip"));
         }
         for (dir, archive) in &inputs {
             run(self
@@ -286,7 +285,7 @@ impl Build {
             "shared.zip",
         ]);
         // Later Android resource overlays take priority, including localized
-        // overrides of the shared Play labels in app/src/full/res.
+        // overrides of the shared Play labels in res-full.
         for (_, archive) in &inputs[1..] {
             link.arg("-R").arg(archive);
         }
@@ -397,11 +396,10 @@ impl Build {
         self.verify_exports(&stage)?;
         let shared = self.shared_resources(&stage)?;
         // The channel source set overrides the standalone .rust filter.
-        // Match the exact click-only scope declared by the shipping app.
-        copy_resource(
-            &self.root.join("../app/src/main/res"),
-            &shared,
-            "xml/accessibility_service_config.xml",
+        // Keep the package filter and click-only scope that v6.3.1 declared.
+        fs::copy(
+            self.root.join("gradle/accessibility_service_config.xml"),
+            shared.join("xml/accessibility_service_config.xml"),
         )?;
         let manifest = fs::read_to_string(self.root.join("AndroidManifest.xml"))?;
         fs::write(

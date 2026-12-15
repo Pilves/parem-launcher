@@ -155,7 +155,7 @@ The next release uses the [Rust launcher](rust-launcher/README.md) for both the 
 | What we check | How |
 |---|---|
 | Rust launcher | [CI](.github/workflows/rust-launcher.yml) tests both editions and the Android adapter generator, checks APKs and the Play bundle for four processor architectures, then exercises Home, search, resizing and Settings on an Android 14 emulator. |
-| Compatibility | The [comparison suite](rust-launcher/tests/parity/README.md) runs the Kotlin and Rust launchers on the same emulator. The Kotlin module still has its JVM, instrumented and v5.5.1 upgrade tests. |
+| Compatibility | Every pull request updates a v6.3.1 install to the Rust launcher on an emulator. The [comparison suite](rust-launcher/tests/parity/README.md) runs the Kotlin v6.3.1 and Rust launchers on the same emulator. |
 | Performance | The [measurement guide](rust-launcher/tests/performance.md) covers cold starts, returns to Home, opening the drawer, typing and memory use. |
 | Release builds | [Smoke tests](.github/workflows/minified-release-smoke.yml) exercise both editions on an emulator with disposable signing keys. The [release checklist](docs/RELEASE_CHECKLIST.md) covers upgrades, hardware and battery use on real devices. |
 
@@ -189,12 +189,12 @@ Use Linux x86-64, JDK 17, [rustup](https://rustup.rs/) and the Android SDK comma
 
 ```sh
 "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" "platforms;android-36" "build-tools;36.0.0" "ndk;29.0.14206865" "platform-tools"
-./gradlew -PrustLauncher :rust-launcher:assembleFullDebug
+./gradlew :rust-launcher:assembleFullDebug
 ```
 
 Find it at `rust-launcher/build/outputs/apk/full/debug/rust-launcher-full-debug.apk`. This installs alongside the published app. It can replace an older Parem debug install signed with the same key. The first build downloads the pinned Rust compiler, Android targets and locked crates.
 
-See [Build the Rust launcher](rust-launcher/README.md) for the Play build, a permission-free preview and upgrade checks. The `:app` module builds the Kotlin comparison app and provides shared code and resources.
+See [Build the Rust launcher](rust-launcher/README.md) for the Play build, a permission-free preview and upgrade checks. The Kotlin app that shipped up to v6.3.1 is on the `release/6.3` branch.
 
 - [ARCHITECTURE.md](ARCHITECTURE.md): code map, conventions, how to trace a feature through the code, and the release process
 - [CONTRIBUTING.md](CONTRIBUTING.md): what you need to build; the rules and checks are in [AGENTS.md](AGENTS.md)

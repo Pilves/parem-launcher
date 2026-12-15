@@ -7,9 +7,9 @@ views and system components. The Rust build tool generates the small callback
 classes that D8 turns into DEX. Rust implements their behaviour. Full also
 uses third-party cryptography libraries with native code.
 
-The Kotlin comparison app in `:app` and the Java accessibility probe in
-`tests/parity` stay outside these packages. The two launchers share Android-free
-Rust algorithms, strings, launcher icons and backup rules.
+The Java accessibility probe in `tests/parity` stays outside these packages.
+Android-free algorithms are in `src/core/`. Translated strings, launcher
+icons and backup rules are in `shared-res/`, Full overrides in `res-full/`.
 
 ## Choose a build
 
@@ -38,13 +38,12 @@ Android targets and locked crates. Run from the repository root.
 
 ## Build with Gradle
 
-Gradle takes the app version, application ID, minimum and target SDK
-from `app/build.gradle`. The flag includes the Rust module in the build. Use
-qualified task names to select it.
+`build.gradle` here sets the app version, application ID, minimum and
+target SDK. Use qualified task names.
 
 ```sh
-./gradlew -PrustLauncher :rust-launcher:assemblePlayDebug :rust-launcher:assembleFullDebug
-./gradlew -PrustLauncher :rust-launcher:assembleFullRelease :rust-launcher:bundlePlayRelease
+./gradlew :rust-launcher:assemblePlayDebug :rust-launcher:assembleFullDebug
+./gradlew :rust-launcher:assembleFullRelease :rust-launcher:bundlePlayRelease
 ```
 
 All paths below start at `rust-launcher/build/outputs/`.
@@ -71,7 +70,7 @@ Use a disposable emulator with sample data. **A Gradle debug install can
 replace an existing Parem debug install signed by the same key.** The main
 activity, lock and notification services, widget host ID and preference
 formats match the earlier launcher.
-No intermediate release of the Kotlin comparison app is needed.
+No intermediate Kotlin release is needed.
 
 1. Install the earlier debug APK. Set it as Home, complete setup, pin
    apps, add a folder, bind a widget, choose a different theme and enable
@@ -180,7 +179,7 @@ After building all four architectures, verify the artifacts you intend to use.
 For a single-architecture test APK, pass the matching `--abi` option to the
 checker. For distribution builds `--release` requires all four architectures,
 the release application ID, a non-debuggable app and the version from
-`app/build.gradle`. Check the signing identities separately.
+`build.gradle`. Check the signing identities separately.
 
 ```sh
 node tests/check-package.mjs play target/apk/parem-rust-debug.apk
@@ -203,7 +202,7 @@ node tests/android-smoke.mjs --serial emulator-5554 --resize
 
 It verifies the test package identity before removal and restores the
 display override. See the [parity runs](tests/parity/README.md) for a
-comparison with the Kotlin app, including settings transfer, process death
+comparison with the Kotlin v6.3.1 app, including settings transfer, process death
 and different screen sizes. See the [measurement guide](tests/performance.md)
 for release build comparisons. Keep the [owner device checks](../docs/RELEASE_CHECKLIST.md)
 separate, particularly lock, notifications, private profiles, live services,

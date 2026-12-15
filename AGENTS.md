@@ -2,8 +2,9 @@
 
 Parem is a minimal Android launcher forked from Olauncher. The release
 launcher lives in `rust-launcher/`. Rust owns the app logic and uses
-Android views, services and SharedPreferences. The Kotlin comparison app
-in `:app` shares resources and Android-free Rust algorithms. No backend.
+Android views, services and SharedPreferences. No backend. The Kotlin app
+that shipped up to v6.3.1 is on the `release/6.3` branch, kept only for a
+hotfix release.
 
 Read [HANDOFF.md](HANDOFF.md) first. Use [the roadmap](docs/ROADMAP.md)
 for work packages and [ARCHITECTURE.md](ARCHITECTURE.md) for conventions.
@@ -22,47 +23,48 @@ Read its "Traps" section before touching Home, widgets or the lock path.
 
 ## Checks
 
-From the root, run the repository harness, comparison builds and JVM tests,
-then build both editions of the Rust launcher.
+From the root, run the harness tests and build both editions.
 
 ```sh
-node --test scripts/*.test.mjs scripts/test-inventory/*.test.mjs
-./gradlew compileFullDebugKotlin compilePlayDebugKotlin
-./gradlew testFullDebugUnitTest testPlayDebugUnitTest
-./gradlew assembleFullDebug assemblePlayDebug
-./gradlew -PrustLauncher :rust-launcher:assembleFullDebug :rust-launcher:assemblePlayDebug
+node --test scripts/*.test.mjs
+./gradlew :rust-launcher:assembleFullDebug :rust-launcher:assemblePlayDebug
 ```
 
-Run the [Rust launcher checks](rust-launcher/README.md#verify-the-build)
-for both editions and the adapter generator. Verify the packages you build.
-For changes to the shared Rust core, run its tests in `app/src/main/rust/`
-as well.
+Then run the [Rust launcher checks](rust-launcher/README.md#verify-the-build)
+for both editions and the adapter generator, and verify the packages you
+build.
 
 ```sh
-cd app/src/main/rust
+cd rust-launcher
 rustup component add clippy rustfmt
 cargo fmt --check
 cargo clippy --locked --all-targets -- -D warnings
+cargo clippy --locked --all-targets --features full -- -D warnings
 cargo test --locked
+cargo test --locked --features full
 ```
 
-[Launcher CI](.github/workflows/rust-launcher.yml) checks the Rust app and
-its Android packages. [Unit CI](.github/workflows/unit.yml) tests the shared
-core and the Kotlin comparison app. On a machine that cannot build, push
-the branch and read the CI result. Check Gradle's exit code directly.
-A pipeline like `./gradlew … | tail` can hide failure. Both editions must
-build. See `ARCHITECTURE.md`, Build & release.
+[Unit CI](.github/workflows/unit.yml) runs the harness and every Rust test.
+[Smoke CI](.github/workflows/smoke.yml) exercises Home, the drawer, resizing,
+Settings and the update from v6.3.1 on an emulator.
+[Launcher CI](.github/workflows/rust-launcher.yml) builds and checks every
+package. On a machine that cannot build, push the branch and read the CI
+result. Check Gradle's exit code directly. A pipeline like
+`./gradlew … | tail` can hide failure. Both editions must build. See
+`ARCHITECTURE.md`, Build & release.
 
 ## Code rules
 
 - Keep new parsers, matchers and calculators Android-free and add unit tests.
-  Place shared algorithms in `app/src/main/rust/src/`, launcher-specific logic
-  with its Rust feature and comparison-only Kotlin helpers in `helper/`.
+  Place Android-free algorithms in `rust-launcher/src/core/` and
+  launcher-specific logic with its Rust feature.
 - Follow `ARCHITECTURE.md`, Conventions for sheets, launching, storage and
   callbacks. Check the import schema, numeric types and device-only key
-  lists in both implementations when changing stored preferences.
-- Put shared user-facing text in `app/src/main/res/values/strings.xml`.
-  Rust-specific strings live in `rust-launcher/res/values/`. Preserve format
+  lists against v6.3.1's when changing stored preferences: an update keeps them.
+- Translated user-facing text lives in
+  `rust-launcher/shared-res/values/strings.xml`, Full overrides in
+  `rust-launcher/res-full/`, and English-only Rust strings in
+  `rust-launcher/res/values/`. Preserve format
   arguments and Full overrides. Mark truly non-translatable values
   `translatable="false"`.
 - English is the only language kept complete. Other locales are community

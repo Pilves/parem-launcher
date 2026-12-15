@@ -7,7 +7,7 @@ Evidence behind `web/privacy.html`, and the table the Play Data safety form is c
 - This pass checked code, resources and the tracked wallpaper list. It did not measure traffic, contact external services or review their current terms. *Platform default* means expected Android behaviour.
 - **Re-check before each release.** Section 7 has the commands.
 
-Rust paths start at `rust-launcher/src/`. `Manifest` means the template at `rust-launcher/AndroidManifest.xml`. `rust-launcher/tools/src/main.rs` generates the flavour manifests, copies the shared resources from `app/src/main/res/` (`res/` below) and uses the original accessibility package filter for Gradle builds.
+Rust paths start at `rust-launcher/src/`. `Manifest` means the template at `rust-launcher/AndroidManifest.xml`. `rust-launcher/tools/src/main.rs` generates the flavour manifests, copies the shared resources from `rust-launcher/shared-res/` (`res/` below) and uses the original accessibility package filter for Gradle builds.
 
 ## 1. Flows that leave the phone
 

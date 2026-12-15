@@ -292,8 +292,8 @@ function main() {
     if (root === resolve(root, '..')) throw new Error(`${paths[0]} is not inside the launcher crate`);
     root = resolve(root, '..');
   }
-  const strings = new Set([join(root, '../app/src/main/res/values'), join(root, 'res/values')].flatMap(stringKeys));
-  const full = new Set([...strings, ...stringKeys(join(root, '../app/src/full/res/values'))]);
+  const strings = new Set([join(root, 'shared-res/values'), join(root, 'res/values')].flatMap(stringKeys));
+  const full = new Set([...strings, ...stringKeys(join(root, 'res-full/values'))]);
   let count = 0;
   for (const file of paths.flatMap(rustFiles)) {
     const name = relative(process.cwd(), file);

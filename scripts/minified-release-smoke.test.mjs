@@ -30,16 +30,14 @@ function run(args, apk, { instrumentation = 'OK (1 test)', log = '' } = {}) {
 }
 
 for (const flavour of ['full', 'play']) {
-  test(`${flavour} uses the supplied Rust release or the legacy minified APK`, () => {
-    const rust = `signed Rust ${flavour}.apk`;
-    const kotlin = `app/build/outputs/apk/${flavour}/release/app-${flavour}-release.apk`;
-    for (const [launcher, args, apk] of [['rust', [flavour, rust], rust], ['kotlin', [flavour], kotlin]]) {
-      const result = run(args, apk);
-      assert.equal(result.status, 0, result.stderr);
-      assert.equal(result.stdout.split('\n')[0], 'install ' + apk);
-      assert.ok(result.stdout.includes('-e launcher ' + launcher + ' -e class com.parem.smokedriver.ReleaseSmokeTest'));
-    }
-    assert.equal(run([flavour, 'missing.apk'], kotlin).status, 1);
+  test(`${flavour} installs the supplied Rust release`, () => {
+    const apk = `signed Rust ${flavour}.apk`;
+    const result = run([flavour, apk], apk);
+    assert.equal(result.status, 0, result.stderr);
+    assert.equal(result.stdout.split('\n')[0], 'install ' + apk);
+    assert.ok(result.stdout.includes('-e launcher rust -e class com.parem.smokedriver.ReleaseSmokeTest'));
+    assert.equal(run([flavour, 'missing.apk'], apk).status, 1);
+    assert.equal(run([flavour], apk).status, 2);
   });
 }
 

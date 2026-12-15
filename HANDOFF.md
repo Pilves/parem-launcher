@@ -21,12 +21,11 @@ omnibox, gestures, setup, settings, Focus, limits, screen time, quiet
 notifications, weather and wallpaper. Full also offers on-device grayscale
 setup. Keep the existing overflow notice when Home runs out of space.
 
-Build release candidates from `:rust-launcher` with `-PrustLauncher`. Use the
+Build release candidates from `:rust-launcher`. Use the
 [build guide](rust-launcher/README.md) to choose between matching Android IDs
-and separate Cargo test installs. The `:app` module retains the Kotlin launcher
-for comparison, shares resources and Android-free Rust algorithms and supplies
-the Android version settings. Earlier handoff entries describe their own
-point in time.
+and separate Cargo test installs. The Kotlin launcher that shipped up to v6.3.1
+is on the `release/6.3` branch, kept for a hotfix release only. Earlier handoff
+entries describe their own point in time.
 
 Everything below is generated from `docs/handoff/` by
 `node scripts/build-handoff.mjs`. Do not edit it by hand — add a fragment
@@ -94,5 +93,10 @@ per package; the rest of each of those fragments is still in
   On Android 14 the direct update from v6.3.1 kept Home, a slot, a working widget, icons and timed Focus. Both scheduled jobs survived reboot without duplicate WorkManager jobs.
   Check the default and WorkManager scheduler namespaces when changing the migration. See the Rust build guide and the owner checklist for tests and release steps.
   Test keys cannot update published installs. Production signatures, live pairing, OEM checks and the unplugged battery pass remain open.
+- **M7-WP22:** The repository has no Kotlin app. `:rust-launcher` is the only app module and holds its own version and SDK settings (`rust-launcher/build.gradle`), Android-free algorithms (`src/core/`), translated strings and icons (`shared-res/`), Full overrides (`res-full/`) and the Gradle lock filter (`gradle/accessibility_service_config.xml`). v6.3.1's Kotlin source is on `release/6.3`, kept only for a hotfix.
+  Contract: `unit` runs the harness and every Rust test; `smoke gate` runs `tests/android-smoke.mjs --resize` and the in-place update from a v6.3.1 build on one emulator. Both names stay, because branch protection requires them.
+  Gone with the Kotlin app: its JVM and instrumented suites, the v5.5.1 upgrade, fixture and capture workflows, and the emulator performance gate. The Rust tests (360 Play, 372 Full, 11 generator) pass with the same counts as before.
+  Not verified: nothing on a device. The first CI run is the first time the moved resources and the new `unit` and `smoke` jobs build and run on a clean runner.
+  Easy to get wrong: the update test and the parity harness still build v6.3.1 from its commit, so keep `3d73308b` reachable; bump the version in `rust-launcher/build.gradle`, which `tests/check-package.mjs` reads.
 
 <!-- handoff:end -->

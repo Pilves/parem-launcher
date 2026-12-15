@@ -250,7 +250,7 @@ mod tests {
 
     #[test]
     fn reads_the_released_v6_0_2_export() {
-        let bytes = include_bytes!("../../../app/src/test/resources/fixtures/v6.0.2-settings.json");
+        let bytes = include_bytes!("../../tests/fixtures/v6.0.2-settings.json");
         let values = parse(bytes).unwrap();
         assert_eq!(values["FIRST_OPEN_TIME"], Value::Long(1794634769572));
         assert_eq!(values["DAILY_WALLPAPER"], Value::Boolean(true));
