@@ -36,6 +36,30 @@ fn play_rejects_full_permissions_or_receivers_outside_the_markers() {
 }
 
 #[test]
+fn upgrade_builds_let_gradle_supply_the_original_application_identity() -> Result {
+    for edition in [Edition::Play, Edition::Full] {
+        let manifest = gradle_manifest(include_str!("../../AndroidManifest.xml"), edition)?;
+        for standalone in [
+            "package=",
+            "versionCode",
+            "versionName",
+            "uses-sdk",
+            "rust_app_name",
+        ] {
+            assert!(!manifest.contains(standalone), "{standalone}");
+        }
+        assert!(manifest.contains(r#"android:label="@string/app_name""#));
+        assert!(manifest.contains("com.parem.launcher.MainActivity"));
+        assert!(manifest.contains("android.intent.category.HOME"));
+        assert_eq!(
+            manifest.contains("GrayscalePairing"),
+            edition == Edition::Full
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn isolated_has_one_activity_and_no_permissions_or_background_components() {
     let isolated = manifest_for(MANIFEST, Edition::Isolated).unwrap();
     assert!(isolated.contains("com.parem.launcher.MainActivity"));

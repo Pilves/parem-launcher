@@ -15,7 +15,8 @@ type Result<T = ()> = std::result::Result<T, Box<dyn Error>>;
 const HELP: &str = "parem-apk [--abi arm64-v8a|armeabi-v7a|x86|x86_64] [--full | --isolated] [--release]\n\
     Default: Play on all four ABIs. --full adds on-device grayscale setup.\n\
     --isolated removes the Home role and all permissions.\n\
-    --release disables Android debugging. All APKs use a local test key.";
+    --release disables Android debugging. All standalone APKs use a local test key.\n\
+    --gradle-inputs [--full] generates inputs for the optional Android Gradle module.";
 const ABIS: [(&str, &str); 4] = [
     ("arm64-v8a", "aarch64-linux-android"),
     ("armeabi-v7a", "armv7-linux-androideabi"),
@@ -198,7 +199,7 @@ impl Build {
         run(&mut d8)
     }
 
-    fn resources(&self, stage: &Path) -> Result {
+    fn shared_resources(&self, stage: &Path) -> Result<PathBuf> {
         // Only shared text, colors, locales and launcher icons. AndroidX
         // layouts, preference screens and the original manifest stay out.
         let source = self.root.join("../app/src/main/res");
@@ -231,6 +232,11 @@ impl Build {
         ] {
             copy_resource(&source, &res, file)?;
         }
+        Ok(res)
+    }
+
+    fn resources(&self, stage: &Path) -> Result {
+        let res = self.shared_resources(stage)?;
         let mut inputs = vec![(res, "shared.zip"), (self.root.join("res"), "launcher.zip")];
         if self.edition == Edition::Full {
             inputs.push((self.root.join("../app/src/full/res"), "full.zip"));
@@ -363,6 +369,37 @@ impl Build {
         Ok(())
     }
 
+    // The optional Gradle module uses Android's package/bundle pipeline and
+    // the existing application identity. Only these generated classes and the
+    // matching native binaries go into its runtime classpath and jniLibs.
+    fn gradle_inputs(&self) -> Result {
+        let variant = match self.edition {
+            Edition::Play => "play",
+            Edition::Full => "full",
+            Edition::Isolated => return Err(HELP.into()),
+        };
+        let stage = self.root.join("build/generated/launcher").join(variant);
+        fs::create_dir_all(&stage)?;
+        self.libraries(&stage)?;
+        self.dex(&stage)?;
+        self.verify_exports(&stage)?;
+        self.shared_resources(&stage)?;
+        let manifest = fs::read_to_string(self.root.join("AndroidManifest.xml"))?;
+        fs::write(
+            stage.join("AndroidManifest.xml"),
+            gradle_manifest(&manifest, self.edition)?,
+        )?;
+        run(Command::new("jar").current_dir(&stage).args([
+            "--create",
+            "--file",
+            "adapters.jar",
+            "--no-manifest",
+            "--date=2000-01-01T00:00:00Z",
+            "com",
+        ]))?;
+        Ok(())
+    }
+
     fn package(&self, stage: &Path, out: &Path) -> Result {
         self.libraries(stage)?;
         self.dex(stage)?;
@@ -431,11 +468,25 @@ fn manifest_for(source: &str, edition: Edition) -> Result<String> {
     ))
 }
 
+/// Gradle supplies the package, version and SDK levels for update builds.
+fn gradle_manifest(source: &str, edition: Edition) -> Result<String> {
+    let source = manifest_for(source, edition)?;
+    let (_, body) = source
+        .split_once("<uses-sdk")
+        .ok_or("missing SDK declaration")?;
+    let (_, body) = body.split_once("/>").ok_or("malformed SDK declaration")?;
+    let body = body.replace("@string/rust_app_name", "@string/app_name");
+    Ok(format!(
+        r#"<manifest xmlns:android="http://schemas.android.com/apk/res/android">{body}"#
+    ))
+}
+
 fn main() -> Result {
     let mut args = env::args().skip(1);
     let mut isolated = false;
     let mut full = false;
     let mut release = false;
+    let mut gradle = false;
     let mut abis = ABIS.to_vec();
     while let Some(arg) = args.next() {
         match arg.as_str() {
@@ -449,6 +500,7 @@ fn main() -> Result {
             "--isolated" => isolated = true,
             "--full" => full = true,
             "--release" => release = true,
+            "--gradle-inputs" => gradle = true,
             "-h" | "--help" => {
                 println!("{HELP}");
                 return Ok(());
@@ -470,6 +522,12 @@ fn main() -> Result {
         edition,
         release,
     };
+    if gradle {
+        if isolated || release || build.abis.len() != ABIS.len() {
+            return Err(HELP.into());
+        }
+        return build.gradle_inputs();
+    }
     let out = build.root.join("target/apk");
     let stage = out.join(format!("work-{}", process::id()));
     fs::create_dir_all(&out)?;

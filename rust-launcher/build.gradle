@@ -1,0 +1,79 @@
+// Opt in with -PrustLauncher. The debug output can update a :app debug
+// install made with the same local key. Release outputs stay unsigned.
+apply plugin: 'com.android.application'
+evaluationDependsOn(':app')
+def original = project(':app').android
+def generated = layout.buildDirectory.dir('generated/launcher').get().asFile
+
+android {
+    namespace 'com.parem.launcher'
+    compileSdk 36
+    ndkVersion original.ndkVersion
+    defaultConfig {
+        applicationId original.defaultConfig.applicationId
+        versionCode original.defaultConfig.versionCode
+        versionName original.defaultConfig.versionName
+        minSdk original.defaultConfig.minSdkVersion.apiLevel
+        targetSdk original.defaultConfig.targetSdkVersion.apiLevel
+    }
+    buildFeatures {
+        buildConfig = false
+        viewBinding = false
+    }
+    buildTypes {
+        debug {
+            applicationIdSuffix original.buildTypes.debug.applicationIdSuffix
+        }
+    }
+    dependenciesInfo { includeInApk = false }
+    flavorDimensions 'channel'
+    productFlavors {
+        full { dimension 'channel' }
+        play { dimension 'channel' }
+    }
+    sourceSets {
+        main {
+            manifest.srcFile 'gradle/AndroidManifest.xml'
+            res.srcDirs = ['res']
+        }
+        // The channel-specific strings take precedence over shared text.
+        fullDebug.res.srcDir '../app/src/full/res'
+        fullRelease.res.srcDir '../app/src/full/res'
+    }
+    packaging {
+        jniLibs.useLegacyPackaging = false
+        resources.excludes += [
+            'META-INF/com/android/build/**',
+            'META-INF/version-control-info.textproto',
+        ]
+    }
+}
+
+['play', 'full'].each { channel ->
+    def output = new File(generated, channel)
+    // Let Cargo verify its dependency graph every run. Only the matching
+    // feature set, generated adapters and shared resources enter this flavor.
+    def prepare = tasks.register("prepare${channel.capitalize()}Launcher", Exec) {
+        workingDir projectDir
+        environment 'ANDROID_HOME', android.sdkDirectory
+        ['CARGO_BUILD_TARGET', 'KEYSTORE_FILE', 'KEYSTORE_PASSWORD', 'KEY_ALIAS', 'KEY_PASSWORD'].each {
+            environment.remove(it)
+        }
+        commandLine 'cargo', 'run', '--locked', '--manifest-path', 'tools/Cargo.toml', '--', '--gradle-inputs'
+        if (channel == 'full') args '--full'
+        outputs.dir output
+        outputs.upToDateWhen { false }
+        doFirst { project.delete(output) }
+    }
+    android.sourceSets.getByName(channel).with {
+        manifest.srcFile new File(output, 'AndroidManifest.xml')
+        res.srcDir new File(output, 'shared')
+        jniLibs.srcDir new File(output, 'lib')
+    }
+    dependencies.add("${channel}Implementation", files(new File(output, 'adapters.jar')).builtBy(prepare))
+    tasks.configureEach {
+        if (name == "pre${channel.capitalize()}DebugBuild" || name == "pre${channel.capitalize()}ReleaseBuild") {
+            dependsOn prepare
+        }
+    }
+}
