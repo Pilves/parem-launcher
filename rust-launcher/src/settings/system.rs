@@ -375,23 +375,6 @@ pub(super) fn home_capacity(_ui: &mut Ui) -> i32 {
     8
 }
 
-/// The lock consent sheet with the device-admin choice. Declining, dismissing
-/// or cancelling the admin request must call `on_decline`.
-/// Intended: ui.lock_consent(on_decline). lock_settings() shows the same
-/// sheet but cannot report a decline, so the gesture stays on lock for now.
-pub(super) fn lock_consent(
-    ui: &mut Ui,
-    on_decline: impl Fn(&mut Ui) -> Result + 'static,
-) -> Result {
-    let _ = on_decline;
-    ui.lock_settings()
-}
-
-/// Intended: ui.quiet_allowed(), QuietListSheet.editAllowed.
-pub(super) fn quiet_allowed(ui: &mut Ui) -> Result {
-    ui.quiet_settings()
-}
-
 pub(super) fn quiet_on(ui: &mut Ui) -> Result<bool> {
     Ok(quiet(ui)? == Quiet::On)
 }

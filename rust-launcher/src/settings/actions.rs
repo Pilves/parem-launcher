@@ -189,7 +189,7 @@ pub(super) fn quiet_control(ui: &mut Ui, target: Target) -> Result {
         return then_sync(ui);
     }
     match target {
-        Target::QuietAllowed => system::quiet_allowed(ui),
+        Target::QuietAllowed => ui.quiet_allowed(),
         Target::QuietSilent => {
             // Hidden apps post notifications too; render() turns this off again
             ui.state.picker_include_hidden = true;
@@ -448,7 +448,7 @@ fn ensure_lock(ui: &mut Ui, on_decline: impl Fn(&mut Ui) -> Result + 'static) ->
     if system::lock_service(ui)? || system::admin(ui)? {
         return Ok(());
     }
-    system::lock_consent(ui, on_decline)
+    ui.lock_consent(on_decline)
 }
 
 /// GestureLetterConfigDialog: every letter with its app, a clear button per
