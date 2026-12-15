@@ -185,11 +185,16 @@ activity!(permissionResult(ui,request:i32,_names:Obj<'j>,results:JIntArray<'j>)-
     Ok(())
 });
 activity!(keyDown(ui,key:i32,event:Obj<'j>)->jboolean{
-    if ui.state.page!=Page::Home||!ui.state.dialogs.is_empty(){return Ok(0);}
+    if !ui.state.dialogs.is_empty(){return Ok(0);}
+    if !matches!(ui.state.page,Page::Home|Page::Drawer){return Ok(0);}
     let meta=ui.env.call_method(&event,"getMetaState","()I",&[])?.i()?;
+    let shortcut=meta & (0x1000|0x2|0x10000)!=0; // Ctrl, Alt or Meta
+    if ui.state.page==Page::Drawer {
+        return Ok((!shortcut && drawer::opening_key(ui,key,&event)?).into());
+    }
     let ch=ui.env.call_method(&event,"getUnicodeChar","()I",&[])?.i()? as u32;
     let ch=char::from_u32(ch).unwrap_or_default();
-    match home_rules::home_key(key==82,ch.is_alphanumeric(),meta & (0x1000|0x2|0x10000)!=0){
+    match home_rules::home_key(key==82,ch.is_alphanumeric(),shortcut){
         1=>ui.go(Page::Drawer)?,
         2=>ui.go_with_key(Page::Drawer,Some(ch))?,
         _=>return Ok(0),

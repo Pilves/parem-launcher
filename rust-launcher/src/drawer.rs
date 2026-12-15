@@ -16,7 +16,7 @@ pub(crate) use providers::{ShortcutCache, contact_search, permission_result};
 pub(crate) use results::implicit_allowed;
 
 use crate::{
-    App, Page, Result, Ui,
+    App, Obj, Page, Result, Ui,
     omnibox::{Mode, Rates},
 };
 use history::Entry;
@@ -332,6 +332,57 @@ pub(crate) fn back(ui: &mut Ui) -> Result<bool> {
     }
 }
 
+// Activity.onKeyDown only receives keys Android did not dispatch to a
+// child. Before the new drawer's first layout, the editor can be focused
+// but still have no bounds. Deliver those queued edits to the real field.
+pub(crate) fn opening_key(ui: &mut Ui, key: i32, event: &Obj) -> Result<bool> {
+    const DEL: i32 = 67;
+    const SPACE: i32 = 62;
+    if !ui.state.resumed {
+        return Ok(false);
+    }
+    let editing = matches!(key, DEL | SPACE)
+        || ui
+            .env
+            .call_method(event, "isPrintingKey", "()Z", &[])?
+            .z()?;
+    if !editing {
+        return Ok(false);
+    }
+    let field = ui.find(FIELD)?;
+    if field.is_null()
+        || ui.env.call_method(&field, "isLaidOut", "()Z", &[])?.z()?
+        || !ui.env.call_method(&field, "isFocused", "()Z", &[])?.z()?
+    {
+        return Ok(false);
+    }
+    let consumed = ui
+        .env
+        .call_method(
+            &field,
+            "dispatchKeyEvent",
+            "(Landroid/view/KeyEvent;)Z",
+            &[event.into()],
+        )?
+        .z()?;
+    if !consumed {
+        return Ok(false);
+    }
+    // TextWatcher cannot re-enter this Activity's Rust state while a
+    // callback is running. Publish the filtered text once, as set_query does.
+    let text = editor_text(ui, &field)?;
+    change(ui, text, true)?;
+    Ok(true)
+}
+
+fn editor_text(ui: &mut Ui, edit: &Obj) -> Result<String> {
+    let actual = ui
+        .env
+        .call_method(edit, "getText", "()Landroid/text/Editable;", &[])?
+        .l()?;
+    ui.str(&actual)
+}
+
 fn set_query(ui: &mut Ui, text: &str, launch: bool) -> Result {
     let edit = ui.find(FIELD)?;
     if edit.is_null() {
@@ -339,11 +390,7 @@ fn set_query(ui: &mut Ui, text: &str, launch: bool) -> Result {
     }
     ui.set_text(&edit, text)?;
     // The LengthFilter may shorten imported history at a surrogate boundary.
-    let actual = ui
-        .env
-        .call_method(&edit, "getText", "()Landroid/text/Editable;", &[])?
-        .l()?;
-    let actual = ui.str(&actual)?;
+    let actual = editor_text(ui, &edit)?;
     ui.env.call_method(
         &edit,
         "setSelection",
