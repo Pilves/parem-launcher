@@ -9,6 +9,20 @@ use jni::{
     objects::{JObjectArray, JString, JValue},
 };
 
+// A widget search field is in a separate window. The activity must
+// continue to measure Home against the space it has after that sheet closes.
+const HOME_FRAME: i32 = 1007;
+const BARS_AND_CUTOUT: i32 = 0x87;
+const KEYBOARD: i32 = 0x08;
+
+fn frame_insets(id: i32) -> i32 {
+    if id == HOME_FRAME {
+        BARS_AND_CUTOUT
+    } else {
+        BARS_AND_CUTOUT | KEYBOARD
+    }
+}
+
 fn resource_id<'j>(
     env: &mut JNIEnv<'j>,
     activity: &Obj,
@@ -343,6 +357,7 @@ impl<'j> Ui<'_, 'j> {
         )?;
         self.add(&root, content, MATCH, MATCH)?;
         if self.state.page == Page::Home {
+            self.set_id(&root, HOME_FRAME)?;
             self.install_lock_target(&root)?;
         }
         self.env.call_method(
@@ -442,20 +457,20 @@ impl<'j> Ui<'_, 'j> {
 }
 
 pub(super) fn insets(env: &mut JNIEnv, view: &Obj, insets: &Obj) -> Result {
-    if env.call_method(view, "getId", "()I", &[])?.i()? == crate::sheet::ROOT {
+    let id = env.call_method(view, "getId", "()I", &[])?.i()?;
+    if id == crate::sheet::ROOT {
         return crate::sheet::insets(env, view, insets);
     }
     let sdk = env
         .get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?
         .i()?;
     let edges = if sdk >= 30 {
-        // System bars, IME and cutout. Android returns their union.
         let safe = env
             .call_method(
                 insets,
                 "getInsets",
                 "(I)Landroid/graphics/Insets;",
-                &[0x8f_i32.into()],
+                &[frame_insets(id).into()],
             )?
             .l()?;
         let [l, t, r, b] =
@@ -466,8 +481,28 @@ pub(super) fn insets(env: &mut JNIEnv, view: &Obj, insets: &Obj) -> Result {
             env.call_method(insets, format!("getSystemWindowInset{edge}"), "()I", &[])?
                 .i()
         });
-        [l?, t?, r?, b?]
+        let bottom = if id == HOME_FRAME {
+            // Android 10 includes the keyboard in the bottom system inset.
+            let bars = env
+                .call_method(insets, "getStableInsetBottom", "()I", &[])?
+                .i()?;
+            b?.min(bars)
+        } else {
+            b?
+        };
+        [l?, t?, r?, bottom]
     };
     env.call_method(view, "setPadding", "(IIII)V", &edges.map(JValue::Int))?
         .v()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn only_home_ignores_the_keyboard_behind_an_editor_sheet() {
+        assert_eq!(frame_insets(HOME_FRAME), BARS_AND_CUTOUT);
+        assert_ne!(HOME_FRAME, crate::sheet::ROOT);
+        assert_eq!(frame_insets(-1), BARS_AND_CUTOUT | KEYBOARD);
+    }
 }
