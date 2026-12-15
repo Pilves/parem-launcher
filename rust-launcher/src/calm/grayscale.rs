@@ -383,15 +383,18 @@ pub(super) fn focus_ended(env: &mut JNIEnv, context: &Obj) -> Result {
 // ---- Choices ----
 
 /// "Now" is an explicit choice inside Parem, so it also lifts a user override.
-fn set_manual(ui: &mut Ui, on: bool) -> Result {
-    write(
-        ui,
+fn manual(env: &mut JNIEnv, context: &Obj, on: bool) -> Result {
+    Raw::open(env, context)?.write(
         &[
             (MANUAL, Some(Value::Boolean(on))),
             (SUPPRESSED, Some(Value::Boolean(false))),
         ],
         true,
-    )?;
+    )
+}
+
+fn set_manual(ui: &mut Ui, on: bool) -> Result {
+    manual(ui.env, ui.activity, on)?;
     reconcile(ui)
 }
 
@@ -436,7 +439,8 @@ fn has_marked(ui: &mut Ui) -> Result<bool> {
 }
 
 /// Existing choices or ownership mean grant setup is a repair, not a fresh manual enable.
-fn has_existing_state(ui: &mut Ui) -> Result<bool> {
+fn has_existing_state(env: &mut JNIEnv, context: &Obj) -> Result<bool> {
+    let mut prefs = Raw::open(env, context)?;
     for key in [
         MANUAL,
         ON_FOCUS,
@@ -446,11 +450,11 @@ fn has_existing_state(ui: &mut Ui) -> Result<bool> {
         LIMIT_OVERRIDE,
         APP_FG,
     ] {
-        if bool_raw(ui, key)? {
+        if prefs.read_bool(key, false)? {
             return Ok(true);
         }
     }
-    has_marked(ui)
+    Ok(!super::blank(&prefs.read_string(APPS)?))
 }
 
 fn restoration_pending(env: &mut JNIEnv, context: &Obj) -> Result<bool> {
@@ -466,14 +470,36 @@ fn restoration_pending_without_access(ui: &mut Ui) -> Result<bool> {
 
 /// The grant has just arrived. A fresh setup turns "Now" on, since that was the intent;
 /// a repair, or a grant for an app mark, only reconciles. Returns whether it turned on.
-fn finish_grant(ui: &mut Ui, turn_on_if_fresh: bool) -> Result<bool> {
-    let fresh =
-        turn_on_if_fresh && !has_existing_state(ui)? && !restoration_pending(ui.env, ui.activity)?;
-    if fresh {
-        set_manual(ui, true)?
-    } else {
-        reconcile(ui)?
+fn finish_env(env: &mut JNIEnv, context: &Obj, turn_on_if_fresh: bool) -> Result<bool> {
+    // The settings poll and the Full notification worker can observe a grant
+    // concurrently. Decide once, under the same lock as the screen update.
+    let (fresh, needed) = {
+        let _lock = RECONCILE.lock().unwrap_or_else(|e| e.into_inner());
+        let fresh = turn_on_if_fresh
+            && !has_existing_state(env, context)?
+            && !restoration_pending(env, context)?;
+        if fresh {
+            manual(env, context, true)?;
+        }
+        (fresh, reconcile_locked(env, context)?)
+    };
+    if needed {
+        schedule_focus_end(env, context)?;
     }
+    Ok(fresh)
+}
+
+#[cfg(feature = "full")]
+pub(crate) fn paired(env: &mut JNIEnv, context: &Obj, turn_on: bool) -> Result<Option<bool>> {
+    if !granted(env, context)? {
+        return Ok(None);
+    }
+    finish_env(env, context, turn_on).map(Some)
+}
+
+fn finish_grant(ui: &mut Ui, turn_on_if_fresh: bool) -> Result<bool> {
+    let fresh = finish_env(ui.env, ui.activity, turn_on_if_fresh)?;
+    sync(ui)?;
     Ok(fresh)
 }
 
@@ -633,7 +659,7 @@ pub(super) fn sheet(ui: &mut Ui) -> Result {
     } else if restoration_pending_without_access(ui)? {
         restore_warning(ui, false)
     } else {
-        let recovery = has_existing_state(ui)?;
+        let recovery = has_existing_state(ui.env, ui.activity)?;
         grant(ui, recovery)
     }
 }
@@ -735,12 +761,6 @@ fn restore_warning(ui: &mut Ui, over_parent: bool) -> Result {
     })
 }
 
-/// Steps text and button label for the on-phone wireless grant. Full build only
-/// (ChannelFeatures.pairingPrompt); the Play build, which this is, has none.
-fn pairing_prompt() -> Option<(String, String)> {
-    None
-}
-
 fn copy(ui: &mut Ui, text: &str) -> Result {
     let label = ui.s("app_name");
     let env = &mut *ui.env;
@@ -839,9 +859,14 @@ fn grant(ui: &mut Ui, recovery: bool) -> Result {
     ui.sheet(|ui, sheet| {
         sheet.title(ui, &title)?;
         sheet.message(ui, &body)?;
-        if let Some((steps, _action)) = pairing_prompt() {
-            // Full build: the steps and a bold action row that starts pairing.
+        #[cfg(feature = "full")]
+        if ui.state.sdk >= 30 {
+            let steps = ui.s("grayscale_grant_wifi");
+            let action = ui.s("grayscale_pair_start");
             sheet.message(ui, &steps)?;
+            sheet.row(ui, Row::new(&action).primary().keep_open(), move |ui| {
+                crate::pairing::start(ui, !recovery)
+            })?;
         }
         let column = ui.column()?;
         let intro = line(ui, &computer, false)?;

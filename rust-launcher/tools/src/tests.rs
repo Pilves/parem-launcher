@@ -260,7 +260,10 @@ fn android_accepts_the_callback_set_for_each_edition() -> Result {
         assert!(required.contains("Java_com_parem_launcher_rust_LockTarget_initInfo"));
         assert_eq!(required.contains(exports::PAIRING), full);
         assert_eq!(dump.contains(adapters::PAIRING), full);
-        assert_eq!(dump.contains("'onReceive'"), full);
+        assert!(required.contains("Java_com_parem_launcher_rust_GrayscaleWatch_onReceive"));
+        assert!(required.contains("Java_com_parem_launcher_rust_GrayscaleWatch_run"));
+        assert_eq!(dump.contains(adapters::LOCAL_SERVICES), full);
+        assert_eq!(dump.contains("'onServiceResolved'"), full);
         if full {
             let (_, receiver) = dump.split_once(adapters::PAIRING).unwrap();
             let class = receiver.split("Class descriptor").next().unwrap();

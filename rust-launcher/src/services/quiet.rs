@@ -172,7 +172,7 @@ fn needs_access(ui: &mut Ui, starting: bool) -> Result {
 
 fn disclosure(ui: &mut Ui) -> Result {
     let title = ui.s("quiet_disclosure_title");
-    let message = ui.s("quiet_disclosure_body");
+    let message = super::access_text(ui, "quiet_disclosure_body", "\n\n");
     let granted = has_access(ui)?;
     let agree = ui.s(if granted {
         "agree"

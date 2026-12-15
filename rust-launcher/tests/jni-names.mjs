@@ -284,10 +284,14 @@ function main() {
     root = resolve(root, '..');
   }
   const strings = new Set([join(root, '../app/src/main/res/values'), join(root, 'res/values')].flatMap(stringKeys));
+  const full = new Set([...strings, ...stringKeys(join(root, '../app/src/full/res/values'))]);
   let count = 0;
   for (const file of paths.flatMap(rustFiles)) {
     const name = relative(process.cwd(), file);
-    const findings = check(readFileSync(file, 'utf8'), classes, strings, fieldType);
+    const source = readFileSync(file, 'utf8');
+    const resources = source.includes('#[cfg(feature = "full")]') ||
+      relative(root, file).startsWith('src/pairing') ? full : strings;
+    const findings = check(source, classes, resources, fieldType);
     for (const { line, text } of findings) console.log(`${name}:${line}: ${text}`);
     for (const line of findings.skipped) console.log(`${name}:${line}: not checked, the name is not a literal here`);
     count += findings.length;

@@ -16,6 +16,17 @@ pub(crate) struct State {
     admin_revert: Option<Dismiss>,
 }
 
+/// Full builds explain Android's extra step for sideloaded apps wherever
+/// the launcher asks for accessibility or notification-listener access.
+pub(crate) fn access_text(ui: &mut Ui, key: &str, _separator: &str) -> String {
+    let text = ui.s(key);
+    #[cfg(feature = "full")]
+    if ui.state.sdk >= 33 {
+        return format!("{text}{_separator}{}", ui.s("lock_consent_restricted"));
+    }
+    text
+}
+
 /// A lock disclosure must not survive its screen going to the background.
 pub(crate) fn stop(ui: &mut Ui) -> Result {
     if ui.state.services.lock_prompt {

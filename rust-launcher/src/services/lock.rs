@@ -329,7 +329,7 @@ fn consent(ui: &mut Ui, prompt: Prompt, rollback: Option<Dismiss>) -> Result {
     } else {
         "double_tap_lock"
     });
-    let mut body = ui.s("lock_consent_body");
+    let mut body = super::access_text(ui, "lock_consent_body", "\n\n");
     if disconnected {
         body = format!("{}\n\n{body}", ui.s("lock_service_off_body"));
     }

@@ -12,6 +12,8 @@ mod home;
 mod network;
 mod omnibox;
 mod onboarding;
+#[cfg(feature = "full")]
+mod pairing;
 mod prefs;
 mod services;
 mod settings;

@@ -128,7 +128,12 @@ impl Build {
             let linker = bin.join(format!("{name}29-clang"));
             let key = triple.to_ascii_uppercase().replace('-', "_");
             cargo
-                .env(format!("CARGO_TARGET_{key}_LINKER"), linker)
+                .env(format!("CARGO_TARGET_{key}_LINKER"), &linker)
+                .env(format!("CC_{}", key.to_ascii_lowercase()), &linker)
+                .env(
+                    format!("AR_{}", key.to_ascii_lowercase()),
+                    bin.join("llvm-ar"),
+                )
                 .args(["--target", triple]);
         }
         run(&mut cargo)?;
@@ -155,6 +160,7 @@ impl Build {
             (adapters::BACKUP, adapters::backup()),
             (adapters::ACTIVITY, adapters::activity()),
             (adapters::CHANGES, adapters::changes()),
+            (adapters::WATCH, adapters::watch()),
             (adapters::TORCH, adapters::torch()),
             (adapters::HOME_ACTIONS, adapters::home_actions()),
             (adapters::LOCK_TARGET, adapters::lock_target()),
@@ -172,6 +178,7 @@ impl Build {
         }
         if self.edition == Edition::Full {
             classes.push((adapters::PAIRING, adapters::pairing()));
+            classes.push((adapters::LOCAL_SERVICES, adapters::local_services()));
         }
         for (name, bytes) in classes {
             let path = stage.join(format!("{name}.class"));

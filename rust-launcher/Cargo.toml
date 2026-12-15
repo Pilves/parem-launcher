@@ -11,7 +11,20 @@ crate-type = ["cdylib", "rlib"]
 jni = "=0.21.1"
 serde_json = "1"
 
+# Only the separately packaged Full edition offers one-time, on-device
+# grayscale setup. Play and the permission-free test APK exclude this graph.
+base64 = { version = "0.22.1", optional = true }
+curve25519-dalek = { version = "=5.1.0", default-features = false, features = ["zeroize"], optional = true }
+ring = { version = "0.17.14", optional = true }
+rustls = { version = "0.23", default-features = false, features = ["std", "ring"], optional = true }
+zeroize = { version = "1.8", optional = true }
+
+[features]
+full = ["dep:base64", "dep:curve25519-dalek", "dep:ring", "dep:rustls", "dep:zeroize"]
+
 [profile.release]
+# Android pays for these hot paths on every gesture and keystroke.
+opt-level = 3
 lto = "thin"
 strip = "symbols"
 codegen-units = 1

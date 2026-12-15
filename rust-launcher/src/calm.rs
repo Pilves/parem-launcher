@@ -5,6 +5,8 @@ mod focus;
 mod gate;
 mod graph;
 mod grayscale;
+#[cfg(feature = "full")]
+pub(crate) use grayscale::paired;
 mod limits;
 pub(crate) mod usage;
 

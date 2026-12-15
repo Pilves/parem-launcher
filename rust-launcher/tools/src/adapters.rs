@@ -12,6 +12,8 @@ pub const TORCH: &str = "com/parem/launcher/rust/Torch";
 pub const LOCK_TARGET: &str = "com/parem/launcher/rust/LockTarget";
 pub const LOCK: &str = "com/parem/launcher/helper/MyAccessibilityService";
 pub const ADMIN: &str = "com/parem/launcher/listener/DeviceAdmin";
+pub const WATCH: &str = "com/parem/launcher/rust/GrayscaleWatch";
+pub const LOCAL_SERVICES: &str = "com/parem/launcher/rust/LocalServices";
 pub const PAIRING: &str = "com/parem/launcher/helper/GrayscalePairing$Receiver";
 pub const QUIET: &str = "com/parem/launcher/helper/notifications/QuietNotificationListener";
 pub const JOBS: &str = "com/parem/launcher/rust/Jobs";
@@ -443,6 +445,92 @@ pub fn admin() -> Vec<u8> {
             method,
             "(Landroid/content/Context;Landroid/content/Intent;)V",
         );
+    }
+    class.finish()
+}
+
+pub fn watch() -> Vec<u8> {
+    let mut class = component(WATCH, "android/content/BroadcastReceiver");
+    let runnable = class.class_ref("java/lang/Runnable");
+    class.interfaces.push(runnable);
+    class.native(
+        PUBLIC,
+        "onReceive",
+        "(Landroid/content/Context;Landroid/content/Intent;)V",
+    );
+    class.native(PUBLIC, "run", "()V");
+    class.finish()
+}
+
+// Android delivers DNS-SD callbacks on a framework thread. Forward the
+// object to a bounded queue. Resolve and discovery each own a fresh queue,
+// so late callbacks from one request can never satisfy a different one.
+pub fn local_services() -> Vec<u8> {
+    let mut class = Class::new(LOCAL_SERVICES, "java/lang/Object");
+    for name in [
+        "android/net/nsd/NsdManager$DiscoveryListener",
+        "android/net/nsd/NsdManager$ResolveListener",
+    ] {
+        let interface = class.class_ref(name);
+        class.interfaces.push(interface);
+    }
+    let queue = class.field(
+        PRIVATE | FINAL,
+        "queue",
+        "Ljava/util/concurrent/LinkedBlockingQueue;",
+    );
+    let mut init = class.super_init();
+    init.extend([THIS, OBJECT_1]);
+    init.extend(instruction(PUTFIELD, queue));
+    init.push(RETURN);
+    class.code(
+        PUBLIC,
+        "<init>",
+        "(Ljava/util/concurrent/LinkedBlockingQueue;)V",
+        2,
+        2,
+        &init,
+    );
+
+    let owner = class.class_ref("java/util/concurrent/LinkedBlockingQueue");
+    let offer = class.member_ref(10, owner, "offer", "(Ljava/lang/Object;)Z");
+    const POP: u8 = 0x57;
+    // The listener itself is the end-of-request sentinel on failure.
+    for (name, signature, value, slots) in [
+        (
+            "onServiceFound",
+            "(Landroid/net/nsd/NsdServiceInfo;)V",
+            OBJECT_1,
+            2,
+        ),
+        (
+            "onServiceResolved",
+            "(Landroid/net/nsd/NsdServiceInfo;)V",
+            OBJECT_1,
+            2,
+        ),
+        (
+            "onResolveFailed",
+            "(Landroid/net/nsd/NsdServiceInfo;I)V",
+            THIS,
+            3,
+        ),
+        ("onStartDiscoveryFailed", "(Ljava/lang/String;I)V", THIS, 3),
+    ] {
+        let mut body = vec![THIS];
+        body.extend(instruction(GETFIELD, queue));
+        body.push(value);
+        body.extend(instruction(INVOKEVIRTUAL, offer));
+        body.extend([POP, RETURN]);
+        class.code(PUBLIC, name, signature, 2, slots, &body);
+    }
+    for (name, signature, slots) in [
+        ("onServiceLost", "(Landroid/net/nsd/NsdServiceInfo;)V", 2),
+        ("onDiscoveryStarted", "(Ljava/lang/String;)V", 2),
+        ("onDiscoveryStopped", "(Ljava/lang/String;)V", 2),
+        ("onStopDiscoveryFailed", "(Ljava/lang/String;I)V", 3),
+    ] {
+        class.code(PUBLIC, name, signature, 0, slots, &[RETURN]);
     }
     class.finish()
 }

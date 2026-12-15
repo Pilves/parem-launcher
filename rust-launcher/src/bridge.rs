@@ -161,6 +161,8 @@ activity!(permissionResult(ui,request:i32,_names:Obj<'j>,results:JIntArray<'j>)-
     if !results.is_null() && ui.env.get_array_length(&results)?>0{
         ui.env.get_int_array_region(&results,0,&mut value)?;
     }
+    #[cfg(feature = "full")]
+    if crate::pairing::permission(ui,request,value[0]==0)? {return Ok(());}
     drawer::permission_result(ui,request,value[0]==0)?;
     Ok(())
 });

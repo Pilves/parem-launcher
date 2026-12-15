@@ -200,8 +200,11 @@ fn sync(ui: &mut Ui) -> Result {
     if !hint.is_null() {
         let text = match facts.quiet {
             table::Quiet::Off => None,
-            // Play has no restricted-settings note (ChannelFeatures)
-            table::Quiet::NeedsAccess => Some(ui.s("quiet_card_needs_access")),
+            table::Quiet::NeedsAccess => Some(crate::services::access_text(
+                ui,
+                "quiet_card_needs_access",
+                " ",
+            )),
             table::Quiet::On => Some(ui.s("quiet_card_hint")),
         };
         set_visible(ui, &hint, text.is_some())?;
