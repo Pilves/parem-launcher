@@ -1,6 +1,7 @@
 //! A single attempt on this device. Both sockets use an IPv4 loopback
 //! address constructed here, regardless of which interface Android reports.
-//! Discovery supplies only the ports of locally advertised services.
+//! Discovery supplies only ports, which are untrusted: a LAN record that
+//! names this device's address passes too.
 use super::{auth, identity::Identity, wire};
 use rustls::{
     ClientConfig, ClientConnection, DigitallySignedStruct, Error, SignatureScheme, StreamOwned,
