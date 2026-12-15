@@ -55,6 +55,8 @@ jobs:
       # The adapter generator's tests build with the SDK tools, and the JNI
       # name check reads the platform API list.
       - name: Install Android and Rust tools
+        # Here rustup adds the components to the toolchain pinned in rust-toolchain.toml.
+        working-directory: rust-launcher
         run: |
           "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" 'platforms;android-36' 'build-tools;36.0.0' 'ndk;29.0.14206865'
           rustup component add clippy rustfmt
