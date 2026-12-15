@@ -326,11 +326,11 @@ impl HomeCandidate {
     }
 
     pub(crate) fn clear(ui: &mut Ui, removed: &[String]) -> Result<bool> {
-        let raw = ui.string(FOLDERS);
-        let folders: Value = if raw.is_empty() {
-            json!({})
-        } else {
-            serde_json::from_str(&raw).unwrap_or_default()
+        let folders = match ui.state.prefs.values.get(FOLDERS) {
+            Some(Pref::String(raw)) if !raw.is_empty() => {
+                serde_json::from_str(raw).unwrap_or_default()
+            }
+            _ => json!({}),
         };
         if !folders.is_object() {
             return Ok(false);
