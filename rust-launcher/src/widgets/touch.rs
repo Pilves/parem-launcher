@@ -23,8 +23,14 @@ impl Hold {
         }
     }
 
+    fn needs_position(self, action: i32) -> bool {
+        action == 0 || (action == 2 && self.pending)
+    }
+
     fn observe(&mut self, action: i32, x: f32, y: f32, slop: f32) {
-        if action != 2 || home_rules::past_slop(x - self.start[0], y - self.start[1], slop) {
+        if self.pending
+            && (action != 2 || home_rules::past_slop(x - self.start[0], y - self.start[1], slop))
+        {
             self.pending = false;
         }
     }
@@ -73,8 +79,14 @@ pub(super) fn observe(ui: &mut Ui, frame: &Obj, id: i32) -> Result {
             return Ok(true);
         };
         let view = cached.view.clone();
-        let (x, y) = ui.motion_xy()?;
         let mut current = hold.get();
+        // Once a child starts scrolling, forward its MotionEvents untouched
+        // without two extra JNI calls on every move.
+        let (x, y) = if current.needs_position(event.action) {
+            ui.motion_xy()?
+        } else {
+            (0., 0.)
+        };
         if event.action == 0 {
             let stamp = ui
                 .env
@@ -147,6 +159,20 @@ pub(super) fn observe(ui: &mut Ui, frame: &Obj, id: i32) -> Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_a_new_press_or_a_pending_move_needs_coordinates() {
+        let mut hold = Hold::default();
+        assert!(hold.needs_position(0));
+        hold = Hold::press(1, 0., 0.);
+        assert!(hold.needs_position(2));
+        for action in [1, 3, 5] {
+            assert!(!hold.needs_position(action));
+        }
+        hold.observe(2, 0., 9., 8.);
+        assert!(!hold.needs_position(2));
+        assert!(hold.needs_position(0));
+    }
+
     #[test]
     fn only_a_stationary_live_press_consumes_the_provider_tap() {
         let mut hold = Hold::press(1, 10., 20.);

@@ -2,18 +2,35 @@ use super::{ADD, Store, abandon, bind, store::Pending};
 use crate::{MATCH, Obj, Result, Ui, WRAP, home, home_rules};
 use jni::{
     JNIEnv,
-    objects::{GlobalRef, JString, JValue},
+    objects::{GlobalRef, JString, JValue, WeakRef},
 };
-use std::{cell::RefCell, rc::Rc};
+use std::{cell::RefCell, collections::HashMap, rc::Rc};
 
 const LIST: i32 = 3001;
 const SPINNER: i32 = 3002;
 const SEARCH: i32 = 3003;
 const CLEAR: i32 = 3004;
 
+struct Preview {
+    remote: GlobalRef,
+    // A row may be measured and rebound several times. Let Android collect
+    // the bitmap as soon as the last ImageView releases it.
+    bitmap: RefCell<Option<WeakRef>>,
+}
+
+type Revision = (i64, u64, u64);
+
+fn revision(ui: &Ui) -> Revision {
+    (
+        crate::apps::package_stamp(),
+        ui.state.app_generation,
+        ui.state.widgets.provider_generation,
+    )
+}
+
 struct Provider {
     info: GlobalRef,
-    generated: Option<GlobalRef>,
+    generated: Option<Preview>,
     package: String,
     profile: i32,
     app: String,
@@ -99,7 +116,7 @@ fn generated(
     provider: &Obj,
     user: &Obj,
     sdk: i32,
-) -> Result<Option<GlobalRef>> {
+) -> Result<Option<Preview>> {
     const HOME: i32 = 1;
     if sdk < 35 {
         return Ok(None);
@@ -126,7 +143,10 @@ fn generated(
     if preview.is_null() {
         return Ok(None);
     }
-    Ok(Some(env.new_global_ref(preview)?))
+    Ok(Some(Preview {
+        remote: env.new_global_ref(preview)?,
+        bitmap: RefCell::default(),
+    }))
 }
 
 fn load(
@@ -227,6 +247,7 @@ pub(super) fn open(ui: &mut Ui, replace: i32) -> Result {
     let sdk = ui.state.sdk;
     ui.state.widgets.picker_generation = ui.state.widgets.picker_generation.wrapping_add(1);
     let generation = ui.state.widgets.picker_generation;
+    let opened = revision(ui);
     ui.sheet(|ui, sheet| {
         let title = ui.s(if replace == ADD {
             "add_widget"
@@ -253,17 +274,20 @@ pub(super) fn open(ui: &mut Ui, replace: i32) -> Result {
                     return Ok(());
                 }
                 providers.retain(|entry| entry.visible(ui));
+                let mut names = HashMap::with_capacity(ui.state.apps.len());
+                for app in &ui.state.apps {
+                    if !app.private {
+                        names
+                            .entry((app.package.as_str(), app.user))
+                            .or_insert(app.label.as_str());
+                    }
+                }
                 for entry in &mut providers {
-                    entry.app = ui
-                        .state
-                        .apps
-                        .iter()
-                        .find(|app| {
-                            !app.private
-                                && app.package == entry.package
-                                && app.user == entry.profile
-                        })
-                        .map_or_else(|| entry.package.clone(), |app| app.label.clone());
+                    entry.app = names
+                        .get(&(entry.package.as_str(), entry.profile))
+                        .copied()
+                        .unwrap_or(&entry.package)
+                        .to_owned();
                 }
                 providers.sort_by_cached_key(|entry| {
                     (
@@ -274,86 +298,186 @@ pub(super) fn open(ui: &mut Ui, replace: i32) -> Result {
                         entry.label.to_lowercase(),
                     )
                 });
-                show(ui, providers, replace)
+                show(ui, providers, replace, opened)
             },
         )
     })
 }
 
-#[derive(Clone)]
 struct Item {
     label: String,
+    folded: Option<String>,
     provider: Option<usize>,
 }
 
-type Items = Rc<RefCell<Vec<Item>>>;
-
-fn filtered(ui: &mut Ui, providers: &[Provider], query: &str) -> Vec<Item> {
-    let term = query.trim().to_lowercase();
-    let mut items = Vec::new();
-    let mut last = None;
-    let template = ui.s("widget_label_with_size");
-    let work = ui.s("a11y_work_profile");
-    for (i, provider) in providers.iter().enumerate() {
-        let header = if provider.profile == ui.state.user {
-            provider.app.clone()
-        } else {
-            format!("{} · {work}", provider.app)
-        };
-        let label = template
-            .replace("%1$s", &provider.label)
-            .replace("%2$d", &provider.cells.0.to_string())
-            .replace("%3$d", &provider.cells.1.to_string());
-        if !term.is_empty()
-            && !header.to_lowercase().contains(&term)
-            && !label.to_lowercase().contains(&term)
-        {
-            continue;
-        }
-        let key = (&provider.package, provider.profile);
-        if last != Some(key) {
-            items.push(Item {
-                label: header,
-                provider: None,
-            });
-            last = Some(key);
-        }
-        items.push(Item {
-            label,
-            provider: Some(i),
-        });
+impl Item {
+    fn matches(&mut self, term: &str) -> bool {
+        term.is_empty()
+            || self
+                .folded
+                .get_or_insert_with(|| self.label.to_lowercase())
+                .contains(term)
     }
-    if items.is_empty() {
-        items.push(Item {
-            label: ui.s("no_widgets_found"),
-            provider: None,
-        });
-    }
-    items
 }
 
-fn rows(ui: &mut Ui, list: &Obj, items: &Items, providers: &Rc<Vec<Provider>>) -> Result {
-    let count = items.borrow().len() as i32;
+// Keep labels and provider indices fixed for the dialog. A query only
+// selects rows, so a header and its widgets can never disagree about profile.
+#[derive(Default)]
+struct Choices {
+    generation: u64,
+    entries: Vec<Item>,
+    visible: Vec<usize>,
+    matches: usize,
+}
+
+type Items = Rc<RefCell<Choices>>;
+
+impl Choices {
+    fn new(ui: &mut Ui, providers: &[Provider]) -> Self {
+        let template = ui.s("widget_label_with_size");
+        let work = ui.s("a11y_work_profile");
+        let max_rows = providers.len() * 2;
+        let mut choices = Self {
+            generation: ui.state.app_generation,
+            entries: Vec::with_capacity(max_rows),
+            visible: Vec::with_capacity(max_rows),
+            matches: 0,
+        };
+        let mut last = None;
+        for (i, provider) in providers.iter().enumerate() {
+            if !provider.visible(ui) {
+                continue;
+            }
+            let key = (&provider.package, provider.profile);
+            if last != Some(key) {
+                let header = if provider.profile == ui.state.user {
+                    provider.app.clone()
+                } else {
+                    format!("{} · {work}", provider.app)
+                };
+                choices.push(header, None);
+                last = Some(key);
+            }
+            let label = template
+                .replace("%1$s", &provider.label)
+                .replace("%2$d", &provider.cells.0.to_string())
+                .replace("%3$d", &provider.cells.1.to_string());
+            choices.push(label, Some(i));
+        }
+        choices
+    }
+
+    fn push(&mut self, label: String, provider: Option<usize>) {
+        self.visible.push(self.entries.len());
+        self.matches += usize::from(provider.is_some());
+        self.entries.push(Item {
+            folded: None,
+            label,
+            provider,
+        });
+    }
+
+    fn filter(&mut self, query: &str) -> bool {
+        let term = query.trim().to_lowercase();
+        let mut next = Vec::with_capacity(self.entries.len());
+        let mut header = None;
+        let mut group_matches = false;
+        self.matches = 0;
+        for (index, item) in self.entries.iter_mut().enumerate() {
+            if item.provider.is_none() {
+                header = Some(index);
+                group_matches = item.matches(&term);
+            } else if group_matches || item.matches(&term) {
+                if let Some(first) = header.take() {
+                    next.push(first);
+                }
+                next.push(index);
+                self.matches += 1;
+            }
+        }
+        if next == self.visible {
+            return false;
+        }
+        self.visible = next;
+        true
+    }
+
+    fn count(&self) -> i32 {
+        // An empty result has one non-selectable "no widgets" row.
+        self.visible.len().max(1) as i32
+    }
+
+    fn item(&self, index: i32) -> Option<&Item> {
+        self.visible.get(index as usize).map(|&i| &self.entries[i])
+    }
+}
+
+fn rows(
+    ui: &mut Ui,
+    list: &Obj,
+    items: &Items,
+    providers: &Rc<Vec<Provider>>,
+    opened: Revision,
+) -> Result {
+    let count = items.borrow().count();
     let items = items.clone();
     let providers = providers.clone();
-    ui.adapter(list, count, move |ui, index, _| {
-        let Some(item) = items.borrow().get(index as usize).cloned() else {
-            return ui.text("", 16.);
+    ui.adapter(list, count, move |ui, index, reused| {
+        let choices = items.borrow();
+        let empty;
+        let (name, provider) = match choices.item(index) {
+            Some(item) => (&item.label, item.provider),
+            None => {
+                empty = ui.s("no_widgets_found");
+                (&empty, None)
+            }
         };
-        let Some(i) = item.provider else {
-            let label = ui.title(&item.label, 14.)?;
+        let Some(i) = provider else {
+            if !reused.is_null() && ui.env.is_instance_of(&reused, "android/widget/TextView")? {
+                ui.set_text(&reused, name)?;
+                return Ok(reused);
+            }
+            let label = ui.title(name, 14.)?;
             ui.pad(&label, 4, 20, 4, 6)?;
             ui.color(&label, ui.state.muted)?;
             return Ok(label);
         };
-        let column = ui.column()?;
-        let label = ui.title(&item.label, 18.)?;
-        ui.pad(&label, 4, 12, 4, 12)?;
-        ui.add(&column, &label, MATCH, WRAP)?;
+        let column = if !reused.is_null()
+            && ui
+                .env
+                .is_instance_of(&reused, "android/widget/LinearLayout")?
+        {
+            let label = ui
+                .env
+                .call_method(&reused, "getChildAt", "(I)Landroid/view/View;", &[0.into()])?
+                .l()?;
+            ui.set_text(&label, name)?;
+            // A missing or failed preview must never show the previous widget.
+            if ui
+                .env
+                .call_method(&reused, "getChildCount", "()I", &[])?
+                .i()?
+                > 1
+            {
+                ui.env
+                    .call_method(&reused, "removeViewAt", "(I)V", &[1.into()])?;
+            }
+            reused
+        } else {
+            let column = ui.column()?;
+            let label = ui.title(name, 18.)?;
+            ui.pad(&label, 4, 12, 4, 12)?;
+            ui.add(&column, &label, MATCH, WRAP)?;
+            column
+        };
         // Resolve previews lazily for visible rows. An unavailable preview
         // never prevents picking a provider.
-        if let Some(remote) = &providers[i].generated {
-            match preview_image(ui, &column, remote.as_obj()) {
+        if !providers[i].visible(ui) {
+            return Ok(column);
+        }
+        if let Some(preview) = &providers[i].generated {
+            let reuse = ui.state.monitor.is_some() && opened == revision(ui);
+            match preview_image(ui, &column, preview, reuse) {
                 Ok(()) => return Ok(column),
                 Err(_) => ui.env.exception_clear()?,
             }
@@ -367,11 +491,22 @@ fn rows(ui: &mut Ui, list: &Obj, items: &Items, providers: &Rc<Vec<Provider>>) -
 
 // A RemoteViews tree may contain buttons and PendingIntents. Draw it into a
 // bounded bitmap without attaching that tree to the interactive picker row.
-fn preview_image(ui: &mut Ui, column: &Obj, remote: &Obj) -> Result {
+fn render_preview<'j>(
+    ui: &mut Ui<'_, 'j>,
+    column: &Obj,
+    preview: &Preview,
+    reuse: bool,
+) -> Result<Obj<'j>> {
+    if reuse
+        && let Some(bitmap) = preview.bitmap.borrow().as_ref()
+        && let Some(bitmap) = bitmap.upgrade_local(ui.env)?
+    {
+        return Ok(bitmap);
+    }
     let candidate = ui
         .env
         .call_method(
-            remote,
+            &preview.remote,
             "apply",
             "(Landroid/content/Context;Landroid/view/ViewGroup;)Landroid/view/View;",
             &[ui.activity.into(), column.into()],
@@ -419,6 +554,14 @@ fn preview_image(ui: &mut Ui, column: &Obj, remote: &Obj) -> Result {
         "(Landroid/graphics/Canvas;)V",
         &[(&canvas).into()],
     )?;
+    if reuse {
+        *preview.bitmap.borrow_mut() = ui.env.new_weak_ref(&bitmap)?;
+    }
+    Ok(bitmap)
+}
+
+fn preview_image(ui: &mut Ui, column: &Obj, preview: &Preview, reuse: bool) -> Result {
+    let bitmap = render_preview(ui, column, preview, reuse)?;
     let view = ui.view("android/widget/ImageView")?;
     ui.env.call_method(
         &view,
@@ -455,7 +598,7 @@ fn preview(ui: &mut Ui, column: &Obj, info: &Obj) -> Result {
     Ok(())
 }
 
-fn show(ui: &mut Ui, providers: Vec<Provider>, replace: i32) -> Result {
+fn show(ui: &mut Ui, providers: Vec<Provider>, replace: i32, opened: Revision) -> Result {
     ui.modal(|ui| {
         ui.raise(true, |ui, sheet| {
             let title = ui.s(if replace == ADD {
@@ -465,17 +608,14 @@ fn show(ui: &mut Ui, providers: Vec<Provider>, replace: i32) -> Result {
             });
             sheet.title(ui, &title)?;
             let providers = Rc::new(providers);
-            let items = Rc::new(RefCell::new(filtered(ui, &providers, "")));
+            let items = Rc::new(RefCell::new(Choices::new(ui, &providers)));
             let search = search_row(ui, &providers, &items)?;
             sheet.view(ui, &search)?;
             let list = ui.view("android/widget/ListView")?;
             ui.set_id(&list, LIST)?;
-            ui.rows(|ui| rows(ui, &list, &items, &providers))?;
+            ui.rows(|ui| rows(ui, &list, &items, &providers, opened))?;
             ui.on_item_click(&list, move |ui, index| {
-                let choice = items
-                    .borrow()
-                    .get(index as usize)
-                    .and_then(|item| item.provider);
+                let choice = items.borrow().item(index).and_then(|item| item.provider);
                 if let Some(i) = choice {
                     ui.dismiss()?;
                     if !providers[i].visible(ui) {
@@ -548,16 +688,39 @@ fn filter_list(
         "(I)V",
         &[if query.is_empty() { 8 } else { 0 }.into()],
     )?;
-    *items.borrow_mut() = filtered(ui, providers, query);
-    ui.rows(|ui| rows(ui, &list, items, providers))?;
+    let (changed, rows, count) = {
+        let mut choices = items.borrow_mut();
+        // A locale change while a sheet is open refreshes the app generation.
+        let rebuild = choices.generation != ui.state.app_generation;
+        if rebuild {
+            *choices = Choices::new(ui, providers);
+        }
+        (
+            choices.filter(query) || rebuild,
+            choices.count(),
+            choices.matches,
+        )
+    };
+    if changed {
+        ui.update_adapter(&list, rows)?;
+    }
+    // A replacement adapter used to reset selection on every edit.
+    if ui
+        .env
+        .call_method(&list, "canScrollList", "(I)Z", &[(-1).into()])?
+        .z()?
+        || ui
+            .env
+            .call_method(&list, "getSelectedItemPosition", "()I", &[])?
+            .i()?
+            > 0
+    {
+        ui.env
+            .call_method(&list, "setSelectionFromTop", "(II)V", &[0.into(), 0.into()])?;
+    }
     let version = serial.get().wrapping_add(1);
     serial.set(version);
     let serial = serial.clone();
-    let count = items
-        .borrow()
-        .iter()
-        .filter(|item| item.provider.is_some())
-        .count();
     ui.after(400, move |ui| {
         if serial.get() != version {
             return Ok(());
@@ -619,6 +782,45 @@ fn focus_search(ui: &mut Ui) -> Result {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn searches_keep_the_matching_header_and_original_provider_index() {
+        let mut choices = Choices::default();
+        for (name, id) in [
+            ("Äpp", None),
+            ("Moon (3 × 2)", Some(0)),
+            ("Calendar (2 × 1)", Some(1)),
+            ("Äpp · Work", None),
+            ("Moon (1 × 1)", Some(2)),
+            ("ملاحظات", None),
+            ("Memo (2 × 1)", Some(3)),
+        ] {
+            choices.push(name.to_owned(), id);
+        }
+        assert_eq!((choices.count(), choices.matches), (7, 4));
+        assert!(choices.entries.iter().all(|item| item.folded.is_none()));
+        assert!(choices.filter("  mOOn "));
+        assert_eq!(choices.visible, [0, 1, 3, 4]);
+        assert_eq!(choices.item(2).unwrap().provider, None);
+        assert_eq!(choices.item(3).unwrap().provider, Some(2));
+        assert!(!choices.filter("moon"));
+        assert!(choices.filter("äpp"));
+        assert_eq!(choices.visible, [0, 1, 2, 3, 4]);
+        assert!(choices.filter("work"));
+        assert_eq!(choices.visible, [3, 4]);
+        assert!(choices.filter("2 × 1"));
+        assert_eq!(choices.visible, [0, 2, 5, 6]);
+        assert!(choices.filter("ملاحظات"));
+        assert_eq!(choices.visible, [5, 6]);
+        assert_eq!(choices.item(1).unwrap().provider, Some(3));
+        assert!(choices.filter("n/a"));
+        assert_eq!((choices.count(), choices.matches), (1, 0));
+        assert!(choices.item(0).is_none());
+        assert!(!choices.filter("n/a!"));
+        assert!(choices.filter(""));
+        assert_eq!((choices.count(), choices.matches), (7, 4));
+        assert_eq!(choices.item(2).unwrap().provider, Some(1));
+    }
+
     #[test]
     fn exact_target_cells_override_the_legacy_width_rule() {
         assert_eq!(cells(3, 900, 2.), 3);

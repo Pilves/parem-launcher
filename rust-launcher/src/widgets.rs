@@ -6,7 +6,10 @@ mod touch;
 mod views;
 
 use crate::{Obj, Page, Result, Ui, home, home_rules};
-use jni::objects::{GlobalRef, JIntArray, JObject, JValue};
+use jni::{
+    JNIEnv,
+    objects::{GlobalRef, JIntArray, JObject, JString, JValue},
+};
 use std::collections::HashMap;
 use store::{ADD, BIND, CONFIGURE, Pending, RESULT, Store};
 
@@ -42,7 +45,7 @@ pub(crate) use views::{measure_width, render};
 /// provider arrived first, retry any work widget with the resolved users.
 pub(crate) fn profiles_ready(ui: &mut Ui) -> Result {
     if ui.state.started && ui.state.page == Page::Home {
-        ui.screen(views::refresh)?;
+        ui.screen(views::profiles_ready)?;
     }
     Ok(())
 }
@@ -102,21 +105,19 @@ fn info<'j>(ui: &mut Ui<'_, 'j>, id: i32) -> Result<Obj<'j>> {
         .l()
 }
 
-fn provider_name(ui: &mut Ui, info: &Obj) -> Result<String> {
-    let provider = ui
-        .env
+fn provider_name(env: &mut JNIEnv, info: &Obj) -> Result<String> {
+    let provider = env
         .get_field(info, "provider", "Landroid/content/ComponentName;")?
         .l()?;
-    let name = ui
-        .env
-        .call_method(provider, "flattenToString", "()Ljava/lang/String;", &[])?
-        .l()?;
-    ui.str(&name)
+    let name = JString::from(
+        env.call_method(provider, "flattenToString", "()Ljava/lang/String;", &[])?
+            .l()?,
+    );
+    Ok(env.get_string(&name)?.into())
 }
 
-fn profile<'j>(ui: &mut Ui<'_, 'j>, info: &Obj) -> Result<Obj<'j>> {
-    ui.env
-        .call_method(info, "getProfile", "()Landroid/os/UserHandle;", &[])?
+fn profile<'j>(env: &mut JNIEnv<'j>, info: &Obj) -> Result<Obj<'j>> {
+    env.call_method(info, "getProfile", "()Landroid/os/UserHandle;", &[])?
         .l()
 }
 
@@ -288,7 +289,7 @@ fn request_bind(ui: &mut Ui, provider: &Obj, op: Pending) -> Result {
         .env
         .get_field(provider, "provider", "Landroid/content/ComponentName;")?
         .l()?;
-    let user = profile(ui, provider)?;
+    let user = profile(ui.env, provider)?;
     op.save(ui)?;
     let bound = ui
         .env
@@ -366,7 +367,7 @@ fn configure(ui: &mut Ui, op: Pending, provider: &Obj) -> Result {
 
 fn finish(ui: &mut Ui, op: Pending, provider: &Obj) -> Result {
     let mut store = Store::read(ui);
-    if !store.install(op, provider_name(ui, provider)?) {
+    if !store.install(op, provider_name(ui.env, provider)?) {
         return abandon(ui, op.id);
     }
     store.save(ui)?;

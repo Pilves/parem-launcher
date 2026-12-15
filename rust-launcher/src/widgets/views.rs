@@ -13,6 +13,7 @@ const HANDLE: i32 = 24;
 pub(super) struct Cached {
     pub(super) view: GlobalRef,
     key: ViewKey,
+    scan: u64,
     dimensions: (i32, i32),
 }
 
@@ -45,7 +46,8 @@ impl Packages {
 
 #[derive(Debug, PartialEq, Eq)]
 struct ViewKey {
-    signature: String,
+    component: String,
+    profile: i32,
     packages: Packages,
     configuration: i32,
 }
@@ -53,6 +55,21 @@ struct ViewKey {
 impl ViewKey {
     fn reusable(&self, next: &Self, showed_error: bool) -> bool {
         !showed_error && self == next
+    }
+
+    fn checked_for_scan(
+        &self,
+        observed: u64,
+        scan: u64,
+        owner: i32,
+        packages: Packages,
+        config: i32,
+    ) -> bool {
+        observed == scan
+            && self.profile == owner
+            && matches!(packages, Packages::Monitored(_))
+            && self.packages == packages
+            && self.configuration == config
     }
 }
 
@@ -135,7 +152,13 @@ pub(crate) fn measure_width(ui: &mut Ui) -> Result {
     Ok(())
 }
 
-fn providers(env: &mut JNIEnv, context: &Obj, ids: &[i32]) -> Result<Vec<Option<GlobalRef>>> {
+struct Provider {
+    info: GlobalRef,
+    component: String,
+    profile: i32,
+}
+
+fn providers(env: &mut JNIEnv, context: &Obj, ids: &[i32]) -> Result<Vec<Option<Provider>>> {
     let manager = env
         .call_static_method(
             "android/appwidget/AppWidgetManager",
@@ -146,7 +169,7 @@ fn providers(env: &mut JNIEnv, context: &Obj, ids: &[i32]) -> Result<Vec<Option<
         .l()?;
     let mut entries = Vec::with_capacity(ids.len());
     for id in ids {
-        let queried: Result<Option<GlobalRef>> = env.with_local_frame(4, |env| {
+        let queried: Result<Option<Provider>> = env.with_local_frame(12, |env| {
             let item = env
                 .call_method(
                     &manager,
@@ -158,7 +181,15 @@ fn providers(env: &mut JNIEnv, context: &Obj, ids: &[i32]) -> Result<Vec<Option<
             if item.is_null() {
                 return Ok(None);
             }
-            Ok(Some(env.new_global_ref(item)?))
+            let owner = profile(env, &item)?;
+            let Some(profile) = profile_id(&crate::bridge::to_string(env, &owner)?) else {
+                return Ok(None);
+            };
+            Ok(Some(Provider {
+                info: env.new_global_ref(&item)?,
+                component: provider_name(env, &item)?,
+                profile,
+            }))
         });
         entries.push(match queried {
             Ok(data) => data,
@@ -188,6 +219,88 @@ fn provider_reply(active: bool, queried: u64, current: u64, same_providers: bool
     }
 }
 
+fn configuration(ui: &mut Ui) -> Result<i32> {
+    let resources = ui
+        .env
+        .call_method(
+            ui.activity,
+            "getResources",
+            "()Landroid/content/res/Resources;",
+            &[],
+        )?
+        .l()?;
+    let config = ui
+        .env
+        .call_method(
+            resources,
+            "getConfiguration",
+            "()Landroid/content/res/Configuration;",
+            &[],
+        )?
+        .l()?;
+    ui.env.call_method(config, "hashCode", "()I", &[])?.i()
+}
+
+// If the first provider query beat the app scan, a healthy owner widget is
+// independent of the discovered work profiles. Never skip a resume, a new
+// screen, a provider change, or a retry for an unavailable widget.
+pub(super) fn profiles_ready(ui: &mut Ui) -> Result {
+    if ui.state.widgets.loading {
+        return Ok(());
+    }
+    let ids = Store::read(ui).ids;
+    if ids.is_empty() {
+        return Ok(());
+    }
+    if ui.state.apps_ready
+        && !ui.state.private_users.contains(&ui.state.user)
+        && checked_personal_widgets(ui, &ids).unwrap_or_else(|error| {
+            crate::bridge::report(ui.env, "check widget", Some(&error));
+            false
+        })
+    {
+        return Ok(());
+    }
+    query(ui, ids)
+}
+
+fn checked_personal_widgets(ui: &mut Ui, ids: &[i32]) -> Result<bool> {
+    let packages = Packages::current(ui);
+    if ui.state.widgets.views.len() != ids.len() {
+        return Ok(false);
+    }
+    let configuration = configuration(ui)?;
+    for (index, id) in ids.iter().enumerate() {
+        let Some(cached) = ui.state.widgets.views.get(id) else {
+            return Ok(false);
+        };
+        if !cached.key.checked_for_scan(
+            cached.scan,
+            ui.state.app_generation,
+            ui.state.user,
+            packages,
+            configuration,
+        ) || ui.env.get_field(&cached.view, "showedError", "Z")?.z()?
+        {
+            return Ok(false);
+        }
+        let parent = ui
+            .env
+            .call_method(
+                &cached.view,
+                "getParent",
+                "()Landroid/view/ViewParent;",
+                &[],
+            )?
+            .l()?;
+        let container = ui.find(CONTENT + index as i32)?;
+        if parent.is_null() || !ui.env.is_same_object(&parent, &container)? {
+            return Ok(false);
+        }
+    }
+    Ok(true)
+}
+
 /// Only the Android host-view work runs on the main thread. A package change,
 /// user switch or edit can invalidate a result while the provider IPC runs.
 pub(super) fn refresh(ui: &mut Ui) -> Result {
@@ -198,6 +311,10 @@ pub(super) fn refresh(ui: &mut Ui) -> Result {
     if ids.is_empty() {
         return Ok(());
     }
+    query(ui, ids)
+}
+
+fn query(ui: &mut Ui, ids: Vec<i32>) -> Result {
     let request = ids.clone();
     let generation = ui.state.app_generation;
     let packages = Packages::current(ui);
@@ -207,7 +324,7 @@ pub(super) fn refresh(ui: &mut Ui) -> Result {
             Ok(data) => Ok(data),
             Err(_) => {
                 env.exception_clear()?;
-                Ok(vec![None; request.len()])
+                Ok(request.iter().map(|_| None).collect())
             }
         },
         move |ui, data| {
@@ -227,27 +344,9 @@ pub(super) fn refresh(ui: &mut Ui) -> Result {
                 ProviderReply::Refresh => return refresh(ui),
                 ProviderReply::Attach => {}
             }
-            let resources = ui
-                .env
-                .call_method(
-                    ui.activity,
-                    "getResources",
-                    "()Landroid/content/res/Resources;",
-                    &[],
-                )?
-                .l()?;
-            let config = ui
-                .env
-                .call_method(
-                    resources,
-                    "getConfiguration",
-                    "()Landroid/content/res/Configuration;",
-                    &[],
-                )?
-                .l()?;
-            let configuration = ui.env.call_method(config, "hashCode", "()I", &[])?.i()?;
+            let configuration = configuration(ui)?;
             let mut changed = false;
-            for (index, (&id, provider)) in ids.iter().zip(&data).enumerate() {
+            for (index, (&id, provider)) in ids.iter().zip(data).enumerate() {
                 let container = ui.find(CONTENT + index as i32)?;
                 if container.is_null() {
                     continue;
@@ -257,7 +356,7 @@ pub(super) fn refresh(ui: &mut Ui) -> Result {
                     match attach(
                         ui,
                         &container,
-                        provider.as_obj(),
+                        provider,
                         id,
                         height,
                         packages,
@@ -304,14 +403,14 @@ pub(super) fn refresh(ui: &mut Ui) -> Result {
     Ok(())
 }
 
-fn allowed_profile(user: &str, owner: i32, profiles: &[i32], private: &[i32]) -> bool {
-    let Some(user) = user
-        .strip_prefix("UserHandle{")
-        .and_then(|s| s.strip_suffix('}'))
-        .and_then(|s| s.parse::<i32>().ok())
-    else {
-        return false;
-    };
+fn profile_id(user: &str) -> Option<i32> {
+    user.strip_prefix("UserHandle{")?
+        .strip_suffix('}')?
+        .parse()
+        .ok()
+}
+
+fn allowed_profile(user: i32, owner: i32, profiles: &[i32], private: &[i32]) -> bool {
     (user == owner || profiles.contains(&user)) && !private.contains(&user)
 }
 fn placement(ui: &mut Ui, child: &Obj, gravity: i32) -> Result {
@@ -458,25 +557,23 @@ pub(super) fn options(ui: &mut Ui, id: i32) -> Result {
 fn attach(
     ui: &mut Ui,
     container: &Obj,
-    provider: &Obj,
+    provider: Provider,
     id: i32,
     height: i32,
     packages: Packages,
     configuration: i32,
 ) -> Result<String> {
-    let owner = profile(ui, provider)?;
-    let owner = ui.str(&owner)?;
     if !allowed_profile(
-        &owner,
+        provider.profile,
         ui.state.user,
         &ui.state.profiles,
         &ui.state.private_users,
     ) {
         return Err(jni::errors::Error::NullPtr("widget profile unavailable"));
     }
-    let component = provider_name(ui, provider)?;
     let key = ViewKey {
-        signature: format!("{component}@{owner}"),
+        component: provider.component.clone(),
+        profile: provider.profile,
         packages,
         configuration,
     };
@@ -506,7 +603,7 @@ fn attach(
         let host = host(ui)?;
         let view = ui.env.call_method(host, "createView",
             "(Landroid/content/Context;ILandroid/appwidget/AppWidgetProviderInfo;)Landroid/appwidget/AppWidgetHostView;",
-            &[JValue::Object(ui.activity),id.into(),provider.into()])?.l()?;
+            &[JValue::Object(ui.activity),id.into(),provider.info.as_obj().into()])?.l()?;
         (ui.env.new_global_ref(view)?, None, false)
     };
     let dimensions = if size_changed(dimensions, width, height) {
@@ -525,10 +622,11 @@ fn attach(
         Cached {
             view,
             key,
+            scan: ui.state.app_generation,
             dimensions,
         },
     );
-    Ok(component)
+    Ok(provider.component)
 }
 
 fn update_size(ui: &mut Ui, view: &Obj, width: i32, height: i32) -> Result {
@@ -579,7 +677,8 @@ mod tests {
     #[test]
     fn only_a_healthy_widget_survives_an_unchanged_monitored_scan() {
         let view = |profile: i32, stamp, monitored, scan, configuration| ViewKey {
-            signature: format!("example/widget@UserHandle{{{profile}}}"),
+            component: "example/widget".into(),
+            profile,
             packages: Packages::at(stamp, monitored, scan),
             configuration,
         };
@@ -594,6 +693,27 @@ mod tests {
         assert!(!original.reusable(&no_monitor, false));
         assert!(!no_monitor.reusable(&view(0, 7, false, 2, 21), false));
     }
+    #[test]
+    fn profile_discovery_only_coalesces_an_owner_lookup_from_this_scan() {
+        let packages = Packages::Monitored(7);
+        let key = ViewKey {
+            component: "example/widget".into(),
+            profile: 12,
+            packages,
+            configuration: 21,
+        };
+        assert!(key.checked_for_scan(1, 1, 12, packages, 21));
+        assert!(!key.checked_for_scan(1, 2, 12, packages, 21));
+        assert!(!key.checked_for_scan(1, 1, 0, packages, 21));
+        assert!(!key.checked_for_scan(1, 1, 12, Packages::Monitored(8), 21));
+        assert!(!key.checked_for_scan(1, 1, 12, packages, 22));
+        let unmonitored = ViewKey {
+            packages: Packages::Unmonitored(1),
+            ..key
+        };
+        assert!(!unmonitored.checked_for_scan(1, 1, 12, unmonitored.packages, 21));
+    }
+
     #[test]
     fn discard_stopped_or_stale_provider_results_before_reusing_a_host_view() {
         use super::{ProviderReply::*, provider_reply};
@@ -617,10 +737,11 @@ mod tests {
 
     #[test]
     fn unavailable_or_private_profiles_never_reuse_the_personal_copy() {
-        assert!(allowed_profile("UserHandle{0}", 0, &[], &[]));
-        assert!(allowed_profile("UserHandle{10}", 0, &[0, 10], &[]));
-        assert!(!allowed_profile("UserHandle{10}", 0, &[0, 10], &[10]));
-        assert!(!allowed_profile("UserHandle{10}", 0, &[0], &[]));
-        assert!(!allowed_profile("unknown", 0, &[0], &[]));
+        assert!(allowed_profile(0, 0, &[], &[]));
+        assert!(allowed_profile(10, 0, &[0, 10], &[]));
+        assert!(!allowed_profile(10, 0, &[0, 10], &[10]));
+        assert!(!allowed_profile(10, 0, &[0], &[]));
+        assert_eq!(profile_id("UserHandle{10}"), Some(10));
+        assert_eq!(profile_id("unknown"), None);
     }
 }
