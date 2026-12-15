@@ -9,6 +9,7 @@ pub const FAKE_HOME: &str = "com/parem/launcher/helper/FakeHomeActivity";
 pub const CHANGES: &str = "com/parem/launcher/rust/AppChanges";
 pub const HOME_ACTIONS: &str = "com/parem/launcher/rust/HomeActions";
 pub const TORCH: &str = "com/parem/launcher/rust/Torch";
+pub const SWITCH_ROW: &str = "com/parem/launcher/rust/SwitchRow";
 pub const LOCK_TARGET: &str = "com/parem/launcher/rust/LockTarget";
 pub const LOCK: &str = "com/parem/launcher/helper/MyAccessibilityService";
 pub const ADMIN: &str = "com/parem/launcher/listener/DeviceAdmin";
@@ -410,8 +411,8 @@ pub fn adapter() -> Vec<u8> {
     class.finish()
 }
 
-pub fn lock_target() -> Vec<u8> {
-    let mut class = Class::new(LOCK_TARGET, "android/view/View$AccessibilityDelegate");
+pub fn accessibility_delegate(name: &str) -> Vec<u8> {
+    let mut class = Class::new(name, "android/view/View$AccessibilityDelegate");
     let mut constructor = class.super_init();
     constructor.push(RETURN);
     class.code(PUBLIC, "<init>", "()V", 1, 1, &constructor);

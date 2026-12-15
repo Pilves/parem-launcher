@@ -258,6 +258,7 @@ fn android_accepts_the_callback_set_for_each_edition() -> Result {
         assert_eq!(required.len(), dump.matches("NATIVE)").count());
         assert!(required.contains("Java_com_parem_launcher_MainActivity_create"));
         assert!(required.contains("Java_com_parem_launcher_rust_LockTarget_initInfo"));
+        assert!(required.contains("Java_com_parem_launcher_rust_SwitchRow_initInfo"));
         assert_eq!(required.contains(exports::PAIRING), full);
         assert_eq!(dump.contains(adapters::PAIRING), full);
         assert!(required.contains("Java_com_parem_launcher_rust_GrayscaleWatch_onReceive"));

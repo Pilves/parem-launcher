@@ -218,15 +218,41 @@ fn sync(ui: &mut Ui) -> Result {
     Ok(())
 }
 
-/// One spoken node per row: "label, value". The Switch role needs an
-/// AccessibilityDelegate, which no generated class provides yet.
+/// The same single spoken row carries its Android switch role and the
+/// current preference. Picker and link rows keep their ordinary semantics.
+#[unsafe(export_name = "Java_com_parem_launcher_rust_SwitchRow_initInfo")]
+pub extern "system" fn switch_info<'j>(
+    env: jni::JNIEnv<'j>,
+    _delegate: Obj<'j>,
+    view: Obj<'j>,
+    info: Obj<'j>,
+) {
+    crate::bridge::guard(env, "switch accessibility", |env| {
+        let checked = env.call_method(view, "isActivated", "()Z", &[])?.z()?;
+        let class = env.new_string("android.widget.Switch")?;
+        env.call_method(
+            &info,
+            "setClassName",
+            "(Ljava/lang/CharSequence;)V",
+            &[(&class).into()],
+        )?;
+        env.call_method(&info, "setCheckable", "(Z)V", &[true.into()])?;
+        env.call_method(info, "setChecked", "(Z)V", &[checked.into()])?;
+        Ok(())
+    });
+}
+
 fn state_description(
     ui: &mut Ui,
     view: &Obj,
     title: &str,
     text: &str,
-    _switch: Option<bool>,
+    switch: Option<bool>,
 ) -> Result {
+    if let Some(checked) = switch {
+        ui.env
+            .call_method(view, "setActivated", "(Z)V", &[checked.into()])?;
+    }
     if ui.state.sdk >= 30 {
         let text = ui.js(text)?;
         ui.env.call_method(
@@ -539,6 +565,17 @@ fn value_row(ui: &mut Ui, parent: &Obj, row: Row, sizes: &Sizes) -> Result {
     let view = ui.row()?;
     ui.set_id(&view, ROW + i)?;
     ui.describe(&view, &title)?;
+    if table::spec_of(row).kind == Kind::Switch {
+        let delegate = ui
+            .env
+            .new_object("com/parem/launcher/rust/SwitchRow", "()V", &[])?;
+        ui.env.call_method(
+            &view,
+            "setAccessibilityDelegate",
+            "(Landroid/view/View$AccessibilityDelegate;)V",
+            &[(&delegate).into()],
+        )?;
+    }
     tappable(ui, &view)?;
     ui.env
         .call_method(&view, "setScreenReaderFocusable", "(Z)V", &[true.into()])?;

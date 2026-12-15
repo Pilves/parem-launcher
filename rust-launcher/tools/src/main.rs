@@ -163,7 +163,14 @@ impl Build {
             (adapters::WATCH, adapters::watch()),
             (adapters::TORCH, adapters::torch()),
             (adapters::HOME_ACTIONS, adapters::home_actions()),
-            (adapters::LOCK_TARGET, adapters::lock_target()),
+            (
+                adapters::LOCK_TARGET,
+                adapters::accessibility_delegate(adapters::LOCK_TARGET),
+            ),
+            (
+                adapters::SWITCH_ROW,
+                adapters::accessibility_delegate(adapters::SWITCH_ROW),
+            ),
             (adapters::LISTENER, adapters::listener()),
             (adapters::ADAPTER, adapters::adapter()),
         ];
