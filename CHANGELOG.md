@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v7.1.0 — 2026-12-16
+
 - A swipe that starts on a widget no longer opens the widget. On Home it works as a swipe from the background, such as up for the app drawer, and on Widget space a sideways swipe returns to Home. Widgets with a list that can scroll that way still scroll.
 - App alignment shows Center as the current choice when Home is centred. It showed Left and ticked nothing.
 - Settings opens on seven topics, each with a line naming what is inside, and every setting is two taps from the top. The device-admin lock moved to Settings › Gestures.
