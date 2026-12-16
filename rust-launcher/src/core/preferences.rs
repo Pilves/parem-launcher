@@ -213,6 +213,18 @@ mod tests {
     use super::{Conversion::*, *};
 
     #[test]
+    fn whitespace_matches_kotlin_is_whitespace() {
+        for unit in [
+            9, 10, 13, 28, 31, 32, 0xa0, 0x1680, 0x2002, 0x200a, 0x2028, 0x202f, 0x3000,
+        ] {
+            assert!(whitespace(unit), "{unit:#x}");
+        }
+        for unit in [8, 14, 27, 0x85, 0x200b, 0xfeff, u16::from(b'a')] {
+            assert!(!whitespace(unit), "{unit:#x}");
+        }
+    }
+
+    #[test]
     fn only_exact_slot_keys_require_text() {
         for field in ["NAME", "PACKAGE", "ACTIVITY_CLASS_NAME", "USER", "URL"] {
             for id in ["1", "8"] {
