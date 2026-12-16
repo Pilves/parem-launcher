@@ -1,6 +1,5 @@
 //! Android's inline reply lets the user keep the pairing dialog in front.
 //! One explicit, one-shot PendingIntent is valid for at most five minutes.
-use super::wire::PACKAGE;
 use crate::{Obj, Result};
 use jni::JNIEnv;
 
@@ -52,7 +51,9 @@ fn id(env: &mut JNIEnv, context: &Obj, kind: &str, key: &str) -> Result<i32> {
             &[],
         )?
         .l()?;
-    let package = env.new_string(PACKAGE)?;
+    let package = env
+        .call_method(context, "getPackageName", "()Ljava/lang/String;", &[])?
+        .l()?;
     let name = env.new_string(key)?;
     let kind = env.new_string(kind)?;
     env.call_method(
