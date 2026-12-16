@@ -57,4 +57,5 @@ pub const SETTINGS: &[(&str, &[&str])] = &[
     ("quiet_make_silent", &[]),
     ("github", &[]),
     ("privacy", &[]),
+    ("licences", &[]),
 ];

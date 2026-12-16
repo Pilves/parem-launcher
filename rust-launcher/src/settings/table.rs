@@ -78,6 +78,7 @@ pub(crate) enum Row {
     CrashReports,
     Github,
     Privacy,
+    Licences,
 }
 
 pub(crate) struct Spec {
@@ -132,6 +133,7 @@ pub(crate) const ROWS: &[Spec] = &[
     spec(Row::CrashReports, "crash_reports", Kind::Switch),
     spec(Row::Github, "github", Kind::Link),
     spec(Row::Privacy, "privacy", Kind::Link),
+    spec(Row::Licences, "licences", Kind::Link),
 ];
 
 /// The five cards: heading and rows. The top default-home link and the backup
@@ -869,8 +871,9 @@ mod tests {
             "quiet_make_silent",
             "github",
             "privacy",
+            "licences",
         ];
-        assert_eq!(keys.len(), 39);
+        assert_eq!(keys.len(), 40);
         for key in keys {
             assert!(target(key).is_some(), "{key}");
         }

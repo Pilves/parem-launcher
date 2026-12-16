@@ -3,4 +3,5 @@
     <string name="screen_time_unavailable">Couldn’t load screen time. Try again.</string>
     <string name="grayscale_isolated">Grayscale is unavailable in this permission-free test build.</string>
     <string name="grayscale_test_computer">For setup on a computer, use the adb command for this test build. The setup website supports the regular Parem app only.</string>
+    <string name="licences_notice" translatable="false">Parem Launcher\nCopyright © 2026 Patrick and the Parem contributors\nBased on Olauncher by tanujnotes and its contributors.\n\nThis program is free software: you can redistribute it and/or modify it under the terms of the GNU General Public License version 3 as published by the Free Software Foundation.\n\nThis program is distributed in the hope that it will be useful, but WITHOUT ANY WARRANTY; without even the implied warranty of MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU General Public License for more details: https://www.gnu.org/licenses/gpl-3.0.html</string>
 </resources>

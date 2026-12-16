@@ -381,7 +381,7 @@ fn reveal(ui: &mut Ui, scroll: &Obj, target: Target) -> Result {
     let id = match row {
         Row::Quiet => QUIET_GROUP,
         Row::Export | Row::Import => TRANSFER,
-        Row::Github | Row::Privacy => LINKS,
+        Row::Github | Row::Privacy | Row::Licences => LINKS,
         row => ROW + table::index(row) as i32,
     };
     let view = ui.find(id)?;
@@ -599,7 +599,7 @@ fn backup(ui: &mut Ui, parent: &Obj, layout: &Layout) -> Result {
     let links = ui.row()?;
     ui.set_id(&links, LINKS)?;
     ui.gravity(&links, CENTER_HORIZONTAL)?;
-    for row in [Row::Github, Row::Privacy] {
+    for row in [Row::Github, Row::Privacy, Row::Licences] {
         link(ui, &links, row, layout, [0; 4], CENTER_VERTICAL, false)?;
         let view = ui.find_in(&links, ROW + table::index(row) as i32)?;
         ui.pad(&view, 10, 10, 10, 10)?;
