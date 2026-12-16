@@ -57,10 +57,10 @@ The user initiates each hand-off. Another app may transmit the data after receiv
 | S4 | **GitHub Pages** logs for `pilves.github.io/parem-launcher/` | Visitor opens the page | IP and browser details to GitHub. The grant page's CSP blocks page-initiated connections | `settings/table.rs`, `web/grant/index.html`, `.github/workflows/pages.yml` |
 | S5 | **Support mail** to the publisher | User writes | Whatever the user includes | Policy sections 4 and 7 |
 
-Device transfer (S2) and settings import restore the saved switches for weather, daily wallpaper, crash reports and search history. `prefs.rs` clears device-specific state after a transfer. `documents/settings.rs` preserves local exclusions on import. The history switch can return even though the entries themselves stay on the original phone.
+Device transfer (S2) and settings import restore the saved switches for crash reports and search history. `prefs.rs` clears device-specific state after a transfer. `documents/settings.rs` preserves local exclusions on import. The history switch can return even though the entries themselves stay on the original phone.
 
-- **Weather** can resume without a new opt-in when the date line is visible. With weather off, `network/weather.rs` clears the reading and saved place on Home resume. A sunrise theme keeps the place for local calculation.
-- **Daily wallpaper** can resume if Parem is the default Home. Android jobs do not transfer. `prefs.rs` marks them stale, then `network.rs` and `network/jobs.rs` reconcile the saved choices with Android’s JobScheduler on resume. Losing the Home role turns the wallpaper switch off.
+- **Weather** and **daily wallpaper** switches are device-only keys in `prefs.rs` (`WEATHER_ENABLED`, `DAILY_WALLPAPER`, with the applied `DAILY_WALLPAPER_URL`). A transfer drops them, an export leaves them out, and an import keeps this phone's current switches, so neither starts requests without a choice on that phone. A saved place still transfers and imports. With weather off, `network/weather.rs` clears the reading and saved place on Home resume. A sunrise theme keeps the place for local calculation.
+- **Daily wallpaper** jobs do not transfer. `prefs.rs` marks them stale, then `network.rs` and `network/jobs.rs` reconcile the saved choices with Android’s JobScheduler on resume. Losing the Home role turns the wallpaper switch off.
 - **Contact search** also needs the Android permission (`drawer/providers.rs`).
 - **Quiet notifications** requires an enabled listener and notification access. The allowed-app list is a setting. It does not activate the listener (`services/quiet.rs`).
 
@@ -152,7 +152,7 @@ These are proposals, not submitted answers. The owner answers the Console form a
 
 ## 6. Gaps and suggested changes
 
-Still open: G2's wallpaper half, G4's single host, G9 if a paid or ad feature is ever added, and G12 to G14.
+Still open: G2's wallpaper half, G4's single host, G9 if a paid or ad feature is ever added, G12 and G14.
 
 | ID | Gap | Suggested fix | Cost |
 |---|---|---|---|
@@ -168,7 +168,7 @@ Still open: G2's wallpaper half, G4's single host, G9 if a paid or ad feature is
 | G10 | The privacy row used to be hidden | **Done** (M2-WP3). See `URL_PRIVACY` in `settings/table.rs` | Small |
 | G11 | Pages deploys on merge to `master` (`.github/workflows/pages.yml`), so the URL is not live before that | **Done:** `web/privacy.html` names the publisher and contact and has no placeholders | Trivial |
 | G12 | The policy is English only | Add an Estonian version if the app is marketed in Estonia | Decision |
-| G13 | A restored phone or imported file restarts weather requests with no action on that phone. The policy discloses this, but it weakens per-device consent | Add `WEATHER_ENABLED` and `DAILY_WALLPAPER` to `DEVICE_KEYS` in `prefs.rs`, which also drops them from export, so the user turns them on again | Trivial |
+| G13 | A restored phone or imported file restarted weather requests with no action on that phone. The policy disclosed this, but it weakened per-device consent | **Done:** `WEATHER_ENABLED`, `DAILY_WALLPAPER` and `DAILY_WALLPAPER_URL` are in `DEVICE_KEYS` in `prefs.rs`. A transfer drops them, export leaves them out and an import keeps the phone's own switches. `v6.3.1` reads a newer export with both switches off. `web/privacy.html` still describes the old behaviour | Trivial |
 | G14 | Notification keys outlive the filter when it is turned off | **Narrowed** (M6-WP18): turning off attempts to release tracked keys the connected listener can reach and forgets successful requests. Unreachable or failed keys remain; once the filter is on and the listener connects or the list is built, unlisted keys older than 8 h plus 10 min are pruned. This cleanup depends on those paths running | Small |
 
 Publisher commitments in the policy that need the owner's agreement: reply within one month, delete emails and reports once dealt with, use crash data only to fix bugs, update the page before any release that changes data handling.
