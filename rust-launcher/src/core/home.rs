@@ -1,4 +1,4 @@
-//! Home, picker and drawer policies. Kotlin keeps profile identities,
+//! Home, picker and drawer policies. Callers keep profile identities,
 //! localized labels, view objects and the order of callbacks.
 
 const PRIVATE: i32 = 1;

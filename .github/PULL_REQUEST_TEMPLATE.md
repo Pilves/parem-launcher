@@ -15,7 +15,7 @@ run. Exit 0 or it is not ready.
 
 ## Verified
 
-- Which build was exercised (Rust update or Rust preview) and on what device, emulator and orientation.
+- Which build was exercised (a Gradle build over an existing install, or a Cargo preview APK) and on what device, emulator and orientation.
 - What was **not** verified. Be explicit; the next person plans around it.
 
 ## Checklist

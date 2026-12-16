@@ -1,4 +1,4 @@
-//! Decisions that don't depend on Android state. Kotlin owns the clocks,
+//! Decisions that don't depend on Android state. Callers own the clocks,
 //! stable package order, permission checks, caches and presentation.
 use crate::{preferences::whitespace, usage};
 
@@ -87,8 +87,8 @@ pub(crate) fn weather_level(age: i64) -> i32 {
     }
 }
 
-/// The runtime supplies BigDecimal.valueOf(x).toPlainString() so a decimal
-/// half-step never rounds down because of an intermediate binary multiply.
+/// The caller supplies plain decimal text, as BigDecimal.valueOf(x).toPlainString()
+/// did, so a half-step never rounds down because of an intermediate binary multiply.
 /// The first three fractional digits suffice for exact 0.05° HALF_UP.
 pub(crate) fn weather_coordinate(decimal: &str) -> Option<String> {
     let unsigned = decimal.strip_prefix('-').unwrap_or(decimal);
@@ -197,7 +197,7 @@ pub(crate) fn graph_column(x: f32, width: i32, padding: f32, count: i32) -> i32 
 }
 
 // Each day has an entry count followed by (package index, milliseconds)
-// pairs. A zero count is a real gap and must survive the JNI boundary.
+// pairs. A zero count is a real gap and must be kept.
 fn take_day(records: &[i64]) -> Option<(&[[i64; 2]], &[i64])> {
     let (&count, records) = records.split_first()?;
     let size = usize::try_from(count).ok()?.checked_mul(2)?;

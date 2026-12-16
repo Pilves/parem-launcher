@@ -110,8 +110,8 @@ fn xml_rate(text: &[u16], start: usize, unicode_spaces: bool) -> Option<[i32; 4]
 }
 
 /// The date span is followed by code/value spans in encounter order. The
-/// platform still parses Double literals (including exponents in old caches)
-/// and materializes its insertion-ordered map, so the last valid rate wins.
+/// caller parses the Double literals (including exponents in old caches)
+/// into its map, so the last valid rate wins.
 pub(crate) fn rates(
     text: &[u16],
     xml: bool,
@@ -254,7 +254,7 @@ pub(crate) fn web_scheme(text: &str, new_input: bool, digit_after_colon: bool) -
 }
 
 /// 0 use the system chooser, 1 gate the default app, 2 find the first allowed
-/// candidate. Kotlin calls the permission predicate only for the chosen path.
+/// candidate. The caller checks permissions only for the chosen path.
 pub(crate) fn web_target(handler: &str, focus: bool) -> i32 {
     if !handler.is_empty() && handler != "android" {
         1

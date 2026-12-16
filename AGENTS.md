@@ -30,19 +30,11 @@ node --test scripts/*.test.mjs
 ./gradlew :rust-launcher:assembleFullDebug :rust-launcher:assemblePlayDebug
 ```
 
-Then run the [Rust launcher checks](rust-launcher/README.md#verify-the-build)
-for both editions and the adapter generator, and verify the packages you
-build.
-
-```sh
-cd rust-launcher
-rustup component add clippy rustfmt
-cargo fmt --check
-cargo clippy --locked --all-targets -- -D warnings
-cargo clippy --locked --all-targets --features full -- -D warnings
-cargo test --locked
-cargo test --locked --features full
-```
+Then run every command in
+[Verify the build](rust-launcher/README.md#verify-the-build): formatting,
+Clippy and tests for both editions and the adapter generator, the Node tests
+and the JNI name check. Check the packages you build with
+`tests/check-package.mjs` as shown there.
 
 [Unit CI](.github/workflows/unit.yml) runs the harness and every Rust test.
 [Smoke CI](.github/workflows/smoke.yml) exercises Home, the drawer, resizing,

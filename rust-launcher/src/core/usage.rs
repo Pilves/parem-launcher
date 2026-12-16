@@ -87,7 +87,7 @@ impl App {
     }
 }
 
-/// Event pairs [header, timestamp] from ForegroundSessions.record.
+/// Event pairs [header, timestamp] from calm::usage.
 /// The high 4 bits are the kind, followed by two 30-bit IDs. Android
 /// LongArrays have fewer than 2^30 pairs, so every ID fits its field.
 /// Packages are numbered per query, components within one package since boot.

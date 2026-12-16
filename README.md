@@ -136,7 +136,7 @@ Parem has no account, no server of its own, and no analytics, ad or tracking cod
 | Daily wallpaper | Off by default | A list from GitHub, then images from third-party hosts |
 | Currency | When you type a conversion | A fixed download of European Central Bank rates, at most daily. Your query isn't in it |
 
-Like any connection, these show the service your IP address and the time, and Android's standard header adds your Android version and phone model. Web searches open in your browser (Google after a leading space, DuckDuckGo for `!bangs`).
+Like any connection, these show the service your IP address and the time, and Android's standard header adds your Android version and phone model. Web searches open in your browser (Google after a leading space, DuckDuckGo for `!bangs`), or in your phone's search app when no app matches.
 
 Parem's crash reports are off by default and sent only by you. On the Play build, Android can also report crashes to Google if your phone shares diagnostics.
 
@@ -148,13 +148,13 @@ The [privacy policy](https://pilves.github.io/parem-launcher/privacy.html) goes 
 
 ## How Parem is made
 
-Parem is directed by Patrick and written by AI coding agents, building on [Olauncher](https://github.com/tanujnotes/Olauncher) by [tanujnotes](https://github.com/tanujnotes) and its contributors. The source, tests and CI runs are public, so you can check the work yourself. [Read the story](https://pilves.github.io/parem-launcher/story/).
+Parem is written by AI coding agents under Patrick's direction. It builds on [Olauncher](https://github.com/tanujnotes/Olauncher) by [tanujnotes](https://github.com/tanujnotes) and its contributors. The source, tests and CI runs are public, so you can check the work yourself. [Read the story](https://pilves.github.io/parem-launcher/story/).
 
-The next release uses the [Rust launcher](rust-launcher/README.md) for both the GitHub APK and Google Play. Rust implements Home, search, settings, widgets and services. Android supplies the views and system APIs. There are no Google Play Services, Firebase or analytics SDKs.
+Since v7.0.0, the GitHub APK and Google Play both ship the [Rust launcher](rust-launcher/README.md). Rust implements Home, search, settings, widgets and services. Android supplies the views and system APIs. There are no Google Play Services, Firebase or analytics SDKs.
 
 | What we check | How |
 |---|---|
-| Rust launcher | [CI](.github/workflows/rust-launcher.yml) tests both editions and the Android adapter generator, checks APKs and the Play bundle for four processor architectures, then exercises Home, search, resizing and Settings on an Android 14 emulator. |
+| Rust launcher | [CI](.github/workflows/rust-launcher.yml) builds both editions and checks the APKs and the Play bundle for four processor architectures. [Unit tests](.github/workflows/unit.yml) cover both editions and the Android adapter generator. [Smoke tests](.github/workflows/smoke.yml) exercise Home, search, resizing and Settings on an Android 14 emulator. |
 | Compatibility | Every pull request updates a v6.3.1 install to the Rust launcher on an emulator. The [comparison suite](rust-launcher/tests/parity/README.md) runs the Kotlin v6.3.1 and Rust launchers on the same emulator. |
 | Performance | The [measurement guide](rust-launcher/tests/performance.md) covers cold starts, returns to Home, opening the drawer, typing and memory use. |
 | Release builds | [Smoke tests](.github/workflows/minified-release-smoke.yml) exercise both editions on an emulator with disposable signing keys. The [release checklist](docs/RELEASE_CHECKLIST.md) covers upgrades, hardware and battery use on real devices. |
@@ -181,7 +181,7 @@ The GitHub APK can also grant grayscale by pairing over wireless debugging on th
 
 ### Feedback
 
-Send bugs and rough edges to [info@chaidla.ee](mailto:info@chaidla.ee) or open an [issue](https://github.com/Pilves/parem-launcher/issues). To include a crash report, turn on Settings > Backup and about > Crash reports. After a crash, Parem offers the report the next time it starts, and you choose whether to send it.
+Send bugs and ideas to [info@chaidla.ee](mailto:info@chaidla.ee) or open an [issue](https://github.com/Pilves/parem-launcher/issues). To include a crash report, turn on Settings > Backup and about > Crash reports. After a crash, Parem offers the report the next time it starts, and you choose whether to send it.
 
 ## Development
 

@@ -1,6 +1,7 @@
 //! Wellbeing: the launch gate, Focus mode, app limits, the mindful pause and
-//! system grayscale. The Kotlin app in ui/BadHabitDialogs, FocusModeDialog,
-//! ScreenTimeLimitDialog, GrayscaleSheet and helper/ is the specification.
+//! system grayscale. The Kotlin app on release/6.3 (ui/BadHabitDialogs,
+//! FocusModeDialog, ScreenTimeLimitDialog, GrayscaleSheet and helper/) is the
+//! specification.
 mod focus;
 mod gate;
 mod graph;
@@ -779,7 +780,7 @@ pub(crate) fn bidi(ui: &mut Ui, text: &str) -> Result<String> {
     })
 }
 
-/// android.R.string.ok and cancel, which Kotlin uses for the schedule sheets.
+/// android.R.string.ok and cancel, which Kotlin used for the schedule sheets.
 pub(crate) fn android_string(ui: &mut Ui, id: i32) -> Result<String> {
     let s = ui
         .env
