@@ -179,7 +179,7 @@ Parem is in closed testing on Google Play. **Join the group first, then open the
 2. **Then open the test.** On your Android phone, open the [Play test link](https://play.google.com/apps/testing/com.parem.launcher) with that same account and tap Become a tester.
 3. **Install Parem** from Google Play.
 
-Already using the GitHub APK? Export your settings and uninstall it before step 3. If you turned on device admin locking, turn it off first in Parem's Settings › Gestures, or Android won't let you uninstall. The two builds are signed differently, so moving between them means uninstalling, which erases Parem's data.
+Already using the GitHub APK? Export your settings and uninstall it before step 3. If you turned on device admin locking, turn it off first in Parem's Settings › Gestures (Settings › Backup and about › Android in 7.0.x), or Android won't let you uninstall. The two builds are signed differently, so moving between them means uninstalling, which erases Parem's data.
 
 The GitHub APK can also grant grayscale by pairing over wireless debugging on the phone. The Play build grants it from a computer only.
 
