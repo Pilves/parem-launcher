@@ -39,7 +39,6 @@
     <string name="enabled">Activado</string>
     <string name="disabled">Desactivado</string>
     <string name="please_turn_on_double_tap_to_unlock">Active el doble toque para bloquear</string>
-    <string name="launcher_failed_to_lock_device">Parem Launcher no pudo bloquear el dispositivo. Comprueba la configuración de la aplicación.</string>
     <string name="long_press_to_select_app">Mantenga presionado para seleccionar la aplicación</string>
     <string name="unable_to_open_app">No se puede abrir la información de la aplicación</string>
     <string name="copied">Copiado</string>

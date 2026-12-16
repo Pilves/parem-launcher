@@ -1,6 +1,6 @@
 //! A second destination for widgets, with a single scroll range including the
-//! title and Add button so both stay reachable at large text sizes.
-use super::{pick, render};
+//! Add button so it stays reachable at large text sizes.
+use super::{Pending, Store, Surface, pick, render};
 use crate::{MATCH, Obj, Result, Ui, WRAP, home, policy};
 use std::cell::Cell;
 
@@ -10,31 +10,109 @@ pub(super) fn header(ui: &mut Ui, column: &Obj, count: usize) -> Result<usize> {
     let width = (ui.state.width as f32 / ui.state.density) as i32;
     let columns = crate::home_rules::widget_columns(width, count);
     let side = ((width - 640 * columns as i32) / 2).max(16);
+    ui.set_id(column, COLUMN)?;
     ui.pad(column, side, 24, side, 16)?;
     let title = ui.s("widget_space");
-    let heading = ui.title(&title, if ui.state.tablet { 32. } else { 28. })?;
-    ui.set_id(column, COLUMN)?;
-    ui.env
-        .call_method(&heading, "setAccessibilityHeading", "(Z)V", &[true.into()])?;
-    ui.pad(&heading, 8, 8, 8, 16)?;
-    ui.add(column, &heading, MATCH, WRAP)?;
+    let name = ui.js(&title)?;
+    ui.env.call_method(
+        column,
+        "setAccessibilityPaneTitle",
+        "(Ljava/lang/CharSequence;)V",
+        &[(&name).into()],
+    )?;
     if count == 0 {
-        let hint = ui.s("widget_space_hint");
-        let text = ui.text(&hint, 18.)?;
-        ui.color(&text, ui.state.muted)?;
-        ui.pad(&text, 8, 0, 8, 12)?;
-        ui.add(column, &text, MATCH, WRAP)?;
+        ui.gravity(column, 80)?;
     }
     Ok(columns)
 }
 
 pub(super) fn footer(ui: &mut Ui, column: &Obj) -> Result {
-    let label = ui.s("add_widget");
+    let store = Store::read(ui);
+    let full = !crate::home_rules::widget_fits(store.ids.len() as i32, None, 0);
+    let pending = Pending::read(ui).is_some();
+    if full && !pending && !store.visible(Surface::Space).is_empty() {
+        return Ok(());
+    }
+    let label = ui.s(if pending {
+        "widget_setup_in_progress"
+    } else if full {
+        "menu_move_from_home"
+    } else {
+        "add_widget"
+    });
     let button = ui.button(&label, 18.)?;
     ui.color(&button, ui.state.accent)?;
     ui.pad(&button, 8, 14, 8, 14)?;
-    ui.on_click(&button, pick)?;
+    if full && !pending {
+        ui.on_click(&button, move |ui| {
+            ui.sheet(|ui, sheet| {
+                for (index, id) in Store::read(ui)
+                    .visible(Surface::Home)
+                    .into_iter()
+                    .enumerate()
+                {
+                    let name = widget_name(ui, id, index);
+                    sheet.row(ui, crate::sheet::Row::new(&name), move |ui| {
+                        super::views::transfer(ui, id, Surface::Space)
+                    })?;
+                }
+                Ok(())
+            })
+        })?;
+    } else {
+        ui.on_click(&button, pick)?;
+    }
     ui.add(column, &button, MATCH, WRAP)
+}
+
+pub(super) fn widget_name(ui: &mut Ui, id: i32, index: usize) -> String {
+    let label: Result<String> = (|| {
+        let info = super::info(ui, id)?;
+        if info.is_null() {
+            return Ok(String::new());
+        }
+        let user = super::profile(ui.env, &info)?;
+        let Some(profile) = super::views::profile_id(&crate::bridge::to_string(ui.env, &user)?)
+        else {
+            return Ok(String::new());
+        };
+        if !super::views::allowed_profile(
+            profile,
+            ui.state.user,
+            &ui.state.profiles,
+            &ui.state.private_users,
+        ) {
+            return Ok(String::new());
+        }
+        let pm = ui
+            .env
+            .call_method(
+                ui.activity,
+                "getPackageManager",
+                "()Landroid/content/pm/PackageManager;",
+                &[],
+            )?
+            .l()?;
+        let text = ui
+            .env
+            .call_method(
+                info,
+                "loadLabel",
+                "(Landroid/content/pm/PackageManager;)Ljava/lang/String;",
+                &[(&pm).into()],
+            )?
+            .l()?;
+        ui.str(&text)
+    })();
+    match label {
+        Ok(name) if !name.trim().is_empty() => return format!("{} · {name}", index + 1),
+        Err(_) => {
+            let _ = ui.env.exception_clear();
+        }
+        _ => {}
+    }
+    ui.s("menu_numbered_widget")
+        .replace("%1$d", &(index + 1).to_string())
 }
 
 pub(crate) fn scroll_position(ui: &mut Ui) -> Result<i32> {
@@ -52,6 +130,8 @@ pub(crate) fn render_page(ui: &mut Ui) -> Result {
         None => scroll_position(ui)?,
     };
     let scroll = render(ui, None)?;
+    ui.env
+        .call_method(&scroll, "setFillViewport", "(Z)V", &[true.into()])?;
     ui.set_id(&scroll, home::WIDGETS)?;
     if y > 0 {
         let pending = Cell::new(true);

@@ -1,6 +1,6 @@
 //! Both setup steps are optional. No default role or system permission is
 //! requested until the user selects its row.
-use crate::{MATCH, Obj, Page, Result, Ui, WRAP, now_ms, sheet::Row};
+use crate::{MATCH, Obj, Page, Result, Ui, WRAP, now_ms};
 const VERSION: i32 = 3;
 const KEY: &str = "ONBOARDING_VERSION_SEEN";
 const GUIDE_TOPICS: i32 = 6220;
@@ -18,6 +18,7 @@ const GUIDES: [&str; 8] = [
 #[derive(Default)]
 pub(crate) struct State {
     calm: bool,
+    configuring: bool,
     guide: bool,
     requested: Option<i64>,
 }
@@ -33,11 +34,15 @@ impl State {
     }
 
     fn flags(&self) -> i32 {
-        i32::from(self.calm) | i32::from(self.guide) << 1 | i32::from(self.requested.is_some()) << 2
+        i32::from(self.calm)
+            | i32::from(self.guide) << 1
+            | i32::from(self.requested.is_some()) << 2
+            | i32::from(self.configuring) << 3
     }
 
     fn from_flags(flags: i32, default_home: bool) -> Self {
         Self {
+            configuring: flags & 8 != 0,
             calm: default_home || flags & 1 != 0,
             guide: flags & 2 != 0,
             // A recreated activity can retry immediately without opening
@@ -92,7 +97,10 @@ fn next(ui: &mut Ui) -> Result {
     ui.refresh()
 }
 pub fn back(ui: &mut Ui) -> Result {
-    if ui.state.onboarding.calm {
+    if ui.state.onboarding.configuring {
+        ui.state.onboarding.configuring = false;
+        ui.refresh()
+    } else if ui.state.onboarding.calm {
         finish(ui)
     } else {
         next(ui)
@@ -157,26 +165,17 @@ fn button(
     ui.on_click(&view, action)?;
     ui.add(parent, &view, MATCH, WRAP)
 }
-// The five optional actions can change while a system screen or nested
+// The optional actions can change while a system screen or nested
 // sheet is open. Keep the same rows, focus and scroll position on return.
 #[derive(Clone, Copy)]
 enum Step {
     Usage,
-    Pause,
     Quiet,
-    Lock,
     Grayscale,
     Guide,
 }
 
-const STEPS: [Step; 5] = [
-    Step::Usage,
-    Step::Pause,
-    Step::Quiet,
-    Step::Lock,
-    Step::Grayscale,
-];
-
+const STEPS: [Step; 3] = [Step::Usage, Step::Quiet, Step::Grayscale];
 impl Step {
     fn id(self) -> i32 {
         6200 + 2 * self as i32
@@ -185,12 +184,8 @@ impl Step {
     fn labels(self) -> (&'static str, &'static str) {
         match self {
             Self::Usage => ("screen_time", "onboarding_screen_time_caption"),
-            Self::Pause => (
-                "onboarding_row_slow_down",
-                "onboarding_row_slow_down_caption",
-            ),
             Self::Quiet => ("onboarding_row_quiet", "onboarding_row_quiet_caption"),
-            Self::Lock => ("double_tap_lock", "onboarding_lock_caption"),
+
             Self::Grayscale => ("grayscale", "onboarding_row_grayscale_caption"),
             Self::Guide => ("onboarding_feature_guide", ""),
         }
@@ -199,9 +194,6 @@ impl Step {
     fn status(self, ui: &mut Ui) -> &'static str {
         match self {
             Self::Usage if ui.usage_granted() => "on",
-            Self::Pause if !crate::calm::parse_set(&ui.string("MINDFUL_PAUSE_APPS")).is_empty() => {
-                "on"
-            }
             Self::Quiet if ui.quiet_enabled() => {
                 if ui.quiet_access() {
                     "on"
@@ -209,7 +201,6 @@ impl Step {
                     "quiet_needs_access"
                 }
             }
-            Self::Lock if ui.int("DOUBLE_TAP_ACTION", 3) == 3 && ui.lock_ready() => "on",
             Self::Grayscale if ui.grayscale_granted() => {
                 if ui.boolean("GRAYSCALE_MANUAL", false) {
                     "on"
@@ -228,16 +219,9 @@ impl Step {
 
     fn open(self, ui: &mut Ui) -> Result {
         match self {
-            Self::Usage if ui.usage_granted() => {
-                explanation(ui, "screen_time", "onboarding_guide_calm_body")
-            }
+            Self::Usage if ui.usage_granted() => ui.limit_settings(),
             Self::Usage => ui.usage_access_sheet(),
-            Self::Pause => pause(ui),
             Self::Quiet => ui.quiet_settings(),
-            Self::Lock if self.status(ui) == "on" => {
-                explanation(ui, "double_tap_lock", "onboarding_lock_enabled_body")
-            }
-            Self::Lock => ui.set_lock_action("DOUBLE_TAP_ACTION"),
             Self::Grayscale => ui.grayscale_settings(),
             Self::Guide => {
                 let topics = ui.find(GUIDE_TOPICS)?;
@@ -335,57 +319,23 @@ fn describe_status(ui: &mut Ui, row: &Obj, key: &str, subtitle: &str, state: &st
     }
     ui.describe(row, &speech)
 }
-fn explanation(ui: &mut Ui, title: &str, body: &str) -> Result {
-    ui.sheet(|ui, sheet| {
-        let title = ui.s(title);
-        let message = ui.s(body);
-        sheet.title(ui, &title)?;
-        sheet.message(ui, &message)
-    })
-}
-fn pause(ui: &mut Ui) -> Result {
-    use crate::calm::usage::Reading;
-    if !ui.usage_granted() {
-        return ui.usage_access_sheet();
-    }
-    ui.read_usage(|ui, reading| {
-        if !ui.state.dialogs.is_empty() || ui.state.page != Page::Onboarding {
-            return Ok(());
-        }
-        if reading == Reading::NoAccess {
-            return ui.usage_access_sheet();
-        }
-        ui.sheet(|ui, sheet| {
-            let title = ui.s("onboarding_row_slow_down");
-            let body = ui.s("onboarding_pause_steps");
-            sheet.title(ui, &title)?;
-            sheet.message(ui, &body)?;
-            if matches!(reading, Reading::Available(ref map) if !map.is_empty()) {
-                let open = ui.s("onboarding_open_limits");
-                sheet.row(ui, Row::new(&open), |ui| ui.limit_settings())?;
-            } else {
-                let empty = ui.s("onboarding_pause_no_usage");
-                sheet.message(ui, &empty)?;
-            }
-            let later = ui.s("not_now");
-            sheet.row(ui, Row::new(&later).dimmed(), |_| Ok(()))?;
-            Ok(())
-        })
-    })
-}
 fn calm(ui: &mut Ui, parent: &Obj) -> Result {
-    label(ui, parent, "onboarding_calm_title", 28.0, 0)?;
-    label(ui, parent, "onboarding_calm_body", 18.0, 16)?;
-    for step in STEPS {
-        step.add(ui, parent)?;
+    if ui.state.onboarding.configuring {
+        for step in STEPS {
+            step.add(ui, parent)?;
+        }
+        return Ok(());
     }
-    label(ui, parent, "onboarding_footer", 14.0, 10)?;
+    button(ui, parent, "onboarding_done", true, finish)?;
+    button(ui, parent, "menu_setup_calm", false, |ui| {
+        ui.state.onboarding.configuring = true;
+        ui.refresh()
+    })?;
     Step::Guide.add(ui, parent)?;
     let topics = ui.column()?;
     ui.set_id(&topics, GUIDE_TOPICS)?;
     show_guide(ui, &topics, ui.state.onboarding.guide)?;
-    ui.add(parent, &topics, MATCH, WRAP)?;
-    button(ui, parent, "onboarding_done", true, finish)
+    ui.add(parent, &topics, MATCH, WRAP)
 }
 
 /// Build the topics on first expansion (including a restored open guide).
@@ -396,22 +346,9 @@ fn show_guide(ui: &mut Ui, topics: &Obj, expanded: bool) -> Result {
             .env
             .call_method(topics, "getChildCount", "()I", &[])?
             .i()? as usize;
-        for key in GUIDES.into_iter().skip(built) {
-            setup_row(
-                ui,
-                topics,
-                &format!("onboarding_guide_{key}"),
-                "",
-                "onboarding_guide_read",
-                None,
-                move |ui| {
-                    explanation(
-                        ui,
-                        &format!("onboarding_guide_{key}"),
-                        &format!("onboarding_guide_{key}_body"),
-                    )
-                },
-            )?;
+        for key in GUIDES.into_iter().skip(built / 2) {
+            label(ui, topics, &format!("onboarding_guide_{key}"), 24., 24)?;
+            label(ui, topics, &format!("onboarding_guide_{key}_body"), 18., 8)?;
         }
     }
     ui.env
@@ -468,7 +405,7 @@ mod tests {
 
     #[test]
     fn recreation_keeps_setup_and_retries_and_respects_new_home_role() {
-        for flags in 0..8 {
+        for flags in 0..16 {
             assert_eq!(State::from_flags(flags, false).flags(), flags);
             assert_eq!(State::from_flags(flags, true).flags(), flags | 1);
         }

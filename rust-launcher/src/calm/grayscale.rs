@@ -857,55 +857,68 @@ fn grant(ui: &mut Ui, recovery: bool) -> Result {
         sheet.message(ui, &body)?;
         #[cfg(feature = "full")]
         if ui.state.sdk >= 30 {
-            let steps = ui.s("grayscale_grant_wifi");
-            let action = ui.s("grayscale_pair_start");
-            sheet.message(ui, &steps)?;
-            sheet.row(ui, Row::new(&action).primary().keep_open(), move |ui| {
-                crate::pairing::start(ui, !recovery)
+            let phone = ui.s("menu_phone");
+            sheet.row(ui, Row::new(&phone).keep_open(), move |ui| {
+                ui.child_sheet(|ui, sheet| {
+                    let steps = ui.s("grayscale_grant_wifi");
+                    let action = ui.s("grayscale_pair_start");
+                    sheet.message(ui, &steps)?;
+                    sheet.row(ui, Row::new(&action).primary().keep_open(), move |ui| {
+                        crate::pairing::start(ui, !recovery)
+                    })?;
+                    Ok(())
+                })
             })?;
         }
-        if let Some(short_url) = page {
-            let computer = ui.s("grayscale_grant_computer");
-            let share_text = ui.s("grayscale_share_link");
-            let copy_link = ui.s("grayscale_copy_link");
-            let link = format!("https://{short_url}");
-            let column = ui.column()?;
-            let intro = line(ui, &computer, false)?;
-            ui.pad(&intro, 24, 16, 24, 8)?;
-            ui.add(&column, &intro, crate::MATCH, crate::WRAP)?;
-            let url = line(ui, &short_url, false)?;
-            ui.set_id(&url, ID_GRAY_URL)?;
-            let mono = ui
-                .env
-                .get_static_field(
-                    "android/graphics/Typeface",
-                    "MONOSPACE",
-                    "Landroid/graphics/Typeface;",
-                )?
-                .l()?;
-            ui.env.call_method(
-                &url,
-                "setTypeface",
-                "(Landroid/graphics/Typeface;)V",
-                &[(&mono).into()],
-            )?;
-            super::call_bool(ui, &url, "setTextIsSelectable", true)?;
-            ui.pad(&url, 24, 4, 24, 8)?;
-            ui.add(&column, &url, crate::MATCH, crate::WRAP)?;
-            sheet.view(ui, &column)?;
-            let l = link.clone();
-            sheet.row(ui, Row::new(&share_text).keep_open(), move |ui| {
-                share(ui, &l)
-            })?;
-            sheet.row(ui, Row::new(&copy_link).keep_open(), move |ui| {
-                copy(ui, &link)
-            })?;
-        } else {
-            let text = ui.s("grayscale_test_computer");
-            sheet.message(ui, &text)?;
-        }
-        sheet.row(ui, Row::new(&copy_command).keep_open(), move |ui| {
-            copy(ui, &command)
+        let computer = ui.s("menu_computer");
+        sheet.row(ui, Row::new(&computer).keep_open(), move |ui| {
+            ui.child_sheet(|ui, sheet| {
+                if let Some(short_url) = &page {
+                    let computer = ui.s("grayscale_grant_computer");
+                    let share_text = ui.s("grayscale_share_link");
+                    let copy_link = ui.s("grayscale_copy_link");
+                    let link = format!("https://{short_url}");
+                    let column = ui.column()?;
+                    let intro = line(ui, &computer, false)?;
+                    ui.pad(&intro, 24, 16, 24, 8)?;
+                    ui.add(&column, &intro, crate::MATCH, crate::WRAP)?;
+                    let url = line(ui, short_url, false)?;
+                    ui.set_id(&url, ID_GRAY_URL)?;
+                    let mono = ui
+                        .env
+                        .get_static_field(
+                            "android/graphics/Typeface",
+                            "MONOSPACE",
+                            "Landroid/graphics/Typeface;",
+                        )?
+                        .l()?;
+                    ui.env.call_method(
+                        &url,
+                        "setTypeface",
+                        "(Landroid/graphics/Typeface;)V",
+                        &[(&mono).into()],
+                    )?;
+                    super::call_bool(ui, &url, "setTextIsSelectable", true)?;
+                    ui.pad(&url, 24, 4, 24, 8)?;
+                    ui.add(&column, &url, crate::MATCH, crate::WRAP)?;
+                    sheet.view(ui, &column)?;
+                    let l = link.clone();
+                    sheet.row(ui, Row::new(&share_text).keep_open(), move |ui| {
+                        share(ui, &l)
+                    })?;
+                    sheet.row(ui, Row::new(&copy_link).keep_open(), move |ui| {
+                        copy(ui, &link)
+                    })?;
+                } else {
+                    let text = ui.s("grayscale_test_computer");
+                    sheet.message(ui, &text)?;
+                }
+                let command = command.clone();
+                sheet.row(ui, Row::new(&copy_command).keep_open(), move |ui| {
+                    copy(ui, &command)
+                })?;
+                Ok(())
+            })
         })?;
         sheet.row(ui, Row::new(&again).dimmed().keep_open(), move |ui| {
             if granted(ui.env, ui.activity)? {

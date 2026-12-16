@@ -128,26 +128,22 @@ pub(super) fn choose(ui: &mut Ui, id: i32) -> Result {
     ];
     heights.sort_unstable();
     heights.dedup();
-    ui.sheet(|ui, sheet| {
-        let title = ui.s("widget_resize");
-        sheet.title(ui, &title)?;
-        for height in heights {
-            let text = ui
-                .s("widget_height_dp")
-                .replace("%1$d", &height.to_string());
-            sheet.row(
-                ui,
-                crate::sheet::Row::new(&text).choice(current == height),
-                move |ui| {
-                    let mut store = Store::read(ui);
-                    if store.ids.contains(&id) && store.height(id) != height {
-                        store.resize(id, height);
-                        store.save(ui)?;
-                        ui.refresh()?;
-                    }
-                    Ok(())
-                },
-            )?;
+    let title = ui.s("widget_resize");
+    let template = ui.s("widget_height_dp");
+    let labels: Vec<_> = heights
+        .iter()
+        .map(|n| template.replace("%1$d", &n.to_string()))
+        .collect();
+    let index = heights
+        .iter()
+        .position(|&h| h == current)
+        .unwrap_or_default();
+    ui.steps(&title, &labels, index, "save", move |ui, n| {
+        let mut store = Store::read(ui);
+        if store.ids.contains(&id) && heights[n] != store.height(id) {
+            store.resize(id, heights[n]);
+            store.save(ui)?;
+            ui.refresh()?;
         }
         Ok(())
     })

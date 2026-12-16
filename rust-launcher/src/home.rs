@@ -96,16 +96,14 @@ fn home_menu(ui: &mut Ui) -> Result {
         }
     }
     ui.sheet(|ui, sheet| {
-        let title = ui.s("app_menu_home");
-        sheet.title(ui, &title)?;
-        option(ui, sheet, "a11y_all_apps", drawer)?;
-        option(ui, sheet, "notifications", |ui| ui.notifications())?;
-        option(ui, sheet, "add_widget", widgets::pick)?;
-        option(ui, sheet, "widget_space", |ui| ui.open_widgets())?;
-        option(ui, sheet, "app_menu_wallpaper", |ui| ui.wallpaper())?;
-        option(ui, sheet, "quick_focus_25", |ui| ui.quick_focus())?;
-        if ui.grayscale_granted() {
-            option(ui, sheet, "quick_grayscale", |ui| ui.grayscale())?;
+        option(ui, sheet, "menu_widgets", |ui| ui.open_widgets())?;
+        if let Some(time) = ui.focus_status()? {
+            let focus = ui.s("focus_mode");
+            sheet.row(ui, Row::new(&focus).summary(&time), |ui| {
+                ui.focus_settings()
+            })?;
+        } else {
+            option(ui, sheet, "quick_focus_25", |ui| ui.quick_focus())?;
         }
         option(ui, sheet, "settings", |ui| ui.open_settings())
     })
@@ -120,6 +118,14 @@ pub(crate) fn open_drawer(ui: &mut Ui, key: Option<char>) -> Result {
         ui.set_boolean("HOME_GUIDANCE_SWIPE", false)?;
     }
     ui.go_with_key(Page::Drawer, key)
+}
+
+pub(crate) fn has_shortcut(ui: &Ui, app: &crate::App) -> bool {
+    Slot::all(ui).iter().any(|slot| {
+        slot.folder.is_none()
+            && slot.link.package == app.package
+            && slot.link.user == app.user_string()
+    })
 }
 
 fn locked(ui: &Ui) -> bool {
@@ -161,7 +167,7 @@ fn shortcut<'j>(
         let label = ui.s(if locked(ui) {
             "home_layout_locked"
         } else {
-            "long_press_to_select_app"
+            "menu_add_shortcut"
         });
         ui.title(&label, sp)?
     } else {
@@ -706,7 +712,7 @@ fn prompt<'j>(ui: &mut Ui<'_, 'j>) -> Result<Option<Obj<'j>>> {
     if ui.boolean("HOME_GUIDANCE_SWIPE", false) {
         hints.push(ui.s("home_guidance_swipe"));
     }
-    if ui.boolean("HOME_GUIDANCE_LONG_PRESS", false) {
+    if hints.is_empty() && ui.boolean("HOME_GUIDANCE_LONG_PRESS", false) {
         hints.push(ui.s("home_guidance_long_press"));
     }
     if hints.is_empty() {

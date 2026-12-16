@@ -4,6 +4,18 @@ These rules follow the Rust launcher. Source paths below start in
 [`rust-launcher/src/`](../../rust-launcher/src/).
 The earlier proposal is at `archive/docs-2026-12-09:docs/design/DESIGN.md`.
 
+## Menus
+
+- Give each menu one to three actions. Apps, fonts, widget providers,
+  saved rules and other user content stay in lists. Pick a value with
+  one control and commit explicitly. Back discards an unfinished choice.
+- Keep Settings on one page. `settings/navigation.rs` defines each level.
+  Back returns to its parent, or to the original query after a search jump.
+  Every setting needs a route. Searching for a switch never changes it.
+- Edit shortcuts on Home and manage installed apps in the drawer.
+  Keep destructive actions explicit. Removing a shortcut offers Undo.
+  Removing a widget asks first because Android releases the ID.
+
 ## Text scale
 
 - Use sp for text. `ui/style.rs` applies Parem’s step on top of Android’s
@@ -37,7 +49,8 @@ The earlier proposal is at `archive/docs-2026-12-09:docs/design/DESIGN.md`.
 - Home has no separate tablet keyline. In landscape, widgets use their own
   column next to the app list. Otherwise the chosen placement puts them
   above or below the apps. Widget space is a separate destination. Its
-  title, widgets and Add widget button scroll together. Two or more widgets
+  name is spoken only. Widgets and Add widget scroll together. Hide Add
+  at capacity and offer a move if all six are on Home. Two or more widgets
   use two equal columns when the window is at least 840dp wide. A 48dp strip
   below each provider keeps its controls separate from the resize handle.
   Horizontal swipes on the background move the page with the finger. Motion
@@ -109,8 +122,8 @@ The earlier proposal is at `archive/docs-2026-12-09:docs/design/DESIGN.md`.
   or swipe to the drawer.
 - `home/accessibility.rs` offers named actions for All apps, Settings,
   Notifications, Add widget, Open widget space and the configured swipe apps on the
-  background and each slot. Long-pressing the background also offers
-  Wallpaper, a Focus session and grayscale when granted.
+  background and each slot. Holding the background opens Widgets, Focus
+  and Settings. Wallpaper lives in Appearance and grayscale in Calm.
 - Keep single-match auto-launch off during touch exploration or spoken
   feedback. `drawer/input.rs` checks again before a pending launch.
 

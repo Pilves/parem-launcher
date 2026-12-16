@@ -17,7 +17,6 @@
     <string name="enabled">启用</string>
     <string name="disabled">禁用</string>
     <string name="please_turn_on_double_tap_to_unlock">请打开双击以锁定</string>
-    <string name="launcher_failed_to_lock_device">Parem Launcher 无法锁定设备。 请检查您的应用程序设置。</string>
     <string name="long_press_to_select_app">长按选择应用程序</string>
     <string name="unable_to_open_app">无法打开应用程序信息</string>
     <string name="copied">已复制</string>

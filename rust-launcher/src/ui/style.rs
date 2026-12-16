@@ -268,6 +268,10 @@ impl<'j> Ui<'_, 'j> {
             .l()?;
         self.env.new_global_ref(face)
     }
+    pub(crate) fn sample_face(&mut self, choice: i32) -> Result<GlobalRef> {
+        let (family, _) = platform_faces(choice, None).unwrap();
+        self.typeface(family)
+    }
     pub(crate) fn apply_type(&mut self, v: &Obj, sp: f32) -> Result {
         self.apply_font(v, sp, true)
     }

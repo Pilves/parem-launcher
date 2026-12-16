@@ -1,4 +1,4 @@
-//! What a tap on each row does (the cards' onClick and onLongClick).
+//! Actions for the visible Settings rows.
 use super::{
     sync, system,
     table::{self, Prefs, Row, Target},
@@ -89,11 +89,22 @@ pub(super) fn click(ui: &mut Ui, row: Row) -> Result {
             drawer::contact_search(ui, !on)
         }
         Row::SearchHistory => {
-            // Turning history off also wipes it: off means nothing is kept
-            if !flip(ui, row)? {
-                drawer::clear_history(ui)?;
+            if !ui.boolean("OMNIBOX_HISTORY_ENABLED", false) {
+                flip(ui, row)?;
+                return sync(ui);
             }
-            sync(ui)
+            ui.sheet(|ui, sheet| {
+                if drawer::has_history(ui)? {
+                    crate::home::option(ui, sheet, "menu_clear_history", clear_history)?;
+                }
+                let label = ui.s("menu_disable_history");
+                sheet.row(ui, Item::new(&label).destructive(), |ui| {
+                    ui.set_boolean("OMNIBOX_HISTORY_ENABLED", false)?;
+                    drawer::clear_history(ui)?;
+                    sync(ui)
+                })?;
+                Ok(())
+            })
         }
         Row::HiddenApps => {
             if ui.strings("HIDDEN_APPS").is_empty() {
@@ -142,6 +153,12 @@ pub(super) fn click(ui: &mut Ui, row: Row) -> Result {
         }
         Row::TextSize => text_size(ui),
         Row::Font => ui.pick_font(),
+        Row::DailyWallpaper if ui.boolean("DAILY_WALLPAPER", false) => ui.sheet(|ui, sheet| {
+            if !ui.string("DAILY_WALLPAPER_URL").is_empty() {
+                crate::home::option(ui, sheet, "menu_source", wallpaper_source)?;
+            }
+            crate::home::option(ui, sheet, "menu_off", |ui| ui.daily_wallpaper())
+        }),
         Row::DailyWallpaper => ui.daily_wallpaper(),
         Row::About => ui.settings_link(table::URL_ABOUT),
         Row::Github => ui.settings_link(table::URL_GITHUB),
@@ -159,20 +176,17 @@ pub(super) fn click(ui: &mut Ui, row: Row) -> Result {
     }
 }
 
-pub(super) fn long_click(ui: &mut Ui, row: Row) -> Result {
-    match row {
-        Row::Alignment => {
-            let gravity = ui.int("HOME_ALIGNMENT", table::START);
-            ui.set_int("APP_LABEL_ALIGNMENT", gravity)?;
-            ui.go(Page::Drawer)?;
-            let text = ui.s("alignment_changed");
-            ui.toast(&text)
+pub(super) fn wallpaper(ui: &mut Ui) -> Result {
+    ui.sheet(|ui, sheet| {
+        crate::home::option(ui, sheet, "menu_system_picker", |ui| ui.wallpaper())?;
+        let label = ui.s("menu_black");
+        let mut item = Item::new(&label);
+        if ui.boolean("DAILY_WALLPAPER", false) {
+            item = item.summary(&ui.s("menu_stops_daily"));
         }
-        // Kotlin's long press opens the same picker as the tap
-        Row::Theme => ui.theme_schedule(),
-        Row::DailyWallpaper => ui.remove_wallpaper(),
-        _ => Ok(()),
-    }
+        sheet.row(ui, item, |ui| ui.remove_wallpaper())?;
+        Ok(())
+    })
 }
 
 pub(super) fn clear_history(ui: &mut Ui) -> Result {
@@ -266,31 +280,31 @@ fn choose(
 }
 
 fn home_apps(ui: &mut Ui) -> Result {
-    let capacity = crate::home::capacity(ui);
+    let capacity = crate::home::capacity(ui).clamp(0, 8);
     let current = ui.int("HOME_APPS_NUM", 4);
-    let title = ui.s("apps_on_home_screen");
-    ui.sheet(|ui, sheet| {
-        sheet.title(ui, &title)?;
-        for count in 0..=8 {
-            let mut item = Item::new(&count.to_string())
-                .choice(count == current)
-                .keep_open();
-            if count > capacity {
-                item = item.dimmed();
+    let mut title = ui.s("apps_on_home_screen");
+    if capacity < 8 {
+        title.push_str(&format!(
+            "\n{}",
+            ui.s("apps_dont_fit").replace("%1$d", &capacity.to_string())
+        ));
+    }
+    let labels: Vec<_> = (0..=capacity).map(|x| x.to_string()).collect();
+    ui.steps(
+        &title,
+        &labels,
+        current.max(0) as usize,
+        "save",
+        move |ui, n| {
+            let capacity = crate::home::capacity(ui);
+            if n as i32 > capacity {
+                let text = ui.s("apps_dont_fit").replace("%1$d", &capacity.to_string());
+                return ui.toast(&text);
             }
-            sheet.row(ui, item, move |ui| {
-                // Widgets and the clock leave room for fewer slots; refuse instead of hiding apps
-                if count > capacity {
-                    let text = ui.s("apps_dont_fit").replace("%1$d", &capacity.to_string());
-                    return ui.toast(&text);
-                }
-                ui.set_int("HOME_APPS_NUM", count)?;
-                ui.dismiss()?;
-                sync(ui)
-            })?;
-        }
-        Ok(())
-    })
+            ui.set_int("HOME_APPS_NUM", n as i32)?;
+            sync(ui)
+        },
+    )
 }
 
 fn alignment(ui: &mut Ui) -> Result {
@@ -305,16 +319,33 @@ fn alignment(ui: &mut Ui) -> Result {
     let at_bottom = ui.s("align_at_bottom");
     ui.sheet(|ui, sheet| {
         sheet.title(ui, &title)?;
-        for (label, gravity) in labels {
-            sheet.row(
-                ui,
-                Item::new(&label).choice(gravity == current),
-                move |ui| {
-                    ui.set_int("HOME_ALIGNMENT", gravity)?;
-                    sync(ui)
-                },
-            )?;
-        }
+        let horizontal = ui.s("menu_horizontal");
+        let side = ui.s(table::alignment_label(current & 0x0080_0007, rtl));
+        sheet.row(
+            ui,
+            Item::new(&horizontal).summary(&side).keep_open(),
+            move |ui| {
+                ui.submenu(|ui, sheet| {
+                    for (label, gravity) in &labels {
+                        let gravity = *gravity;
+                        sheet.row(
+                            ui,
+                            Item::new(label).choice(gravity == current & 0x0080_0007),
+                            move |ui| {
+                                ui.set_int("HOME_ALIGNMENT", gravity)?;
+                                sync(ui)
+                            },
+                        )?;
+                    }
+                    Ok(())
+                })
+            },
+        )?;
+        crate::home::option(ui, sheet, "menu_apply_list", |ui| {
+            let gravity = ui.int("HOME_ALIGNMENT", table::START);
+            ui.set_int("APP_LABEL_ALIGNMENT", gravity)?;
+            sync(ui)
+        })?;
         sheet.row(ui, Item::new(&at_bottom).checked(bottom), |ui| {
             if !ui.is_default_home() {
                 let text = ui.s("please_set_parem_as_default_first");
@@ -329,23 +360,36 @@ fn alignment(ui: &mut Ui) -> Result {
 }
 
 fn show_icons(ui: &mut Ui) -> Result {
-    if ui.boolean("SHOW_ICONS", false) {
-        return apply_icon_pack(ui, false, "");
-    }
     ui.background_work(system::icon_packs, |ui, packs: Vec<(String, String)>| {
-        if packs.is_empty() {
-            return apply_icon_pack(ui, true, "");
-        }
-        let title = ui.s("select_icon_pack");
-        let system_icons = ui.s("system_icons");
+        let enabled = ui.boolean("SHOW_ICONS", false);
+        let pack = ui.string("ICON_PACK_PACKAGE");
         ui.sheet(|ui, sheet| {
-            sheet.title(ui, &title)?;
-            sheet.row(ui, Item::new(&system_icons), |ui| {
-                apply_icon_pack(ui, true, "")
+            let off = ui.s("off");
+            let system = ui.s("system_icons");
+            sheet.row(ui, Item::new(&off).choice(!enabled), |ui| {
+                apply_icon_pack(ui, false, "")
             })?;
-            for (package, label) in packs {
-                sheet.row(ui, Item::new(&label), move |ui| {
-                    apply_icon_pack(ui, true, &package)
+            sheet.row(
+                ui,
+                Item::new(&system).choice(enabled && pack.is_empty()),
+                |ui| apply_icon_pack(ui, true, ""),
+            )?;
+            if !packs.is_empty() {
+                let label = ui.s("select_icon_pack");
+                let mut row = Item::new(&label).keep_open();
+                if let Some((_, name)) = packs.iter().find(|(pkg, _)| pkg == &pack) {
+                    row = row.summary(name);
+                }
+                sheet.row(ui, row, move |ui| {
+                    ui.submenu(|ui, sheet| {
+                        for (pkg, name) in &packs {
+                            let pkg = pkg.clone();
+                            sheet.row(ui, Item::new(name).choice(pkg == pack), move |ui| {
+                                apply_icon_pack(ui, true, &pkg)
+                            })?;
+                        }
+                        Ok(())
+                    })
                 })?;
             }
             Ok(())
@@ -373,57 +417,43 @@ fn swipe(ui: &mut Ui, side: &'static str) -> Result {
     };
     let choices = table::gesture_choices(system::quiet_off(ui)?, system::grayscale_granted(ui)?);
     let title = ui.s("select_action");
-    let labels: Vec<(String, i32)> = choices
-        .into_iter()
-        .filter_map(|a| table::action_label(a).map(|key| (ui.s(key), a)))
-        .collect();
-    ui.sheet(|ui, sheet| {
-        sheet.title(ui, &title)?;
-        for (label, value) in labels {
-            let mut item = Item::new(&label).choice(value == selected);
-            if value == table::OPEN_APP && selected == value {
-                let prefs = Prefs(&ui.state.prefs.values);
-                item = item.summary(table::swipe_app_name(prefs, side));
-            }
-            sheet.row(ui, item, move |ui| {
-                // Open app is stored by the pick, so backing out keeps the old action
-                if value == table::OPEN_APP {
-                    let title = ui.s("select_app");
-                    ui.state.picker_current = Selection::new(
-                        ui.string(&format!("APP_PACKAGE_{side}")),
-                        ui.string(&format!("APP_ACTIVITY_CLASS_NAME_{side}")),
-                        ui.string(&format!("APP_USER_{side}")),
-                    );
-                    return ui.pick_app(title, move |ui, app, previous| {
-                        ui.set_group([
-                            (format!("APP_NAME_{side}"), Value::String(ui.label(&app))),
-                            (format!("APP_USER_{side}"), Value::String(app.user_string())),
-                            (format!("APP_PACKAGE_{side}"), Value::String(app.package)),
-                            (
-                                format!("APP_ACTIVITY_CLASS_NAME_{side}"),
-                                Value::String(app.activity),
-                            ),
-                            (format!("{side}_ACTION"), Value::Int(table::OPEN_APP)),
-                            (format!("{side}_ENABLED"), Value::Boolean(true)),
-                        ])?;
-                        ui.enter(previous)
-                    });
-                }
+    let app = table::swipe_app_name(Prefs(&ui.state.prefs.values), side).to_owned();
+    assignment(ui, title, choices, selected, Some(app), move |ui, value| {
+        // Open app is stored by the pick, so backing out keeps the old action
+        if value == table::OPEN_APP {
+            let title = ui.s("select_app");
+            ui.state.picker_current = Selection::new(
+                ui.string(&format!("APP_PACKAGE_{side}")),
+                ui.string(&format!("APP_ACTIVITY_CLASS_NAME_{side}")),
+                ui.string(&format!("APP_USER_{side}")),
+            );
+            return ui.pick_app(title, move |ui, app, previous| {
+                ui.set_group([
+                    (format!("APP_NAME_{side}"), Value::String(ui.label(&app))),
+                    (format!("APP_USER_{side}"), Value::String(app.user_string())),
+                    (format!("APP_PACKAGE_{side}"), Value::String(app.package)),
+                    (
+                        format!("APP_ACTIVITY_CLASS_NAME_{side}"),
+                        Value::String(app.activity),
+                    ),
+                    (format!("{side}_ACTION"), Value::Int(table::OPEN_APP)),
+                    (format!("{side}_ENABLED"), Value::Boolean(true)),
+                ])?;
+                ui.enter(previous)
+            });
+        }
+        let action = format!("{side}_ACTION");
+        let previous = ui.int(&action, -1);
+        ui.set_int(&action, value)?;
+        ui.set_boolean(&format!("{side}_ENABLED"), true)?;
+        sync(ui)?;
+        if value == table::LOCK_SCREEN {
+            ensure_lock(ui, move |ui| {
                 let action = format!("{side}_ACTION");
-                let previous = ui.int(&action, -1);
-                ui.set_int(&action, value)?;
-                ui.set_boolean(&format!("{side}_ENABLED"), true)?;
-                sync(ui)?;
-                if value == table::LOCK_SCREEN {
-                    ensure_lock(ui, move |ui| {
-                        let action = format!("{side}_ACTION");
-                        if ui.int(&action, -1) == table::LOCK_SCREEN {
-                            ui.set_int(&action, table::reverted_lock_action(previous))?;
-                        }
-                        sync(ui)
-                    })?;
+                if ui.int(&action, -1) == table::LOCK_SCREEN {
+                    ui.set_int(&action, table::reverted_lock_action(previous))?;
                 }
-                Ok(())
+                sync(ui)
             })?;
         }
         Ok(())
@@ -434,44 +464,102 @@ fn double_tap(ui: &mut Ui) -> Result {
     let current = ui.int("DOUBLE_TAP_ACTION", table::LOCK_SCREEN);
     let choices = table::double_tap_choices(system::grayscale_granted(ui)?);
     let title = ui.s("double_tap_action");
-    let labels: Vec<(String, i32)> = choices
-        .into_iter()
-        .filter_map(|a| table::action_label(a).map(|key| (ui.s(key), a)))
-        .collect();
-    ui.sheet(|ui, sheet| {
-        sheet.title(ui, &title)?;
-        for (label, value) in labels {
-            sheet.row(ui, Item::new(&label).choice(value == current), move |ui| {
-                if value == table::OPEN_APP {
-                    let title = ui.s("select_app");
-                    ui.state.picker_current = Selection::new(
-                        ui.string("DOUBLE_TAP_APP_PACKAGE"),
-                        ui.string("DOUBLE_TAP_APP_ACTIVITY"),
-                        ui.string("DOUBLE_TAP_APP_USER"),
-                    );
-                    return ui.pick_app(title, |ui, app, previous| {
-                        ui.set_group([
-                            ("DOUBLE_TAP_APP_USER", Value::String(app.user_string())),
-                            ("DOUBLE_TAP_APP_PACKAGE", Value::String(app.package)),
-                            ("DOUBLE_TAP_APP_ACTIVITY", Value::String(app.activity)),
-                            ("DOUBLE_TAP_ACTION", Value::Int(table::OPEN_APP)),
-                        ])?;
-                        ui.enter(previous)
-                    });
-                }
-                let previous = ui.int("DOUBLE_TAP_ACTION", table::LOCK_SCREEN);
-                ui.set_int("DOUBLE_TAP_ACTION", value)?;
-                if value == table::LOCK_SCREEN {
-                    ensure_lock(ui, move |ui| {
-                        if ui.int("DOUBLE_TAP_ACTION", table::LOCK_SCREEN) == table::LOCK_SCREEN {
-                            ui.set_int("DOUBLE_TAP_ACTION", table::reverted_lock_action(previous))?;
-                        }
-                        sync(ui)
-                    })?;
+    assignment(ui, title, choices, current, None, |ui, value| {
+        if value == table::OPEN_APP {
+            let title = ui.s("select_app");
+            ui.state.picker_current = Selection::new(
+                ui.string("DOUBLE_TAP_APP_PACKAGE"),
+                ui.string("DOUBLE_TAP_APP_ACTIVITY"),
+                ui.string("DOUBLE_TAP_APP_USER"),
+            );
+            return ui.pick_app(title, |ui, app, previous| {
+                ui.set_group([
+                    ("DOUBLE_TAP_APP_USER", Value::String(app.user_string())),
+                    ("DOUBLE_TAP_APP_PACKAGE", Value::String(app.package)),
+                    ("DOUBLE_TAP_APP_ACTIVITY", Value::String(app.activity)),
+                    ("DOUBLE_TAP_ACTION", Value::Int(table::OPEN_APP)),
+                ])?;
+                ui.enter(previous)
+            });
+        }
+        let previous = ui.int("DOUBLE_TAP_ACTION", table::LOCK_SCREEN);
+        ui.set_int("DOUBLE_TAP_ACTION", value)?;
+        if value == table::LOCK_SCREEN {
+            ensure_lock(ui, move |ui| {
+                if ui.int("DOUBLE_TAP_ACTION", table::LOCK_SCREEN) == table::LOCK_SCREEN {
+                    ui.set_int("DOUBLE_TAP_ACTION", table::reverted_lock_action(previous))?;
                 }
                 sync(ui)
             })?;
         }
+        sync(ui)
+    })
+}
+
+fn assignment(
+    ui: &mut Ui,
+    title: String,
+    choices: Vec<i32>,
+    current: i32,
+    app: Option<String>,
+    pick: impl Fn(&mut Ui, i32) -> Result + 'static,
+) -> Result {
+    let pick: Pick = Rc::new(pick);
+    ui.sheet(|ui, sheet| {
+        sheet.title(ui, &title)?;
+        let open = ui.s("open_app");
+        let mut item = Item::new(&open).choice(current == table::OPEN_APP);
+        if let Some(name) = app.filter(|_| current == table::OPEN_APP) {
+            item = item.summary(&name);
+        }
+        let choose = pick.clone();
+        sheet.row(ui, item, move |ui| choose(ui, table::OPEN_APP))?;
+        let label = ui.s("menu_action");
+        let mut item = Item::new(&label).keep_open();
+        if current != table::NONE
+            && current != table::OPEN_APP
+            && let Some(key) = table::action_label(current)
+        {
+            item = item.summary(&ui.s(key));
+        }
+        let choose = pick.clone();
+        sheet.row(ui, item, move |ui| {
+            ui.submenu(|ui, sheet| {
+                for (key, values) in table::assignment_groups(&choices) {
+                    let label = ui.s(key);
+                    let pick = choose.clone();
+                    if values.len() == 1 {
+                        let value = values[0];
+                        let text = ui.s(table::action_label(value).unwrap());
+                        sheet.row(ui, Item::new(&text).choice(value == current), move |ui| {
+                            pick(ui, value)
+                        })?;
+                    } else {
+                        sheet.row(ui, Item::new(&label).keep_open(), move |ui| {
+                            ui.submenu(|ui, sheet| {
+                                for &value in &values {
+                                    let text = ui.s(table::action_label(value).unwrap());
+                                    let pick = pick.clone();
+                                    sheet.row(
+                                        ui,
+                                        Item::new(&text).choice(value == current),
+                                        move |ui| pick(ui, value),
+                                    )?;
+                                }
+                                Ok(())
+                            })
+                        })?;
+                    }
+                }
+                Ok(())
+            })
+        })?;
+        let none = ui.s("none");
+        sheet.row(
+            ui,
+            Item::new(&none).choice(current == table::NONE),
+            move |ui| pick(ui, table::NONE),
+        )?;
         Ok(())
     })
 }
@@ -483,67 +571,44 @@ fn ensure_lock(ui: &mut Ui, on_decline: impl Fn(&mut Ui) -> Result + 'static) ->
     ui.lock_consent(on_decline)
 }
 
-/// GestureLetterConfigDialog: every letter with its app, a clear button per
-/// mapped letter, and Disable. Clearing rebuilds the sheet.
 fn letters(ui: &mut Ui) -> Result {
     let mapped = table::letters(&ui.string("GESTURE_LETTER_MAPPINGS"));
-    let mut rows = Vec::new();
-    for letter in table::LETTERS {
-        let app = match mapped.iter().find(|m| m.0 == letter) {
-            Some((_, (package, _, _))) => {
-                Some(system::app_label(ui, package)?.unwrap_or_else(|| package.clone()))
-            }
-            None => None,
-        };
-        let text = match &app {
-            Some(label) => format!("{letter}  →  {label}"),
-            None => format!("{letter}  —  {}", ui.s("gesture_letter_not_set")),
-        };
-        let clear = ui
-            .s("a11y_gesture_letter_clear")
-            .replace("%1$s", &letter.to_string());
-        rows.push((letter, text, app.is_some().then_some(clear)));
-    }
     let title = ui.s("gesture_letters");
     let disable = ui.s("disable");
     ui.sheet(|ui, sheet| {
         sheet.title(ui, &title)?;
-        for (letter, text, clear) in rows {
-            let row = super::letter_row(ui, &text, clear.as_deref())?;
-            let saved =
-                mapped
-                    .iter()
-                    .find(|m| m.0 == letter)
-                    .and_then(|(_, (package, activity, user))| {
-                        Selection::new(package.clone(), activity.clone(), user.clone())
-                    });
-            ui.on_click(&row.0, move |ui| {
-                ui.dismiss()?;
-                let title = ui.s("select_app");
-                ui.state.picker_current = saved.clone();
-                ui.pick_app(title, move |ui, app, previous| {
-                    let raw = ui.string("GESTURE_LETTER_MAPPINGS");
-                    let user = app.user_string();
-                    let target = (app.package, app.activity, user);
-                    ui.set_string(
-                        "GESTURE_LETTER_MAPPINGS",
-                        &table::with_letter(&raw, letter, Some(target)),
-                    )?;
-                    ui.enter(previous)
+        for letter in table::LETTERS {
+            let Some((_, (package, activity, user))) = mapped.iter().find(|m| m.0 == letter) else {
+                sheet.row(ui, Item::new(&format!("{letter}  —")), move |ui| {
+                    assign_letter(ui, letter, None)
+                })?;
+                continue;
+            };
+            let app = system::app_label(ui, package)?.unwrap_or_else(|| package.clone());
+            let text = format!("{letter}  →  {app}");
+            let saved = Selection::new(package.clone(), activity.clone(), user.clone());
+            sheet.row(ui, Item::new(&text).keep_open(), move |ui| {
+                let current = saved.clone();
+                ui.submenu(|ui, sheet| {
+                    sheet.title(ui, &text)?;
+                    let change = ui.s("change_app");
+                    sheet.row(ui, Item::new(&change), move |ui| {
+                        assign_letter(ui, letter, current.clone())
+                    })?;
+                    let clear = ui
+                        .s("a11y_gesture_letter_clear")
+                        .replace("%1$s", &letter.to_string());
+                    sheet.row(ui, Item::new(&clear), move |ui| {
+                        let raw = ui.string("GESTURE_LETTER_MAPPINGS");
+                        ui.set_string(
+                            "GESTURE_LETTER_MAPPINGS",
+                            &table::with_letter(&raw, letter, None),
+                        )?;
+                        letters(ui)
+                    })?;
+                    Ok(())
                 })
             })?;
-            if let Some(button) = &row.1 {
-                ui.on_click(button, move |ui| {
-                    let raw = ui.string("GESTURE_LETTER_MAPPINGS");
-                    ui.set_string(
-                        "GESTURE_LETTER_MAPPINGS",
-                        &table::with_letter(&raw, letter, None),
-                    )?;
-                    ui.dismiss()?;
-                    letters(ui)
-                })?;
-            }
-            sheet.view(ui, &row.2)?;
         }
         sheet.row(ui, Item::new(&disable).dimmed(), |ui| {
             ui.set_boolean("GESTURE_LETTERS_ENABLED", false)?;
@@ -553,23 +618,37 @@ fn letters(ui: &mut Ui) -> Result {
     })
 }
 
+fn assign_letter(ui: &mut Ui, letter: char, saved: Option<Selection>) -> Result {
+    let title = ui.s("select_app");
+    ui.state.picker_current = saved;
+    ui.pick_app(title, move |ui, app, previous| {
+        let raw = ui.string("GESTURE_LETTER_MAPPINGS");
+        let user = app.user_string();
+        let target = (app.package, app.activity, user);
+        ui.set_string(
+            "GESTURE_LETTER_MAPPINGS",
+            &table::with_letter(&raw, letter, Some(target)),
+        )?;
+        ui.enter(previous)
+    })
+}
+
 fn text_size(ui: &mut Ui) -> Result {
     let current = table::nearest_step(ui.float("TEXT_SIZE_SCALE", 1.0));
     let title = ui.s("text_size");
-    let labels: Vec<(String, f32)> = table::TEXT_SIZE_OPTIONS
+    let labels: Vec<_> = table::TEXT_SIZE_OPTIONS
         .iter()
-        .map(|&(key, step)| (ui.s(key), step))
+        .map(|(key, _)| ui.s(key))
         .collect();
-    ui.sheet(|ui, sheet| {
-        sheet.title(ui, &title)?;
-        for (label, step) in labels {
-            sheet.row(ui, Item::new(&label).choice(step == current), move |ui| {
-                if table::nearest_step(ui.float("TEXT_SIZE_SCALE", 1.0)) == step {
-                    return Ok(());
-                }
-                ui.set_float("TEXT_SIZE_SCALE", step)?;
-                ui.refresh()
-            })?;
+    let index = table::TEXT_STEPS
+        .iter()
+        .position(|&n| n == current)
+        .unwrap_or(1);
+    ui.steps(&title, &labels, index, "save", move |ui, n| {
+        let step = table::TEXT_STEPS[n];
+        if step != current {
+            ui.set_float("TEXT_SIZE_SCALE", step)?;
+            ui.refresh()?;
         }
         Ok(())
     })

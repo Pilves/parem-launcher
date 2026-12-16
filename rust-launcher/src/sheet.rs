@@ -104,6 +104,7 @@ impl Row {
 
 pub(crate) struct Sheet<'j> {
     column: Obj<'j>,
+    submenu: bool,
     on_dismiss: Option<Action>,
     drag: Rc<RefCell<Drag>>,
     slop: f32,
@@ -515,6 +516,7 @@ impl<'j> Sheet<'j> {
             .i()? as f32;
         Ok(Self {
             column,
+            submenu: false,
             on_dismiss: None,
             drag: Rc::default(),
             slop,
@@ -525,6 +527,17 @@ impl<'j> Sheet<'j> {
     pub(crate) fn weighted(&mut self, ui: &mut Ui<'_, 'j>, list: &Obj) -> Result {
         ui.weight(&self.column, list, MATCH, ui.dp(48), 1.)
     }
+    pub(crate) fn pane_name(&self, ui: &mut Ui, title: &str) -> Result {
+        let text = ui.js(title)?;
+        call(
+            ui,
+            &self.column,
+            "setAccessibilityPaneTitle",
+            "(Ljava/lang/CharSequence;)V",
+            &[(&text).into()],
+        )
+    }
+
     pub(crate) fn title(&mut self, ui: &mut Ui<'_, 'j>, text: &str) -> Result {
         let size = if ui.state.tablet { 32. } else { 28. };
         let title = ui.text(text, size)?;
@@ -606,6 +619,7 @@ impl<'j> Sheet<'j> {
     }
 
     fn bind(&self, ui: &mut Ui<'_, 'j>, view: &Obj, row: &Row, action: Action) -> Result {
+        let submenu = self.submenu;
         let keep_open = row.keep_open;
         let restore = row.check_to_restore();
         let checked = if restore.is_some() || matches!(row.check, Some(Check::Box(_))) {
@@ -630,6 +644,9 @@ impl<'j> Sheet<'j> {
             let depth = ui.state.dialogs.len();
             let closed = ui.state.on_dismiss.remove(&depth);
             ui.dismiss()?;
+            if submenu {
+                ui.dismiss_all()?;
+            }
             let result = action(ui);
             if let Some(closed) = closed {
                 closed(ui)?;
@@ -731,6 +748,85 @@ impl<'j> Ui<'_, 'j> {
         build: impl FnOnce(&mut Self, &mut Sheet<'j>) -> Result,
     ) -> Result {
         self.child_modal(|ui| ui.raise(false, build))
+    }
+
+    /// Back restores the menu that opened this branch. A final choice
+    /// dismisses the entire menu before handing off to another feature.
+    pub(crate) fn submenu(
+        &mut self,
+        build: impl FnOnce(&mut Self, &mut Sheet<'j>) -> Result,
+    ) -> Result {
+        self.child_sheet(|ui, sheet| {
+            sheet.submenu = true;
+            build(ui, sheet)
+        })
+    }
+
+    /// One adjustable value. Android supplies touch, keyboard and accessibility
+    /// stepping. Only the explicit commit button writes a new value.
+    pub(crate) fn steps(
+        &mut self,
+        title: &str,
+        labels: &[String],
+        current: usize,
+        commit: &str,
+        pick: impl Fn(&mut Ui, usize) -> Result + 'static,
+    ) -> Result {
+        if labels.is_empty() {
+            return Ok(());
+        }
+        self.child_sheet(|ui, sheet| {
+            sheet.title(ui, title)?;
+            let wheel = ui.view("android/widget/NumberPicker")?;
+            let values =
+                ui.env
+                    .new_object_array(labels.len() as i32, "java/lang/String", Obj::null())?;
+            for (i, label) in labels.iter().enumerate() {
+                let text = ui.js(label)?;
+                ui.env.set_object_array_element(&values, i as i32, &text)?;
+            }
+            call(
+                ui,
+                &wheel,
+                "setMaxValue",
+                "(I)V",
+                &[((labels.len() - 1) as i32).into()],
+            )?;
+            call(
+                ui,
+                &wheel,
+                "setDisplayedValues",
+                "([Ljava/lang/String;)V",
+                &[(&values).into()],
+            )?;
+            call(ui, &wheel, "setWrapSelectorWheel", "(Z)V", &[false.into()])?;
+            call(
+                ui,
+                &wheel,
+                "setDescendantFocusability",
+                "(I)V",
+                &[0x60000.into()],
+            )?;
+            call(
+                ui,
+                &wheel,
+                "setValue",
+                "(I)V",
+                &[(current.min(labels.len() - 1) as i32).into()],
+            )?;
+            call(ui, &wheel, "setTextColor", "(I)V", &[ui.state.fg.into()])?;
+            let holder = ui.column()?;
+            ui.gravity(&holder, 17)?;
+            ui.add(&holder, &wheel, WRAP, WRAP)?;
+            sheet.view(ui, &holder)?;
+            let wheel = ui.env.new_global_ref(&wheel)?;
+            let save = ui.s(commit);
+            sheet.row(ui, Row::new(&save).primary(), move |ui| {
+                let index = ui.env.call_method(&wheel, "getValue", "()I", &[])?.i()? as usize;
+                pick(ui, index)
+            })?;
+            Ok(())
+        })
     }
 
     /// Whether a check box or radio row is on.

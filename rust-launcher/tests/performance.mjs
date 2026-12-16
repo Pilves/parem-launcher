@@ -133,7 +133,7 @@ export function screen(xml, pkg) {
     .filter(n => n.package === pkg && n.enabled === 'true');
   const edit = nodes.find(n => n.class === 'android.widget.EditText' || n['resource-id']?.endsWith(':id/search_src_text'));
   if (!edit) {
-    check(nodes.some(n => [n.text, n['content-desc']].includes('Long press to select app')),
+    check(nodes.some(n => [n.text, n['content-desc']].some(value => ['Long press to select app', 'Add shortcut'].includes(value))),
       'Expected seeded English Home with an empty slot for ' + pkg);
     return null;
   }

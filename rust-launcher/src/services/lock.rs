@@ -2,7 +2,7 @@
 //! typeViewClicked events. No screen contents are requested or inspected.
 use super::{component, package_name, resource};
 use crate::{
-    Dismiss, MATCH, Obj, Page, Result, Ui, apps::java_string, bridge, home_rules, prefs, sheet::Row,
+    Dismiss, MATCH, Obj, Result, Ui, apps::java_string, bridge, home_rules, prefs, sheet::Row,
 };
 use jni::JNIEnv;
 use std::{cell::Cell, rc::Rc};
@@ -311,7 +311,14 @@ fn lock_failed(ui: &mut Ui, error: &jni::errors::Error) -> Result {
 }
 
 fn off(ui: &mut Ui) -> Result {
-    let path = format!("{} › {}", ui.s("settings"), ui.s("gestures"));
+    let path = [
+        "settings",
+        "menu_home_apps",
+        "menu_drawer_gestures",
+        "gestures",
+    ]
+    .map(|key| ui.s(key))
+    .join(" › ");
     let message = ui.s("lock_service_off_toast").replace("%1$s", &path);
     ui.toast(&message)
 }
@@ -342,7 +349,6 @@ impl Revert {
 
 #[derive(Clone, Copy)]
 enum Prompt {
-    Onboarding,
     Gesture,
     Setting,
     Disconnected,
@@ -372,9 +378,6 @@ fn consent(ui: &mut Ui, prompt: Prompt, rollback: Option<Dismiss>) -> Result {
         sheet.row(ui, Row::new(&accept).keep_open(), move |ui| {
             accepted.set(true);
             ui.dismiss()?;
-            if matches!(prompt, Prompt::Onboarding) {
-                ui.set_int("DOUBLE_TAP_ACTION", LOCK_ACTION)?;
-            }
             let intent = ui.intent("android.settings.ACCESSIBILITY_SETTINGS")?;
             if let Err(err) = ui.env.call_method(
                 ui.activity,
@@ -464,41 +467,6 @@ impl Ui<'_, '_> {
         on_decline: impl Fn(&mut Ui) -> Result + 'static,
     ) -> Result {
         consent(self, Prompt::Setting, Some(Rc::new(on_decline)))
-    }
-
-    /// A listed but disconnected accessibility service cannot lock the device.
-    pub(crate) fn lock_ready(&mut self) -> bool {
-        let accessible = accessibility_enabled(self)
-            .and_then(|enabled| if enabled { bound(self) } else { Ok(false) })
-            .unwrap_or_else(|error| {
-                bridge::report(self.env, "lock.access", Some(&error));
-                false
-            });
-        accessible
-            || admin_active(self).unwrap_or_else(|error| {
-                bridge::report(self.env, "lock.admin", Some(&error));
-                false
-            })
-    }
-
-    pub(crate) fn set_lock_action(&mut self, key: &'static str) -> Result {
-        // Onboarding asks before choosing a gesture. A dismissal here leaves
-        // both the previous assignment and first-use disclosure untouched.
-        if self.state.page == Page::Onboarding && key == "DOUBLE_TAP_ACTION" {
-            return consent(self, Prompt::Onboarding, None);
-        }
-        let default = if key == "DOUBLE_TAP_ACTION" {
-            LOCK_ACTION
-        } else {
-            -1
-        };
-        let previous = self.int(key, default);
-        self.set_int(key, LOCK_ACTION)?;
-        if self.lock_ready() {
-            return self.refresh();
-        }
-        let revert = Revert { key, previous };
-        self.lock_consent(move |ui| revert.apply(ui))
     }
 
     pub(crate) fn lock(&mut self) -> Result {

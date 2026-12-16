@@ -174,9 +174,9 @@ for (const [action, clear, focus, keyboard, showWithHardware, imeChecks] of [
   ['Make Parem your home screen', 'Clear query', 'Focus mode', 'keysexposed-qwerty', '1', 1],
   ['Make Parem your home screen', 'Clear query', 'Focus mode, Off', 'keyshidden-nokeys', 'null', 2],
 ]) test(`UI walk with "${action}" and "${focus}" only touches expected controls and never submits a query`, async () => {
-  const home = xml(node(action), node('Long press to select app'));
-  const returnedHome = xml(node(action, 'TextView', '', 180), node('Long press to select app'));
-  const tips = xml(node('Long press to select app'), node('Long press the background for settings'));
+  const home = xml(node(action), node('Add shortcut'));
+  const returnedHome = xml(node(action, 'TextView', '', 180), node('Add shortcut'));
+  const tips = xml(node('Add shortcut'), node('Long press the background for settings'));
   const search = (text, ...rows) => xml(node(text, 'EditText', 'Search apps…'), node('', 'ListView', '', 300),
     ...rows.map(label => node(label, 'TextView', '', 360)));
   const drawer = search('', 'Calendar', 'Clock');
@@ -190,10 +190,11 @@ for (const [action, clear, focus, keyboard, showWithHardware, imeChecks] of [
     // The old drawer can still be on screen when the second launch returns.
     ...(imeChecks ? [drawer, returnedHome, drawer, home] : []),
     xml(node('2+2', 'EditText', 'Search apps…'), node('= 4'), node('', 'ListView')), home,
-    tips, xml(node('Widget space'), node('Add widget')),
-    xml(node('Widget space').replace('clickable="true"', 'clickable="false"'), node('Add widget')),
-    xml(node('Long press to select app')), xml(node('Settings')), settings,
-    xml(node('Duration'), node('25 minutes')), settings,
+    tips, xml(node('Widgets'), node('Settings'), node('Focus for 25 min')),
+    xml(node('Add widget')), xml(node('Add shortcut')), xml(node('Settings')),
+    xml(node('Calm')), settings, xml(node('Start…'), node('Schedule')),
+    xml(node('Duration'), node('', 'NumberPicker')), xml(node('Start…')), settings,
+    xml(node('Home &amp; apps'), node('Calm'), node('Backup and about')),
   ];
   const actions = [];
   let checks = 0;
@@ -224,6 +225,7 @@ for (const [action, clear, focus, keyboard, showWithHardware, imeChecks] of [
     ...(imeChecks ? ['swipe 110 162 110 124 360', 'swipe 110 242 110 204 360', 'keyevent KEYCODE_BACK'] : []),
     'text 2+2', 'keyevent KEYCODE_BACK', 'swipe 110 140 110 140 850', 'swipe 110 140 110 140 850',
     'tap 110 140', 'keyevent KEYCODE_BACK', 'swipe 110 140 110 140 850',
-    'tap 110 140', 'tap 110 140', 'keyevent KEYCODE_BACK',
+    'tap 110 140', 'tap 110 140', 'tap 110 140', 'tap 110 140',
+    'keyevent KEYCODE_BACK', 'keyevent KEYCODE_BACK', 'keyevent KEYCODE_BACK',
   ]);
 });

@@ -657,7 +657,22 @@ fn show(ui: &mut Ui, providers: Vec<Provider>, replace: i32, opened: Revision) -
             } else {
                 "swap_widget"
             });
-            sheet.title(ui, &title)?;
+            sheet.pane_name(ui, &title)?;
+            let home = Rc::new(std::cell::Cell::new(false));
+            if replace == ADD && ui.state.page == crate::Page::Widgets {
+                let on_home = ui.s("menu_on_home");
+                let target = home.clone();
+                sheet.row(
+                    ui,
+                    crate::sheet::Row::new(&on_home).checked(false).keep_open(),
+                    move |_| {
+                        target.set(!target.get());
+                        Ok(())
+                    },
+                )?;
+            } else if replace != ADD {
+                sheet.title(ui, &title)?;
+            }
             let providers = Rc::new(providers);
             let items = Rc::new(RefCell::new(Choices::new(ui, &providers)));
             let search = search_row(ui, &providers, &items)?;
@@ -672,13 +687,44 @@ fn show(ui: &mut Ui, providers: Vec<Provider>, replace: i32, opened: Revision) -
                     if !providers[i].visible(ui) {
                         return home::message(ui, "widget_unavailable");
                     }
-                    bind(ui, providers[i].info.as_obj(), replace)?;
+                    if home.get() {
+                        let provider = providers[i].info.clone();
+                        ui.go(crate::Page::Home)?;
+                        bind_on_home(ui, provider, providers[i].profile, 0)?;
+                    } else {
+                        bind(ui, providers[i].info.as_obj(), replace)?;
+                    }
                 }
                 Ok(())
             })?;
             sheet.weighted(ui, &list)
         })?;
         focus_search(ui)
+    })
+}
+
+// Only a laid out Home knows how much room is left. Leaving it cancels
+// the screen-scoped callback before Android allocates a widget ID.
+fn bind_on_home(ui: &mut Ui, provider: GlobalRef, profile: i32, attempt: u32) -> Result {
+    ui.after(16, move |ui| {
+        if ui.state.page != crate::Page::Home || !ui.state.dialogs.is_empty() {
+            return Ok(());
+        }
+        if ui.state.width > ui.state.height || home::widget_room(ui).is_some() {
+            if !super::views::allowed_profile(
+                profile,
+                ui.state.user,
+                &ui.state.profiles,
+                &ui.state.private_users,
+            ) {
+                return home::message(ui, "widget_unavailable");
+            }
+            return bind(ui, provider.as_obj(), ADD);
+        }
+        if attempt >= 60 {
+            return home::message(ui, "widget_add_failed");
+        }
+        bind_on_home(ui, provider.clone(), profile, attempt + 1)
     })
 }
 

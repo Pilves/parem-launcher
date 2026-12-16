@@ -66,6 +66,9 @@ fn ellipsize(ui: &mut Ui, view: &Obj, lines: i32) -> Result {
 }
 
 fn hint(ui: &mut Ui) -> Result<String> {
+    if ui.state.page == Page::Hidden {
+        return Ok(ui.s("menu_hidden_search"));
+    }
     if ui.state.page != Page::Drawer {
         return Ok(ui.s("search_apps"));
     }
@@ -136,11 +139,11 @@ pub(super) fn build(ui: &mut Ui) -> Result {
         24
     };
     ui.pad(&header, margin, top, margin, 8)?;
-    if !launch {
-        let title = match ui.state.page {
-            Page::Hidden => ui.s("hidden_apps"),
-            _ if !ui.state.picker_title.is_empty() => ui.state.picker_title.clone(),
-            _ => ui.s("select_app"),
+    if ui.state.page == Page::Picker {
+        let title = if ui.state.picker_title.is_empty() {
+            ui.s("select_app")
+        } else {
+            ui.state.picker_title.clone()
         };
         let title = ui.title(&title, large(ui))?;
         ui.env.call_method(
@@ -230,7 +233,11 @@ pub(super) fn build(ui: &mut Ui) -> Result {
         .call_method(&edit, "setImeOptions", "(I)V", &[JValue::Int(3)])?;
     ui.pad(&edit, 14, 8, 6, 8)?;
     ui.gravity(&edit, ui.state.drawer.align | 16)?;
-    let purpose = ui.s("search_apps");
+    let purpose = if ui.state.page == Page::Hidden {
+        title
+    } else {
+        ui.s("search_apps")
+    };
     ui.describe(&edit, &purpose)?;
     ui.on_change(&edit, |ui, text| change(ui, text, true))?;
     ui.on_edit(&edit, |ui| submit(ui, false))?;
