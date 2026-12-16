@@ -185,7 +185,7 @@ The GitHub APK can also grant grayscale by pairing over wireless debugging on th
 
 ### Feedback
 
-Send bugs and ideas to [info@chaidla.ee](mailto:info@chaidla.ee) or open an [issue](https://github.com/Pilves/parem-launcher/issues). To include a crash report, turn on Settings > About Parem Launcher > Crash reports. After a crash, Parem offers the report the next time it starts, and you choose whether to send it.
+Send bugs and ideas to [info@chaidla.ee](mailto:info@chaidla.ee) or open an [issue](https://github.com/Pilves/parem-launcher/issues). To include a crash report, turn on Settings > About Parem Launcher > Crash reports (Settings > Backup and about > Crash reports in 7.0.x). After a crash, Parem offers the report the next time it starts, and you choose whether to send it.
 
 ## Development
 
