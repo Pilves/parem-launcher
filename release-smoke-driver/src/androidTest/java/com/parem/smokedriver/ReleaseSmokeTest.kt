@@ -10,6 +10,7 @@ import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiScrollable
 import androidx.test.uiautomator.UiSelector
+import androidx.test.uiautomator.UiObject2
 import androidx.test.uiautomator.Until
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNotNull
@@ -72,10 +73,16 @@ class ReleaseSmokeTest {
         val restored = device.wait(Until.findObject(home), 10_000)
         assertNotNull("home not restored", restored)
         val y = if (rust) restored.visibleBounds.centerY() else device.displayHeight / 2
-        device.swipe(device.displayWidth / 2, y, device.displayWidth / 2, y, 150)
-        val settings = device.wait(Until.findObject(By.pkg(pkg).text("Settings")), 10_000)
+        // Hold for about 2 s and retry once: on a slow emulator the whole
+        // gesture can reach the main thread in one burst, ending before
+        // Parem's hold timer fires.
+        val hold = {
+            device.swipe(device.displayWidth / 2, y, device.displayWidth / 2, y, 400)
+            device.wait(Until.findObject(By.pkg(pkg).text("Settings")), 5_000)
+        }
+        val settings: UiObject2? = hold() ?: hold()
         assertNotNull("home Settings action missing", settings)
-        settings.click()
+        settings!!.click()
 
         openSettings(device, *wallpaperPage)
         // Unset, Dim wallpaper follows the daily switch, which is off. It is
