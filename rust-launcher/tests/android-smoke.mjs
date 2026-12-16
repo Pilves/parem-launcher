@@ -163,7 +163,8 @@ export function searchPair(tree) {
   for (const wanted of labels) {
     const prefix = wanted.match(/^[a-z]{2,4}/i)?.[0].toLowerCase();
     if (!prefix) continue;
-    const removed = labels.find(s => /^[a-z]+$/i.test(s) && !s.toLowerCase().includes(prefix));
+    // Keep the drawer's recent-install marker in both exact label checks.
+    const removed = labels.find(s => /^[a-z]+(?: ✦)?$/i.test(s) && !s.toLowerCase().includes(prefix));
     if (removed) return { wanted, removed, prefix };
   }
   throw new Error('Need at least two distinct visible Latin app names on this emulator.');
