@@ -405,37 +405,10 @@ fn reveal(ui: &mut Ui, scroll: &Obj, target: Target) -> Result {
     let height = ui.env.call_method(scroll, "getHeight", "()I", &[])?.i()?;
     scroll_to(ui, scroll, (top - height / 3).max(0))?;
     if !ui.still()? {
+        // Highlight the jump target without hiding its label on arrival.
         ui.env
-            .call_method(&view, "setAlpha", "(F)V", &[0.2f32.into()])?;
-        let animator = ui
-            .env
-            .call_method(
-                &view,
-                "animate",
-                "()Landroid/view/ViewPropertyAnimator;",
-                &[],
-            )?
-            .l()?;
-        let animator = ui
-            .env
-            .call_method(
-                &animator,
-                "alpha",
-                "(F)Landroid/view/ViewPropertyAnimator;",
-                &[1f32.into()],
-            )?
-            .l()?;
-        // motion_medium
-        let animator = ui
-            .env
-            .call_method(
-                &animator,
-                "setDuration",
-                "(J)Landroid/view/ViewPropertyAnimator;",
-                &[200i64.into()],
-            )?
-            .l()?;
-        ui.env.call_method(&animator, "start", "()V", &[])?;
+            .call_method(&view, "setAlpha", "(F)V", &[0.8f32.into()])?;
+        ui.fade_to(&view, 1.)?;
     }
     Ok(())
 }

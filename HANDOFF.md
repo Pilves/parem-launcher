@@ -4,7 +4,7 @@ Current state only. History is `git log`, `CHANGELOG.md` and the tag
 `archive/docs-2026-12-09`. Work queue: `docs/ROADMAP.md`.
 Rules: `AGENTS.md`. Code map and traps: `ARCHITECTURE.md`.
 
-**Last updated:** 2026-12-15 — latest handoff date
+**Last updated:** 2026-12-16 — latest handoff date
 
 ## Phase
 
@@ -51,5 +51,6 @@ per package; the rest of each of those fragments is still in
 - **M7-WP21:** Responsive widgets can adjust their contents before the resize handle is released. Home lays out shortcuts and widgets together on every change.
 - **M7-WP22:** The repository has no Kotlin app. `:rust-launcher` is the only app module and holds its own version and SDK settings (`rust-launcher/build.gradle`), Android-free algorithms (`src/core/`), translated strings and icons (`shared-res/`), Full overrides (`res-full/`) and the Gradle lock filter (`gradle/accessibility_service_config.xml`). v6.3.1's Kotlin source is on `release/6.3`, kept only for a hotfix.
 - **M7-WP23 (PR #135):** Swiping up focuses drawer search immediately. Normal swipes start the keyboard before building the app list.
+- **M7-WP24 (PR #137):** Menus show every action at once. The entire window slides and fades, including the first six rows that used to appear in sequence.
 
 <!-- handoff:end -->

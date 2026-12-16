@@ -2,8 +2,6 @@
 use crate::{Obj, Result, Ui, bridge, ui};
 use jni::JNIEnv;
 
-const RISE_MS: f32 = 80.;
-
 fn editor<'j>(env: &mut JNIEnv<'j>, listener: &Obj) -> Result<Obj<'j>> {
     env.call_method(listener, "get", "()Ljava/lang/Object;", &[])?
         .l()
@@ -25,7 +23,7 @@ fn request(ui: &mut Ui, field: &Obj) -> Result<bool> {
     if !ui::keyboard_target(ui.env, field)? {
         return Ok(false);
     }
-    if ui.state.sdk < 30 || !super::input::animators_enabled(ui)? {
+    if ui.state.sdk < 30 || !ui.animators_enabled()? {
         return ui.show_keyboard(field);
     }
     // A swipe immediately after Home can race the previous IME hide.
@@ -75,7 +73,7 @@ fn request(ui: &mut Ui, field: &Obj) -> Result<bool> {
         &[field.into()],
     )?;
     // Android's animation settings range from disabled to 10x.
-    let duration = (RISE_MS * ui.motion_scale()?.clamp(0., 10.)).round() as i64;
+    let duration = Ui::feedback_duration(ui.motion_scale()?);
     ui.env
         .set_field(&listener, "imeDuration", "J", (duration * 1_000_000).into())?;
     ui.env.call_method(
