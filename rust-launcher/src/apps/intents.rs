@@ -296,10 +296,7 @@ impl<'j> Ui<'_, 'j> {
             1 => package,
             2 => match self.allowed_handler(intent)? {
                 Some(p) => p,
-                None => {
-                    let msg = self.s("app_blocked_focus");
-                    return self.toast(&msg);
-                }
+                None => return self.show_focus_blocked(),
             },
             _ => {
                 if let Some(q) = &search

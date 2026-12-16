@@ -189,6 +189,9 @@ impl<'j> Ui<'_, 'j> {
         focus::show_blocked(self)?;
         Ok(false)
     }
+    pub(crate) fn show_focus_blocked(&mut self) -> Result {
+        focus::show_blocked(self)
+    }
     pub(crate) fn focus_active(&mut self) -> bool {
         let active = focus::active(self);
         or_clear(self.env, active, false)
