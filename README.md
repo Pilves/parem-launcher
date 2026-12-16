@@ -1,6 +1,6 @@
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/hero-dark.png">
-  <img src="docs/images/hero-light.png" width="100%" alt="Parem. You go first. A home screen that waits for you to start. Beside the headline: a home screen of plain app names, a pause sheet asking why you are opening Feed, and a search converting 100 euros to dollars.">
+  <img src="docs/images/hero-light.png" width="100%" alt="Parem. Keep Home short. Four app names on Home beside an agenda and shopping list in Widget space.">
 </picture>
 
 <p align="center">
@@ -11,7 +11,7 @@
 </p>
 
 <p align="center">
-  Parem is a text-based Android launcher: a short list of apps, one search field that answers and stops, and a speed bump before the apps that eat your day.
+  Parem is a minimal Android launcher. Keep a few app names on Home, give widgets a page of their own and swipe up for everything else.
 </p>
 
 <p align="center"><strong>No ads. No accounts. No catch.</strong></p>
@@ -26,17 +26,17 @@
 
 ## A home screen made of words
 
-![Three Parem home screens on a green background: dark, light, and light with a calendar widget above the app list. Each shows the time, the date and app names as plain text.](docs/images/home.png)
+![Four text shortcuts on Home, a separate page with two sample widgets, and a light Home with the agenda above the shortcuts.](docs/images/home.png)
 
-Your clock, your date and up to 8 apps, as plain text. No feed asking for your attention.
+Choose up to eight shortcuts. The four here are Phone, Messages, Camera and Calendar.
 
-- **Your layout.** Folders, website shortcuts and resizable widgets, when a list isn't enough.
+- **Your widgets.** Hold an empty spot on Home and tap **Widgets**. Keep an agenda on Home or move it to Widget space. You can assign a swipe to open that page.
 - **Your gestures.** Swipes and double tap do what you tell them. Optional gesture letters open apps.
 - **Your look.** Dark, light or system theme, switched on a schedule or with sunrise and sunset. Icons and icon packs are optional.
 
-## It answers. Then it stops.
+## One search field for the little things
 
-![Two Parem search screens. One converts 100 eur in usd using European Central Bank rates. The other shows 2+2 equals 4.](docs/images/search.png)
+![Parem converts five kilometres to miles in dark mode and offers a ten-minute timer in light mode.](docs/images/search.png)
 
 Swipe up and type. Initials and partial names work. A single app match can open by itself; you can turn this off, and it is suppressed for screen readers and value queries. The same field does the rest:
 
@@ -55,11 +55,11 @@ Swipe up and type. Initials and partial names work. A single app match can open 
 
 It also finds app shortcuts and Parem's own settings, and your contacts if you opt in.
 
-## Everything starts off. You decide.
+## Five seconds to change your mind
 
-![Four dark Parem screens on a paper background: a pause sheet asking why you are opening Feed, a quiet list of held notifications, Focus mode with a duration and allowed apps, and a seven-day screen time chart labelled Demo data.](docs/images/calm.png)
+![Mindful pause asks why you are opening Feed. Focus mode shows two allowed apps and the option to set a schedule.](docs/images/calm.png)
 
-Every calm tool is optional, and each says what it needs first.
+If you open an app out of habit, try adding a pause to just that app. Every Calm tool is optional.
 
 - **Mindful pause:** add a question and a five-second wait before opening a configured app.
 - **Quiet notifications:** eligible notifications from apps you haven't allowed move out of the shade into a quiet list. Parem excludes some system apps and categories, including notifications identified as calls, alarms, media, navigation or system alerts; apps can label notifications differently. Eligible items are snoozed for 8 hours and may be hidden again while the filter remains on. A sound or vibration may still occur. Make silent opens Android notification settings; notifications made silent may remain in the shade.
@@ -72,7 +72,7 @@ Screen time, app limits and initial pause-only setup need usage access. A config
 
 Limits, pause and focus cover apps opened through Parem. They are speed bumps, not a lock, and you can always get past them.
 
-<sub>Screens show sample apps and notifications. The screen time chart uses demo data.</sub>
+<sub>Screens show the Play edition with a sample app and sample widgets. Widgets come from installed apps.</sub>
 
 <details>
 <summary><strong>Full feature list</strong></summary>

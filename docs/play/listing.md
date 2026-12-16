@@ -2,13 +2,11 @@
 
 The listing text lives in `fastlane/metadata/android/<locale>/`: `title.txt`,
 `short_description.txt` and `full_description.txt` for `en-US`, `de` and `et`,
-plus `en-US/changelogs/<versionCode>.txt`. F-Droid reads the files from the
-release tag. Patrick updates the Play listing by copying the text into Play
-Console.
+plus `en-US/changelogs/<versionCode>.txt`. Patric copies the text into Play Console.
 
 Limits: Play allows a title of 30 characters, a short description of 80 and a
 full description of 4000, counted in Unicode characters including `<b>` tags;
-release notes are 500 per language. F-Droid's limits (50, 80, 4000) are looser.
+release notes are 500 per language.
 The fastlane files carry no trailing newline. German and Estonian follow the
 languages decision in [DECISIONS.md](../design/DECISIONS.md).
 
@@ -24,7 +22,7 @@ languages decision in [DECISIONS.md](../design/DECISIONS.md).
   Launcher" (`app_name`). "No Ads" and "Free" stay out of the title because
   Play's best practices forbid deal words there.
 - **Voice.** First person, short sentences, no wellness-speak, and it admits
-  limits ("speed bumps, not a lock"). The fed-up target is the phone, never
+  limits on what Focus can do. The fed-up target is the phone, never
   other launchers, because Play bans comparisons. Feature names such as Mindful
   pause stay, since the app uses them.
 - **Word tiers.** "Bullshit" appears on no Play surface: Google's guidance rules
@@ -36,7 +34,7 @@ languages decision in [DECISIONS.md](../design/DECISIONS.md).
   description.
 - **"Parem" means "better":** never in a title or short description, where
   "better" could read as a comparison with other apps. en-US ends on "better
-  things to do than stare at a phone", which is about your time. The et opening
+  things to do than stare at my phone", which is about your time. The et opening
   ("Parem telefon ei pea olema uus telefon") plays on it, about the user's own
   phone.
 - **German** uses Android's own terms (Start-App, Bedienungshilfen, Graustufen,
@@ -47,8 +45,7 @@ languages decision in [DECISIONS.md](../design/DECISIONS.md).
   type. "Ilma jamata" is colloquial, not vulgar. The brand is not inflected:
   "Parema" and "Paremi" would read as the adjective, so the text says "Parem
   Launcheri kaudu" or "launcheri".
-- **Formatting.** Only `<b>`, line breaks and `•`, which render on Play and
-  F-Droid. Sentence-case headings: ALL CAPS breaks the Metadata policy.
+- **Formatting.** Only `<b>`, line breaks and `•`, in the Play description. Sentence-case headings: ALL CAPS breaks the Metadata policy.
 - **Fork credit.** The listing credits "the earlier open-source launcher by
   tanujnotes" and links the repository, but does not name the upstream app: it
   is a live competitor, and Play warns against misleading references to other
@@ -78,82 +75,47 @@ each obviously relevant as Play requires:
 
 ## 3. Graphics
 
-Files are in `fastlane/metadata/android/en-US/images/`; keep that layout, which
-F-Droid reads.
+The English files in `fastlane/metadata/android/en-US/images/` are for the
+release that includes Widget space. The [campaign copy](parem-creative-brief.md)
+has the social cards and posts. Check availability in each channel before
+publishing. The website deploys on merge to master. The Play listing is manual.
 
-| File | Actual | Status |
+| File | Dimensions | Alt text |
 |---|---|---|
-| `icon.png` | 512×512 RGBA PNG, the green `>_` launcher icon | Keep |
-| `featureGraphic.png` | 1024×500 PNG, "No ads. No accounts. No catch." beside the icon | Keep |
-| `phoneScreenshots/01.png` to `06.png` | 1080×1920 PNG, captured from the 6.0 release candidate on 2026-11-06 with fixture apps | Compare each screen with the Rust Play build and replace outdated shots |
+| `icon.png` | 512 × 512 | White prompt symbol on a green square. |
+| `featureGraphic.png` | 1024 × 500 | Parem Launcher. Keep Home short. Three cards fan out behind the green prompt symbol. |
 
-These were the files in Play Console on 2026-12-09. The six shots correspond
-to numbers 1 to 6 below. Their published captions were "You go first.",
-"It answers. Then it stops.", "Everything starts off. You decide.",
-"Five seconds to change your mind.", "Notifications wait their turn.",
-"Pick the time. Pick the apps." Shots 7 and 8 were never made.
+The icon keeps its alpha channel. Use RGB PNG for the feature graphic and
+all seven 1080 × 1920 phone shots. Each shot has a short English caption above
+the full display. See [Google Play preview assets](https://support.google.com/googleplay/android-developer/answer/9866151)
+before adding other formats. Use reviewed translations for localised captions.
 
-Play requirements: icon 512×512 32-bit PNG with alpha, max 1024 KB. Feature
-graphic 1024×500 JPEG or 24-bit PNG, no alpha, key elements away from the edges;
-Google advises against pure white, black or dark grey backgrounds. Screenshots
-JPEG or 24-bit PNG, 320 to 3840 px per side, longer side at most twice the
-shorter, 2 to 8 per device type; recommendation formats need at least 4 at
-1080×1920 or larger. Large screens: at least 4, 1080 to 7680 px, 16:9 or 9:16.
-Taglines under 20% of the image, no device imagery, clean status bar, alt text
-up to 140 characters per graphic.
+## 4. Phone screenshots
 
-Upstream branding stays out of all assets.
+Upload in filename order from `phoneScreenshots/`. The middle column is
+printed on the image. The last column is for Play Console.
 
-## 4. Shot list
-
-**Capture setup (all phone shots)**
-
-- **Size:** exactly 1080×1920 (9:16). A stock 20:9 emulator (1080×2400) breaks
-  Play's 2:1 limit, so use a 1080×1920 AVD at 420 dpi, or
-  `adb shell wm size 1080x1920`.
-- Capture the Play release from `:rust-launcher`. Check the installed package
-  is `com.parem.launcher` and the edition is Play. The debug label alone no
-  longer identifies the build. Full has a different grayscale setup screen.
-- **Status bar:** Android demo mode (`sysui_demo_allowed`), full battery and
-  signal, no notifications, no carrier.
-- **Fixture apps:** no real brands. Install a stub with launcher activities
-  named Feed, Clips and News, which also posts the sample notifications. Home
-  slots: Phone, Messages, Camera, Maps, Music, Notes, with stock apps renamed in
-  Parem if needed.
-- **No personal data** and no third-party photos. Use a plain dark wallpaper.
-- **Theme:** dark unless stated. Language en-US.
-- **Caption band:** 300 px above the screenshot (15.6%, under the 20% limit),
-  scaled screenshot below, no phone frame. Surface `#151412`, text `#ECE9E3`.
-- **Localisation:** same shots with translated captions.
-
-| # | Screen and state | Caption en / de / et | Alt text |
-|---|---|---|---|
-| 1 | Home, dark. Six text slots, clock, date, screen-time total. | No ads. No accounts. No catch. / Keine Werbung. Kein Konto. Kein Haken. / Reklaami pole. Kontot pole. Konksu pole. | Dark Parem home screen with a clock, date and six app names as plain text. |
-| 2 | Drawer, query `100 eur in usd`, showing the result line with its ECB date, keyboard open. Needs network once for rates. | Apps, sums, alarms. One search field. / Apps, Rechnen, Wecker. Ein Suchfeld. / Rakendused, arvutused, äratused. Üks väli. | App drawer search field showing a currency conversion typed as 100 eur in usd, with the result and rate date. |
-| 3 | First run, screen "Calm phone (optional)", all rows untouched. | Everything starts off. You decide. / Alles ist erst aus. Du entscheidest. / Kõik on alguses väljas. Sina otsustad. | First-run screen titled Calm phone, optional, listing tools you can set up or skip. |
-| 4 | Mindful pause sheet for fixture app Feed: "Why are you opening Feed?", countdown at 3. | Five seconds to change your mind / Fünf Sekunden zum Umentscheiden / Viis sekundit, et ümber mõelda | Mindful pause sheet asking why you are opening an app, with a countdown before it can open. |
-| 5 | Quiet list sheet with four fixture notifications from Feed, Clips and News. | Notifications wait. You don't. / Benachrichtigungen warten. Du nicht. / Märguanded ootavad. Sina mitte. | Quiet list sheet holding four notifications that were moved out of the notification shade. |
-| 6 | Focus mode sheet with one weekday 09:00 to 17:00 window and allowed apps Phone, Messages, Maps. | Focus on a schedule. Up to 5 apps. / Fokus nach Plan. Bis zu 5 Apps. / Fookus ajakava järgi. Kuni 5 rakendust. | Focus mode sheet with a weekday schedule and a short list of allowed apps. |
-| 7 | Screen-time sheet with the 7-day graph and weekly review card, fixture apps only. | See where your week went / Sieh, wo deine Woche blieb / Vaata, kuhu su nädal läks | Screen-time sheet with a seven-day bar graph and a comparison of this week and last week. |
-| 8 | Home, light theme, one generic clock or calendar widget above four slots, one folder. | Light or dark. Widgets if you must. / Hell oder dunkel. Widgets, wenn's sein muss. / Hele või tume. Vidinad, kui vaja. | Light Parem home screen with a calendar widget above a short list of app names. |
-
-**Shot 7 risk:** the weekly card needs two weeks of usage, or it shows "Not
-enough history yet to compare with last week". Run the AVD with usage over that
-time, or caption the 7-day graph alone. Do not fake the UI: screenshots must
-reflect the real app.
-
-**Tablets (optional to publish, needed for large-screen placement):** at least 4
-each in `sevenInchScreenshots` and `tenInchScreenshots`, no captions. Portrait
-9:16: 1080×1920 at 288 dpi for sw600dp, 2160×3840 at 480 dpi for sw720dp. Shots
-1, 2, 6, 7.
-
-**Feature graphic text**, matched with the listing:
-
-| Locale | Line | Alt text |
+| File | Caption | Alt text |
 |---|---|---|
-| en-US | No ads. No accounts. No catch. | Parem wordmark with the line No ads, no accounts, no catch. |
-| de | Keine Werbung. Kein Konto. Kein Haken. | Parem-Schriftzug mit dem Satz Keine Werbung, kein Konto, kein Haken. |
-| et | Reklaami pole. Kontot pole. Konksu pole. | Parem sõnamärk lausega Reklaami pole, kontot pole, konksu pole. |
+| `01.png` | Keep Home short. | Dark Home with the time, date and four text shortcuts for Phone, Messages, Camera and Calendar. |
+| `02.png` | Give widgets space. | Widget space shows a sample agenda and shopping list with a resize handle under each and Add widget below. |
+| `03.png` | Convert as you type. | The search field shows 5 km to mi and the result, 3.106856 miles, above the keyboard. |
+| `04.png` | Hold for the menu. | Holding the Home background brings up Widgets, Focus for 25 min and Settings. |
+| `05.png` | Pause for five seconds. | Mindful pause asks why you are opening Feed and offers Go back while the countdown runs. |
+| `06.png` | Pick your Focus apps. | Focus mode has two allowed apps selected and options to start a session or set a schedule. |
+| `07.png` | Pin a widget to Home. | Light Home with a sample agenda above four app names. |
+
+### Capture record
+
+Captured on 16 December 2026 from the [Play bundle built for the menu change](https://github.com/Pilves/parem-launcher/commit/d36ebf1b84d7ab9c07d52e1abdd7411421d32910).
+The source tree matches master at `520e98ac`. The universal test APK used
+the release ID `com.parem.launcher` and a temporary test signature.
+
+- Android 14 AOSP emulator, English, portrait, 1080 × 1920 at 420 dpi, gesture navigation, Large text and plain wallpaper.
+- Use Android demo mode to clear notifications. Keep the clock and battery consistent within each capture.
+- Pin Phone, Messages, Camera and Calendar. Use a test app named Feed for the pause. The agenda and shopping list are sample Android widgets provided by a test app. Parem hosts them. It does not ship them.
+- Use the dark theme for 01–05 and the light theme for 06–07. Move the agenda to Home for the last shot.
+- Keep the 900 × 1600 display centred at y = 279 beneath the caption. Preserve the full UI and navigation area.
 
 ## 5. GPL attribution
 
