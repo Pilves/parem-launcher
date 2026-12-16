@@ -879,7 +879,10 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
     };
     if let Some(widget) = &widgets {
         if wide {
-            ui.weight(&content, widget, 0, MATCH, 1.)?;
+            // A ScrollView claims every touch inside its bounds. Wrapping
+            // leaves the space below the widgets to the Home gestures, and
+            // the row still caps the height so tall widgets scroll.
+            ui.weight(&content, widget, 0, WRAP, 1.)?;
         } else if above {
             ui.add(&column, widget, MATCH, layout.widget_height)?;
             let spacer = ui.view("android/view/View")?;
