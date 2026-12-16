@@ -146,6 +146,7 @@ pub(super) fn click(ui: &mut Ui, row: Row) -> Result {
         Row::About => ui.settings_link(table::URL_ABOUT),
         Row::Github => ui.settings_link(table::URL_GITHUB),
         Row::Privacy => ui.settings_link(table::URL_PRIVACY),
+        Row::Licences => licences(ui),
         Row::Export => ui.export_settings(),
         Row::Import => ui.import_settings(),
         Row::CrashReports => {
@@ -224,6 +225,18 @@ fn flip(ui: &mut Ui, row: Row) -> Result<bool> {
     let on = !on.unwrap_or(false);
     ui.set_boolean(key, on)?;
     Ok(on)
+}
+
+/// GPL section 5(d): copyright, no warranty and where to read the licence,
+/// then the notices of the crates linked into the library.
+fn licences(ui: &mut Ui) -> Result {
+    let title = ui.s("licences");
+    let notice = ui.s("licences_notice");
+    ui.sheet(|ui, sheet| {
+        sheet.title(ui, &title)?;
+        sheet.message(ui, &notice)?;
+        sheet.message(ui, include_str!("../../third-party-notices.txt"))
+    })
 }
 
 /// A single-choice sheet over stored numbers.
