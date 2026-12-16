@@ -67,9 +67,9 @@ device keys. Complete the physical restore and upgrade tests below.
 
 - [ ] Swipe down runs its configured action
 - [ ] Swipe left / right launch their apps; disabled ones do nothing
-- [ ] Long press on empty home: haptic tick, menu with All apps, Notifications,
-      Add widget, Widget space, Wallpaper, Focus for 25 min, Manual grayscale on/off (only
-      once grayscale is granted) and Settings; each does what it says
+- [ ] Hold empty Home and check haptic feedback and just Widgets, Focus
+      for 25 min and Settings. During Focus check the remaining time and
+      the countdown before ending a session.
 - [ ] Draw each mapped gesture letter — the right app launches; a fast letter
       does not also fire a swipe
 - [ ] Flashlight action toggles the torch, and stays in sync after toggling it
@@ -79,16 +79,18 @@ device keys. Complete the physical restore and upgrade tests below.
 
 - [ ] Double tap locks the screen (Android 9+, accessibility service on)
 - [ ] Service off, device admin on: double tap locks, next unlock asks for PIN (fingerprint refused)
-- [ ] Gestures "turn off" row deactivates the admin; uninstall then needs no extra step
+- [ ] Settings › Backup and about › Android "turn off" row deactivates the admin; uninstall then needs no extra step
 - [ ] With the admin active, uninstall is blocked until it is turned off, and the system screen says why
-- [ ] Service off, admin off: first explanation offers the admin option, later taps toast and point to Settings › Gestures
+- [ ] Service off, admin off: first explanation offers the admin option, later taps toast and point to Settings › Home & apps › Drawer & gestures › Gestures
 - [ ] Other double-tap actions (app, none) do what they say
 
 ### 3. Slots, menus, folders
 
 - [ ] Tap each filled slot — the app launches
-- [ ] Long press a slot — change app, create folder, set/remove time limit
-      and delete all work
+- [ ] Tap Add shortcut for an app, website or folder. Hold a shortcut to
+      rename or edit, replace or remove. Check Undo and the layout lock.
+- [ ] Hold the app in the drawer to set or clear a limit under Calm.
+      Check Manage app separately and verify work and private restrictions.
 - [ ] Open a folder, launch from it, edit it, delete it
 - [ ] A slot with an exhausted app limit shows the limit warning, not the app
 
@@ -101,8 +103,11 @@ device keys. Complete the physical restore and upgrade tests below.
 
 ### 5. Widgets — portrait and landscape
 
-- [ ] Add a widget on Home and another in Widget space. Binding and configuration
-      return to the destination that opened the picker.
+- [ ] Open Widgets and check that the empty page shows just Add widget.
+      Add here, then select On Home and add again. Binding and configuration
+      return to the chosen destination. Check Move from Home at six on Home.
+- [ ] Cancel removal of a widget and verify its data survives. Then confirm
+      removal and verify a slot becomes available.
 - [ ] Move a configured widget in both directions. Check that its configuration
       and height survive. Reorder widgets on one page and check the other.
 - [ ] Assign Widget space to either horizontal swipe. Scroll a long stack, resize
@@ -131,16 +136,17 @@ device keys. Complete the physical restore and upgrade tests below.
 
 ### 6. Capacity-capped apps picker
 
-- [ ] Settings → number of home apps: counts that don't fit beside current
-      widgets are dimmed and rejected with a hint
+- [ ] Adjust the shortcut count from zero to the displayed maximum.
+      Back keeps the saved count. Check that the maximum reflects widgets.
 - [ ] Remove a widget — a previously rejected count becomes selectable
 
 ### 7. Settings walk
 
-- [ ] Open every settings card and exercise each row's intended action; nothing
-      crashes, and home-affecting changes apply without a restart
+- [ ] Walk every Settings branch. Each level has one to three choices.
+      Search for a switch, check it stays unchanged and return to the query.
+      Open a duration picker and cancel. Check the original value remains.
 - [ ] Theme switch / scheduled theme applies without a restart loop
-- [ ] Back from settings returns home; Home button from any sub-screen resets
+- [ ] Back returns one level at a time and eventually Home. Home button from any sub-screen resets
       to home
 
 ### 8. Export / import
@@ -358,7 +364,7 @@ From the second lean round of 2026-12-09 (layouts and sheets rebuilt on shared c
 
 From the fixes of 2026-12-09:
 
-- [ ] Gesture letters sheet with one letter mapped: the row is as tall as before, the ✕ sits where it did, and a tap on the edge of the ✕ clears the letter and does not open the app picker.
+- [ ] Tap a mapped letter and test changing or clearing its app. All other mappings survive.
 - [ ] With a widget added, switch widget placement between above and below the apps a few times: the widget still draws and takes touches.
 - [ ] Tap the home clock and the date with a mindful pause or a limit set on the clock or calendar app: the sheet shows that app's own name.
 
@@ -384,9 +390,7 @@ From the fixes of 2026-12-09:
 - [ ] The grayscale grant survives a reboot and a system update; on Xiaomi, check the extra "USB debugging (Security settings)" switch.
 - [ ] After the grant is revoked, the grayscale quick action explains it and does nothing else.
 - [ ] With Advanced Protection on, the accessibility lock is revoked and the device-admin lock still works.
-- [ ] Sideload on Android 13+ so restricted settings grey out accessibility, then reach onboarding's lock step: it can be skipped, and the lock gesture can be set up afterwards from Settings › Gestures with the device-admin option. Onboarding itself offers no device-admin route.
-
-**Launching and search**
+- [ ] Sideload on Android 13+ with restricted settings. Skip optional setup, choose a lock gesture and check the accessibility and device-admin choices. Verify the admin can be removed under Backup and about › Android.
 - [ ] During Focus, tapping the clock, the date or the screen-time line is gated like any other launch.
 - [ ] Private Space on API 36 with "hide when locked": nothing shows in the drawer or in search while locked.
 - [ ] "alarm 7:30" and "timer 10m" on a phone with an OEM clock app: the alarm or timer is set without opening the app's own screen.

@@ -234,8 +234,9 @@ fn pick_allowed(ui: &mut Ui, starting: bool) -> Result {
         .filter(|(pkg, _)| saved.contains(pkg))
         .map(|(pkg, _)| pkg.clone())
         .collect();
+    let list = Checklist::new(&title, entries).selected(initial);
     ui.app_checklist(
-        Checklist::new(&title, entries).selected(initial),
+        if starting { list } else { list.save() },
         move |ui, selected| {
             let before = listener::allowed(ui.env, ui.activity)?;
             ui.set_string(listener::ALLOWED, &selected.join(","))?;
@@ -405,20 +406,26 @@ impl Ui<'_, '_> {
         let off = self.s("quiet_turn_off");
         self.sheet(|ui, sheet| {
             sheet.title(ui, &title)?;
-            sheet.message(ui, &body)?;
             sheet.row(ui, Row::new(&list), show_list)?;
-            sheet.row(ui, Row::new(&allowed).keep_open(), |ui| ui.quiet_allowed())?;
-            sheet.row(ui, Row::new(&silent), move |ui| {
-                ui.state.picker_include_hidden = true;
-                let title = ui.s("quiet_make_silent");
-                ui.pick_app(title, |ui, app, previous| {
-                    ui.enter(previous)?;
-                    settings(
-                        ui,
-                        "android.settings.APP_NOTIFICATION_SETTINGS",
-                        "android.provider.extra.APP_PACKAGE",
-                        &app.package,
-                    )
+            let rules = ui.s("menu_app_rules");
+            sheet.row(ui, Row::new(&rules).keep_open(), move |ui| {
+                ui.submenu(|ui, sheet| {
+                    sheet.message(ui, &body)?;
+                    sheet.row(ui, Row::new(&allowed).keep_open(), |ui| ui.quiet_allowed())?;
+                    sheet.row(ui, Row::new(&silent), move |ui| {
+                        ui.state.picker_include_hidden = true;
+                        let title = ui.s("quiet_make_silent");
+                        ui.pick_app(title, |ui, app, previous| {
+                            ui.enter(previous)?;
+                            settings(
+                                ui,
+                                "android.settings.APP_NOTIFICATION_SETTINGS",
+                                "android.provider.extra.APP_PACKAGE",
+                                &app.package,
+                            )
+                        })
+                    })?;
+                    Ok(())
                 })
             })?;
             sheet.row(ui, Row::new(&off).dimmed(), turn_off)?;

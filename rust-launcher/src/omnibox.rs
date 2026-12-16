@@ -318,14 +318,6 @@ fn copy(ui: &mut Ui, value: &str) -> Result {
     ui.toast(&message)
 }
 
-fn settings_back_stack(stack: &mut Vec<Page>) {
-    // Match the drawer-to-settings action's popUpTo. Back should land on
-    // Home, without reopening an empty drawer or counting another hint.
-    if stack.last() == Some(&Page::Drawer) {
-        stack.pop();
-    }
-}
-
 impl Mode {
     pub(crate) fn run(self, ui: &mut Ui, text: &str) -> Result {
         match self {
@@ -343,11 +335,7 @@ impl Mode {
                 ui.open_implicit_url(&format!("https://duckduckgo.com/?q={}", encode(text)), text)
             }
             Self::Search => ui.web_search(text.trim()),
-            Self::Setting(key) => {
-                ui.open_setting(key)?;
-                settings_back_stack(&mut ui.state.stack);
-                Ok(())
-            }
+            Self::Setting(key) => ui.open_setting(key),
             Self::Hidden => ui.go(Page::Hidden),
             Self::PendingRates | Self::Apps => Ok(()),
         }
@@ -361,14 +349,6 @@ mod tests {
         let normalized = digits(text);
         let q = normalized.trim();
         numeric(q, query::plan(&amount_text(q), true, text.starts_with(' ')))
-    }
-    #[test]
-    fn back_from_a_setting_skips_only_the_drawer_that_opened_it() {
-        let mut stack = vec![Page::Home, Page::Drawer];
-        settings_back_stack(&mut stack);
-        assert_eq!(stack, [Page::Home]);
-        settings_back_stack(&mut stack);
-        assert_eq!(stack, [Page::Home]);
     }
     #[test]
     fn arithmetic_dial_conversion_and_currency_shapes() {

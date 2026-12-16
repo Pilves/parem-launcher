@@ -3,7 +3,10 @@ mod resize;
 pub(crate) use reorder::drop_event;
 
 use super::{Store, Surface, delete, host, picker, profile, provider_name};
-use crate::{MATCH, Obj, Page, Result, Ui, WRAP, apps, home};
+use crate::{
+    MATCH, Obj, Page, Result, Ui, WRAP, apps, home,
+    sheet::{Row, Sheet},
+};
 use jni::{
     JNIEnv,
     objects::{GlobalRef, JObject, JValue},
@@ -484,14 +487,14 @@ fn query(ui: &mut Ui, surface: Surface, ids: Vec<i32>) -> Result {
     Ok(())
 }
 
-fn profile_id(user: &str) -> Option<i32> {
+pub(super) fn profile_id(user: &str) -> Option<i32> {
     user.strip_prefix("UserHandle{")?
         .strip_suffix('}')?
         .parse()
         .ok()
 }
 
-fn allowed_profile(user: i32, owner: i32, profiles: &[i32], private: &[i32]) -> bool {
+pub(super) fn allowed_profile(user: i32, owner: i32, profiles: &[i32], private: &[i32]) -> bool {
     (user == owner || profiles.contains(&user)) && !private.contains(&user)
 }
 
@@ -537,75 +540,117 @@ pub(super) fn options(ui: &mut Ui, id: i32) -> Result {
         return Ok(());
     };
     let visible = Store::read(ui).visible(surface);
-    let Some(index) = visible.iter().position(|&saved| saved == id) else {
+    let Some(index) = visible.iter().position(|&x| x == id) else {
         return Ok(());
     };
     ui.sheet(|ui, sheet| {
-        let title = ui.s("widget_options");
-        sheet.title(ui, &title)?;
-        if surface == Surface::Space && visible.len() > 1 && !ui.still()? {
-            let hint = ui.s("widget_drag_hint");
-            sheet.message(ui, &hint)?;
-        }
-        home::option(ui, sheet, "widget_resize", move |ui| resize::choose(ui, id))?;
-        home::option(ui, sheet, "widget_background", move |ui| {
-            choose_background(ui, id)
-        })?;
-        home::option(ui, sheet, "swap_widget", move |ui| picker::open(ui, id))?;
-        let moves = if surface == Surface::Space
-            && crate::home_rules::widget_columns(
-                (ui.state.width as f32 / ui.state.density) as i32,
-                visible.len(),
-            ) == 2
-        {
-            [(-1, "widget_earlier"), (1, "widget_later")]
+        let pane = ui.s("widget_options");
+        sheet.pane_name(ui, &pane)?;
+        if ui.state.widgets.views.contains_key(&id) || ui.state.widgets.loading {
+            let edit = ui.s("menu_edit_widget");
+            sheet.row(ui, Row::new(&edit).keep_open(), move |ui| {
+                ui.submenu(|ui, sheet| {
+                    let store = Store::read(ui);
+                    let height = ui
+                        .s("widget_height_dp")
+                        .replace("%1$d", &store.height(id).to_string());
+                    let label = ui.s("widget_resize");
+                    sheet.row(ui, Row::new(&label).summary(&height), move |ui| {
+                        resize::choose(ui, id)
+                    })?;
+                    let color = ui.s(store.background(id).unwrap_or("widget_transparent"));
+                    let label = ui.s("widget_background");
+                    sheet.row(ui, Row::new(&label).summary(&color), move |ui| {
+                        choose_background(ui, id)
+                    })?;
+                    home::option(ui, sheet, "swap_widget", move |ui| picker::open(ui, id))
+                })
+            })?;
         } else {
-            [(-1, "move_up"), (1, "move_down")]
-        };
-        for (offset, key) in moves {
-            if index
-                .checked_add_signed(offset)
-                .is_some_and(|i| i < visible.len())
-            {
-                home::option(ui, sheet, key, move |ui| {
+            home::option(ui, sheet, "swap_widget", move |ui| picker::open(ui, id))?;
+        }
+        if visible.len() == 1 {
+            moves(ui, sheet, id, surface, index, visible.len())?;
+        } else {
+            let label = ui.s("menu_move");
+            sheet.row(ui, Row::new(&label).keep_open(), move |ui| {
+                ui.submenu(|ui, sheet| moves(ui, sheet, id, surface, index, visible.len()))
+            })?;
+        }
+        let remove = ui.s("remove_widget");
+        sheet.gap(ui)?;
+        sheet.row(ui, Row::new(&remove).destructive().keep_open(), move |ui| {
+            ui.submenu(|ui, sheet| {
+                let title = super::page::widget_name(ui, id, index);
+                sheet.title(ui, &title)?;
+                let cancel = ui.s("cancel");
+                sheet.row(ui, Row::new(&cancel).keep_open(), |ui| ui.dismiss())?;
+                sheet.row(ui, Row::new(&remove).destructive(), move |ui| {
                     let mut store = Store::read(ui);
-                    store.move_by(id, offset);
+                    if store.visible(surface).get(index) != Some(&id) {
+                        return ui.refresh();
+                    }
+                    store.forget(id);
                     store.save(ui)?;
+                    if delete(ui, id).is_err() {
+                        ui.env.exception_clear()?;
+                        ui.state.widgets.swept = false;
+                    }
                     ui.refresh()
                 })?;
-            }
-        }
-        let (key, destination) = match surface {
-            Surface::Home => ("move_widget_space", Surface::Space),
-            Surface::Space => ("move_widget_home", Surface::Home),
-        };
-        home::option(ui, sheet, key, move |ui| {
-            let mut store = Store::read(ui);
-            store.move_to(id, destination);
-            store.save(ui)?;
-            // The moved view won't be reparented on this screen.
-            if let Some(view) = ui.state.widgets.views.get(&id) {
-                keep_parent(ui.env, &view.view, &Obj::null())?;
-            }
-            ui.refresh()
+                Ok(())
+            })
         })?;
-        let remove = ui.s("remove_widget");
-        sheet.row(
-            ui,
-            crate::sheet::Row::new(&remove).destructive(),
-            move |ui| {
-                let mut store = Store::read(ui);
-                store.forget(id);
-                store.save(ui)?;
-                if delete(ui, id).is_err() {
-                    ui.env.exception_clear()?;
-                    ui.state.widgets.swept = false;
-                }
-                ui.refresh()
-            },
-        )?;
         Ok(())
     })
+}
+
+fn moves<'j>(
+    ui: &mut Ui<'_, 'j>,
+    sheet: &mut Sheet<'j>,
+    id: i32,
+    surface: Surface,
+    index: usize,
+    count: usize,
+) -> Result {
+    let moves = if surface == Surface::Space
+        && crate::home_rules::widget_columns(
+            (ui.state.width as f32 / ui.state.density) as i32,
+            count,
+        ) == 2
+    {
+        [(-1, "widget_earlier"), (1, "widget_later")]
+    } else {
+        [(-1, "move_up"), (1, "move_down")]
+    };
+    for (offset, key) in moves {
+        if index.checked_add_signed(offset).is_some_and(|i| i < count) {
+            home::option(ui, sheet, key, move |ui| {
+                let mut store = Store::read(ui);
+                store.move_by(id, offset);
+                store.save(ui)?;
+                ui.refresh()
+            })?;
+        }
+    }
+    let (key, destination) = match surface {
+        Surface::Home => ("move_widget_space", Surface::Space),
+        Surface::Space => ("move_widget_home", Surface::Home),
+    };
+    home::option(ui, sheet, key, move |ui| transfer(ui, id, destination))
+}
+
+pub(super) fn transfer(ui: &mut Ui, id: i32, destination: Surface) -> Result {
+    let mut store = Store::read(ui);
+    if !store.ids.contains(&id) || store.surface(id) == destination {
+        return Ok(());
+    }
+    store.move_to(id, destination);
+    store.save(ui)?;
+    if let Some(view) = ui.state.widgets.views.get(&id) {
+        keep_parent(ui.env, &view.view, &Obj::null())?;
+    }
+    ui.refresh()
 }
 
 // A cached host view also retains its parent chain. Keep the provider's

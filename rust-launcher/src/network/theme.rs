@@ -260,16 +260,29 @@ impl Ui<'_, '_> {
                 ui.manual_theme(DARK)
             })?;
             let follows = manual && theme != LIGHT && theme != DARK;
-            sheet.row(ui, Row::new(system).choice(follows), |ui| {
-                ui.manual_theme(FOLLOW_SYSTEM)
-            })?;
-            sheet.row(
-                ui,
-                Row::new(scheduled).choice(schedule == SCHEDULED),
-                |ui| ui.prompt_times(),
-            )?;
-            sheet.row(ui, Row::new(sun).choice(schedule == SUNRISE_SUNSET), |ui| {
-                ui.scheduled_theme(SUNRISE_SUNSET)
+            let auto = ui.s("menu_automatic");
+            let mut item = Row::new(&auto).keep_open();
+            if !manual || follows {
+                item = item.summary(&ui.theme_summary());
+            }
+            let [system, scheduled, sun] = [system.clone(), scheduled.clone(), sun.clone()];
+            sheet.row(ui, item, move |ui| {
+                ui.submenu(|ui, sheet| {
+                    sheet.row(ui, Row::new(&system).choice(follows), |ui| {
+                        ui.manual_theme(FOLLOW_SYSTEM)
+                    })?;
+                    sheet.row(
+                        ui,
+                        Row::new(&scheduled).choice(schedule == SCHEDULED),
+                        |ui| ui.prompt_times(),
+                    )?;
+                    sheet.row(
+                        ui,
+                        Row::new(&sun).choice(schedule == SUNRISE_SUNSET),
+                        |ui| ui.scheduled_theme(SUNRISE_SUNSET),
+                    )?;
+                    Ok(())
+                })
             })?;
             Ok(())
         })
@@ -293,17 +306,22 @@ impl Ui<'_, '_> {
         self.refresh()
     }
 
-    /// The light time is stored before the dark dialog opens, so cancelling
-    /// the second dialog keeps the first answer.
+    /// Save both times together only after the second confirmation.
     fn prompt_times(&mut self) -> Result {
         let light = dialog_minute(&self.string_or("THEME_LIGHT_TIME", "07:00"), 7);
         let title = self.s("light_theme_from");
         self.pick_time(&title, light, true, |ui, minute| {
-            ui.set_string("THEME_LIGHT_TIME", &hhmm(minute))?;
+            let light = hhmm(minute);
             let dark = dialog_minute(&ui.string_or("THEME_DARK_TIME", "19:00"), 19);
             let title = ui.s("dark_theme_from");
-            ui.pick_time(&title, dark, true, |ui, minute| {
-                ui.set_string("THEME_DARK_TIME", &hhmm(minute))?;
+            ui.pick_time(&title, dark, true, move |ui, minute| {
+                ui.set_group([
+                    (
+                        "THEME_LIGHT_TIME",
+                        crate::prefs::Value::String(light.clone()),
+                    ),
+                    ("THEME_DARK_TIME", crate::prefs::Value::String(hhmm(minute))),
+                ])?;
                 ui.scheduled_theme(SCHEDULED)
             })
         })

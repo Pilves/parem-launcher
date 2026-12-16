@@ -1,9 +1,8 @@
 //! Focus mode (helper/FocusModeManager, FocusSchedule, ui/FocusModeDialog): a timed or
 //! unlimited session and weekly windows, both judged from the wall clock at check time.
 use super::{
-    Clock, ID_FOCUS_ALLOWED, ID_FOCUS_DAY, ID_FOCUS_DURATION, ID_FOCUS_HINT, ID_FOCUS_TOGGLE,
-    ID_FOCUS_WARNING, ID_FOCUS_WINDOWS, Prefs, button, clock, fill, grayscale, is_checked, line,
-    set_visible, text_of, to_epoch,
+    Clock, ID_FOCUS_ALLOWED, ID_FOCUS_DAY, ID_FOCUS_TOGGLE, ID_FOCUS_WARNING, ID_FOCUS_WINDOWS,
+    Prefs, button, clock, fill, grayscale, is_checked, line, set_visible, text_of, to_epoch,
 };
 use crate::{App, Obj, Result, Ui, prefs::Value, schedule, sheet::Row};
 use jni::JNIEnv;
@@ -362,12 +361,12 @@ fn serialize(windows: &[[i32; 3]]) -> String {
 }
 
 pub(super) fn row(ui: &mut Ui) -> String {
-    let active = active(ui);
-    let active = super::or_clear(ui.env, active, false);
+    let detail = status(ui);
+    let detail = super::or_clear(ui.env, detail, None);
     let enabled = ui.boolean(SCHEDULE_ENABLED, false);
-    let has_windows = !active && enabled && !windows(ui).is_empty();
-    let key = match crate::wellbeing::focus_row(active, enabled, has_windows) {
-        1 => "on",
+    let has_windows = detail.is_none() && enabled && !windows(ui).is_empty();
+    let key = match crate::wellbeing::focus_row(detail.is_some(), enabled, has_windows) {
+        1 => return detail.unwrap_or_else(|| ui.s("on")),
         2 => "focus_scheduled",
         _ => "off",
     };
@@ -387,9 +386,8 @@ pub(super) fn quick(ui: &mut Ui) -> Result {
 
 // ---- The sheet ----
 
-/// Edits stay here until Save or Enable.
+/// Schedule edits are independent from starting a session and choosing allowed apps.
 struct Draft {
-    duration: i32,
     allowed: Vec<String>,
     /// Keep only public labels in the parent sheet. A private-only package
     /// needs a fresh label from the unlocked profile whenever the picker opens.
@@ -476,7 +474,6 @@ pub(super) fn sheet(ui: &mut Ui) -> Result {
     let entries = draft_entries(&ui.state.apps, |app| ui.label(app));
     let current = whitelist(ui);
     let draft = Rc::new(RefCell::new(Draft {
-        duration: 25,
         allowed: entries
             .iter()
             .map(|(p, _)| p.clone())
@@ -490,9 +487,7 @@ pub(super) fn sheet(ui: &mut Ui) -> Result {
     inactive_sheet(ui, draft)
 }
 
-fn active_sheet(ui: &mut Ui) -> Result {
-    let title = ui.s("focus_mode");
-    let status = ui.s("focus_mode_on");
+pub(super) fn status(ui: &mut Ui) -> Result<Option<String>> {
     let time = match label(ui)? {
         Some(Label::Timed(ms)) => {
             let left = super::duration(ui, ms)?;
@@ -503,20 +498,19 @@ fn active_sheet(ui: &mut Ui) -> Result {
             fill(&ui.s("focus_schedule_until"), &[&end])
         }
         Some(Label::ScheduledNoEnd) => ui.s("focus_schedule_no_end"),
-        Some(Label::Unlimited) | None => ui.s("focus_until_disabled_status"),
+        Some(Label::Unlimited) => ui.s("focus_until_disabled_status"),
+        None => return Ok(None),
+    };
+    Ok(Some(time))
+}
+
+fn active_sheet(ui: &mut Ui) -> Result {
+    let Some(time) = status(ui)? else {
+        return Ok(());
     };
     let disable_text = ui.s("disable_focus");
     ui.sheet(|ui, sheet| {
-        sheet.title(ui, &title)?;
-        let column = ui.column()?;
-        ui.pad(&column, 16, 0, 16, 0)?;
-        let status_view = line(ui, &status, false)?;
-        ui.pad(&status_view, 0, 8, 0, 4)?;
-        ui.add(&column, &status_view, crate::MATCH, crate::WRAP)?;
-        let time_view = line(ui, &time, true)?;
-        ui.pad(&time_view, 0, 0, 0, 16)?;
-        ui.add(&column, &time_view, crate::MATCH, crate::WRAP)?;
-        sheet.view(ui, &column)?;
+        sheet.title(ui, &time)?;
         sheet.row(ui, Row::new(&disable_text).keep_open(), move |ui| {
             let question = ui.s("focus_end_early");
             let wait = ui.s("focus_end_wait");
@@ -548,49 +542,66 @@ fn active_sheet(ui: &mut Ui) -> Result {
 
 fn inactive_sheet(ui: &mut Ui, d: Shared) -> Result {
     let title = ui.s("focus_mode");
-    let duration_text = ui.s("focus_duration");
+    ui.sheet(|ui, sheet| {
+        sheet.title(ui, &title)?;
+        let start = ui.s("menu_start");
+        sheet.row(ui, Row::new(&start).keep_open(), |ui| {
+            let title = ui.s("focus_duration");
+            let choices = DURATIONS.map(|(key, _)| ui.s(key));
+            ui.steps(&title, &choices, 0, "enable_focus", |ui, n| {
+                ui.dismiss()?;
+                if active(ui)? {
+                    return active_sheet(ui);
+                }
+                enable(ui, DURATIONS[n].1)?;
+                grayscale::reconcile(ui)?;
+                crate::settings::resume(ui)
+            })
+        })?;
+        if !d.borrow().entries.is_empty() {
+            let allowed = ui.s("focus_allowed_apps");
+            let draft = d.clone();
+            let row = sheet.row(ui, Row::new(&allowed).keep_open(), move |ui| {
+                pick_allowed(ui, draft.clone())
+            })?;
+            ui.set_id(&row, ID_FOCUS_ALLOWED)?;
+        }
+        let schedule = ui.s("focus_schedule");
+        let draft = d.clone();
+        let state = ui.s(if d.borrow().schedule_on { "on" } else { "off" });
+        sheet.row(
+            ui,
+            Row::new(&schedule).summary(&state).keep_open(),
+            move |ui| {
+                let mut dr = draft.borrow_mut();
+                dr.windows = windows(ui);
+                dr.schedule_on = ui.boolean(SCHEDULE_ENABLED, false);
+                drop(dr);
+                schedule_sheet(ui, draft.clone())
+            },
+        )?;
+        let draft = d.clone();
+        sheet.on_dismiss(move |_| {
+            draft.borrow_mut().open = false;
+            Ok(())
+        });
+        Ok(())
+    })?;
+    if d.borrow().entries.is_empty() {
+        Ok(())
+    } else {
+        update_count(ui, &d)
+    }
+}
+
+fn schedule_sheet(ui: &mut Ui, d: Shared) -> Result {
     let schedule_text = ui.s("focus_schedule");
-    let hint_text = ui.s("focus_schedule_hint");
     let warning_text = ui.s("focus_schedule_empty_whitelist");
     let add_text = ui.s("focus_schedule_add");
     let save_text = ui.s("save");
-    let enable_text = ui.s("enable_focus");
-    ui.sheet(|ui, sheet| {
-        sheet.title(ui, &title)?;
-        let caption = line(ui, &duration_text, true)?;
-        ui.pad(&caption, 16, 8, 16, 4)?;
-        sheet.view(ui, &caption)?;
-        for (i, (key, minutes)) in DURATIONS.iter().enumerate() {
-            let text = ui.s(key);
-            let on = *minutes == d.borrow().duration;
-            let id = ID_FOCUS_DURATION + 1 + i as i32;
-            let draft = d.clone();
-            let minutes = *minutes;
-            let row = sheet.row(ui, Row::new(&text).choice(on).keep_open(), move |ui| {
-                draft.borrow_mut().duration = minutes;
-                for other in 0..DURATIONS.len() as i32 {
-                    let other = ID_FOCUS_DURATION + 1 + other;
-                    let view = ui.find(other)?;
-                    if other != id && !view.is_null() {
-                        ui.set_checked(&view, false)?;
-                    }
-                }
-                Ok(())
-            })?;
-            ui.set_id(&row, id)?;
-        }
+    ui.child_sheet(|ui, sheet| {
         let column = ui.column()?;
         ui.pad(&column, 16, 0, 16, 0)?;
-
-        if !d.borrow().entries.is_empty() {
-            let allowed = button(ui, "", false)?;
-            ui.set_id(&allowed, ID_FOCUS_ALLOWED)?;
-            ui.pad(&allowed, 8, 10, 0, 10)?;
-            let draft = d.clone();
-            ui.on_click(&allowed, move |ui| pick_allowed(ui, draft.clone()))?;
-            ui.add(&column, &allowed, crate::MATCH, crate::WRAP)?;
-        }
-
         let header = ui.row()?;
         ui.gravity(&header, 0x10)?;
         let caption = line(ui, &schedule_text, true)?;
@@ -614,11 +625,6 @@ fn inactive_sheet(ui: &mut Ui, d: Shared) -> Result {
         ui.set_id(&list, ID_FOCUS_WINDOWS)?;
         schedule_rows(ui, &d, &list)?;
         ui.add(&column, &list, crate::MATCH, crate::WRAP)?;
-        let hint = line(ui, &hint_text, true)?;
-        ui.set_id(&hint, ID_FOCUS_HINT)?;
-        ui.pad(&hint, 8, 0, 0, 8)?;
-        ui.add(&column, &hint, crate::MATCH, crate::WRAP)?;
-
         let add = button(ui, &add_text, false)?;
         ui.pad(&add, 8, 10, 0, 10)?;
         let draft = d.clone();
@@ -632,23 +638,13 @@ fn inactive_sheet(ui: &mut Ui, d: Shared) -> Result {
         sheet.view(ui, &column)?;
 
         let draft = d.clone();
-        sheet.row(ui, Row::new(&save_text), move |ui| save(ui, &draft))?;
-        let draft = d.clone();
-        sheet.row(ui, Row::new(&enable_text), move |ui| {
-            save(ui, &draft)?;
-            let minutes = draft.borrow().duration;
-            enable(ui, minutes)?;
-            // Also queues the focus-end job when grey goes on
-            grayscale::reconcile(ui)
+        sheet.row(ui, Row::new(&save_text), move |ui| {
+            save_schedule(ui, &draft)?;
+            ui.dismiss()?;
+            crate::settings::resume(ui)
         })?;
-        let draft = d.clone();
-        sheet.on_dismiss(move |_| {
-            draft.borrow_mut().open = false;
-            Ok(())
-        });
         Ok(())
     })?;
-    update_count(ui, &d)?;
     update_schedule_state(ui, &d)
 }
 
@@ -686,13 +682,15 @@ fn pick_allowed(ui: &mut Ui, d: Shared) -> Result {
     let list = crate::sheet::Checklist::new(&title, offer.entries)
         .contains_private(offer.contains_private)
         .selected(offer.allowed)
+        .save()
         .max(MAX_WHITELIST.saturating_sub(hidden), &cap);
     ui.app_checklist(list, move |ui, ids| {
         if !d.borrow().open {
             return Ok(());
         }
         d.borrow_mut().allowed = ids;
-        update_warning(ui, &d)?;
+        let list = merged(ui, &d);
+        ui.set_string(WHITELIST, &list.join(","))?;
         update_count(ui, &d)
     })
 }
@@ -701,7 +699,7 @@ fn update_schedule_state(ui: &mut Ui, d: &Shared) -> Result {
     let on = d.borrow().schedule_on;
     let state = ui.s(if on { "on" } else { "off" });
     text_of(ui, ID_FOCUS_TOGGLE, &state)?;
-    set_visible(ui, ID_FOCUS_HINT, !d.borrow().windows.is_empty())?;
+
     update_warning(ui, d)
 }
 
@@ -723,15 +721,21 @@ fn schedule_rows(ui: &mut Ui, d: &Shared, list: &Obj) -> Result {
             let row = button(ui, &text, false)?;
             ui.pad(&row, 8, 10, 0, 10)?;
             let draft = d.clone();
-            ui.on_click(&row, move |ui| edit_window(ui, draft.clone(), Some(index)))?;
-            let draft = d.clone();
-            ui.on_long(&row, move |ui| {
-                let mut dr = draft.borrow_mut();
-                if index < dr.windows.len() {
-                    dr.windows.remove(index);
-                }
-                drop(dr);
-                render_schedule(ui, &draft)
+            ui.on_click(&row, move |ui| {
+                ui.child_sheet(|ui, sheet| {
+                    sheet.title(ui, &text)?;
+                    let change = draft.clone();
+                    crate::home::option(ui, sheet, "menu_edit_window", move |ui| {
+                        edit_window(ui, change.clone(), Some(index))
+                    })?;
+                    let remove = ui.s("menu_remove_window");
+                    let draft = draft.clone();
+                    sheet.row(ui, Row::new(&remove).destructive(), move |ui| {
+                        draft.borrow_mut().windows.remove(index);
+                        render_schedule(ui, &draft)
+                    })?;
+                    Ok(())
+                })
             })?;
             ui.add(list, &row, crate::MATCH, crate::WRAP)?;
         }
@@ -819,15 +823,12 @@ fn pick_times(
     })
 }
 
-fn save(ui: &mut Ui, d: &Shared) -> Result {
-    // Entries the picker could not offer survive a save instead of being blocked from then on
-    let list = merged(ui, d);
+fn save_schedule(ui: &mut Ui, d: &Shared) -> Result {
     let (windows, on) = {
         let d = d.borrow();
         (serialize(&d.windows), d.schedule_on)
     };
     ui.set_group([
-        (WHITELIST, Value::String(list.join(","))),
         (SCHEDULE, Value::String(windows)),
         (SCHEDULE_ENABLED, Value::Boolean(on)),
     ])
@@ -881,7 +882,6 @@ mod tests {
             ]
         );
         let d = Draft {
-            duration: 25,
             allowed: strings(&["com.mail", "com.bank"]),
             entries,
             windows: Vec::new(),

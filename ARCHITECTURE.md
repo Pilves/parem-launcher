@@ -28,7 +28,7 @@ Start in [rust-launcher/src/](rust-launcher/src/). A module such as
 | Installed apps | `apps.rs`, `apps/list.rs`, `apps/icons.rs`, `apps/intents.rs` | Profile snapshots, package changes, icons, Home role and launching |
 | Drawer | `drawer.rs`, `drawer/index.rs`, `drawer/results.rs`, `drawer/views.rs` | Query state, ranking, hidden apps, pickers and recycled list rows |
 | Search sources | `omnibox.rs`, `omnibox/`, `drawer/providers.rs`, `drawer/history.rs`, `drawer/routes.rs` | Calculations, conversions, commands, shortcuts, contacts, history and settings targets |
-| Setup and settings | `onboarding.rs`, `settings.rs`, `settings/table.rs`, `settings/actions.rs` | Optional setup, cards, row state, click handling and return from Android settings |
+| Setup and settings | `onboarding.rs`, `settings.rs`, `settings/table.rs`, `settings/navigation.rs`, `settings/actions.rs` | Optional setup, navigation, row state, click handling and return from Android settings |
 | Calm | `calm.rs`, `calm/gate.rs`, `calm/usage.rs`, `calm/grayscale.rs` | Focus, launch decisions, app limits, pause, screen-time queries and grayscale |
 | Services | `services/lock.rs`, `services/quiet.rs`, `services/listener.rs`, `pairing.rs` | Lock consent and services, quiet notifications and Full-only on-device setup |
 | Background jobs | `network.rs`, `network/jobs.rs` | JobScheduler for wallpaper, theme and the end of timed Focus |
@@ -164,7 +164,8 @@ independent of Android, with their unit tests beside the code.
    uses the shared `query.rs` and `math.rs` rules. Tap or press Enter to copy.
 3. **Toggle a setting.** Find its English resource key in
    `rust-launcher/shared-res/values/strings.xml` or `rust-launcher/res/values/`.
-   Search `settings/table.rs` for that key. `settings/actions.rs` handles the
+   Search `settings/table.rs` for that key and `settings/navigation.rs` for the
+   branch that contains it. `settings/actions.rs` handles the
    click. `settings.rs` refreshes the visible and spoken values that changed.
 
 Install a debug APK and exercise the changed screen. For state changes, also

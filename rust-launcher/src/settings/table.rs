@@ -136,66 +136,6 @@ pub(crate) const ROWS: &[Spec] = &[
     spec(Row::Licences, "licences", Kind::Link),
 ];
 
-/// The five cards: heading and rows. The top default-home link and the backup
-/// section are laid out on their own.
-pub(crate) const CARDS: &[(&str, &[Row])] = &[
-    (
-        "settings_calm_section",
-        &[
-            Row::ScreenTime,
-            Row::AppLimits,
-            Row::Focus,
-            Row::Grayscale,
-            Row::Quiet,
-        ],
-    ),
-    (
-        "home_screen",
-        &[
-            Row::HomeApps,
-            Row::DateTime,
-            Row::Alignment,
-            Row::LayoutLock,
-            Row::ShowIcons,
-            Row::WidgetPlacement,
-            Row::Weather,
-        ],
-    ),
-    (
-        "settings_search_section",
-        &[
-            Row::AutoKeyboard,
-            Row::SortByUsage,
-            Row::ContactSearch,
-            Row::SearchHistory,
-            Row::HiddenApps,
-            Row::AutoLaunch,
-        ],
-    ),
-    (
-        "gestures",
-        &[
-            Row::SwipeLeft,
-            Row::SwipeRight,
-            Row::SwipeDown,
-            Row::DoubleTap,
-            Row::LockMethod,
-            Row::GestureLetters,
-        ],
-    ),
-    (
-        "appearance",
-        &[
-            Row::Theme,
-            Row::TextSize,
-            Row::Font,
-            Row::DailyWallpaper,
-            Row::DimWallpaper,
-            Row::StatusBar,
-        ],
-    ),
-];
-
 pub(crate) fn index(row: Row) -> usize {
     ROWS.iter().position(|s| s.row == row).unwrap_or_default()
 }
@@ -216,30 +156,6 @@ pub(crate) fn margins(row: Row) -> (i32, i32, i32) {
 }
 
 pub(super) const ROW_MIN_DP: i32 = 48;
-
-/// Cover the full display plus two touch targets. Count only guaranteed
-/// pixels: conditional rows, captions, headings, extra lines and padding
-/// may add height but are never needed to fill the first frame.
-pub(super) fn cards_for_display(height: i32, gap: i32, dp: impl Fn(i32) -> i32) -> usize {
-    if height <= 0 {
-        return CARDS.len();
-    }
-    let target = dp(ROW_MIN_DP);
-    let mut remaining = height.saturating_add(2 * target);
-    for (i, (_, rows)) in CARDS.iter().enumerate() {
-        remaining -= dp(gap);
-        for &row in *rows {
-            if !matches!(row, Row::SortByUsage | Row::LockMethod) {
-                let (_, top, bottom) = margins(row);
-                remaining -= target + dp(top) + dp(bottom);
-            }
-        }
-        if remaining <= 0 {
-            return i + 1;
-        }
-    }
-    CARDS.len()
-}
 
 /// Where an omnibox key lands. The two quiet sub-settings have no row: they
 /// open the controls the quiet sheet offers.
@@ -656,6 +572,20 @@ pub(crate) fn gesture_choices(quiet_off: bool, grayscale: bool) -> Vec<i32> {
     choices
 }
 
+pub(super) fn assignment_groups(choices: &[i32]) -> Vec<(&'static str, Vec<i32>)> {
+    [
+        ("menu_navigate", [NOTIFICATIONS, SEARCH, OPEN_WIDGET_SPACE]),
+        ("menu_device", [LOCK_SCREEN, CAMERA, FLASHLIGHT]),
+        ("settings_calm_section", [FOCUS_25, QUIET_LIST, GRAYSCALE]),
+    ]
+    .into_iter()
+    .filter_map(|(name, values)| {
+        let available: Vec<_> = values.into_iter().filter(|v| choices.contains(v)).collect();
+        (!available.is_empty()).then_some((name, available))
+    })
+    .collect()
+}
+
 /// Keep lock first and omit swipe-only actions.
 pub(crate) fn double_tap_choices(grayscale: bool) -> Vec<i32> {
     let mut choices: Vec<i32> = gesture_choices(true, grayscale);
@@ -764,7 +694,6 @@ pub(crate) fn side_padding(width_dp: i32, height_dp: i32) -> i32 {
 pub(crate) struct Sizes {
     pub small: f32,
     pub large: f32,
-    pub caption: f32,
     pub gap: i32,
 }
 
@@ -773,14 +702,12 @@ pub(crate) fn sizes(width_dp: i32, height_dp: i32) -> Sizes {
         Sizes {
             small: 20.0,
             large: 32.0,
-            caption: 14.0,
             gap: 32,
         }
     } else {
         Sizes {
             small: 18.0,
             large: 28.0,
-            caption: 14.0,
             gap: 24,
         }
     }
@@ -789,6 +716,26 @@ pub(crate) fn sizes(width_dp: i32, height_dp: i32) -> Sizes {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn assignment_menus_preserve_each_eligible_action_once() {
+        for gray in [true, false] {
+            for mut choices in [
+                gesture_choices(true, gray),
+                gesture_choices(false, gray),
+                double_tap_choices(gray),
+            ] {
+                let mut seen = vec![OPEN_APP, NONE];
+                for (_, group) in assignment_groups(&choices) {
+                    assert!((1..=3).contains(&group.len()));
+                    seen.extend(group);
+                }
+                choices.sort_unstable();
+                seen.sort_unstable();
+                assert_eq!(seen, choices);
+            }
+        }
+    }
 
     fn map(entries: &[(&str, Value)]) -> BTreeMap<String, Value> {
         entries
@@ -799,36 +746,6 @@ mod tests {
 
     fn shown(row: Row, entries: &[(&str, Value)], f: &Facts) -> Option<Text> {
         value(row, Prefs(&map(entries)), f).map(|s| s.text)
-    }
-
-    #[test]
-    fn first_frame_covers_the_display_even_with_both_conditional_rows_hidden() {
-        // At mdpi, the first two cards cover at least 776px, and the next
-        // two add 316px and 328px even with no usage permission or lock row.
-        for (height, count) in [
-            (0, 5),
-            (680, 2),
-            (681, 3),
-            (996, 3),
-            (997, 4),
-            (1324, 4),
-            (1325, 5),
-            (i32::MAX, 5),
-        ] {
-            assert_eq!(cards_for_display(height, 24, |d| d), count, "{height}");
-        }
-    }
-
-    #[test]
-    fn card_bound_uses_the_same_per_margin_pixel_rounding_as_android() {
-        // Tablet gaps are 32dp. Each margin rounds independently.
-        for density in [0.75f32, 1.15, 1.331, 2.625, 3.5] {
-            let dp = |value: i32| (value as f32 * density).round() as i32;
-            let two_cards = 2 * dp(32) + 12 * (dp(48) + dp(12)) + 2 * dp(4);
-            let edge = two_cards - 2 * dp(48);
-            assert_eq!(cards_for_display(edge, 32, dp), 2);
-            assert_eq!(cards_for_display(edge + 1, 32, dp), 3);
-        }
     }
 
     #[test]
@@ -894,18 +811,6 @@ mod tests {
         );
         assert_eq!(target("quiet_make_silent"), Some(Target::QuietSilent));
         assert_eq!(target("lock_admin_off_row"), None);
-    }
-
-    #[test]
-    fn every_card_row_is_in_the_table_once() {
-        for (_, rows) in CARDS {
-            for row in *rows {
-                assert_eq!(ROWS.iter().filter(|s| s.row == *row).count(), 1, "{row:?}");
-            }
-        }
-        for (i, s) in ROWS.iter().enumerate() {
-            assert_eq!(index(s.row), i);
-        }
     }
 
     #[test]

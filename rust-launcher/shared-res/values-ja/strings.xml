@@ -19,7 +19,6 @@
     <string name="enabled">有効</string>
     <string name="disabled">無効</string>
     <string name="please_turn_on_double_tap_to_unlock">ダブルタップしてロックをオンにしてください</string>
-    <string name="launcher_failed_to_lock_device">Parem Launcher がデバイスをロックできませんでした。 アプリの設定を確認してください。</string>
     <string name="long_press_to_select_app">長押ししてアプリを選択します</string>
     <string name="unable_to_open_app">アプリ情報を開けません</string>
     <string name="copied">コピーされました</string>

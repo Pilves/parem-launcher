@@ -58,5 +58,6 @@ per package; the rest of each of those fragments is still in
 - **M7-WP25 (PR #146):** Widget space opens from the Home menu, accessibility actions or an optional horizontal swipe. Existing widgets stay on Home until moved.
 - **M7-WP26:** Eight Opus area audits compared the Rust launcher with v6.3.1's Kotlin and found no crash, data-loss or main-thread defect. The four low regressions they confirmed are fixed here.
 - **M7-WP27:** The validation notes in `docs/validation-2026-12-16.md` record emulator checks on Android 14–16 and a Kotlin versus Rust comparison. The GitHub release is v7.0.1.
+- **M7-WP28:** Home offers Widgets, Focus and Settings. Edit shortcuts on Home and manage installed apps in the drawer.
 
 <!-- handoff:end -->

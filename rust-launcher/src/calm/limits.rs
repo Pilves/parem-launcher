@@ -1,21 +1,15 @@
 //! Daily app limits and the mindful pause (helper/AppLimitManager, AppOpenCounter,
 //! ui/ScreenTimeLimitDialog and the limit picker of ui/BadHabitDialogs).
 use super::{
-    ID_LIMIT_LIST, ID_LIMIT_ROW, bidi, button, call_int, duration, fill, line, parse_numbers,
-    parse_set, serialize_numbers, serialize_set,
+    Prefs, Raw, bidi, duration, fill, parse_numbers, parse_set, serialize_numbers, serialize_set,
 };
-use super::{Prefs, Raw, usage::SharedUsage};
 use crate::{
     App, Obj, Result, Ui,
     prefs::{Store, Value},
     sheet::Row,
 };
 use jni::JNIEnv;
-use std::{
-    cell::RefCell,
-    collections::{BTreeMap, HashSet},
-    rc::Rc,
-};
+use std::collections::{BTreeMap, HashSet};
 
 // The key is still BAD_HABIT_APPS, for backward compatibility.
 const LIMITS: &str = "BAD_HABIT_APPS";
@@ -198,222 +192,128 @@ pub(super) fn open_counts(ui: &mut Ui) -> Result<BTreeMap<String, i32>> {
 
 // ---- Sheets ----
 
-type Refresh = Rc<dyn Fn(&mut Ui) -> Result>;
-
 pub(super) fn from_menu(ui: &mut Ui, package: &str) -> Result {
-    picker(ui, package.to_owned(), false, Rc::new(|_| Ok(())))
+    picker(ui, package.to_owned(), false)
 }
 
-/// The limit choices. Without usage access the access sheet shows instead: a limit
-/// saved without it never fires.
-fn picker(ui: &mut Ui, package: String, over_parent: bool, on_set: Refresh) -> Result {
+fn changed(ui: &mut Ui, over_list: bool) -> Result {
+    if over_list { sheet(ui) } else { Ok(()) }
+}
+
+fn picker(ui: &mut Ui, package: String, over_list: bool) -> Result {
     if !ui.usage_granted() {
-        return super::usage::usage_access(ui, over_parent);
+        return super::usage::usage_access(ui, over_list);
     }
     let title = ui.s("select_time_limit");
     let current = limit(ui, &package);
     let pause = has_pause(ui, &package);
-    let pause_only = current.is_none() && pause;
-    let mut presets = Vec::new();
-    for minutes in PRESETS {
-        presets.push((minutes, duration(ui, i64::from(minutes) * 60_000)?));
-    }
-    let pause_text = ui.s("pause_only");
-    let none_text = ui.s("app_menu_no_limit");
-    let toggle_text = ui.s(if pause {
-        "mindful_pause_turn_off"
-    } else {
-        "mindful_pause_turn_on"
-    });
-    super::open_sheet(ui, over_parent, |ui, sheet| {
+    super::open_sheet(ui, over_list, |ui, sheet| {
         sheet.title(ui, &title)?;
-        for (minutes, text) in &presets {
-            let (p, done, minutes) = (package.clone(), on_set.clone(), *minutes);
-            sheet.row(
-                ui,
-                Row::new(text).checked(current == Some(minutes)),
-                move |ui| {
-                    set_limit(ui, &p, minutes)?;
-                    done(ui)
-                },
-            )?;
+        let p = package.clone();
+        let mut row = Row::new(&ui.s("menu_duration"));
+        if current.is_some() {
+            row = row.summary(&label(ui, &p)?);
         }
-        sheet.gap(ui)?;
-        let (p, done) = (package.clone(), on_set.clone());
-        sheet.row(ui, Row::new(&pause_text).checked(pause_only), move |ui| {
-            set_pause_only(ui, &p)?;
-            done(ui)
+        sheet.row(ui, row, move |ui| {
+            let mut labels = Vec::new();
+            for minutes in PRESETS {
+                labels.push(duration(ui, i64::from(minutes) * 60_000)?);
+            }
+            let start = PRESETS
+                .iter()
+                .position(|&n| Some(n) == current)
+                .unwrap_or(0);
+            let p = p.clone();
+            ui.steps(&title, &labels, start, "save", move |ui, n| {
+                set_limit(ui, &p, PRESETS[n])?;
+                changed(ui, over_list)
+            })
         })?;
-        let (p, done) = (package.clone(), on_set.clone());
+        let p = package.clone();
+        let only = ui.s("pause_only");
         sheet.row(
             ui,
-            Row::new(&none_text).checked(current.is_none() && !pause_only),
+            Row::new(&only).choice(current.is_none() && pause),
             move |ui| {
-                remove_limit(ui, &p)?;
-                done(ui)
+                set_pause_only(ui, &p)?;
+                changed(ui, over_list)
             },
         )?;
-        // The pause toggle shows only while the app has a limit
-        if current.is_some() {
-            let p = package.clone();
-            sheet.row(ui, Row::new(&toggle_text), move |ui| {
-                set_pause(ui, &p, !pause)
+        if current.is_some() || pause {
+            let clear = ui.s("menu_clear_limit");
+            sheet.row(ui, Row::new(&clear).destructive(), move |ui| {
+                remove_limit(ui, &package)?;
+                changed(ui, over_list)
             })?;
         }
         Ok(())
     })
 }
 
-/// ScreenTimeLimitDialog: the most-used apps today with their limits. Like Kotlin it
-/// opens at once on the last reading, or on the stored one before any has landed.
+fn rule(ui: &mut Ui, package: String, name: &str) -> Result {
+    let pause = has_pause(ui, &package);
+    ui.child_sheet(|ui, sheet| {
+        sheet.title(ui, name)?;
+        let p = package.clone();
+        let time = ui.s("app_menu_time_limit");
+        let value = label(ui, &p)?;
+        sheet.row(ui, Row::new(&time).summary(&value), move |ui| {
+            picker(ui, p.clone(), true)
+        })?;
+        let mindful = ui.s("app_menu_mindful_pause");
+        sheet.row(ui, Row::new(&mindful).checked(pause), move |ui| {
+            set_pause(ui, &package, !pause)?;
+            self::sheet(ui)
+        })?;
+        Ok(())
+    })
+}
+
 pub(super) fn sheet(ui: &mut Ui) -> Result {
     if !ui.usage_granted() {
         return ui.usage_access_sheet();
     }
     let usage = super::usage::last_reading(ui);
-    show(ui, usage)
-}
-
-/// Rows already shown, by package, so "Add another app" never offers one twice.
-type Listed = Rc<RefCell<Vec<String>>>;
-
-fn show(ui: &mut Ui, usage: SharedUsage) -> Result {
-    // Top 15 by usage, plus anything already set up: an app added here has no usage
-    // today and would otherwise drop off when reopened
-    let mut by_use: Vec<(&String, &i64)> = usage.iter().collect();
-    by_use.sort_by(|a, b| b.1.cmp(a.1));
-    let mut listed: Vec<String> = by_use.iter().take(15).map(|(p, _)| (*p).clone()).collect();
-    // A limit outlives its app, and a bare package name helps nobody
-    for p in configured(ui) {
-        if ui.app(&p).is_some() && !listed.contains(&p) {
-            listed.push(p);
-        }
-    }
-    let listed: Listed = Rc::new(RefCell::new(listed));
+    let listed = configured(ui);
     let title = ui.s("app_limits");
-    let needs_access = (!ui.usage_granted()).then(|| ui.s("usage_access_limits_body"));
-    let empty = ui.s("app_limits_empty");
-    let add_text = ui.s("add_another_app");
     ui.sheet(|ui, sheet| {
-        sheet.title(ui, &title)?;
-        let column = ui.column()?;
-        ui.pad(&column, 16, 0, 16, 0)?;
-        // Access can be revoked while the usage map is still cached
-        if let Some(body) = &needs_access {
-            let note = button(ui, body, true)?;
-            ui.pad(&note, 0, 8, 0, 8)?;
-            ui.on_click(&note, |ui| {
-                ui.dismiss()?;
-                super::open_usage_settings(ui)
-            })?;
-            ui.add(&column, &note, crate::MATCH, crate::WRAP)?;
-        }
-        if listed.borrow().is_empty() {
-            let note = line(ui, &empty, true)?;
-            ui.pad(&note, 0, 8, 0, 8)?;
-            ui.add(&column, &note, crate::MATCH, crate::WRAP)?;
-        }
-        let list = ui.column()?;
-        ui.set_id(&list, ID_LIMIT_LIST)?;
-        for (index, package) in listed.borrow().iter().enumerate() {
-            let _ = add_row(ui, &list, index, package, &usage)?;
-        }
-        ui.add(&column, &list, crate::MATCH, crate::WRAP)?;
-        let add = ui.button(&add_text, 15.0)?;
-        let fg = ui.state.fg;
-        ui.color(&add, fg)?;
-        let (l, u) = (listed.clone(), usage.clone());
-        ui.on_click(&add, move |ui| add_app(ui, l.clone(), u.clone()))?;
-        ui.add(&column, &add, crate::MATCH, crate::WRAP)?;
-        sheet.view(ui, &column)?;
-        Ok(())
-    })
-}
-
-fn label_row(ui: &mut Ui, view: &Obj, package: &str, name: &str, used: &str) -> Result {
-    let minutes = limit(ui, package);
-    let label = limit_label(ui, package, minutes)?;
-    ui.set_text(view, &label)?;
-    let spoken = if minutes.is_some() {
-        fill(&ui.s("a11y_app_limit_value"), &[&label])
-    } else {
-        label
-    };
-    let description = fill(&ui.s("a11y_app_limit_row"), &[name, used, &spoken]);
-    ui.describe(view, &description)
-}
-
-fn add_row(
-    ui: &mut Ui,
-    list: &Obj,
-    index: usize,
-    package: &str,
-    usage: &BTreeMap<String, i64>,
-) -> Result<Refresh> {
-    let id = ID_LIMIT_ROW + index as i32;
-    let usage_ms = usage.get(package).copied().unwrap_or(0);
-    let name = ui
-        .app(package)
-        .map_or_else(|| package.to_owned(), |app| app.label);
-    let name = bidi(ui, &name)?;
-    let used = duration(ui, usage_ms)?;
-    let row = ui.row()?;
-    ui.gravity(&row, 0x10)?;
-    ui.pad(&row, 0, 8, 0, 8)?;
-    let min = ui.dp(48);
-    call_int(ui, &row, "setMinimumHeight", min)?;
-    // The limit is the only tappable node and speaks the whole row
-    let name_view = ui.text(&name, 15.0)?;
-    let fg = ui.state.fg;
-    ui.color(&name_view, fg)?;
-    super::call_bool(ui, &name_view, "setSingleLine", true)?;
-    call_int(ui, &name_view, "setImportantForAccessibility", 2)?;
-    ui.weight(&row, &name_view, 0, crate::WRAP, 1.0)?;
-    let used_view = line(ui, &used, true)?;
-    ui.pad(&used_view, 8, 0, 8, 0)?;
-    call_int(ui, &used_view, "setImportantForAccessibility", 2)?;
-    ui.add(&row, &used_view, crate::WRAP, crate::WRAP)?;
-    let limit_view = ui.button("", 14.0)?;
-    ui.color(&limit_view, fg)?;
-    ui.set_id(&limit_view, id)?;
-    bold(ui, &limit_view)?;
-    ui.pad(&limit_view, 8, 4, 8, 4)?;
-    ui.gravity(&limit_view, 0x11)?;
-    let min_width = ui.dp(72);
-    call_int(ui, &limit_view, "setMinWidth", min_width)?;
-    label_row(ui, &limit_view, package, &name, &used)?;
-    let refresh: Refresh = {
-        let package = package.to_owned();
-        Rc::new(move |ui| {
-            let view = ui.find(id)?;
-            if !view.is_null() {
-                label_row(ui, &view, &package, &name, &used)?;
+        sheet.pane_name(ui, &title)?;
+        for p in &listed {
+            let Some(app) = ui.app(p) else { continue };
+            let name = bidi(ui, &app.label)?;
+            let used = duration(ui, usage.get(p).copied().unwrap_or_default())?;
+            let mut value = label(ui, p)?;
+            if limit(ui, p).is_some() {
+                value = fill(&ui.s("a11y_app_limit_value"), &[&value]);
+                if has_pause(ui, p) {
+                    value.push_str(&format!(" · {}", ui.s("app_menu_mindful_pause")));
+                }
             }
-            Ok(())
-        })
-    };
-    let (p, r) = (package.to_owned(), refresh.clone());
-    ui.on_click(&limit_view, move |ui| {
-        picker(ui, p.clone(), true, r.clone())
+            let package = p.clone();
+            let item = Row::new(&name)
+                .summary(&format!("{used} · {value}"))
+                .keep_open();
+            sheet.row(ui, item, move |ui| rule(ui, package.clone(), &name))?;
+        }
+        let add = ui.s("menu_add_app");
+        sheet.row(ui, Row::new(&add).keep_open(), move |ui| {
+            let mut entries = remaining_apps(&ui.state.apps, &listed);
+            entries
+                .sort_by_key(|(p, _)| std::cmp::Reverse(usage.get(p).copied().unwrap_or_default()));
+            let list = crate::sheet::Checklist::new(&ui.s("select_app"), entries)
+                .single()
+                .ranked();
+            ui.app_checklist(list, |ui, ids| {
+                if let Some(package) = ids.into_iter().next() {
+                    picker(ui, package, true)
+                } else {
+                    Ok(())
+                }
+            })
+        })?;
+        Ok(())
     })?;
-    ui.add(&row, &limit_view, crate::WRAP, crate::WRAP)?;
-    ui.add(list, &row, crate::MATCH, crate::WRAP)?;
-    Ok(refresh)
-}
-
-fn bold(ui: &mut Ui, view: &Obj) -> Result {
-    let typeface = ui
-        .env
-        .call_method(view, "getTypeface", "()Landroid/graphics/Typeface;", &[])?
-        .l()?;
-    ui.env
-        .call_method(
-            view,
-            "setTypeface",
-            "(Landroid/graphics/Typeface;I)V",
-            &[(&typeface).into(), 1.into()],
-        )?
-        .v()
+    crate::settings::resume(ui)
 }
 
 fn remaining_apps(apps: &[App], shown: &[String]) -> Vec<(String, String)> {
@@ -425,32 +325,6 @@ fn remaining_apps(apps: &[App], shown: &[String]) -> Vec<(String, String)> {
         }
     }
     entries
-}
-
-/// Picking an app goes straight to its limit choices.
-fn add_app(ui: &mut Ui, listed: Listed, usage: SharedUsage) -> Result {
-    let entries = remaining_apps(&ui.state.apps, &listed.borrow());
-    let title = ui.s("select_app");
-    // Single choice: a tap picks the app, closes the list and opens its limit choices
-    let list = crate::sheet::Checklist::new(&title, entries).single();
-    ui.app_checklist(list, move |ui, ids| {
-        let Some(package) = ids.into_iter().next() else {
-            return Ok(());
-        };
-        let list = ui.find(ID_LIMIT_LIST)?;
-        if list.is_null() {
-            return Ok(());
-        }
-        let index = {
-            let mut l = listed.borrow_mut();
-            l.push(package.clone());
-            l.len() - 1
-        };
-        let refresh = add_row(ui, &list, index, &package, &usage)?;
-        // A synchronous performClick would re-enter the activity while the
-        // checklist's tap already owns it. Open the same picker directly.
-        picker(ui, package, true, refresh)
-    })
 }
 
 #[cfg(test)]

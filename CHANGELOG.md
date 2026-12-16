@@ -2,13 +2,15 @@
 
 ## [Unreleased]
 
+- Hold Home for Widgets, Focus or Settings. Menus show up to three actions at a time. Tap Add shortcut to choose an app, website or folder. Hold an app in the drawer to manage it. Search still jumps straight to a setting and Back returns to the query.
+
 - Back closes the app drawer, Hidden apps and app pickers again, even when the search field has text, as in v6.3.1.
 - A web link or search blocked by Focus shows the same message as a blocked app, including when Focus ends and how to override it.
 - Adding a widget no longer gets stuck when the widget's setup screen reports a different widget ID. The add finishes, or it is cancelled and its reserved slot released.
 - Weather and daily wallpaper stay off after a phone-to-phone transfer, and importing settings keeps this phone's own weather and daily wallpaper switches. Settings exports no longer include them.
 - Turning on Daily new wallpaper first explains which sites the phone contacts. Wallpaper photos are only downloaded from images.unsplash.com and images.pexels.com; a list entry on any other host gets the fixed fallback photo.
 - E-ink devices without a saved theme store Light the first time Parem starts, so scheduled jobs, the theme sheet and exports agree with the screen.
-- Settings has a Licences link beside GitHub and Privacy. It shows Parem's copyright, the GPLv3 notice and link, the Olauncher credit and the licences of the Rust libraries Parem includes.
+- Settings › Backup and about › About Parem Launcher includes Licences. It shows Parem's copyright, the GPLv3 notice and link, the Olauncher credit and the licences of the Rust libraries Parem includes.
 - German shows the consent text for double-tap lock, Quiet notifications and contact search in English until a reviewed translation exists.
 - Long press Home to open Widget space, a scrollable page for widgets. Move widgets between Home and Widget space without setting them up again, or assign a left or right swipe to open it.
 - Widget space uses two columns on wide screens. Tap a widget’s handle to choose a height, drag to resize or hold before dragging to reorder. Choose a light or dark background for a hard-to-read widget. The picker can show an app icon when its widget preview is unavailable.
