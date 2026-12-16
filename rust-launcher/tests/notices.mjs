@@ -56,11 +56,14 @@ function shipped() {
       const meta = JSON.parse(execFileSync('cargo', ['metadata', '--format-version', '1', '--locked', '--filter-platform', target, ...features], { maxBuffer: 64 << 20 }));
       const packages = new Map(meta.packages.map((p) => [p.id, p]));
       const nodes = new Map(meta.resolve.nodes.map((n) => [n.id, n]));
+      // A crate reached on an earlier target can pull in different crates here.
+      const seen = new Set();
       const queue = [meta.resolve.root];
       while (queue.length) {
         const node = nodes.get(queue.pop());
         for (const dep of node.deps) {
-          if (found.has(dep.pkg) || !dep.dep_kinds.some((k) => k.kind === null)) continue;
+          if (seen.has(dep.pkg) || !dep.dep_kinds.some((k) => k.kind === null)) continue;
+          seen.add(dep.pkg);
           found.set(dep.pkg, packages.get(dep.pkg));
           queue.push(dep.pkg);
         }

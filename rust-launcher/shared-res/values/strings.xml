@@ -417,7 +417,7 @@
     <string name="onboarding_guide_data">Backup, privacy and switching back</string>
     <string name="onboarding_guide_data_body">Backup: Android cloud backup leaves Parem out. Use Export settings before you move phones, then Import settings. Import replaces your settings. Widgets, access grants and search history do not transfer.\n\nCrash reports: off by default. If on, a report stays on this phone until you send or discard it.\n\nPrivacy: app usage, contact matching and notification filtering happen on this phone. Weather, currency rates and daily wallpaper make network requests. Web searches open your browser.\n\nSwitching back: your apps stay installed. Pick another home app in Android Settings › Apps › Default apps › Home app. Names vary by phone.</string>
     <string name="weather_disclosure">Your search and the chosen place\'s rounded coordinates are sent to Open-Meteo.</string>
-    <string name="daily_wallpaper_disclosure">Each day your phone downloads a list of photos from GitHub Pages and the day\'s photo from Unsplash or Pexels.</string>
+    <string name="daily_wallpaper_disclosure">Your phone regularly downloads a list of photos from GitHub Pages and the day\'s photo from Unsplash or Pexels. These sites see your IP address.</string>
     <string name="turn_on">Turn on</string>
     <string name="weather_credit">Weather data by Open-Meteo.com. Location data by GeoNames via Open-Meteo.</string>
     <string name="agree">Agree</string>

@@ -10,7 +10,11 @@ Parem includes these Rust crates. Where a crate offers a choice of licences, Par
   Copyright (c) 2014 Alex Crichton
 - combine 4.6.10, MIT
   Copyright (c) 2015 Markus Westerlind
+- cpufeatures 0.3.2, MIT
+  Copyright (c) 2020-2026 The RustCrypto Project Developers
 - curve25519-dalek 5.1.0, BSD-3-Clause
+- curve25519-dalek-derive 0.1.1, MIT
+  The curve25519-dalek-derive authors
 - getrandom 0.2.17, MIT
   Copyright (c) 2018-2024 The rust-random Project Developers
   Copyright (c) 2014 The Rust Project Developers
@@ -63,8 +67,6 @@ Parem includes these Rust crates. Where a crate offers a choice of licences, Par
 
 Build tools and crates for other platforms, not part of the app:
 - cc 1.14.0
-- cpufeatures 0.3.2
-- curve25519-dalek-derive 0.1.1
 - fiat-crypto 0.3.0
 - find-msvc-tools 0.1.18
 - rustc_version 0.4.1
