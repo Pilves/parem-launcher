@@ -168,12 +168,15 @@ What the GPL does require:
    README and git history cover this; a dated line in "Credits and licence"
    would make it unarguable.
 3. Section 5(d): interactive interfaces display Appropriate Legal Notices
-   (copyright, no warranty, how to view the licence). The app's About row opens
-   the GitHub repository (`URL_ABOUT` in `rust-launcher/src/settings/table.rs`).
-   There is no licence row.
-   The clause exempts Parem if upstream's interface did not show them, which is
-   unchecked. A short licence row settles it.
-4. Section 6: each Play upload needs corresponding source. `release.yml` builds
+   (copyright, no warranty, how to view the licence). Settings › Licences
+   shows them (`licences_notice` in `rust-launcher/res/values/strings.xml`),
+   with the Olauncher credit and the GPLv3 URL.
+4. Third-party notices, which the crates' own licences require: the same
+   sheet lists every Rust crate in the library with its copyright and licence
+   text, from `rust-launcher/third-party-notices.txt`. After a `Cargo.lock`
+   change, regenerate it with `node tests/notices.mjs` from `rust-launcher/`;
+   `tests/notices.test.mjs` fails until then.
+5. Section 6: each Play upload needs corresponding source. `release.yml` builds
    the Rust Play bundle from the public `v*` tag. Use the bundle signed
    with the upload key from the `play-<tag>` run artifact. The `play-check`
    artifact is for testing.

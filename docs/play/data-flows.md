@@ -22,7 +22,7 @@ Every row also exposes **connection metadata** to the host: IP address, time, TL
 | N3 | `www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml` | Drawer query shaped like `<amount> <code> [to/in] <code>`, both codes known, and saved rates older than 24 h | No switch. Runs only for a matching query | Fixed URL. The query stays on the phone | One attempt per drawer view, with 24 h between successes and 10 min between retries | `omnibox.rs`, `omnibox/rates.rs` | ECB, under Regulation (EU) 2018/1725. Logs max 10 months, personal data max 14 months. Myra Security GmbH sees IPs ([statement](https://www.ecb.europa.eu/services/data-protection/privacy-statements/html/ecb.privacy_statement_website.en.html)) |
 | N4 | `pilves.github.io/parem-launcher/wallpapers.json` | Daily new wallpaper enabled and Parem is the default Home | Off | Fixed list URL | Every 8 h with network and sufficient battery, plus up to three retries on failure | `network/jobs.rs`, `network/wallpaper.rs` | GitHub, Inc. / GitHub B.V., as the Pages host. The publisher deploys `web/wallpapers.json` from `master` |
 | N5 | `images.unsplash.com` | As N4 when today's image URL differs from the last applied one. A missing list or blank entry uses a fixed fallback | Off | The image choice reflects the theme and either days since the recorded first open (first 10 days) or the date. Hosts could infer how recently Parem was first used | As N4. The URL is stored after successful application | `network/wallpaper.rs` (`list_key`, `pick`, `todays_url`) | Unsplash Inc. |
-| N6 | Any image host in `web/wallpapers.json`. Both `v6.3.1` and `v7.0.0` have 749 HTTPS URLs, 741 on `images.unsplash.com` and 8 on `images.pexels.com`. Another 17 dark entries use the fallback | As N5 | Off | As N5 | As N5 | `network/wallpaper.rs`, `network/http.rs` | The publisher can update the list between releases. Check live URLs and redirects separately |
+| N6 | Any image host in `web/wallpapers.json`. Both `v6.3.1` and `v7.0.0` have 749 HTTPS URLs, 741 on `images.unsplash.com` and 8 on `images.pexels.com`. Another 17 dark entries use the fallback | As N5 | Off | As N5 | As N5 | `network/wallpaper.rs` (`pick`), `network/http.rs` (`image_host`) | The publisher can update the list between releases, but an entry on any other host gets the fixed fallback. Check live URLs and redirects separately |
 
 **Provider-policy scope (checked 2026-11-13):** Open-Meteo's linked terms describe 90-day webserver logs for its free non-commercial API and specify usage limits and conditions; check applicability to the intended distribution. The ECB figures in N3 come from its website privacy statement, not a verified trace of the exchange-rate endpoint. The proposed Data safety answers below need a fresh review against current Play guidance and the actual flows before submission.
 
@@ -57,10 +57,10 @@ The user initiates each hand-off. Another app may transmit the data after receiv
 | S4 | **GitHub Pages** logs for `pilves.github.io/parem-launcher/` | Visitor opens the page | IP and browser details to GitHub. The grant page's CSP blocks page-initiated connections | `settings/table.rs`, `web/grant/index.html`, `.github/workflows/pages.yml` |
 | S5 | **Support mail** to the publisher | User writes | Whatever the user includes | Policy sections 4 and 7 |
 
-Device transfer (S2) and settings import restore the saved switches for weather, daily wallpaper, crash reports and search history. `prefs.rs` clears device-specific state after a transfer. `documents/settings.rs` preserves local exclusions on import. The history switch can return even though the entries themselves stay on the original phone.
+Device transfer (S2) and settings import restore the saved switches for crash reports and search history. `prefs.rs` clears device-specific state after a transfer. `documents/settings.rs` preserves local exclusions on import. The history switch can return even though the entries themselves stay on the original phone.
 
-- **Weather** can resume without a new opt-in when the date line is visible. With weather off, `network/weather.rs` clears the reading and saved place on Home resume. A sunrise theme keeps the place for local calculation.
-- **Daily wallpaper** can resume if Parem is the default Home. Android jobs do not transfer. `prefs.rs` marks them stale, then `network.rs` and `network/jobs.rs` reconcile the saved choices with Android’s JobScheduler on resume. Losing the Home role turns the wallpaper switch off.
+- **Weather** and **daily wallpaper** switches are device-only keys in `prefs.rs` (`WEATHER_ENABLED`, `DAILY_WALLPAPER`, with the applied `DAILY_WALLPAPER_URL`). A transfer drops them, an export leaves them out, and an import keeps this phone's current switches, so neither starts requests without a choice on that phone. A saved place still transfers and imports. With weather off, `network/weather.rs` clears the reading and saved place on Home resume. A sunrise theme keeps the place for local calculation.
+- **Daily wallpaper** jobs do not transfer. `prefs.rs` marks them stale, then `network.rs` and `network/jobs.rs` reconcile the saved choices with Android’s JobScheduler on resume. Losing the Home role turns the wallpaper switch off.
 - **Contact search** also needs the Android permission (`drawer/providers.rs`).
 - **Quiet notifications** requires an enabled listener and notification access. The allowed-app list is a setting. It does not activate the listener (`services/quiet.rs`).
 
@@ -121,7 +121,7 @@ Checked `rust-launcher/src/`, the manifest template, Gradle packaging and Cargo 
 - No Firebase, Crashlytics, Sentry, ACRA, analytics, ads or Play Services SDK. `rust-launcher/Cargo.toml` gates local pairing dependencies behind the `full` feature.
 - All HTTP requests use Android’s `HttpURLConnection` through `network/http.rs`. The local pairing path uses separate sockets in Full only.
 - No `setRequestProperty` or `User-Agent` override.
-- The manifest uses Android’s cleartext defaults for target SDK 36. `network/http.rs` also requires an HTTPS URL.
+- The manifest uses Android’s cleartext defaults for target SDK 36. `network/http.rs` also requires an HTTPS URL. Text requests must go to a host in `HOSTS` and wallpaper images to one in `IMAGE_HOSTS`. No code turns off `HttpURLConnection` redirects, so a server reply can still send a request on to another HTTPS host (*platform default*: Android does not follow a redirect from HTTPS to HTTP).
 - No `ANDROID_ID`, advertising ID, `TelephonyManager` or `getDeviceId`.
 - The app calls `ContentResolver.query` only for contacts. It sends calendar intents, writes a settings export through `MediaStore` and can copy text to the clipboard. It never requests `READ_CALENDAR` or calls `getPrimaryClip`.
 
@@ -152,14 +152,14 @@ These are proposals, not submitted answers. The owner answers the Console form a
 
 ## 6. Gaps and suggested changes
 
-Still open: G2's wallpaper half, G4's single host, G9 if a paid or ad feature is ever added, and G12 to G14.
+Still open: G4's single host, G9 if a paid or ad feature is ever added, G12 and G14.
 
 | ID | Gap | Suggested fix | Cost |
 |---|---|---|---|
 | G1 | Usage cache and open counts go to Google backup, against the in-app claim | **Done differently:** every prefs file is excluded from cloud backup, and the string is reworded | Small |
-| G2 | Weather sheet has no in-app disclosure. Play requires one where data is sent, and the policy's consent basis depends on it. Same for Daily wallpaper | **Done for weather.** Daily wallpaper still has none | Small |
+| G2 | Weather sheet has no in-app disclosure. Play requires one where data is sent, and the policy's consent basis depends on it. Same for Daily wallpaper | **Done:** the weather sheet states what goes to Open-Meteo. Turning on Daily wallpaper first shows a sheet naming GitHub Pages, Unsplash and Pexels, with Turn on and Cancel (`network.rs`, `daily_wallpaper`) | Small |
 | G3 | Contacts toggle jumps straight to the system prompt. Play says runtime requests must be immediately preceded by an in-app disclosure, where one is required. On-device use may not need it; compliance to decide | **Done:** a sheet before the prompt | Small |
-| G4 | The wallpaper list is controlled by a third party, so hosts can change with no release and the policy can never be exhaustive | **Done:** the publisher hosts the list in `web/wallpapers.json`. Limiting it to one image host is still open | Medium |
+| G4 | The wallpaper list is controlled by a third party, so hosts can change with no release and the policy can never be exhaustive | **Done:** the publisher hosts the list in `web/wallpapers.json`, and `network/http.rs` (`image_host`) accepts images only from `images.unsplash.com` and `images.pexels.com`. Limiting it to one image host is still open | Medium |
 | G5 | Weather coordinates survive turning weather off, with no in-app removal | **Done:** cleared on turn-off and at home resume, unless the sunrise theme needs them | Small |
 | G6 | Coordinates were unrounded | **Clamped and rounded:** forecast latitude is clamped to −84°…84° before both coordinates are rounded to 0.05°. At 84° a cell is about 3.2 km². The geocoder still receives the typed place query; review the final Console declaration against all data flows | Trivial |
 | G7 | Listing says "no data collection" | **Done** | Trivial |
@@ -168,12 +168,12 @@ Still open: G2's wallpaper half, G4's single host, G9 if a paid or ad feature is
 | G10 | The privacy row used to be hidden | **Done** (M2-WP3). See `URL_PRIVACY` in `settings/table.rs` | Small |
 | G11 | Pages deploys on merge to `master` (`.github/workflows/pages.yml`), so the URL is not live before that | **Done:** `web/privacy.html` names the publisher and contact and has no placeholders | Trivial |
 | G12 | The policy is English only | Add an Estonian version if the app is marketed in Estonia | Decision |
-| G13 | A restored phone or imported file restarts weather requests with no action on that phone. The policy discloses this, but it weakens per-device consent | Add `WEATHER_ENABLED` and `DAILY_WALLPAPER` to `DEVICE_KEYS` in `prefs.rs`, which also drops them from export, so the user turns them on again | Trivial |
+| G13 | A restored phone or imported file restarted weather requests with no action on that phone. The policy disclosed this, but it weakened per-device consent | **Done:** `WEATHER_ENABLED`, `DAILY_WALLPAPER` and `DAILY_WALLPAPER_URL` are in `DEVICE_KEYS` in `prefs.rs`. A transfer drops them, export leaves them out and an import keeps the phone's own switches. `v6.3.1` reads a newer export with both switches off. `web/privacy.html` still describes the old behaviour | Trivial |
 | G14 | Notification keys outlive the filter when it is turned off | **Narrowed** (M6-WP18): turning off attempts to release tracked keys the connected listener can reach and forgets successful requests. Unreachable or failed keys remain; once the filter is on and the listener connects or the list is built, unlisted keys older than 8 h plus 10 min are pruned. This cleanup depends on those paths running | Small |
 
 Publisher commitments in the policy that need the owner's agreement: reply within one month, delete emails and reports once dealt with, use crash data only to fix bugs, update the page before any release that changes data handling.
 
-The legal bases in policy section 6 are a reasoned choice, not legal advice. Weakest spot: consent for daily wallpaper rests on the policy until G2's wallpaper half lands.
+The legal bases in policy section 6 are a reasoned choice, not legal advice. Weakest spot: consent for weather and daily wallpaper rests on one-sentence in-app notices.
 
 ## 7. How to re-check
 

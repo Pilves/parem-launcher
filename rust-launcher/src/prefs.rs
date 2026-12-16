@@ -33,6 +33,11 @@ const DEVICE_KEYS: &[&str] = &[
     "RUST_WIDGET_PENDING",
     "RUST_WIDGET_RESULT",
     "RUST_WALLPAPER_RETRIES",
+    // Features that contact a server need a choice made on this phone.
+    // The applied photo's URL describes this phone's wallpaper.
+    "WEATHER_ENABLED",
+    "DAILY_WALLPAPER",
+    "DAILY_WALLPAPER_URL",
 ];
 
 pub(crate) fn device_key(key: &str) -> bool {
@@ -532,6 +537,9 @@ mod tests {
             "RUST_WIDGET_PENDING",
             "RUST_WALLPAPER_RETRIES",
             "GRAYSCALE_APPLIED",
+            "WEATHER_ENABLED",
+            "DAILY_WALLPAPER",
+            "DAILY_WALLPAPER_URL",
         ] {
             assert!(device_key(key));
         }
@@ -540,6 +548,8 @@ mod tests {
             "APP_THEME",
             "FOCUS_SCHEDULE_ENABLED",
             "TEXT_SIZE_SCALE",
+            "WEATHER_LAT",
+            "DIM_WALLPAPER",
         ] {
             assert!(!device_key(key));
         }

@@ -7,7 +7,7 @@ mod theme;
 mod wallpaper;
 mod weather;
 
-use crate::{Obj, Page, Result, Ui};
+use crate::{Obj, Page, Result, Ui, sheet::Row};
 use jni::JNIEnv;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
@@ -210,25 +210,37 @@ impl Ui<'_, '_> {
         self.set_string("DAILY_WALLPAPER_URL", "")
     }
 
-    /// The Appearance daily wallpaper row.
+    /// The Appearance daily wallpaper row. Turning it on asks first, as the
+    /// weather sheet does, because it starts requests to outside hosts.
     pub(crate) fn daily_wallpaper(&mut self) -> Result {
-        let enable = !self.boolean("DAILY_WALLPAPER", false);
-        if enable && !self.is_default_home() {
+        if self.boolean("DAILY_WALLPAPER", false) {
+            wallpaper::invalidate();
+            self.clear_daily_wallpaper()?;
+            self.update_jobs(false, None)?;
+            return self.refresh();
+        }
+        if !self.is_default_home() {
             let text = self.s("set_as_default_launcher_first");
             return self.toast(&text);
         }
-        wallpaper::invalidate();
-        if enable {
-            self.set_boolean("DAILY_WALLPAPER", true)?;
-        } else {
-            self.clear_daily_wallpaper()?;
-        }
-        self.update_jobs(false, None)?;
-        if enable {
-            let text = self.s("your_wallpaper_will_update_shortly");
-            self.toast(&text)?;
-        }
-        self.refresh()
+        let title = self.s("daily_wallpaper_update");
+        let disclosure = self.s("daily_wallpaper_disclosure");
+        let turn_on = self.s("turn_on");
+        let cancel = self.s("cancel");
+        self.sheet(|ui, sheet| {
+            sheet.title(ui, &title)?;
+            sheet.message(ui, &disclosure)?;
+            sheet.row(ui, Row::new(&turn_on).primary(), |ui| {
+                wallpaper::invalidate();
+                ui.set_boolean("DAILY_WALLPAPER", true)?;
+                ui.update_jobs(false, None)?;
+                let text = ui.s("your_wallpaper_will_update_shortly");
+                ui.toast(&text)?;
+                ui.refresh()
+            })?;
+            sheet.row(ui, Row::new(&cancel).dimmed(), |_| Ok(()))?;
+            Ok(())
+        })
     }
 
     /// The daily wallpaper row's long press: a black wallpaper and no daily one.

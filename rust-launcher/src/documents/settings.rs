@@ -430,6 +430,35 @@ mod tests {
     }
 
     #[test]
+    fn network_switches_stay_with_the_phone() {
+        let on = |daily_url: &str| {
+            BTreeMap::from([
+                ("WEATHER_ENABLED".to_string(), Value::Boolean(true)),
+                ("DAILY_WALLPAPER".to_string(), Value::Boolean(true)),
+                (
+                    "DAILY_WALLPAPER_URL".to_string(),
+                    Value::String(daily_url.into()),
+                ),
+                ("WEATHER_LAT".to_string(), Value::String("59.4".into())),
+            ])
+        };
+        let text = export(on("https://images.unsplash.com/a")).unwrap();
+        assert!(!text.contains("WEATHER_ENABLED") && !text.contains("DAILY_WALLPAPER"));
+        assert!(parse(text.as_bytes()).unwrap().contains_key("WEATHER_LAT"));
+        // An older export still carries the switches: they must not turn on.
+        let merged = merge(BTreeMap::new(), on("https://images.unsplash.com/b"), false);
+        for key in ["WEATHER_ENABLED", "DAILY_WALLPAPER", "DAILY_WALLPAPER_URL"] {
+            assert!(!merged.contains_key(key), "{key}");
+        }
+        assert_eq!(merged["WEATHER_LAT"], Value::String("59.4".into()));
+        let phone = on("https://images.unsplash.com/a");
+        let merged = merge(phone.clone(), BTreeMap::new(), false);
+        for key in ["WEATHER_ENABLED", "DAILY_WALLPAPER", "DAILY_WALLPAPER_URL"] {
+            assert_eq!(merged[key], phone[key], "{key}");
+        }
+    }
+
+    #[test]
     fn import_keeps_device_state_text_size_and_a_running_focus_session() {
         let current: BTreeMap<String, Value> = [
             ("WIDGET_ID", Value::Int(-1)),
