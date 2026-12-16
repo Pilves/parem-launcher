@@ -5,7 +5,6 @@
 - In landscape, long press and swipe up work again in the empty space below a Home widget.
 - Screen readers can read every licence notice under Settings › Backup and about › About Parem Launcher › Licences.
 - Hold Home for Widgets, Focus or Settings. Menus show up to three actions at a time. Tap Add shortcut to choose an app, website or folder. Hold an app in the drawer to manage it. Search still jumps straight to a setting and Back returns to the query.
-
 - On-phone pairing for grayscale works again in GitHub builds. Start pairing under Grayscale › On this phone did nothing in v7.0.0 and v7.0.1.
 - First-run setup no longer offers the mindful pause and double-tap lock steps. Both stay in Settings.
 - Back closes the app drawer, Hidden apps and app pickers again, even when the search field has text, as in v6.3.1.
