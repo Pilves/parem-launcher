@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
-# Reproducible-build check for F-Droid (docs/fdroid/README.md).
+# Reproducible-build check for the GitHub release APK.
 #
 #   scripts/check-reproducible.sh [ref] [signed.apk]
 #
 # Builds the unsigned full release APK of <ref> (default HEAD) twice, from two fresh
 # clones at different paths, and fails if they differ. With a signed APK (e.g.
 # the GitHub release asset for that tag) it also compares that APK's entries
-# against the build, ignoring signature files: that is what F-Droid checks
-# before it publishes our signed APK. Each clone runs a full release build, one
+# against the build, ignoring signature files, which is how a store that
+# reuses our signed APK verifies it. Each clone runs a full release build, one
 # after the other.
 set -euo pipefail
 
