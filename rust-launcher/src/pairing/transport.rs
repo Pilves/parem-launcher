@@ -177,7 +177,7 @@ pub(super) fn pair(
 }
 
 impl Paired {
-    pub fn grant(self, ports: &[u16]) -> bool {
+    pub fn grant(self, ports: &[u16], command: &[u8]) -> bool {
         // A stale local announcement may coexist with the current one.
         // Retry only before connecting. Never repeat the grant request.
         let Some(mut socket) = ports
@@ -189,7 +189,8 @@ impl Paired {
         if wire::request_tls(&mut socket).is_err() {
             return false;
         }
-        tls(&self.config, socket).is_some_and(|mut stream| wire::grant(&mut stream).is_ok())
+        tls(&self.config, socket)
+            .is_some_and(|mut stream| wire::grant(&mut stream, command).is_ok())
     }
 }
 

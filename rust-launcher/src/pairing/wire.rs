@@ -1,13 +1,28 @@
 //! Only the two exchanges needed for this app's grayscale setup. The
-//! package and permission are compile-time constants. Neither a notification
-//! nor the caller can supply a command, package name or permission.
+//! permission is a compile-time constant and the package is this app's own
+//! id, limited to Parem ids. A notification cannot supply a command,
+//! package name or permission.
 use std::io::{self, ErrorKind::InvalidData, Read, Write};
 
-pub(super) const PACKAGE: &str = "com.parem.launcher.rust";
-const GRANT: &[u8] =
-    b"shell:pm grant com.parem.launcher.rust android.permission.WRITE_SECURE_SETTINGS\0";
+const PARENT: &str = "com.parem.launcher";
 const MAX: u32 = 256 * 1024;
 const LOCAL_ID: u32 = 1;
+
+/// The service string for this install's own grant. Release, debug and Cargo
+/// builds differ only by a suffix. Refuse anything else, so the shell line
+/// holds no character other than letters, digits, dots and underscores.
+pub(super) fn grant_command(package: &str) -> Option<Vec<u8>> {
+    let suffix = package.strip_prefix(PARENT)?;
+    let safe = suffix.is_empty()
+        || suffix.len() > 1
+            && suffix.starts_with('.')
+            && suffix
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'.' || byte == b'_');
+    safe.then(|| {
+        format!("shell:pm grant {package} android.permission.WRITE_SECURE_SETTINGS\0").into_bytes()
+    })
+}
 
 pub(super) fn exchange(
     stream: &mut (impl Read + Write),
@@ -95,11 +110,11 @@ pub(super) fn request_tls(stream: &mut (impl Read + Write)) -> io::Result<()> {
     send(stream, b"STLS", 0x01000000, 0, b"")
 }
 
-pub(super) fn grant(stream: &mut (impl Read + Write)) -> io::Result<()> {
+pub(super) fn grant(stream: &mut (impl Read + Write), command: &[u8]) -> io::Result<()> {
     if receive(stream)?.kind != *b"CNXN" {
         return Err(InvalidData.into());
     }
-    send(stream, b"OPEN", LOCAL_ID, 0, GRANT)?;
+    send(stream, b"OPEN", LOCAL_ID, 0, command)?;
     let mut remote = None;
     for _ in 0..32 {
         let reply = receive(stream)?;
@@ -168,6 +183,31 @@ mod tests {
         assert!(receive(&mut &bytes[..]).is_err());
     }
     #[test]
+    fn the_grant_names_only_a_parem_package() {
+        for package in [
+            "com.parem.launcher",
+            "com.parem.launcher.debug",
+            "com.parem.launcher.rust",
+        ] {
+            let expected =
+                format!("shell:pm grant {package} android.permission.WRITE_SECURE_SETTINGS\0");
+            assert_eq!(grant_command(package).unwrap(), expected.as_bytes());
+        }
+        for bad in [
+            "",
+            "com.parem",
+            "com.parem.launcherx",
+            "com.parem.launcher.",
+            "org.example.app",
+            "com.parem.launcher.debug android.permission.READ_LOGS",
+            "com.parem.launcher.debug;reboot",
+            "com.parem.launcher.debug\0",
+            "com.parem.launcher.dèbug",
+        ] {
+            assert!(grant_command(bad).is_none(), "{bad:?}");
+        }
+    }
+    #[test]
     fn only_the_launcher_permission_is_requested_once() {
         let mut fake = Fake::default();
         let reply = fake.input.get_mut();
@@ -175,11 +215,10 @@ mod tests {
         send(reply, b"OKAY", 73, 1, b"").unwrap();
         send(reply, b"WRTE", 73, 1, b"output").unwrap();
         send(reply, b"CLSE", 73, 1, b"").unwrap();
-        grant(&mut fake).unwrap();
+        let expected = grant_command("com.parem.launcher").unwrap();
+        grant(&mut fake, &expected).unwrap();
         assert_eq!(&fake.output[..4], b"OPEN");
-        let expected =
-            format!("shell:pm grant {PACKAGE} android.permission.WRITE_SECURE_SETTINGS\0");
-        assert_eq!(&fake.output[24..24 + expected.len()], expected.as_bytes());
+        assert_eq!(&fake.output[24..24 + expected.len()], expected);
         assert_eq!(
             &fake.output[24 + expected.len()..28 + expected.len()],
             b"OKAY"
