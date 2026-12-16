@@ -143,24 +143,6 @@ pub(crate) fn snooze_live(at: i64, now: i64, lifetime: i64) -> bool {
     now.wrapping_sub(at) <= lifetime
 }
 
-/// Each pair is [snoozed at, listed by Android]. No notification keys or
-/// messages are passed in. Missing and expired keys lose their marks together.
-pub(crate) fn kept_snoozes(records: &[i64], now: i64, lifetime: i64) -> Option<Vec<i32>> {
-    let (pairs, rest) = records.as_chunks::<2>();
-    if !rest.is_empty() {
-        return None;
-    }
-    Some(
-        pairs
-            .iter()
-            .enumerate()
-            .filter_map(|(i, &[at, listed])| {
-                (listed != 0 || snooze_live(at, now, lifetime)).then_some(i as i32)
-            })
-            .collect(),
-    )
-}
-
 /// One record per snoozed notification, including shade snoozes the user
 /// initiated. Only previously tracked keys can appear in the quiet list.
 pub(crate) fn waiting(records: &[i64]) -> Option<Vec<i32>> {
@@ -270,9 +252,9 @@ mod tests {
 
     #[test]
     fn snoozes_survive_reboot_through_the_last_millisecond() {
-        let rows = [0, 1, 0, 0, 50, 0, 51, 0, 200, 0];
-        assert_eq!(kept_snoozes(&rows, 100, 50), Some(vec![0, 2, 3, 4]));
-        assert_eq!(kept_snoozes(&rows[..3], 100, 50), None);
+        assert!(!snooze_live(0, 100, 50));
+        assert!(snooze_live(50, 100, 50));
+        assert!(snooze_live(200, 100, 50));
         assert!(snooze_live(i64::MAX, i64::MIN, 1));
     }
 

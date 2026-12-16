@@ -58,9 +58,10 @@ pub(crate) fn amount(text: &str) -> Option<Amount> {
         }
         to = target;
     }
-    // Kotlin also required the runtime's case-insensitive [a-zA-Z] class
-    // before this call. No caller checks that any more.
-    if !from.chars().chain(to.chars()).all(char::is_alphabetic) {
+    // Kotlin's case-insensitive [a-zA-Z] on Android (ICU) also matched the
+    // long s and the Kelvin sign. Other scripts must not block auto-launch.
+    let latin = |c: char| c.is_ascii_alphabetic() || matches!(c, '\u{17f}' | '\u{212a}');
+    if !from.chars().chain(to.chars()).all(latin) {
         return None;
     }
     let start = end + rest.len() - rest.trim_start_matches(space).len();
@@ -484,6 +485,16 @@ mod tests {
             ("", "b"),
         ] {
             assert_eq!(convert(1.0, from, to), None);
+        }
+    }
+
+    #[test]
+    fn unit_words_are_latin_letters_as_in_kotlin() {
+        for text in ["5 абв где", "5 αβγ δεζ", "5 公里 英里", "5 é m"] {
+            assert!(amount(text).is_none(), "{text}");
+        }
+        for text in ["5 km mi", "5 eur in usd", "10u\u{17f}d EUR", "5\u{212a} c"] {
+            assert!(amount(text).is_some(), "{text}");
         }
     }
 

@@ -1,6 +1,4 @@
-//! Android state the rows read, and the calls into other modules. Functions
-//! marked "Intended:" stand in for an API another module has not exposed yet;
-//! each names the call that should replace its body.
+//! Android state the rows read, and the calls into other modules.
 use super::table::Quiet;
 use crate::{Obj, Result, Ui};
 use jni::{JNIEnv, errors::Error};
@@ -8,8 +6,6 @@ use jni::{JNIEnv, errors::Error};
 const LOCK_SERVICE: &str = "com.parem.launcher.helper.MyAccessibilityService";
 const ADMIN: &str = "com.parem.launcher.listener.DeviceAdmin";
 const QUIET_LISTENER: &str = "com.parem.launcher.helper.notifications.QuietNotificationListener";
-// services::service_result handles this request's result.
-const ADMIN_REQUEST: i32 = 8101;
 
 /// A Java exception becomes the fallback, like the Kotlin try/catch around the call.
 fn or_default<T: Default>(ui: &mut Ui, result: Result<T>) -> Result<T> {
@@ -331,10 +327,9 @@ pub(super) fn notification_settings(ui: &mut Ui, package: &str) -> Result {
 }
 
 /// The device-admin lock fallback: remove it, or ask the system to add it.
-/// Intended: a services call that also reports the activation result here.
 pub(super) fn toggle_admin(ui: &mut Ui) -> Result<bool> {
-    let admin = component(ui, ADMIN)?;
     if self::admin(ui)? {
+        let admin = component(ui, ADMIN)?;
         let policy = ui.service("device_policy")?;
         let removed = ui
             .env
@@ -348,24 +343,8 @@ pub(super) fn toggle_admin(ui: &mut Ui) -> Result<bool> {
         or_default(ui, removed)?;
         return Ok(false);
     }
-    let intent = ui.intent("android.app.action.ADD_DEVICE_ADMIN")?;
-    let key = ui.js("android.app.extra.DEVICE_ADMIN")?;
-    ui.env.call_method(
-        &intent,
-        "putExtra",
-        "(Ljava/lang/String;Landroid/os/Parcelable;)Landroid/content/Intent;",
-        &[(&key).into(), (&admin).into()],
-    )?;
-    let key = ui.js("android.app.extra.ADD_EXPLANATION")?;
-    let explanation = ui.s("admin_permission_message");
-    let explanation = ui.js(&explanation)?;
-    ui.env.call_method(
-        &intent,
-        "putExtra",
-        "(Ljava/lang/String;Ljava/lang/String;)Landroid/content/Intent;",
-        &[(&key).into(), (&explanation).into()],
-    )?;
-    ui.start_for_result(&intent, ADMIN_REQUEST)?;
+    // services::service_result handles the activation result.
+    crate::services::request_admin(ui)?;
     Ok(true)
 }
 

@@ -1,6 +1,6 @@
 //! Text grammars used by the drawer. Return ranges into the original UTF-16
 //! text wherever the spelling, embedded NULs or lone surrogates must survive.
-use crate::{action, math, preferences::whitespace};
+use crate::{action, math};
 
 /// First try the numeric mode. Keep the fallback even when evaluation or
 /// lookup can fail (e.g. " 1 / 0" is a web search). The last four fields
@@ -177,47 +177,6 @@ pub(crate) fn history(text: &[u16]) -> Vec<i32> {
     result
 }
 
-/// Boundaries delimit the new entry followed by the old entries. Nothing
-/// inside a value is a delimiter, even if a caller supplied a multiline key.
-/// Return the cleaned entry length and indices of the old rows to retain.
-pub(crate) fn history_push(rows: &[u16], ends: &[i32], limit: i32) -> Vec<i32> {
-    let Some((&end, others)) = ends.split_first() else {
-        return Vec::new();
-    };
-    let mut start = end as usize;
-    let Some(new) = rows.get(..start) else {
-        return Vec::new();
-    };
-    let Some((&kind, text)) = new.split_first() else {
-        return Vec::new();
-    };
-    let query = kind == b'q' as u16;
-    let Some(last) = text.iter().rposition(|&c| !whitespace(c)) else {
-        return Vec::new();
-    };
-    let text = if query { &text[..=last] } else { text };
-    let mut result = vec![text.len() as i32];
-    for (i, &end) in others.iter().enumerate() {
-        if result.len() >= limit.max(0) as usize {
-            break;
-        }
-        let Some(row) = rows.get(start..end as usize) else {
-            return Vec::new();
-        };
-        let duplicate = row.first() == Some(&kind)
-            && row.len() == text.len() + 1
-            && row[1..]
-                .iter()
-                .copied()
-                .eq(text.iter().map(|&c| if query && c == 10 { 32 } else { c }));
-        if !duplicate {
-            result.push(i as i32);
-        }
-        start = end as usize;
-    }
-    result
-}
-
 /// 0 reject, 1 use the supplied scheme, 2 prepend https. URI itself is still
 /// the platform authority for host validation, IDNs, escapes and IPv6.
 pub(crate) fn web_scheme(text: &str, new_input: bool, digit_after_colon: bool) -> i32 {
@@ -353,12 +312,6 @@ mod tests {
     #[test]
     fn history_keeps_kinds_and_original_indices_without_splitting_payloads() {
         assert_eq!(history(&utf16("a:x\r\nq:ä🦀\nq:\rx:a")), [0, 3, 5, 10]);
-        let rows = utf16("qa\nb \nqa baa bqa bqX");
-        // New "a b" matches old query rows only. A matching app key remains.
-        assert_eq!(history_push(&rows, &[6, 10, 14, 18, 20], 3), [3, 1, 3]);
-        assert_eq!(history_push(&rows, &[6, 10, 14, 18, 20], 1), [3]);
-        assert!(history_push(&utf16("q\t\n\u{a0}"), &[4], 3).is_empty());
-        assert!(history_push(&rows, &[3, -1], 5).is_empty());
     }
 
     #[test]

@@ -11,6 +11,8 @@ const SHUTDOWN: i64 = 4;
 const STARTUP: i64 = 5;
 
 /// Return [begin, end, package] triples in the order spans are completed.
+/// Only tests read spans one by one; they pin the replay behind `totals`.
+#[cfg(test)]
 pub(crate) fn sessions(start: i64, events: &[i64]) -> Vec<i64> {
     let mut spans = Vec::new();
     replay(start, events, |begin, end, package| {
