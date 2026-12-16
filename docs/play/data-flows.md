@@ -152,12 +152,12 @@ These are proposals, not submitted answers. The owner answers the Console form a
 
 ## 6. Gaps and suggested changes
 
-Still open: G2's wallpaper half, G4's single host, G9 if a paid or ad feature is ever added, G12 and G14.
+Still open: G4's single host, G9 if a paid or ad feature is ever added, G12 and G14.
 
 | ID | Gap | Suggested fix | Cost |
 |---|---|---|---|
 | G1 | Usage cache and open counts go to Google backup, against the in-app claim | **Done differently:** every prefs file is excluded from cloud backup, and the string is reworded | Small |
-| G2 | Weather sheet has no in-app disclosure. Play requires one where data is sent, and the policy's consent basis depends on it. Same for Daily wallpaper | **Done for weather.** Daily wallpaper still has none | Small |
+| G2 | Weather sheet has no in-app disclosure. Play requires one where data is sent, and the policy's consent basis depends on it. Same for Daily wallpaper | **Done:** the weather sheet states what goes to Open-Meteo. Turning on Daily wallpaper first shows a sheet naming GitHub Pages, Unsplash and Pexels, with Turn on and Cancel (`network.rs`, `daily_wallpaper`) | Small |
 | G3 | Contacts toggle jumps straight to the system prompt. Play says runtime requests must be immediately preceded by an in-app disclosure, where one is required. On-device use may not need it; compliance to decide | **Done:** a sheet before the prompt | Small |
 | G4 | The wallpaper list is controlled by a third party, so hosts can change with no release and the policy can never be exhaustive | **Done:** the publisher hosts the list in `web/wallpapers.json`. Limiting it to one image host is still open | Medium |
 | G5 | Weather coordinates survive turning weather off, with no in-app removal | **Done:** cleared on turn-off and at home resume, unless the sunrise theme needs them | Small |
@@ -173,7 +173,7 @@ Still open: G2's wallpaper half, G4's single host, G9 if a paid or ad feature is
 
 Publisher commitments in the policy that need the owner's agreement: reply within one month, delete emails and reports once dealt with, use crash data only to fix bugs, update the page before any release that changes data handling.
 
-The legal bases in policy section 6 are a reasoned choice, not legal advice. Weakest spot: consent for daily wallpaper rests on the policy until G2's wallpaper half lands.
+The legal bases in policy section 6 are a reasoned choice, not legal advice. Weakest spot: consent for weather and daily wallpaper rests on one-sentence in-app notices.
 
 ## 7. How to re-check
 
