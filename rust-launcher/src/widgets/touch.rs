@@ -92,7 +92,9 @@ fn scrolls(env: &mut JNIEnv, view: &JObject, vertical: bool, direction: i32) -> 
                 &[index.into()],
             )?
             .l()?;
-        let found = !child.is_null() && scrolls(env, &child, vertical, direction)?;
+        let found = !child.is_null()
+            && env.call_method(&child, "getVisibility", "()I", &[])?.i()? == 0
+            && scrolls(env, &child, vertical, direction)?;
         env.delete_local_ref(child)?;
         if found {
             return Ok(true);
@@ -167,16 +169,17 @@ pub(super) fn observe(ui: &mut Ui, frame: &Obj, id: i32) -> Result {
     );
     let hold = Rc::new(Cell::new(Hold::default()));
     ui.on_motion(&overlay, move |ui, action| {
-        let Some(cached) = ui.state.widgets.views.get(&id) else {
-            return Ok(true);
-        };
-        let view = cached.view.clone();
         let mut current = hold.get();
+        // Even after a widget is removed mid-swipe, the page must see the end.
         if current.handed && action != 0 {
             let event = ui.touch(action)?;
             hand(ui, page, event)?;
             return Ok(true);
         }
+        let Some(cached) = ui.state.widgets.views.get(&id) else {
+            return Ok(true);
+        };
+        let view = cached.view.clone();
         // Once a child starts scrolling, forward its MotionEvents untouched
         // without two extra JNI calls on every move.
         let (x, y) = if current.needs_position(action) {
@@ -226,6 +229,26 @@ pub(super) fn observe(ui: &mut Ui, frame: &Obj, id: i32) -> Result {
                 cancel(ui, &view, current.stamp, event.time, current.start)?;
                 current.handed = true;
                 hold.set(current);
+                if !vertical {
+                    // Keep a sideways page swipe when the finger drifts vertically.
+                    let parent = ui
+                        .env
+                        .call_method(
+                            &ui.motion_view,
+                            "getParent",
+                            "()Landroid/view/ViewParent;",
+                            &[],
+                        )?
+                        .l()?;
+                    if !parent.is_null() {
+                        ui.env.call_method(
+                            parent,
+                            "requestDisallowInterceptTouchEvent",
+                            "(Z)V",
+                            &[true.into()],
+                        )?;
+                    }
+                }
                 // Raw coordinates keep the start where the page would have seen it.
                 let start = Touch {
                     action: 0,
