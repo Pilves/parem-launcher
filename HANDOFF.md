@@ -8,17 +8,20 @@ Rules: `AGENTS.md`. Code map and traps: `ARCHITECTURE.md`.
 
 ## Phase
 
-v6.3.1 (versionCode 113) is the latest published release. The next update
-goes directly to the Rust launcher for both GitHub and Google Play. Patric
-handles the [device pass](docs/RELEASE_CHECKLIST.md), merges and release
-tag. See [the roadmap](docs/ROADMAP.md) for open M7 work and owner decisions.
+The latest [GitHub release](https://github.com/Pilves/parem-launcher/releases/tag/v7.0.1)
+is v7.0.1 (versionCode 116). Both editions use Rust. The hardening changes
+and Widget space are unreleased. Patric handles the
+[device pass](docs/RELEASE_CHECKLIST.md), merges and release tag. Update
+the public privacy page when the new transfer behaviour ships. See the
+[validation notes](docs/validation-2026-12-16.md) for emulator coverage
+and the [roadmap](docs/ROADMAP.md) for open work.
 
 ## What exists
 
 Parem began as an Olauncher fork. The Rust launcher implements the single
-Home screen with up to eight slots, folders and widgets, the drawer and
-omnibox, gestures, setup, settings, Focus, limits, screen time, quiet
-notifications, weather and wallpaper. Full also offers on-device grayscale
+Home screen with up to eight slots, folders and widgets, a separate
+Widget space, the drawer and omnibox, gestures, setup, settings, Focus,
+limits, screen time, quiet notifications, weather and wallpaper. Full also offers on-device grayscale
 setup. Keep the existing overflow notice when Home runs out of space.
 
 Build release candidates from `:rust-launcher`. Use the
@@ -54,5 +57,6 @@ per package; the rest of each of those fragments is still in
 - **M7-WP24 (PR #137):** Menus show every action at once. The entire window slides and fades, including the first six rows that used to appear in sequence.
 - **M7-WP25 (PR #146):** Widget space opens from the Home menu, accessibility actions or an optional horizontal swipe. Existing widgets stay on Home until moved.
 - **M7-WP26:** Eight Opus area audits compared the Rust launcher with v6.3.1's Kotlin and found no crash, data-loss or main-thread defect. The four low regressions they confirmed are fixed here.
+- **M7-WP27:** The validation notes in `docs/validation-2026-12-16.md` record emulator checks on Android 14–16 and a Kotlin versus Rust comparison. The GitHub release is v7.0.1.
 
 <!-- handoff:end -->
