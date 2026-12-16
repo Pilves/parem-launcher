@@ -310,7 +310,21 @@ pub(super) fn clear_slide(ui: &mut Ui) -> Result {
     Ok(())
 }
 
-fn dispatch(ui: &mut Ui, e: Touch, slot: Option<usize>) -> Result {
+/// A swipe that leaves a widget continues as if it began on the background.
+/// Its tap, double tap and hold stay with the widget.
+pub(crate) fn adopt(ui: &mut Ui, start: &Touch) -> Result {
+    clear_slide(ui)?;
+    if ui.state.home.touch.ink.is_some() {
+        trail::clear(ui)?;
+    }
+    ui.state
+        .home
+        .touch
+        .down([start.raw_x, start.raw_y], start.time, false);
+    track(ui, true)
+}
+
+pub(crate) fn dispatch(ui: &mut Ui, e: Touch, slot: Option<usize>) -> Result {
     let point = [e.raw_x, e.raw_y];
     if matches!(e.action, 0 | 1 | 3 | 5) {
         clear_slide(ui)?;

@@ -645,6 +645,16 @@ pub(super) fn transfer(ui: &mut Ui, id: i32, destination: Surface) -> Result {
     if !store.ids.contains(&id) || store.surface(id) == destination {
         return Ok(());
     }
+    if destination == Surface::Home
+        && !crate::home_rules::widget_moves_home(
+            home::widget_budget(ui),
+            super::height_px(ui),
+            ui.dp(store.height(id)),
+            ui.dp(8),
+        )
+    {
+        return super::no_room(ui);
+    }
     store.move_to(id, destination);
     store.save(ui)?;
     if let Some(view) = ui.state.widgets.views.get(&id) {

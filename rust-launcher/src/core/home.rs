@@ -171,6 +171,12 @@ pub(crate) fn widget_fits(saved: i32, room: Option<i32>, height: i32) -> bool {
     saved < 6 && room.is_none_or(|pixels| height <= pixels)
 }
 
+/// Moving a widget to Home needs the room that adding one there needs.
+/// `budget` is the room Home measured for all its widgets and their `gap`.
+pub(crate) fn widget_moves_home(budget: Option<i32>, home: i32, height: i32, gap: i32) -> bool {
+    budget.is_none_or(|room| home + gap + height <= room)
+}
+
 /// Use the same axis lock as a completed swipe. Keep part of the current
 /// page visible until release so we never need two live widget trees.
 pub(crate) fn page_offset(dx: f32, dy: f32, slop: f32, width: f32) -> f32 {
@@ -518,6 +524,9 @@ mod tests {
         assert!(!widget_fits(6, None, 40));
         assert!(widget_fits(5, None, 40));
         assert!(!widget_fits(5, Some(-1), 0));
+        assert!(widget_moves_home(None, 9000, 360, 8));
+        assert!(widget_moves_home(Some(1000), 600, 392, 8));
+        assert!(!widget_moves_home(Some(1000), 600, 393, 8));
         assert!(!widget_start(false, true));
         let mut saved = [1, 2, 1];
         assert!(!replace_widget(&mut saved, 4, 9));

@@ -79,9 +79,9 @@ device keys. Complete the physical restore and upgrade tests below.
 
 - [ ] Double tap locks the screen (Android 9+, accessibility service on)
 - [ ] Service off, device admin on: double tap locks, next unlock asks for PIN (fingerprint refused)
-- [ ] Settings › Backup and about › Android "turn off" row deactivates the admin; uninstall then needs no extra step
+- [ ] Settings › Gestures "turn off" row deactivates the admin; uninstall then needs no extra step
 - [ ] With the admin active, uninstall is blocked until it is turned off, and the system screen says why
-- [ ] Service off, admin off: first explanation offers the admin option, later taps toast and point to Settings › Home & apps › Drawer & gestures › Gestures
+- [ ] Service off, admin off: first explanation offers the admin option, later taps toast and point to Settings › Gestures
 - [ ] Other double-tap actions (app, none) do what they say
 
 ### 3. Slots, menus, folders
@@ -390,7 +390,7 @@ From the fixes of 2026-12-09:
 - [ ] The grayscale grant survives a reboot and a system update; on Xiaomi, check the extra "USB debugging (Security settings)" switch.
 - [ ] After the grant is revoked, the grayscale quick action explains it and does nothing else.
 - [ ] With Advanced Protection on, the accessibility lock is revoked and the device-admin lock still works.
-- [ ] Sideload on Android 13+ with restricted settings. Skip optional setup, choose a lock gesture and check the accessibility and device-admin choices. Verify the admin can be removed under Backup and about › Android.
+- [ ] Sideload on Android 13+ with restricted settings. Skip optional setup, choose a lock gesture and check the accessibility and device-admin choices. Verify the admin can be removed under Settings › Gestures.
 - [ ] During Focus, tapping the clock, the date or the screen-time line is gated like any other launch.
 - [ ] Private Space on API 36 with "hide when locked": nothing shows in the drawer or in search while locked.
 - [ ] "alarm 7:30" and "timer 10m" on a phone with an OEM clock app: the alarm or timer is set without opening the app's own screen.

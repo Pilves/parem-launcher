@@ -60,5 +60,6 @@ per package; the rest of each of those fragments is still in
 - **M7-WP27:** The validation notes in `docs/validation-2026-12-16.md` record emulator checks on Android 14–16 and a Kotlin versus Rust comparison. The GitHub release is v7.0.1.
 - **M7-WP28:** Home offers Widgets, Focus and Settings. Edit shortcuts on Home and manage installed apps in the drawer.
 - **M7-WP29:** The English Play listing, website, README and social campaign show the short Home list and separate Widget space.
+- **M7-WP30:** Settings has two levels: the root lists seven topics (Home screen, Appearance, Gestures, App list & search, Calm, Backup & Android, About Parem Launcher), each with a muted one-line hint, and every row sits directly on its topic page.
 
 <!-- handoff:end -->

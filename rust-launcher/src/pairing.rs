@@ -41,7 +41,7 @@ fn extra(ui: &mut Ui, intent: &Obj, name: &str, text: &str) -> Result {
 }
 
 pub(super) fn start(ui: &mut Ui, turn_on: bool) -> Result {
-    if ui.state.sdk < 30 || ui.state.package != wire::PACKAGE {
+    if ui.state.sdk < 30 || wire::grant_command(&ui.state.package).is_none() {
         return Ok(());
     }
     if ACTIVE.load(Ordering::Acquire) {
@@ -102,12 +102,8 @@ fn denied(ui: &mut Ui, open_settings: bool) -> Result {
     ui.toast(&text)?;
     if open_settings {
         let intent = ui.intent("android.settings.APP_NOTIFICATION_SETTINGS")?;
-        extra(
-            ui,
-            &intent,
-            "android.provider.extra.APP_PACKAGE",
-            wire::PACKAGE,
-        )?;
+        let package = ui.state.package.clone();
+        extra(ui, &intent, "android.provider.extra.APP_PACKAGE", &package)?;
         ui.start_intent(&intent)?;
     }
     Ok(())
@@ -186,6 +182,7 @@ fn attempt(
     context: &Obj,
     class: &JClass,
     code: Zeroizing<[u8; 6]>,
+    command: &[u8],
     turn_on: bool,
     until: Instant,
 ) -> Result<Message> {
@@ -206,7 +203,7 @@ fn attempt(
     if ports.is_empty() {
         return Ok(Message::Disconnected);
     }
-    let sent = paired.grant(&ports);
+    let sent = paired.grant(&ports, command);
     // Check Android directly even when the connection closed prematurely.
     Ok(match calm::paired(env, context, turn_on)? {
         Some(true) => Message::Done,
@@ -257,9 +254,9 @@ pub extern "system" fn receive<'j>(
         let package = env
             .call_method(&context, "getPackageName", "()Ljava/lang/String;", &[])?
             .l()?;
-        if bridge::to_string(env, &package)? != wire::PACKAGE {
+        let Some(command) = wire::grant_command(&bridge::to_string(env, &package)?) else {
             return Ok(());
-        }
+        };
         let Some((turn_on, reply)) = notice::reply(env, &intent)? else {
             return Ok(());
         };
@@ -322,7 +319,7 @@ pub extern "system" fn receive<'j>(
                 let context = app.as_obj();
                 let outcome = catch_unwind(AssertUnwindSafe(|| {
                     let class = JClass::from(env.new_local_ref(&listener)?);
-                    attempt(&mut env, context, &class, code, turn_on, until)
+                    attempt(&mut env, context, &class, code, &command, turn_on, until)
                 }));
                 let message = match outcome {
                     Ok(Ok(message)) => message,

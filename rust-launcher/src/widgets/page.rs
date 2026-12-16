@@ -1,7 +1,7 @@
 //! A second destination for widgets, with a single scroll range including the
 //! Add button so it stays reachable at large text sizes.
 use super::{Pending, Store, Surface, pick, render};
-use crate::{MATCH, Obj, Result, Ui, WRAP, home, policy};
+use crate::{MATCH, Obj, Result, Touch, Ui, WRAP, home, policy};
 use std::cell::Cell;
 
 const COLUMN: i32 = 3070;
@@ -30,20 +30,13 @@ pub(super) fn footer(ui: &mut Ui, column: &Obj) -> Result {
     let store = Store::read(ui);
     let full = !crate::home_rules::widget_fits(store.ids.len() as i32, None, 0);
     let pending = Pending::read(ui).is_some();
-    if full && !pending && !store.visible(Surface::Space).is_empty() {
-        return Ok(());
-    }
-    let label = ui.s(if pending {
-        "widget_setup_in_progress"
-    } else if full {
-        "menu_move_from_home"
-    } else {
-        "add_widget"
-    });
-    let button = ui.button(&label, 18.)?;
-    ui.color(&button, ui.state.accent)?;
-    ui.pad(&button, 8, 14, 8, 14)?;
-    if full && !pending {
+    // Listing Home's widgets by name keeps each one reachable even when an
+    // overfull Home clips it.
+    if !pending && !store.visible(Surface::Home).is_empty() {
+        let label = ui.s("menu_move_from_home");
+        let button = ui.button(&label, 18.)?;
+        ui.color(&button, ui.state.accent)?;
+        ui.pad(&button, 8, 14, 8, 14)?;
         ui.on_click(&button, move |ui| {
             ui.sheet(|ui, sheet| {
                 for (index, id) in Store::read(ui)
@@ -59,9 +52,20 @@ pub(super) fn footer(ui: &mut Ui, column: &Obj) -> Result {
                 Ok(())
             })
         })?;
-    } else {
-        ui.on_click(&button, pick)?;
+        ui.add(column, &button, MATCH, WRAP)?;
     }
+    if full && !pending {
+        return Ok(());
+    }
+    let label = ui.s(if pending {
+        "widget_setup_in_progress"
+    } else {
+        "add_widget"
+    });
+    let button = ui.button(&label, 18.)?;
+    ui.color(&button, ui.state.accent)?;
+    ui.pad(&button, 8, 14, 8, 14)?;
+    ui.on_click(&button, pick)?;
     ui.add(column, &button, MATCH, WRAP)
 }
 
@@ -124,6 +128,62 @@ pub(crate) fn scroll_position(ui: &mut Ui) -> Result<i32> {
     ui.env.call_method(scroll, "getScrollY", "()I", &[])?.i()
 }
 
+#[derive(Default)]
+pub(crate) struct Swipe {
+    start: Option<(f32, f32)>,
+    motion: Option<bool>,
+    slop: f32,
+}
+
+pub(super) fn swipe(ui: &mut Ui, event: Touch) -> Result {
+    let Swipe {
+        start,
+        motion,
+        slop,
+    } = ui.state.widgets.swipe;
+    if event.action != 2 {
+        ui.state.widgets.swipe.motion = None;
+        ui.follow_page(home::WIDGETS, motion, 0.)?;
+    }
+    match event.action {
+        0 => ui.state.widgets.swipe.start = Some((event.raw_x, event.raw_y)),
+        1 => {
+            ui.state.widgets.swipe.start = None;
+            let distance = (3. * slop).max(ui.dp(48) as f32);
+            if let Some((x, y)) = start
+                && matches!(
+                    policy::swipe(
+                        event.raw_x - x,
+                        event.raw_y - y,
+                        0.,
+                        0.,
+                        slop,
+                        distance,
+                        f32::MAX
+                    ),
+                    0 | 1
+                )
+            {
+                ui.back()?;
+                ui.arrive(home::ROOT, event.raw_x < x)?;
+            }
+        }
+        2 => {
+            if let Some((x, y)) = start {
+                let offset = crate::home_rules::page_offset(
+                    event.raw_x - x,
+                    event.raw_y - y,
+                    slop,
+                    ui.state.width as f32,
+                );
+                ui.state.widgets.swipe.motion = ui.follow_page(home::WIDGETS, motion, offset)?;
+            }
+        }
+        _ => ui.state.widgets.swipe.start = None,
+    }
+    Ok(())
+}
+
 pub(crate) fn render_page(ui: &mut Ui) -> Result {
     let y = match ui.state.widgets.restore_scroll.take() {
         Some(y) => y,
@@ -148,8 +208,8 @@ pub(crate) fn render_page(ui: &mut Ui) -> Result {
             Ok(())
         })?;
     }
-    // Observe only gestures starting on the page itself. Provider views,
-    // handles and Add own their touch streams, including horizontal scrolls.
+    // Gestures starting on the page itself, or swipes a widget overlay hands
+    // over once they leave the touch slop. Handles and Add own their streams.
     let config = ui
         .env
         .call_static_method(
@@ -163,47 +223,12 @@ pub(crate) fn render_page(ui: &mut Ui) -> Result {
         .env
         .call_method(config, "getScaledTouchSlop", "()I", &[])?
         .i()? as f32;
-    let distance = (3. * slop).max(ui.dp(48) as f32);
-    let start = Cell::new(None);
-    let motion = Cell::new(None);
+    ui.state.widgets.swipe = Swipe {
+        slop,
+        ..Swipe::default()
+    };
     ui.on_touch(&scroll, move |ui, event| {
-        if event.action != 2 {
-            ui.follow_page(home::WIDGETS, motion.take(), 0.)?;
-        }
-        match event.action {
-            0 => start.set(Some((event.raw_x, event.raw_y))),
-            1 => {
-                if let Some((x, y)) = start.take()
-                    && matches!(
-                        policy::swipe(
-                            event.raw_x - x,
-                            event.raw_y - y,
-                            0.,
-                            0.,
-                            slop,
-                            distance,
-                            f32::MAX
-                        ),
-                        0 | 1
-                    )
-                {
-                    ui.back()?;
-                    ui.arrive(home::ROOT, event.raw_x < x)?;
-                }
-            }
-            2 => {
-                if let Some((x, y)) = start.get() {
-                    let offset = crate::home_rules::page_offset(
-                        event.raw_x - x,
-                        event.raw_y - y,
-                        slop,
-                        ui.state.width as f32,
-                    );
-                    motion.set(ui.follow_page(home::WIDGETS, motion.get(), offset)?);
-                }
-            }
-            _ => start.set(None),
-        }
+        swipe(ui, event)?;
         Ok(false)
     })?;
     ui.show(&scroll)

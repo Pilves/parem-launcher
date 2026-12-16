@@ -63,11 +63,7 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
     }
     // Focus and limit sheets rank apps by today's usage. The worker and
     // its delivery both recheck access if it changes during this render.
-    if layout.facts.usage
-        && matches!(
-            navigation::group(ui.state.settings.level).0,
-            "screen_time" | "settings_calm_section"
-        )
+    if layout.facts.usage && navigation::group(ui.state.settings.level).0 == "settings_calm_section"
     {
         ui.read_usage(|_, _| Ok(()))?;
     }
@@ -462,6 +458,10 @@ fn page<'j>(ui: &mut Ui<'_, 'j>, layout: &Layout) -> Result<Obj<'j>> {
                 ui.gravity(&view, table::START | CENTER_VERTICAL)?;
                 ui.pad(&view, 8, 14, 8, 14)?;
                 if let Entry::Group(name) = entry {
+                    if let Some(hint) = navigation::hint(name) {
+                        let hint = ui.s(hint);
+                        crate::sheet::set_summary(ui, &view, &label, &hint)?;
+                    }
                     ui.set_id(&view, 4300 + navigation::index(name) as i32)?;
                 }
                 ui.on_click(&view, move |ui| match entry {

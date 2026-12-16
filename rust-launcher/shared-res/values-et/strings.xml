@@ -273,7 +273,6 @@
     <string name="app_menu_home_slot">Avakuva koht</string>
     <string name="app_menu_add_home">Lisa avakuvale</string>
     <string name="app_menu_home">Avakuva</string>
-    <string name="app_menu_wallpaper">Taustpilt</string>
     <string name="dim_wallpaper">Tumenda taustpilti</string>
     <string name="app_menu_wallpaper_unavailable">Taustpildirakendust pole saadaval</string>
     <string name="app_menu_remove_home">Eemalda avakuvalt</string>
@@ -319,8 +318,6 @@
     <string name="focus_schedule_pick_day">Vali vähemalt üks päev</string>
     <string name="private_space_open">Ava</string>
     <string name="settings_screen_time_access">Juurdepääs ekraaniajale</string>
-    <string name="settings_search_section">Otsing</string>
-    <string name="settings_backup_section">Varundamine ja teave</string>
     <string name="settings_default_home">Vaikimisi avakuva rakendus</string>
     <string name="settings_set_default_home">Määra vaikimisi avakuvaks</string>
     <string name="settings_clock_date">Kell ja kuupäev</string>

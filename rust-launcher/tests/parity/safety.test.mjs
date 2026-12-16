@@ -296,7 +296,7 @@ test('Settings re-entry accepts a preserved scroll position only in the selected
   const WORK = scratch(t);
   const check = (pkg, heading) => {
     writeFileSync(join(WORK, 'current.xml'), `<hierarchy>
-      <node package="${pkg}" visible="false" text="Calm"/>
+      <node package="${pkg}" visible="false" text="Calm&#10;&#10;Focus"/>
       <node package="${pkg}" visible="true" content-desc="Hidden apps"/>
       <node package="${pkg}" visible="false" text="${heading}"/>
     </hierarchy>`);
@@ -309,8 +309,10 @@ test('Settings re-entry accepts a preserved scroll position only in the selected
       die() { return 1; }
       open_settings`, { WORK });
   };
-  assert.equal(check('com.parem.launcher.debug', 'Backup and about').status, 0);
-  assert.equal(check('com.parem.launcher.rust', 'Backup and about').status, 1);
+  assert.equal(check('com.parem.launcher.debug', 'About Parem Launcher&#10;&#10;Privacy').status, 0);
+  assert.equal(check('com.parem.launcher.rust', 'About Parem Launcher&#10;&#10;Privacy').status, 1);
+  // A topic page's title has no hint, so it is not the root.
+  assert.equal(check('com.parem.launcher.debug', 'About Parem Launcher').status, 1);
   assert.equal(check('com.parem.launcher.debug', 'Other').status, 1);
 });
 
