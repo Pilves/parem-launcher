@@ -39,6 +39,9 @@ pub(crate) struct State {
     hidden: Vec<String>,
     notice_until: i64,
     widget_room: Option<i32>,
+    // Widget space moves widgets to Home without a laid out Home. Keep the
+    // last portrait fit for this window size.
+    widget_budget: Option<(i32, i32, i32)>,
     undo: Option<(usize, Slot)>,
     touch: input::Tracker,
     torch: torch::State,
@@ -68,6 +71,11 @@ pub(crate) fn widget_room(ui: &Ui) -> Option<i32> {
     } else {
         None
     }
+}
+
+pub(crate) fn widget_budget(ui: &Ui) -> Option<i32> {
+    let (width, height, budget) = ui.state.home.widget_budget?;
+    (width == ui.state.width && height == ui.state.height).then_some(budget)
 }
 
 pub(crate) fn message(ui: &mut Ui, key: &str) -> Result {
@@ -344,6 +352,14 @@ impl Space {
                 - self.extra[..self.rows].iter().sum::<i32>()
         })
     }
+
+    /// Room for every Home widget together, including the gap that
+    /// separates them from the shortcuts once there is at least one.
+    fn widget_budget(self, available: i32, gap: i32) -> Option<i32> {
+        let reserved = if self.widgets > 0 { gap } else { 0 };
+        self.widget_room(available)
+            .map(|room| room + self.widgets + reserved)
+    }
 }
 
 /// One fitter per screen. Its callbacks and pending post are removed on
@@ -485,6 +501,9 @@ impl Fitter {
         }
         ui.state.home.capacity = Some(new.capacity.clamp(1, 8));
         ui.state.home.widget_room = space.widget_room(available);
+        ui.state.home.widget_budget = space
+            .widget_budget(available, ui.dp(8))
+            .map(|budget| (ui.state.width, ui.state.height, budget));
         Ok(())
     }
 }
@@ -988,6 +1007,32 @@ mod tests {
         let taller = space.available(734, 180);
         assert_eq!(space.fitted(taller).capacity, 4);
         assert_eq!(space.widget_room(taller), Some(69));
+    }
+
+    #[test]
+    fn moving_a_widget_home_needs_the_room_adding_one_needs() {
+        let available = 665 - 180 - 56 - 12;
+        for widgets in [0, 133] {
+            let space = Space {
+                widgets,
+                ..column()
+            };
+            let room = space.widget_room(available).unwrap();
+            let budget = space.widget_budget(available, 8);
+            // The add path reserves the gap only for the first widget.
+            let first = if widgets == 0 { 8 } else { 0 };
+            for height in [room - first, room - first + 1] {
+                assert_eq!(
+                    home_rules::widget_moves_home(budget, widgets, height, 8),
+                    home_rules::widget_fits(0, Some(room), height + first),
+                );
+            }
+        }
+        let wide = Space {
+            landscape: true,
+            ..column()
+        };
+        assert_eq!(wide.widget_budget(available, 8), None);
     }
 
     #[test]
