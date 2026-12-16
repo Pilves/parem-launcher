@@ -311,14 +311,7 @@ fn lock_failed(ui: &mut Ui, error: &jni::errors::Error) -> Result {
 }
 
 fn off(ui: &mut Ui) -> Result {
-    let path = [
-        "settings",
-        "menu_home_apps",
-        "menu_drawer_gestures",
-        "gestures",
-    ]
-    .map(|key| ui.s(key))
-    .join(" › ");
+    let path = ["settings", "gestures"].map(|key| ui.s(key)).join(" › ");
     let message = ui.s("lock_service_off_toast").replace("%1$s", &path);
     ui.toast(&message)
 }
