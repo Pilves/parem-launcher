@@ -7,8 +7,8 @@ const CONNECT_TIMEOUT_MS: i32 = 10_000;
 // Bound how much a single successful read can return between cancellation checks.
 const MAX_CHUNK: i32 = 64 * 1024;
 
-/// The fixed hosts Parem contacts. Wallpaper images come from hosts the
-/// wallpaper list names and go through `fetch` directly.
+/// The fixed hosts Parem contacts. Wallpaper images go through `fetch`
+/// directly, from the image hosts below.
 const HOSTS: &[&str] = &[
     "api.open-meteo.com",
     "geocoding-api.open-meteo.com",
@@ -17,17 +17,29 @@ const HOSTS: &[&str] = &[
     "images.unsplash.com",
 ];
 
+/// The hosts `web/wallpapers.json` uses. A list entry elsewhere gets the
+/// fixed image, so a changed list cannot add a host without a release.
+const IMAGE_HOSTS: &[&str] = &["images.unsplash.com", "images.pexels.com"];
+
 pub(crate) fn https(url: &str) -> bool {
     url.starts_with("https://")
 }
 
 /// The authority must be exactly one of the hosts: no port, no user info.
-pub(crate) fn known_host(url: &str) -> bool {
+fn on(hosts: &[&str], url: &str) -> bool {
     let Some(rest) = url.strip_prefix("https://") else {
         return false;
     };
     let host = rest.split(['/', '?', '#']).next().unwrap_or_default();
-    HOSTS.contains(&host)
+    hosts.contains(&host)
+}
+
+pub(crate) fn known_host(url: &str) -> bool {
+    on(HOSTS, url)
+}
+
+pub(crate) fn image_host(url: &str) -> bool {
+    on(IMAGE_HOSTS, url)
 }
 
 /// The byte array and the length of its valid prefix for an HTTP 200 reply.
@@ -305,6 +317,15 @@ mod tests {
         assert!(!known_host(
             "https://example.com/?https://api.open-meteo.com/"
         ));
+        assert!(image_host(
+            "https://images.unsplash.com/photo-1?w=2000&q=99"
+        ));
+        assert!(image_host("https://images.pexels.com/photos/1/a.jpeg"));
+        assert!(!image_host("https://images.pexels.com.example.com/a.jpg"));
+        assert!(!image_host("https://images.unsplash.com:8443/a.jpg"));
+        assert!(!image_host("https://user@images.unsplash.com/a.jpg"));
+        assert!(!image_host("http://images.unsplash.com/a.jpg"));
+        assert!(!image_host("https://pilves.github.io/a.jpg"));
         assert!(https("https://example.com/a.jpg"));
         assert!(!https("HTTP://example.com/a.jpg"));
     }

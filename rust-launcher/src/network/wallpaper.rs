@@ -47,8 +47,8 @@ fn list_key(days_since_first_open: i64, month: i32, day: i32) -> String {
 }
 
 /// The day's entry may be an object or a string holding one, as
-/// JSONObject.getString allowed. A blank entry (1_30 dark is one) or any
-/// unreadable list falls back to the fixed image.
+/// JSONObject.getString allowed. A blank entry (1_30 dark is one), an
+/// unexpected host or any unreadable list falls back to the fixed image.
 fn pick(list: Option<&str>, key: &str, dark: bool) -> String {
     let url = (|| {
         let json: Value = serde_json::from_str(list?).ok()?;
@@ -62,7 +62,7 @@ fn pick(list: Option<&str>, key: &str, dark: bool) -> String {
             other => other,
         };
         let url = entry.get(if dark { "dark" } else { "light" })?.as_str()?;
-        (!url.trim().is_empty()).then(|| url.to_owned())
+        http::image_host(url).then(|| url.to_owned())
     })();
     url.unwrap_or_else(|| backup(dark).to_owned())
 }
@@ -541,19 +541,25 @@ mod tests {
 
     #[test]
     fn entries_fall_back_to_the_fixed_images() {
-        let list = r#"{"6_21":{"light":"https://example.test/l.jpg","dark":"https://example.test/d.jpg"},
-            "1_30":{"light":"https://example.test/l2.jpg","dark":" "},
-            "0_1":"{\"dark\":\"https://example.test/nested.jpg\"}"}"#;
+        let list = r#"{"6_21":{"light":"https://images.unsplash.com/l.jpg","dark":"https://images.pexels.com/d.jpg"},
+            "1_30":{"light":"https://images.unsplash.com/l2.jpg","dark":" "},
+            "0_1":"{\"dark\":\"https://images.unsplash.com/nested.jpg\"}",
+            "0_2":{"light":"https://example.test/l.jpg","dark":"http://images.unsplash.com/d.jpg"}}"#;
         assert_eq!(
             pick(Some(list), "6_21", false),
-            "https://example.test/l.jpg"
+            "https://images.unsplash.com/l.jpg"
         );
-        assert_eq!(pick(Some(list), "6_21", true), "https://example.test/d.jpg");
+        assert_eq!(
+            pick(Some(list), "6_21", true),
+            "https://images.pexels.com/d.jpg"
+        );
         assert_eq!(pick(Some(list), "1_30", true), DEFAULT_DARK);
         assert_eq!(
             pick(Some(list), "0_1", true),
-            "https://example.test/nested.jpg"
+            "https://images.unsplash.com/nested.jpg"
         );
+        assert_eq!(pick(Some(list), "0_2", false), DEFAULT_LIGHT);
+        assert_eq!(pick(Some(list), "0_2", true), DEFAULT_DARK);
         assert_eq!(pick(Some(list), "0_1", false), DEFAULT_LIGHT);
         assert_eq!(pick(Some(list), "2_2", false), DEFAULT_LIGHT);
         assert_eq!(pick(Some("not json"), "6_21", true), DEFAULT_DARK);
