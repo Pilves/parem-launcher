@@ -295,6 +295,16 @@ export async function exerciseUi(shell, resize, stopped = () => false) {
   tree = await wait('first-run tips after hiding the prompt', t => button(t, hintText));
   const hint = button(tree, hintText);
   input('swipe', ...point(hint), ...point(hint), 850);
+  tree = await wait('Home menu', t => button(t, 'Widget space'), true);
+  tap(button(tree, 'Widget space'));
+  await wait('Widget space', t => label(t, 'Widget space') && button(t, 'Add widget') &&
+    !button(t, 'Widget space'), true);
+  input('keyevent', 'KEYCODE_BACK');
+  tree = await wait('Home after Widget space', t => label(t, 'Long press to select app') &&
+    !label(t, 'Widget space'));
+  console.log('Widget space opened and returned to Home without changing gestures.');
+  // The guidance row has gone, leaving its former position on the background.
+  input('swipe', ...point(hint), ...point(hint), 850);
   tree = await wait('Home menu', t => button(t, 'Settings'), true);
   tap(button(tree, 'Settings'));
   tree = await wait('Settings', focusRow, true);

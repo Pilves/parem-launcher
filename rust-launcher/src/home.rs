@@ -25,7 +25,7 @@ const CENTER: i32 = 17;
 const CENTER_VERTICAL: i32 = 16;
 const BOTTOM: i32 = 80;
 const OVERLAY: i32 = 1010;
-const ROOT: i32 = 1011;
+pub(crate) const ROOT: i32 = 1011;
 const CONTENT: i32 = 1013;
 pub(crate) const WIDGETS: i32 = 1014;
 const SCROLL: i32 = 1015;
@@ -53,6 +53,7 @@ pub(crate) fn reset(ui: &mut Ui) -> Result<bool> {
     // A repeat Home intent can retain the same views. Cancel the rejected
     // stroke's fade before invalidating its pending cleanup callback.
     trail::clear(ui)?;
+    input::clear_slide(ui)?;
     ui.state.home.touch.reset();
     Ok(ui.state.home.undo.take().is_some())
 }
@@ -100,6 +101,7 @@ fn home_menu(ui: &mut Ui) -> Result {
         option(ui, sheet, "a11y_all_apps", drawer)?;
         option(ui, sheet, "notifications", |ui| ui.notifications())?;
         option(ui, sheet, "add_widget", widgets::pick)?;
+        option(ui, sheet, "widget_space", |ui| ui.open_widgets())?;
         option(ui, sheet, "app_menu_wallpaper", |ui| ui.wallpaper())?;
         option(ui, sheet, "quick_focus_25", |ui| ui.quick_focus())?;
         if ui.grayscale_granted() {
@@ -481,7 +483,7 @@ impl Fitter {
     }
 }
 
-fn set_height(ui: &mut Ui, child: &Obj, pixels: i32, weight: Option<f32>) -> Result {
+pub(crate) fn set_height(ui: &mut Ui, child: &Obj, pixels: i32, weight: Option<f32>) -> Result {
     let params = ui
         .env
         .call_method(
@@ -652,6 +654,7 @@ pub(crate) fn start(ui: &mut Ui) -> Result {
 
 pub(crate) fn stop(ui: &mut Ui) -> Result {
     trail::clear(ui)?;
+    input::clear_slide(ui)?;
     ui.state.home.touch.reset();
     torch::stop(ui)?;
     accessibility::monitor(ui, false)
@@ -868,7 +871,7 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
         queued: Cell::new(false),
     });
     let widgets = if widget_height > 0 {
-        let widget = widgets::render(ui, &fitter)?;
+        let widget = widgets::render(ui, Some(&fitter))?;
         ui.set_id(&widget, WIDGETS)?;
         Some(widget)
     } else {

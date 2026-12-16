@@ -79,6 +79,53 @@ impl<'j> Ui<'_, 'j> {
         self.start_feedback(animator)
     }
 
+    /// None until the first horizontal move, then cache the motion setting
+    /// for the gesture. Avoid a Settings lookup for every MotionEvent.
+    pub(crate) fn follow_page(
+        &mut self,
+        id: i32,
+        motion: Option<bool>,
+        x: f32,
+    ) -> Result<Option<bool>> {
+        if motion == Some(false) || (motion.is_none() && x == 0.) {
+            return Ok(motion);
+        }
+        if motion.is_none() && self.still()? {
+            return Ok(Some(false));
+        }
+        let view = self.find(id)?;
+        if !view.is_null() {
+            if motion.is_none() {
+                let animator = self.animator(&view)?;
+                self.env.call_method(animator, "cancel", "()V", &[])?;
+            }
+            self.env
+                .call_method(view, "setTranslationX", "(F)V", &[x.into()])?;
+        }
+        Ok(Some(true))
+    }
+
+    pub(crate) fn arrive(&mut self, id: i32, left: bool) -> Result {
+        if self.still()? {
+            return Ok(());
+        }
+        let view = self.find(id)?;
+        if view.is_null() {
+            return Ok(());
+        }
+        let x = self.dp(if left { 24 } else { -24 }) as f32;
+        self.env
+            .call_method(&view, "setTranslationX", "(F)V", &[x.into()])?;
+        let animator = self.animator(&view)?;
+        self.env.call_method(
+            &animator,
+            "translationX",
+            "(F)Landroid/view/ViewPropertyAnimator;",
+            &[0f32.into()],
+        )?;
+        self.start_feedback(animator)
+    }
+
     pub(crate) fn settle_y(&mut self, view: &Obj) -> Result {
         let animator = self.animator(view)?;
         self.env.call_method(

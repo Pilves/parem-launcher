@@ -1,7 +1,7 @@
 //! The settings page as data: rows in layout order, the stored keys and
 //! defaults behind them, and the text each stored value shows. Nothing here
 //! touches JNI, so the tests can pin it to the Kotlin app.
-use crate::{App, home_rules, prefs::Value, stored};
+use crate::{App, home_rules, preferences::OPEN_WIDGET_SPACE, prefs::Value, stored};
 use std::collections::{BTreeMap, BTreeSet};
 
 // android.view.Gravity
@@ -551,6 +551,7 @@ pub(crate) fn action_label(action: i32) -> Option<&'static str> {
         QUIET_LIST => "quiet_list",
         FOCUS_25 => "quick_focus_25",
         GRAYSCALE => "quick_grayscale",
+        OPEN_WIDGET_SPACE => "open_widget_space",
         _ => return None,
     })
 }
@@ -603,8 +604,8 @@ fn double_tap(p: Prefs, f: &Facts) -> Shown {
         Text::Res("lock_needs_access")
     } else if let (OPEN_APP, Some(label)) = (action, &f.double_tap_app) {
         Text::Plain(label.clone())
-    } else if action == QUIET_LIST {
-        // The double-tap picker never offers the quiet list, so it reads as the default
+    } else if matches!(action, QUIET_LIST | OPEN_WIDGET_SPACE) {
+        // Swipe-only actions read as the double-tap default.
         Text::Res("lock_screen")
     } else {
         Text::Res(action_label(action).unwrap_or("lock_screen"))
@@ -639,6 +640,7 @@ pub(crate) fn gesture_choices(quiet_off: bool, grayscale: bool) -> Vec<i32> {
         OPEN_APP,
         NOTIFICATIONS,
         SEARCH,
+        OPEN_WIDGET_SPACE,
         LOCK_SCREEN,
         CAMERA,
         FLASHLIGHT,
@@ -654,9 +656,10 @@ pub(crate) fn gesture_choices(quiet_off: bool, grayscale: bool) -> Vec<i32> {
     choices
 }
 
-/// Lock screen first: it is the double-tap default. No quiet list.
+/// Keep lock first and omit swipe-only actions.
 pub(crate) fn double_tap_choices(grayscale: bool) -> Vec<i32> {
     let mut choices: Vec<i32> = gesture_choices(true, grayscale);
+    choices.retain(|&a| a != OPEN_WIDGET_SPACE);
     choices.sort_by_key(|&a| a != LOCK_SCREEN);
     choices
 }
@@ -1041,7 +1044,12 @@ mod tests {
         );
         let off = [("SWIPE_LEFT_ENABLED", Value::Boolean(false))];
         assert_eq!(shown(Row::SwipeLeft, &off, &f), Some(Text::Res("none")));
-        for action in 1..=9 {
+        let space = [("SWIPE_LEFT_ACTION", Value::Int(10))];
+        assert_eq!(
+            shown(Row::SwipeLeft, &space, &f),
+            Some(Text::Res("open_widget_space"))
+        );
+        for action in 1..=OPEN_WIDGET_SPACE {
             let p = [("SWIPE_RIGHT_ACTION", Value::Int(action))];
             let granted = Facts {
                 lock_service: true,
@@ -1188,13 +1196,14 @@ mod tests {
     }
 
     #[test]
-    fn gesture_pickers_offer_the_kotlin_choices() {
+    fn gesture_pickers_offer_widget_space_for_swipes_only() {
         assert_eq!(
             gesture_choices(true, false),
             [
                 OPEN_APP,
                 NOTIFICATIONS,
                 SEARCH,
+                OPEN_WIDGET_SPACE,
                 LOCK_SCREEN,
                 CAMERA,
                 FLASHLIGHT,
@@ -1208,6 +1217,7 @@ mod tests {
                 OPEN_APP,
                 NOTIFICATIONS,
                 SEARCH,
+                OPEN_WIDGET_SPACE,
                 LOCK_SCREEN,
                 CAMERA,
                 FLASHLIGHT,

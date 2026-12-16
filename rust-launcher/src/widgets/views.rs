@@ -1,7 +1,9 @@
+mod reorder;
 mod resize;
+pub(crate) use reorder::drop_event;
 
-use super::{Store, delete, host, picker, profile, provider_name};
-use crate::{MATCH, Obj, Page, Result, Ui, apps, home};
+use super::{Store, Surface, delete, host, picker, profile, provider_name};
+use crate::{MATCH, Obj, Page, Result, Ui, WRAP, apps, home};
 use jni::{
     JNIEnv,
     objects::{GlobalRef, JObject, JValue},
@@ -73,8 +75,16 @@ impl ViewKey {
     }
 }
 
-pub(crate) fn render<'j>(ui: &mut Ui<'_, 'j>, fitter: &Rc<home::Fitter>) -> Result<Obj<'j>> {
+pub(crate) fn render<'j>(
+    ui: &mut Ui<'_, 'j>,
+    fitter: Option<&Rc<home::Fitter>>,
+) -> Result<Obj<'j>> {
     let column = ui.column()?;
+    let surface = if fitter.is_some() {
+        Surface::Home
+    } else {
+        Surface::Space
+    };
     let store = Store::read(ui);
     // Persist the legacy ID before fetching its provider, even if the manager
     // throws. A later removal must not be resurrected by the old key.
@@ -88,22 +98,78 @@ pub(crate) fn render<'j>(ui: &mut Ui<'_, 'j>, fitter: &Rc<home::Fitter>) -> Resu
     // A provider reply can race the first layout. In either order we
     // report only an actual, positive wrapper width to Android.
     ui.state.widgets.width_dp = 0;
-    for (index, &id) in store.ids.iter().enumerate() {
-        let frame = ui.view("android/widget/FrameLayout")?;
-        ui.set_id(&frame, FRAME + index as i32)?;
-        let height = store.height(id);
-        let content = ui.view("android/widget/FrameLayout")?;
-        ui.set_id(&content, CONTENT + index as i32)?;
-        ui.add(&frame, &content, MATCH, MATCH)?;
-        resize::attach(ui, &frame, index, id, height, fitter.clone())?;
-        ui.add(&column, &frame, MATCH, ui.dp(height))?;
+    let ids = store.visible(surface);
+    let space = surface == Surface::Space;
+    let columns = if space {
+        super::page::header(ui, &column, ids.len())?
+    } else {
+        1
+    };
+    for (line, ids_in_row) in ids.chunks(columns).enumerate() {
+        let row = if columns == 2 { Some(ui.row()?) } else { None };
+        for (slot, &id) in ids_in_row.iter().enumerate() {
+            let index = line * columns + slot;
+            let frame = if space {
+                ui.column()?
+            } else {
+                ui.view("android/widget/FrameLayout")?
+            };
+            ui.set_id(&frame, FRAME + index as i32)?;
+            let height = store.height(id);
+            let content = ui.view("android/widget/FrameLayout")?;
+            ui.set_id(&content, CONTENT + index as i32)?;
+            if let Some(color) = backdrop(&store, id) {
+                ui.background(&content, color)?;
+            }
+            let pixels = if space {
+                // A separate control strip leaves provider taps unobstructed.
+                ui.weight(&frame, &content, MATCH, 0, 1.)?;
+                if ids.len() > 1 {
+                    reorder::target(ui, &frame, index)?;
+                }
+                ui.dp(height) + ui.dp(resize::STRIP)
+            } else {
+                ui.add(&frame, &content, MATCH, MATCH)?;
+                ui.dp(height)
+            };
+            resize::attach(
+                ui,
+                &frame,
+                index,
+                id,
+                &store,
+                fitter.cloned(),
+                space && ids.len() > 1,
+            )?;
+            if let Some(row) = &row {
+                ui.pad(&frame, 8, 0, 8, 0)?;
+                ui.weight(row, &frame, 0, pixels, 1.)?;
+            } else {
+                ui.add(&column, &frame, MATCH, pixels)?;
+            }
+        }
+        if let Some(row) = row {
+            if ids_in_row.len() == 1 {
+                let blank = ui.view("android/view/View")?;
+                ui.weight(&row, &blank, 0, 0, 1.)?;
+            }
+            ui.add(&column, &row, MATCH, WRAP)?;
+        }
+    }
+    if surface == Surface::Space {
+        super::page::footer(ui, &column)?;
     }
     // A previous page's screen-scoped query was cancelled during navigation.
     ui.state.widgets.loading = false;
-    if ui.state.started {
-        refresh(ui)?;
+    if ui.state.started && !ids.is_empty() {
+        query(ui, surface, ids)?;
     }
-    ui.scroll(&column)
+    let scroll = ui.scroll(&column)?;
+    if surface == Surface::Space {
+        // Home measures during fitting. The widget page has its own viewport.
+        ui.on_layout(&scroll, measure_width)?;
+    }
+    Ok(scroll)
 }
 
 fn size_changed(last: Option<(i32, i32)>, width: i32, height: i32) -> bool {
@@ -111,6 +177,9 @@ fn size_changed(last: Option<(i32, i32)>, width: i32, height: i32) -> bool {
 }
 
 pub(crate) fn measure_width(ui: &mut Ui) -> Result {
+    let Some(surface) = Surface::for_page(ui.state.page) else {
+        return Ok(());
+    };
     let first = ui.find(CONTENT)?;
     if first.is_null() {
         return Ok(());
@@ -122,7 +191,7 @@ pub(crate) fn measure_width(ui: &mut Ui) -> Result {
     }
     ui.state.widgets.width_dp = width;
     let store = Store::read(ui);
-    for (index, &id) in store.ids.iter().enumerate() {
+    for (index, id) in store.visible(surface).into_iter().enumerate() {
         report_size(ui, index, id, store.height(id))?;
     }
     Ok(())
@@ -211,8 +280,15 @@ enum ProviderReply {
     Attach,
 }
 
-fn provider_reply(active: bool, queried: u64, current: u64, same_providers: bool) -> ProviderReply {
-    if !active {
+fn provider_reply(
+    started: bool,
+    surface: Surface,
+    page: Page,
+    queried: u64,
+    current: u64,
+    same_providers: bool,
+) -> ProviderReply {
+    if !started || Surface::for_page(page) != Some(surface) {
         ProviderReply::Ignore
     } else if queried != current || !same_providers {
         ProviderReply::Refresh
@@ -247,14 +323,26 @@ fn configuration(ui: &mut Ui) -> Result<i32> {
 // independent of the discovered work profiles. Never skip a resume, a new
 // screen, a provider change, or a retry for an unavailable widget.
 pub(super) fn profiles_ready(ui: &mut Ui) -> Result {
+    refresh_visible(ui, true)
+}
+
+pub(super) fn refresh(ui: &mut Ui) -> Result {
+    refresh_visible(ui, false)
+}
+
+fn refresh_visible(ui: &mut Ui, profiles_arrived: bool) -> Result {
     if ui.state.widgets.loading {
         return Ok(());
     }
-    let ids = Store::read(ui).ids;
+    let Some(surface) = Surface::for_page(ui.state.page) else {
+        return Ok(());
+    };
+    let ids = Store::read(ui).visible(surface);
     if ids.is_empty() {
         return Ok(());
     }
-    if ui.state.apps_ready
+    if profiles_arrived
+        && ui.state.apps_ready
         && !ui.state.private_users.contains(&ui.state.user)
         && checked_personal_widgets(ui, &ids).unwrap_or_else(|error| {
             crate::bridge::report(ui.env, "check widget", Some(&error));
@@ -263,14 +351,11 @@ pub(super) fn profiles_ready(ui: &mut Ui) -> Result {
     {
         return Ok(());
     }
-    query(ui, ids)
+    query(ui, surface, ids)
 }
 
 fn checked_personal_widgets(ui: &mut Ui, ids: &[i32]) -> Result<bool> {
     let packages = Packages::current(ui);
-    if ui.state.widgets.views.len() != ids.len() {
-        return Ok(false);
-    }
     let configuration = configuration(ui)?;
     for (index, id) in ids.iter().enumerate() {
         let Some(cached) = ui.state.widgets.views.get(id) else {
@@ -305,18 +390,7 @@ fn checked_personal_widgets(ui: &mut Ui, ids: &[i32]) -> Result<bool> {
 
 /// Only the Android host-view work runs on the main thread. A package change,
 /// user switch or edit can invalidate a result while the provider IPC runs.
-pub(super) fn refresh(ui: &mut Ui) -> Result {
-    if ui.state.page != Page::Home || ui.state.widgets.loading {
-        return Ok(());
-    }
-    let ids = Store::read(ui).ids;
-    if ids.is_empty() {
-        return Ok(());
-    }
-    query(ui, ids)
-}
-
-fn query(ui: &mut Ui, ids: Vec<i32>) -> Result {
+fn query(ui: &mut Ui, surface: Surface, ids: Vec<i32>) -> Result {
     let request = ids.clone();
     let generation = ui.state.app_generation;
     let packages = Packages::current(ui);
@@ -335,10 +409,12 @@ fn query(ui: &mut Ui, ids: Vec<i32>) -> Result {
             // Avoid tagging an old provider with a new package generation.
             // A refresh requested mid-query was coalesced by the loading guard.
             match provider_reply(
-                ui.state.started && ui.state.page == Page::Home,
+                ui.state.started,
+                surface,
+                ui.state.page,
                 generation,
                 ui.state.app_generation,
-                store.ids == ids
+                store.visible(surface) == ids
                     && providers_at_start == ui.state.widgets.provider_generation
                     && packages == Packages::current(ui),
             ) {
@@ -390,6 +466,9 @@ fn query(ui: &mut Ui, ids: Vec<i32>) -> Result {
                 ui.clear(&container)?;
                 let label = ui.s("widget_unavailable");
                 let placeholder = ui.text(&label, 16.)?;
+                if let Some(color) = backdrop(&store, id) {
+                    ui.color(&placeholder, color ^ 0x00ffffff)?;
+                }
                 ui.gravity(&placeholder, 17)?;
                 ui.on_click(&placeholder, move |ui| options(ui, id))?;
                 ui.add(&container, &placeholder, MATCH, MATCH)?;
@@ -415,19 +494,78 @@ fn profile_id(user: &str) -> Option<i32> {
 fn allowed_profile(user: i32, owner: i32, profiles: &[i32], private: &[i32]) -> bool {
     (user == owner || profiles.contains(&user)) && !private.contains(&user)
 }
+
+// Some providers draw white text on a transparent surface regardless of
+// the launcher theme. Never tint the provider or assume its foreground.
+fn backdrop(store: &Store, id: i32) -> Option<i32> {
+    store.background(id).map(|key| {
+        if key == "dark" {
+            0xff000000u32 as i32
+        } else {
+            -1
+        }
+    })
+}
+
+fn choose_background(ui: &mut Ui, id: i32) -> Result {
+    let current = Store::read(ui).background(id);
+    ui.sheet(|ui, sheet| {
+        let title = ui.s("widget_background");
+        sheet.title(ui, &title)?;
+        for choice in [None, Some("light"), Some("dark")] {
+            let label = ui.s(choice.unwrap_or("widget_transparent"));
+            sheet.row(
+                ui,
+                crate::sheet::Row::new(&label).choice(choice == current),
+                move |ui| {
+                    let mut store = Store::read(ui);
+                    if store.ids.contains(&id) && choice != store.background(id) {
+                        store.set_background(id, choice);
+                        store.save(ui)?;
+                        ui.refresh()?;
+                    }
+                    Ok(())
+                },
+            )?;
+        }
+        Ok(())
+    })
+}
+
 pub(super) fn options(ui: &mut Ui, id: i32) -> Result {
-    let store = Store::read(ui);
-    let Some(index) = store.ids.iter().position(|&saved| saved == id) else {
+    let Some(surface) = Surface::for_page(ui.state.page) else {
+        return Ok(());
+    };
+    let visible = Store::read(ui).visible(surface);
+    let Some(index) = visible.iter().position(|&saved| saved == id) else {
         return Ok(());
     };
     ui.sheet(|ui, sheet| {
         let title = ui.s("widget_options");
         sheet.title(ui, &title)?;
+        if surface == Surface::Space && visible.len() > 1 && !ui.still()? {
+            let hint = ui.s("widget_drag_hint");
+            sheet.message(ui, &hint)?;
+        }
+        home::option(ui, sheet, "widget_resize", move |ui| resize::choose(ui, id))?;
+        home::option(ui, sheet, "widget_background", move |ui| {
+            choose_background(ui, id)
+        })?;
         home::option(ui, sheet, "swap_widget", move |ui| picker::open(ui, id))?;
-        for (offset, key) in [(-1, "move_up"), (1, "move_down")] {
+        let moves = if surface == Surface::Space
+            && crate::home_rules::widget_columns(
+                (ui.state.width as f32 / ui.state.density) as i32,
+                visible.len(),
+            ) == 2
+        {
+            [(-1, "widget_earlier"), (1, "widget_later")]
+        } else {
+            [(-1, "move_up"), (1, "move_down")]
+        };
+        for (offset, key) in moves {
             if index
                 .checked_add_signed(offset)
-                .is_some_and(|i| i < store.ids.len())
+                .is_some_and(|i| i < visible.len())
             {
                 home::option(ui, sheet, key, move |ui| {
                     let mut store = Store::read(ui);
@@ -437,6 +575,20 @@ pub(super) fn options(ui: &mut Ui, id: i32) -> Result {
                 })?;
             }
         }
+        let (key, destination) = match surface {
+            Surface::Home => ("move_widget_space", Surface::Space),
+            Surface::Space => ("move_widget_home", Surface::Home),
+        };
+        home::option(ui, sheet, key, move |ui| {
+            let mut store = Store::read(ui);
+            store.move_to(id, destination);
+            store.save(ui)?;
+            // The moved view won't be reparented on this screen.
+            if let Some(view) = ui.state.widgets.views.get(&id) {
+                keep_parent(ui.env, &view.view, &Obj::null())?;
+            }
+            ui.refresh()
+        })?;
         let remove = ui.s("remove_widget");
         sheet.row(
             ui,
@@ -457,7 +609,7 @@ pub(super) fn options(ui: &mut Ui, id: i32) -> Result {
 }
 
 // A cached host view also retains its parent chain. Keep the provider's
-// live view and measured size, but release the old Home tree on navigation.
+// live view and measured size, but release the old view tree on navigation.
 pub(crate) fn detach(ui: &mut Ui) {
     for cached in ui.state.widgets.views.values() {
         if let Err(error) = keep_parent(ui.env, &cached.view, &Obj::null()) {
@@ -636,11 +788,21 @@ mod tests {
     #[test]
     fn discard_stopped_or_stale_provider_results_before_reusing_a_host_view() {
         use super::{ProviderReply::*, provider_reply};
-        assert_eq!(provider_reply(false, 1, 2, false), Ignore);
-        assert_eq!(provider_reply(false, 1, 1, true), Ignore);
-        assert_eq!(provider_reply(true, 1, 2, true), Refresh);
-        assert_eq!(provider_reply(true, 1, 1, false), Refresh);
-        assert_eq!(provider_reply(true, 1, 1, true), Attach);
+        for (surface, active, other) in [
+            (Surface::Home, Page::Home, Page::Widgets),
+            (Surface::Space, Page::Widgets, Page::Home),
+        ] {
+            let reply = |started, page, scan, unchanged| {
+                provider_reply(started, surface, page, 1, scan, unchanged)
+            };
+            assert_eq!(reply(false, active, 2, false), Ignore);
+            assert_eq!(reply(false, active, 1, true), Ignore);
+            assert_eq!(reply(true, other, 1, true), Ignore);
+            assert_eq!(reply(true, Page::Drawer, 1, true), Ignore);
+            assert_eq!(reply(true, active, 2, true), Refresh);
+            assert_eq!(reply(true, active, 1, false), Refresh);
+            assert_eq!(reply(true, active, 1, true), Attach);
+        }
     }
 
     #[test]

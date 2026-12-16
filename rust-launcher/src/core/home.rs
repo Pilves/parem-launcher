@@ -171,6 +171,21 @@ pub(crate) fn widget_fits(saved: i32, room: Option<i32>, height: i32) -> bool {
     saved < 6 && room.is_none_or(|pixels| height <= pixels)
 }
 
+/// Use the same axis lock as a completed swipe. Keep part of the current
+/// page visible until release so we never need two live widget trees.
+pub(crate) fn page_offset(dx: f32, dy: f32, slop: f32, width: f32) -> f32 {
+    if dx.abs() <= slop || dy.abs() * 2. >= dx.abs() {
+        return 0.;
+    }
+    dx.signum() * (dx.abs() - slop).min(width * 0.35)
+}
+
+/// Keep the same measured width for every provider, including a lone last
+/// widget in a two-column layout. A single widget gets the full column.
+pub(crate) fn widget_columns(width_dp: i32, count: usize) -> usize {
+    if width_dp >= 840 && count > 1 { 2 } else { 1 }
+}
+
 pub(crate) fn widget_start(pending_op: bool, pending_result: bool) -> bool {
     !pending_op && !pending_result
 }
@@ -218,9 +233,9 @@ pub(crate) fn orphan_ids(host: &mut Vec<i32>, saved: &[i32], pending: Option<i32
     host.retain(|id| Some(*id) != pending && !saved.contains(id));
 }
 
-/// Return the ordered HomeAccessibilityActions.Kind ordinals for each view.
+/// Keep the legacy swipe IDs 4 and 5 while grouping the two widget actions.
 pub(crate) fn accessibility_actions(left: bool, right: bool) -> Vec<i32> {
-    let mut actions = vec![0, 1, 2, 3];
+    let mut actions = vec![0, 1, 2, 3, 6];
     if left {
         actions.push(4);
     }
@@ -482,6 +497,23 @@ mod tests {
     }
 
     #[test]
+    fn page_feedback_locks_to_horizontal_swipes_and_stays_bounded() {
+        assert_eq!(page_offset(8., 0., 8., 400.), 0.);
+        assert_eq!(page_offset(64., 32., 8., 400.), 0.);
+        assert_eq!(page_offset(64., 30., 8., 400.), 56.);
+        assert_eq!(page_offset(-300., 2., 8., 400.), -140.);
+    }
+
+    #[test]
+    fn widget_columns_follow_window_width_and_occupied_slots() {
+        assert_eq!(widget_columns(839, 6), 1);
+        assert_eq!(widget_columns(840, 2), 2);
+        assert_eq!(widget_columns(1280, 5), 2);
+        assert_eq!(widget_columns(1280, 1), 1);
+        assert_eq!(widget_columns(1280, 0), 1);
+    }
+
+    #[test]
     fn widget_reconciliation_protects_saved_and_in_flight_ids() {
         assert!(!widget_fits(6, None, 40));
         assert!(widget_fits(5, None, 40));
@@ -499,8 +531,13 @@ mod tests {
     }
 
     #[test]
-    fn input_and_accessibility_priorities_match_the_kotlin_enums() {
-        assert_eq!(accessibility_actions(false, true), [0, 1, 2, 3, 5]);
+    fn widget_space_is_available_without_reassigning_a_swipe() {
+        assert_eq!(accessibility_actions(false, false), [0, 1, 2, 3, 6]);
+        assert_eq!(accessibility_actions(true, true), [0, 1, 2, 3, 6, 4, 5]);
+    }
+
+    #[test]
+    fn input_priorities_match_the_kotlin_enums() {
         assert_eq!(home_key(true, true, true), 0);
         assert_eq!(home_key(true, true, false), 1);
         assert_eq!(home_key(false, true, false), 2);

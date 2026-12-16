@@ -1,5 +1,6 @@
 //! Android AppWidgetHost lifecycle, binding, configuration and saved-ID reconciliation.
 //! The host belongs to the activity so provider updates continue across screen changes.
+mod page;
 mod picker;
 mod store;
 mod touch;
@@ -44,8 +45,25 @@ impl Registration {
     }
 }
 
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Surface {
+    Home,
+    Space,
+}
+
+impl Surface {
+    pub(crate) fn for_page(page: Page) -> Option<Self> {
+        match page {
+            Page::Home => Some(Self::Home),
+            Page::Widgets => Some(Self::Space),
+            _ => None,
+        }
+    }
+}
+
 #[derive(Default)]
 pub(crate) struct State {
+    pub(crate) restore_scroll: Option<i32>,
     host: Option<GlobalRef>,
     manager: Option<GlobalRef>,
     registration: Registration,
@@ -63,15 +81,20 @@ pub(crate) fn pick(ui: &mut Ui) -> Result {
 
 pub(crate) fn height_px(ui: &Ui) -> i32 {
     let store = Store::read(ui);
-    store.ids.iter().map(|&id| ui.dp(store.height(id))).sum()
+    store
+        .visible(Surface::Home)
+        .into_iter()
+        .map(|id| ui.dp(store.height(id)))
+        .sum()
 }
 
-pub(crate) use views::{detach, measure_width, render};
+pub(crate) use page::{render_page, scroll_position};
+pub(crate) use views::{detach, drop_event, measure_width, render};
 
 /// Profile enumeration and provider lookup are independent. If the
 /// provider arrived first, retry any work widget with the resolved users.
 pub(crate) fn profiles_ready(ui: &mut Ui) -> Result {
-    if ui.state.started && ui.state.page == Page::Home {
+    if ui.state.started && Surface::for_page(ui.state.page).is_some() {
         ui.screen(views::profiles_ready)?;
     }
     Ok(())
@@ -285,12 +308,16 @@ fn bind(ui: &mut Ui, provider: &Obj, replace: i32) -> Result {
     if !home_rules::widget_start(Pending::read(ui).is_some(), ui.has(RESULT)) {
         return home::message(ui, "widget_setup_in_progress");
     }
+    let Some(surface) = Surface::for_page(ui.state.page) else {
+        return Ok(());
+    };
     let store = Store::read(ui);
     if replace == ADD {
         if !home_rules::widget_fits(store.ids.len() as i32, None, 0) {
             return home::message(ui, "max_widgets_reached");
         }
-        let needed = ui.dp(store::DEFAULT_HEIGHT + if store.ids.is_empty() { 8 } else { 0 });
+        let first = store.visible(Surface::Home).is_empty();
+        let needed = ui.dp(store::DEFAULT_HEIGHT + if first { 8 } else { 0 });
         if !home_rules::widget_fits(store.ids.len() as i32, home::widget_room(ui), needed) {
             let text = ui
                 .s("widget_doesnt_fit")
@@ -318,6 +345,7 @@ fn bind(ui: &mut Ui, provider: &Obj, replace: i32) -> Result {
         stage: BIND,
         id,
         replace,
+        surface,
     };
     if request_bind(ui, provider, op).is_err() {
         ui.env.exception_clear()?;
@@ -420,7 +448,21 @@ fn finish(ui: &mut Ui, op: Pending, provider: &Obj) -> Result {
         ui.env.exception_clear()?;
         ui.state.widgets.swept = false;
     }
-    ui.go(Page::Home)
+    let target = match store.surface(op.id) {
+        Surface::Home => Page::Home,
+        Surface::Space => {
+            if op.replace == ADD {
+                // ScrollView clamps to the bottom after the new widget is laid out.
+                ui.state.widgets.restore_scroll = Some(i32::MAX);
+            }
+            Page::Widgets
+        }
+    };
+    if target == ui.state.page {
+        ui.refresh()
+    } else {
+        ui.go(target)
+    }
 }
 
 fn complete(ui: &mut Ui, op: Pending, success: bool) -> Result {
@@ -519,6 +561,7 @@ mod tests {
                 stage,
                 id: 8,
                 replace: ADD,
+                surface: Surface::Home,
             };
             assert!(needs_host(&[], Some(op)));
             assert!(needs_host(&[4], Some(op)));

@@ -2,6 +2,9 @@
 //! key names, value kinds, numeric values and the registered Long/Float flags.
 //! User text and sets stay in the original objects, including lone surrogates.
 
+/// Horizontal swipe actions 0 through 9 retain the v6.3.1 values.
+pub(crate) const OPEN_WIDGET_SPACE: i32 = 10;
+
 // Match SettingsImport.Input, plus the two flags on the same word.
 const BOOLEAN: i64 = 1;
 const INT: i64 = 2;
@@ -145,6 +148,8 @@ fn conversion(key: &str, tag: i64, data: i64) -> Conversion {
         | "GRAYSCALE_APPS"
         | "QUIET_NOTIF_ALLOWED"
         | "WIDGET_IDS"
+        | "WIDGET_SPACE_IDS"
+        | "WIDGET_BACKGROUNDS"
         | "WIDGET_HEIGHTS"
         | "WIDGET_PROVIDERS"
         | "CACHED_USAGE_STATS"
@@ -172,7 +177,9 @@ fn conversion(key: &str, tag: i64, data: i64) -> Conversion {
         "DATE_TIME_VISIBILITY" | "THEME_SCHEDULE_MODE" => (0..=2).contains(&data),
         "APP_THEME" => matches!(data, -100 | -1..=3),
         "SWIPE_DOWN_ACTION" => (1..=2).contains(&data),
-        "SWIPE_LEFT_ACTION" | "SWIPE_RIGHT_ACTION" => (-1..=9).contains(&data),
+        "SWIPE_LEFT_ACTION" | "SWIPE_RIGHT_ACTION" => {
+            (-1..=i64::from(OPEN_WIDGET_SPACE)).contains(&data)
+        }
         "DOUBLE_TAP_ACTION" => (0..=9).contains(&data),
         "FONT_CHOICE" => (0..=5).contains(&data),
         // Keep the full scale range accepted in pre-6.0 backups.
@@ -244,6 +251,20 @@ mod tests {
             assert_eq!(conversion(key, INT, 1), Keep);
         }
         assert_eq!(conversion("RENAME_🦀", BOOLEAN, 0), InvalidType);
+    }
+
+    #[test]
+    fn widget_space_extends_only_horizontal_swipes_and_keeps_ids_as_text() {
+        for key in ["SWIPE_LEFT_ACTION", "SWIPE_RIGHT_ACTION"] {
+            assert_eq!(conversion(key, INT, -1), Int);
+            assert_eq!(conversion(key, INT, 10), Int);
+            assert_eq!(conversion(key, LONG, 10), Int);
+            assert_eq!(conversion(key, INT, 11), InvalidValue);
+        }
+        assert_eq!(conversion("DOUBLE_TAP_ACTION", INT, 10), InvalidValue);
+        assert_eq!(conversion("WIDGET_BACKGROUNDS", TEXT, 0), Keep);
+        assert_eq!(conversion("WIDGET_SPACE_IDS", TEXT, 0), Keep);
+        assert_eq!(conversion("WIDGET_SPACE_IDS", INT, 1), InvalidType);
     }
 
     #[test]

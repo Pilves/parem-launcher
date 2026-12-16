@@ -68,7 +68,7 @@ device keys. Complete the physical restore and upgrade tests below.
 - [ ] Swipe down runs its configured action
 - [ ] Swipe left / right launch their apps; disabled ones do nothing
 - [ ] Long press on empty home: haptic tick, menu with All apps, Notifications,
-      Add widget, Wallpaper, Focus for 25 min, Manual grayscale on/off (only
+      Add widget, Widget space, Wallpaper, Focus for 25 min, Manual grayscale on/off (only
       once grayscale is granted) and Settings; each does what it says
 - [ ] Draw each mapped gesture letter — the right app launches; a fast letter
       does not also fire a swipe
@@ -101,7 +101,21 @@ device keys. Complete the physical restore and upgrade tests below.
 
 ### 5. Widgets — portrait and landscape
 
-- [ ] Add a widget (bind + configure screens complete and return home)
+- [ ] Add a widget on Home and another in Widget space. Binding and configuration
+      return to the destination that opened the picker.
+- [ ] Move a configured widget in both directions. Check that its configuration
+      and height survive. Reorder widgets on one page and check the other.
+- [ ] Assign Widget space to either horizontal swipe. Scroll a long stack, resize
+      its last widget and return to Home with Back or a swipe on the background.
+- [ ] On a light theme, give a white clock a dark widget background. Confirm
+      it survives a move and restart, then swap providers and check it resets.
+- [ ] Hold a handle in Widget space, drag it onto another widget and restart.
+      Verify the new order. Repeat with the menu and animations off. Check
+      numbered handles and Widget height with TalkBack and a keyboard.
+- [ ] Widen Widget space to 840dp with three widgets. Check the two columns,
+      the last widget’s width and the order after returning to portrait.
+- [ ] On Android 15 or later check the widget picker before and after granting
+      persistent binding access. Check a provider with only a generated preview.
 - [ ] Drag a widget taller and shorter with shortcuts above and below it.
       Check the live preview while holding the handle. Shortcuts move as
       each row fits or stops fitting. Releasing keeps that layout and shows
@@ -279,7 +293,7 @@ with TalkBack on unless a line says otherwise.
       landscape) and opens the drawer; turning TalkBack off from the volume-key
       shortcut while home is showing hides it again
 - [ ] TalkBack actions menu on a slot lists All apps, Settings, Notifications,
-      Add widget and the configured swipe apps; each one does what it says
+      Add widget, Open widget space and the configured swipe apps; each one does what it says
 - [ ] Screen time reads "Screen time today, 1 minute" (not "1 m"); the settings
       info icon reads "App info"; a work-profile app's dot reads "Work profile"
 - [ ] With the "All apps" row showing, no slot is cut off at the bottom

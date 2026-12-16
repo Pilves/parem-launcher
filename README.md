@@ -87,7 +87,11 @@ Limits, pause and focus cover apps opened through Parem. They are speed bumps, n
 
 ### Widgets
 
-- Add multiple widgets to your home screen (long-press > Add widget)
+- Long press Home and choose **Add widget** to keep a widget on Home, or **Widget space** to open a separate scrolling page
+- Tap the bar under a widget to choose its height or move it between pages. You can have six widgets in total
+- If a transparent widget blends into the page, tap its bar and choose **Widget background** to put a light or dark background behind it
+- In Widget space, drag the bar to resize or hold it before dragging to reorder. With animations off, use the bar’s menu to reorder
+- Choose **Open widget space** for either horizontal swipe in Settings. Press Back or swipe across the page background to return to Home
 - Drag the handle under a widget to resize it
 - Swap, remove, reorder or place widgets above or below your app list
 - Search in the widget picker

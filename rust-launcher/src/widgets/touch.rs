@@ -1,7 +1,7 @@
 //! Widget children can consume their own taps and scrolling. Keep observing
 //! the stream over those children so a hold anywhere still opens host options.
 use super::views::options;
-use crate::{MATCH, Obj, Page, Result, Ui, home_rules};
+use crate::{MATCH, Obj, Result, Ui, home_rules};
 use jni::objects::JValue;
 use std::{cell::Cell, rc::Rc};
 
@@ -46,6 +46,7 @@ impl Hold {
 }
 
 pub(super) fn observe(ui: &mut Ui, frame: &Obj, id: i32) -> Result {
+    let page = ui.state.page;
     let overlay = ui.view("android/view/View")?;
     let label = ui.s("a11y_widget");
     ui.describe(&overlay, &label)?;
@@ -97,7 +98,7 @@ pub(super) fn observe(ui: &mut Ui, frame: &Obj, id: i32) -> Result {
             let timer = hold.clone();
             ui.after(timeout, move |ui| {
                 let mut state = timer.get();
-                if ui.state.page != Page::Home
+                if ui.state.page != page
                     || !ui.state.resumed
                     || !ui.state.dialogs.is_empty()
                     || !state.confirm(stamp)
@@ -111,7 +112,7 @@ pub(super) fn observe(ui: &mut Ui, frame: &Obj, id: i32) -> Result {
                     return Ok(());
                 }
                 timer.set(state);
-                // Tell any pressed provider child that this tap was claimed by Home.
+                // Tell any pressed provider child that this tap was claimed by the launcher.
                 let cancel = ui
                     .env
                     .call_static_method(

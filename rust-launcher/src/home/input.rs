@@ -15,6 +15,8 @@ pub(super) struct Tracker {
     active: bool,
     pub(super) serial: u64,
     moved: bool,
+    slide: Option<bool>,
+    widget_swipe: [bool; 2],
     start: Point,
     letter: Stroke,
     pub(super) letters_enabled: bool,
@@ -34,6 +36,7 @@ impl Tracker {
     pub fn reset(&mut self) {
         self.serial = self.serial.wrapping_add(1);
         self.active = false;
+        self.slide = None;
         self.previous_tap = None;
         self.letter.clear();
         self.ink = None;
@@ -192,7 +195,14 @@ pub(super) fn configure(ui: &mut Ui) -> Result {
     );
     let letters = ui.boolean("GESTURE_LETTERS_ENABLED", false);
     let threshold = ui.dp(30) as f32;
+    let widget_swipe = [true, false].map(|left| {
+        matches!(
+            swipe_action(ui, left),
+            Some((_, crate::preferences::OPEN_WIDGET_SPACE))
+        )
+    });
     let state = &mut ui.state.home.touch;
+    state.widget_swipe = widget_swipe;
     state.slop = slop;
     state.double_slop = double_slop;
     state.double_timeout = double_timeout;
@@ -292,8 +302,19 @@ fn release_velocity(ui: &mut Ui, sample: bool) -> Result<Point> {
     Ok(xy)
 }
 
+pub(super) fn clear_slide(ui: &mut Ui) -> Result {
+    let motion = ui.state.home.touch.slide.take();
+    if motion == Some(true) {
+        ui.follow_page(super::ROOT, motion, 0.)?;
+    }
+    Ok(())
+}
+
 fn dispatch(ui: &mut Ui, e: Touch, slot: Option<usize>) -> Result {
     let point = [e.raw_x, e.raw_y];
+    if matches!(e.action, 0 | 1 | 3 | 5) {
+        clear_slide(ui)?;
+    }
     if e.action == 0 {
         if ui.state.home.touch.ink.is_some() {
             trail::clear(ui)?;
@@ -334,6 +355,22 @@ fn dispatch(ui: &mut Ui, e: Touch, slot: Option<usize>) -> Result {
             }
             if ui.state.home.touch.move_to(point) {
                 pressed(ui, slot, false)?;
+            }
+            let state = &ui.state.home.touch;
+            // Keep letter strokes aligned with the stationary ink overlay.
+            if !state.letters_enabled && state.moved && state.widget_swipe != [false; 2] {
+                let dx = point[0] - state.start[0];
+                let x = if state.widget_swipe[usize::from(dx > 0.)] {
+                    home_rules::page_offset(
+                        dx,
+                        point[1] - state.start[1],
+                        state.slop,
+                        ui.state.width as f32,
+                    )
+                } else {
+                    0.
+                };
+                ui.state.home.touch.slide = ui.follow_page(super::ROOT, state.slide, x)?;
             }
             if ui.state.home.touch.letters_enabled {
                 // VelocityTracker consumes the MotionEvent itself. Reading its
@@ -522,6 +559,10 @@ fn execute(ui: &mut Ui, key: &'static str, action: i32) -> Result {
         7 => ui.quiet(),
         8 => ui.quick_focus(),
         9 => ui.grayscale(),
+        crate::preferences::OPEN_WIDGET_SPACE if key != DOUBLE => {
+            ui.open_widgets()?;
+            ui.arrive(super::WIDGETS, key == LEFT)
+        }
         _ => Ok(()),
     }
 }

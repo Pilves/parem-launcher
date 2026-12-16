@@ -1,7 +1,7 @@
 //! Only restore the page and its content after Android reclaims the process.
 //! The system owns this instance state. Never write a search to preferences,
 //! persist a private result, or replay a picker, permission dialog or launch.
-use crate::{Obj, Page, Result, Ui, apps, drawer, onboarding, settings};
+use crate::{Obj, Page, Result, Ui, apps, drawer, onboarding, settings, widgets};
 
 const PAGE: &str = "com.parem.launcher.page";
 const OFFSET: &str = "com.parem.launcher.offset";
@@ -9,6 +9,7 @@ const QUERY: &str = "com.parem.launcher.query";
 const DRAWER: i32 = 1;
 const SETTINGS: i32 = 2;
 const SETTINGS_FROM_DRAWER: i32 = 3;
+const WIDGETS: i32 = 4;
 
 // A large paste must not exhaust the activity's Binder transaction budget.
 fn safe_query(query: &str) -> &str {
@@ -49,6 +50,11 @@ pub(super) fn save(ui: &mut Ui, bundle: &Obj) -> Result {
                 &[(&key).into(), (&text).into()],
             )?;
             put_int(ui, bundle, OFFSET, index)
+        }
+        Page::Widgets => {
+            put_int(ui, bundle, PAGE, WIDGETS)?;
+            let y = widgets::scroll_position(ui)?;
+            put_int(ui, bundle, OFFSET, y)
         }
         Page::Settings => {
             let from_drawer = ui.state.stack.last() == Some(&Page::Drawer);
@@ -91,6 +97,11 @@ pub(super) fn restore(ui: &mut Ui, bundle: &Obj) -> Result {
             ui.state.page = Page::Drawer;
             ui.state.stack.push(Page::Home);
             drawer::restore_search(ui, index, safe_query(&query));
+        }
+        WIDGETS => {
+            ui.state.page = Page::Widgets;
+            ui.state.stack.push(Page::Home);
+            ui.state.widgets.restore_scroll = Some(get_int(ui, bundle, OFFSET)?.max(0));
         }
         SETTINGS | SETTINGS_FROM_DRAWER => {
             let y = get_int(ui, bundle, OFFSET)?.max(0);
