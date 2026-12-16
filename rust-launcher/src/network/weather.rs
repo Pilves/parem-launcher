@@ -281,9 +281,14 @@ impl Ui<'_, '_> {
     /// The weather row: turns weather off, or opens the place search.
     pub(crate) fn weather(&mut self) -> Result {
         if self.boolean(ENABLED, false) {
-            self.set_boolean(ENABLED, false)?;
-            self.reset_weather()?;
-            return self.refresh();
+            return self.sheet(|ui, sheet| {
+                crate::home::option(ui, sheet, "menu_change_city", |ui| ui.weather_sheet())?;
+                crate::home::option(ui, sheet, "menu_off", |ui| {
+                    ui.set_boolean(ENABLED, false)?;
+                    ui.reset_weather()?;
+                    ui.refresh()
+                })
+            });
         }
         self.weather_sheet()
     }

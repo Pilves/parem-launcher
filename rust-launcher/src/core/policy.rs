@@ -62,40 +62,43 @@ pub(crate) fn grayscale(desired: bool, applied: bool, suppressed: bool, is_grey:
     }
 }
 
-/// Each bit corresponds to one AppMenuPolicy.Action ordinal, in display order.
+/// Installed app controls are exclusive to the drawer. Home edits shortcuts.
+#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+pub(crate) enum Group {
+    Root,
+    Manage,
+    Calm,
+}
+
+pub(crate) const INFO: u16 = 1;
+pub(crate) const RENAME: u16 = 1 << 1;
+pub(crate) const LIMIT: u16 = 1 << 2;
+pub(crate) const PAUSE: u16 = 1 << 3;
+pub(crate) const GRAYSCALE: u16 = 1 << 4;
+pub(crate) const HIDE: u16 = 1 << 5;
+pub(crate) const SHOW: u16 = 1 << 6;
+pub(crate) const UNINSTALL: u16 = 1 << 7;
+pub(crate) const OPEN: u16 = 1 << 8;
+pub(crate) const MANAGE: u16 = 1 << 9;
+pub(crate) const CALM: u16 = 1 << 10;
+
 pub(crate) fn menu(
+    group: Group,
     personal: bool,
-    private_app: bool,
     hidden: bool,
-    home: bool,
     gated: bool,
-    uninstallable: bool,
-) -> i32 {
-    const INFO: i32 = 1;
-    const RENAME: i32 = 1 << 1;
-    const LIMIT: i32 = 1 << 2;
-    const PAUSE: i32 = 1 << 3;
-    const GRAYSCALE: i32 = 1 << 4;
-    const HIDE: i32 = 1 << 5;
-    const SHOW: i32 = 1 << 6;
-    const UNINSTALL: i32 = 1 << 7;
-    if private_app {
-        return INFO;
-    }
-    let mut actions = INFO | if hidden { SHOW } else { HIDE };
-    if !hidden && (personal || home) {
-        actions |= RENAME;
-    }
-    if !hidden && personal {
-        actions |= LIMIT | GRAYSCALE;
-        if gated {
-            actions |= PAUSE;
+    removable: bool,
+) -> u16 {
+    match group {
+        Group::Root if hidden => OPEN | SHOW | if personal && removable { MANAGE } else { INFO },
+        Group::Root if personal => RENAME | CALM | MANAGE,
+        Group::Root => INFO | HIDE,
+        Group::Manage if personal => {
+            INFO | if hidden { 0 } else { HIDE } | if removable { UNINSTALL } else { 0 }
         }
+        Group::Calm if personal && !hidden => LIMIT | GRAYSCALE | if gated { PAUSE } else { 0 },
+        _ => 0,
     }
-    if !home && personal && uninstallable {
-        actions |= UNINSTALL;
-    }
-    actions
 }
 
 /// LaunchGate.Decision ordinals. The current Focus decision takes priority.
@@ -215,12 +218,33 @@ mod tests {
     }
 
     #[test]
-    fn menu_limits_other_profiles_and_keeps_home_rename_local() {
-        assert_eq!(menu(true, true, false, true, true, true), 0b0000_0001);
-        assert_eq!(menu(false, false, false, true, true, true), 0b0010_0011);
-        assert_eq!(menu(true, false, false, false, true, true), 0b1011_1111);
-        assert_eq!(menu(true, false, true, false, true, true), 0b1100_0001);
-        assert_eq!(menu(true, false, false, true, false, true), 0b0011_0111);
+    fn drawer_menus_preserve_profile_boundaries_and_never_exceed_three_actions() {
+        for flags in 0..16 {
+            let personal = flags & 1 != 0;
+            let hidden = flags & 2 != 0;
+            let gated = flags & 4 != 0;
+            let removable = flags & 8 != 0;
+            let actions = |group| menu(group, personal, hidden, gated, removable);
+            let root = actions(Group::Root);
+            let mut all = root;
+            for (link, group) in [(MANAGE, Group::Manage), (CALM, Group::Calm)] {
+                if root & link != 0 {
+                    let child = actions(group);
+                    assert!((1..=3).contains(&child.count_ones()));
+                    assert_eq!(all & child, 0);
+                    all |= child;
+                }
+            }
+            assert!((1..=3).contains(&root.count_ones()));
+            assert_ne!(all & INFO, 0);
+            assert_eq!(all & UNINSTALL != 0, personal && removable);
+            assert_eq!(all & HIDE != 0, !hidden);
+            assert_eq!(all & (OPEN | SHOW), if hidden { OPEN | SHOW } else { 0 });
+            assert_eq!(all & PAUSE != 0, personal && !hidden && gated);
+            for flag in [LIMIT, GRAYSCALE, RENAME] {
+                assert_eq!(all & flag != 0, personal && !hidden);
+            }
+        }
     }
 
     #[test]

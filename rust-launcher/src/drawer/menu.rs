@@ -1,6 +1,4 @@
-//! The shared app menu is profile-aware. Package-only controls apply to the
-//! owner's personal copy. On Home an alias belongs to a slot, so the slot
-//! editor provides its own rename row.
+//! Only the drawer manages installed apps. Home edits local shortcuts.
 use super::{RENAME, apps_ready, hidden};
 use crate::{
     App, Obj, Page, Result, Ui, policy,
@@ -32,6 +30,15 @@ fn uninstallable(ui: &mut Ui, app: &App) -> Result<bool> {
         .l()?;
     let flags = ui.env.get_field(info, "flags", "I")?.i()?;
     Ok(flags & (1 | 128) == 0) // FLAG_SYSTEM | FLAG_UPDATED_SYSTEM_APP
+}
+
+fn show_info(ui: &mut Ui, target: &App) -> Result {
+    if app_info(ui, target).is_err() {
+        ui.env.exception_clear()?;
+        let message = ui.s("unable_to_open_app");
+        return ui.toast(&message);
+    }
+    Ok(())
 }
 
 fn app_info(ui: &mut Ui, app: &App) -> Result {
@@ -186,46 +193,39 @@ fn toggle_hidden(ui: &mut Ui, app: &App) -> Result {
     apps_ready(ui)
 }
 
-fn rows<'j>(ui: &mut Ui<'_, 'j>, sheet: &mut Sheet<'j>, app: &App, home: bool) -> Result {
+use policy::Group;
+
+fn rows<'j>(ui: &mut Ui<'_, 'j>, sheet: &mut Sheet<'j>, app: &App, group: Group) -> Result {
     let personal = app.user == ui.state.user;
-    let in_hidden = !home && ui.state.page == Page::Hidden;
+    let in_hidden = ui.state.page == Page::Hidden;
     let removable = personal
-        && !home
         && uninstallable(ui, app).unwrap_or_else(|_| {
             let _ = ui.env.exception_clear();
             false
         });
     let mask = policy::menu(
+        group,
         personal,
-        app.private,
         in_hidden,
-        home,
         personal && ui.gated(app),
         removable,
     );
-    if in_hidden {
+    if mask & policy::OPEN != 0 {
         let target = app.clone();
         let open = ui.s("open_app");
         sheet.row(ui, Row::new(&open), move |ui| ui.launch(&target))?;
     }
-    if mask & 1 != 0 {
+    if mask & policy::INFO != 0 {
         let target = app.clone();
         let label = ui.s("a11y_app_info");
-        sheet.row(ui, Row::new(&label), move |ui| {
-            if app_info(ui, &target).is_err() {
-                ui.env.exception_clear()?;
-                let message = ui.s("unable_to_open_app");
-                return ui.toast(&message);
-            }
-            Ok(())
-        })?;
+        sheet.row(ui, Row::new(&label), move |ui| show_info(ui, &target))?;
     }
-    if !home && mask & 2 != 0 {
+    if mask & policy::RENAME != 0 {
         let target = app.clone();
         let label = ui.s("rename");
         sheet.row(ui, Row::new(&label), move |ui| rename(ui, &target))?;
     }
-    if mask & 4 != 0 {
+    if mask & policy::LIMIT != 0 {
         let target = app.clone();
         let label = ui.s("app_menu_time_limit");
         let summary = ui.limit_label(app)?;
@@ -233,7 +233,7 @@ fn rows<'j>(ui: &mut Ui<'_, 'j>, sheet: &mut Sheet<'j>, app: &App, home: bool) -
             ui.limit(&target)
         })?;
     }
-    if mask & 8 != 0 {
+    if mask & policy::PAUSE != 0 {
         let target = app.clone();
         let label = ui.s("app_menu_mindful_pause");
         let paused = ui.pausing(app);
@@ -241,7 +241,7 @@ fn rows<'j>(ui: &mut Ui<'_, 'j>, sheet: &mut Sheet<'j>, app: &App, home: bool) -
             ui.pause_app(&target)
         })?;
     }
-    if mask & 16 != 0 {
+    if mask & policy::GRAYSCALE != 0 {
         let summary = ui.grayscale_app_label(app);
         let label = ui.s("grayscale");
         let target = app.clone();
@@ -249,7 +249,7 @@ fn rows<'j>(ui: &mut Ui<'_, 'j>, sheet: &mut Sheet<'j>, app: &App, home: bool) -
             ui.grayscale_app(&target)
         })?;
     }
-    if mask & (32 | 64) != 0 {
+    if mask & (policy::HIDE | policy::SHOW) != 0 {
         let target = app.clone();
         let label = ui.s(if hidden(ui, app) {
             "app_menu_show"
@@ -257,12 +257,32 @@ fn rows<'j>(ui: &mut Ui<'_, 'j>, sheet: &mut Sheet<'j>, app: &App, home: bool) -
             "app_menu_hide"
         });
         let mut row = Row::new(&label);
-        if home {
+        if !in_hidden && crate::home::has_shortcut(ui, app) {
             row = row.summary(&ui.s("app_menu_stays_home"));
         }
         sheet.row(ui, row, move |ui| toggle_hidden(ui, &target))?;
     }
-    if mask & 128 != 0 {
+    for (flag, key, next) in [
+        (policy::CALM, "settings_calm_section", Group::Calm),
+        (policy::MANAGE, "menu_manage_app", Group::Manage),
+    ] {
+        if mask & flag == 0 {
+            continue;
+        }
+        let target = app.clone();
+        let label = ui.s(key);
+        let mut item = Row::new(&label).keep_open();
+        if matches!(next, Group::Calm) && ui.gated(app) {
+            item = item.summary(&ui.limit_label(app)?);
+        }
+        sheet.row(ui, item, move |ui| {
+            ui.submenu(|ui, sheet| {
+                sheet.title(ui, &ui.label(&target))?;
+                rows(ui, sheet, &target, next)
+            })
+        })?;
+    }
+    if mask & policy::UNINSTALL != 0 {
         let target = app.clone();
         let label = ui.s("app_menu_uninstall");
         sheet.gap(ui)?;
@@ -275,17 +295,13 @@ fn rows<'j>(ui: &mut Ui<'_, 'j>, sheet: &mut Sheet<'j>, app: &App, home: bool) -
 
 pub(super) fn show(ui: &mut Ui, app: &App) -> Result {
     ui.hide_keyboard()?;
+    if app.private {
+        return show_info(ui, app);
+    }
     let title = format!("\u{2068}{}\u{2069}", ui.label(app));
     ui.sheet(|ui, sheet| {
         sheet.title(ui, &title)?;
-        rows(ui, sheet, app, false)
+        rows(ui, sheet, app, Group::Root)
     })?;
-    if app.private {
-        super::mark_private_sheet(ui, app.user)?;
-    }
     Ok(())
-}
-
-pub(crate) fn app_rows<'j>(ui: &mut Ui<'_, 'j>, sheet: &mut Sheet<'j>, app: &App) -> Result {
-    rows(ui, sheet, app, true)
 }

@@ -396,13 +396,31 @@ impl<'j> Ui<'_, 'j> {
         self.sheet(|ui, sheet| {
             sheet.title(ui, &title)?;
             for (value, label) in rows {
-                sheet.row(ui, Row::new(&label).choice(current == value), move |ui| {
-                    if choice(ui) == value {
-                        return Ok(());
-                    }
-                    ui.set_int("FONT_CHOICE", value)?;
-                    ui.refresh()
-                })?;
+                let sample = ui.s("menu_home_apps");
+                let row = sheet.row(
+                    ui,
+                    Row::new(&label).summary(&sample).choice(current == value),
+                    move |ui| {
+                        if choice(ui) == value {
+                            return Ok(());
+                        }
+                        ui.set_int("FONT_CHOICE", value)?;
+                        ui.refresh()
+                    },
+                )?;
+                let face = if value == font::CUSTOM {
+                    font::load_current(ui.env, ui.activity)?
+                } else {
+                    Some(ui.sample_face(value)?)
+                };
+                if let Some(face) = face {
+                    ui.env.call_method(
+                        &row,
+                        "setTypeface",
+                        "(Landroid/graphics/Typeface;)V",
+                        &[face.as_obj().into()],
+                    )?;
+                }
             }
             sheet.gap(ui)?;
             sheet.row(ui, Row::new(&choose), |ui| {

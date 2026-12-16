@@ -87,9 +87,9 @@ Limits, pause and focus cover apps opened through Parem. They are speed bumps, n
 
 ### Widgets
 
-- Long press Home and choose **Add widget** to keep a widget on Home, or **Widget space** to open a separate scrolling page
+- Hold the Home background and choose **Widgets**. Tap **Add widget** to put one there, or select **On Home** before choosing the widget
 - Tap the bar under a widget to choose its height or move it between pages. You can have six widgets in total
-- If a transparent widget blends into the page, tap its bar and choose **Widget background** to put a light or dark background behind it
+- If a transparent widget blends into the page, tap its bar and choose **Edit widget › Widget background** to put a light or dark background behind it
 - In Widget space, drag the bar to resize or hold it before dragging to reorder. With animations off, use the bar’s menu to reorder
 - Choose **Open widget space** for either horizontal swipe in Settings. Press Back or swipe across the page background to return to Home
 - Drag the handle under a widget to resize it
@@ -108,7 +108,7 @@ Limits, pause and focus cover apps opened through Parem. They are speed bumps, n
 
 - Per-app daily usage time and open count ("1h 23m · 7×") shown next to apps with recorded activity; usage time requires usage access
 - Sort apps by usage time
-- Long-press menu: uninstall, rename, hide, set time limit, mindful pause, grayscale, app info
+- Hold an app in the drawer to rename it, set a limit, pause or grayscale under **Calm**, or use **Manage app** for app info, hiding and uninstalling
 - App renaming and per-profile (work profile) support
 
 ### Gestures and shortcuts
@@ -179,7 +179,7 @@ Parem is in closed testing on Google Play. **Join the group first, then open the
 2. **Then open the test.** On your Android phone, open the [Play test link](https://play.google.com/apps/testing/com.parem.launcher) with that same account and tap Become a tester.
 3. **Install Parem** from Google Play.
 
-Already using the GitHub APK? Export your settings and uninstall it before step 3. If you turned on device admin locking, turn it off first in Parem's Settings > Gestures, or Android won't let you uninstall. The two builds are signed differently, so moving between them means uninstalling, which erases Parem's data.
+Already using the GitHub APK? Export your settings and uninstall it before step 3. If you turned on device admin locking, turn it off first in Parem's Settings › Backup and about › Android, or Android won't let you uninstall. The two builds are signed differently, so moving between them means uninstalling, which erases Parem's data.
 
 The GitHub APK can also grant grayscale by pairing over wireless debugging on the phone. The Play build grants it from a computer only.
 

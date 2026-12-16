@@ -347,13 +347,23 @@ impl Ui<'_, '_> {
         if self.state.page != page && widgets::Surface::for_page(self.state.page).is_some() {
             widgets::detach(self);
         }
+        let search = if self.state.page == Page::Settings && page == Page::Drawer {
+            self.state.settings.return_search.take()
+        } else {
+            None
+        };
+        if page == Page::Home {
+            self.state.settings.return_search = None;
+        }
         let returning_home = page == Page::Home && self.state.page != Page::Home;
         self.state.page = page;
         self.state.visit = self.state.visit.wrapping_add(1);
         if returning_home {
             self.home_calm()?;
         }
-        if matches!(page, Page::Drawer | Page::Hidden | Page::Picker) {
+        if let Some((open, query)) = search {
+            drawer::restore_search(self, open, &query);
+        } else if matches!(page, Page::Drawer | Page::Hidden | Page::Picker) {
             drawer::reset(self, key)?;
         }
         self.refresh()?;
@@ -370,6 +380,7 @@ impl Ui<'_, '_> {
         let page = self.state.page;
         match page {
             Page::Home => return Ok(()),
+            Page::Settings if settings::back(self)? => return Ok(()),
             Page::Picker => self.state.picker = None,
             Page::Onboarding => return onboarding::back(self),
             _ => {}
@@ -383,6 +394,7 @@ impl Ui<'_, '_> {
     }
 
     fn open_settings(&mut self) -> Result {
+        self.state.settings = Default::default();
         self.go(Page::Settings)
     }
 

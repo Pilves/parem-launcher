@@ -19,18 +19,15 @@ const PREFS: &str = "com.parem.launcher";
 
 // View ids for the wellbeing sheets.
 const ID_PAUSE_ROW: i32 = 7001;
-const ID_FOCUS_DURATION: i32 = 7010;
+
 const ID_FOCUS_ALLOWED: i32 = 7020;
 const ID_FOCUS_TOGGLE: i32 = 7021;
 const ID_FOCUS_WINDOWS: i32 = 7022;
-const ID_FOCUS_HINT: i32 = 7023;
+
 const ID_FOCUS_WARNING: i32 = 7024;
 const ID_FOCUS_DAY: i32 = 7030;
 const ID_GRAY_URL: i32 = 7040;
 const ID_GRAY_TOGGLE: i32 = 7041;
-const ID_LIMIT_LIST: i32 = 7090;
-const ID_LIMIT_ROW: i32 = 7100;
-
 #[derive(Default)]
 pub(crate) struct State {
     pub(crate) usage: usage::State,
@@ -76,6 +73,9 @@ impl<'j> Ui<'_, 'j> {
     pub(crate) fn grayscale_granted(&mut self) -> bool {
         let granted = grayscale::granted(self.env, self.activity);
         or_clear(self.env, granted, false)
+    }
+    pub(crate) fn focus_status(&mut self) -> Result<Option<String>> {
+        focus::status(self)
     }
     pub(crate) fn focus_settings(&mut self) -> Result {
         focus::sheet(self)

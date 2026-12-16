@@ -5,7 +5,7 @@ use super::{
     slots::{self, FOLDER_LIMIT, Folder, Link, Slot},
 };
 use crate::{
-    Page, Result, Ui, drawer,
+    Page, Result, Ui,
     sheet::{Checklist, Row},
 };
 use std::{cell::RefCell, collections::HashMap, rc::Rc};
@@ -14,13 +14,9 @@ pub(super) fn tap(ui: &mut Ui, number: usize) -> Result {
     let slot = Slot::read(ui, number);
     if let Some(folder) = slot.folder {
         return ui.sheet(|ui, sheet| {
-            sheet.title(ui, &folder.name)?;
+            sheet.pane_name(ui, &folder.name)?;
             for link in folder.links {
                 sheet.row(ui, Row::new(&link.name), move |ui| link.launch(ui))?;
-            }
-            if !locked(ui) {
-                sheet.gap(ui)?;
-                option(ui, sheet, "edit_folder", move |ui| edit_folder(ui, number))?;
             }
             Ok(())
         });
@@ -31,7 +27,7 @@ pub(super) fn tap(ui: &mut Ui, number: usize) -> Result {
     if locked(ui) {
         return unlock(ui);
     }
-    message(ui, "long_press_to_select_app")
+    long(ui, number)
 }
 
 fn unlock(ui: &mut Ui) -> Result {
@@ -50,67 +46,71 @@ pub(super) fn long(ui: &mut Ui, number: usize) -> Result {
         return unlock(ui);
     }
     let slot = Slot::read(ui, number);
+    if !slot.occupied() {
+        return ui.sheet(|ui, sheet| choices(ui, sheet, number, &slot));
+    }
     ui.sheet(|ui, sheet| {
-        let title = if slot.title().is_empty() {
-            ui.s("app_menu_add_home")
+        sheet.title(ui, slot.title())?;
+        let folder = slot.folder.is_some();
+        if folder {
+            option(ui, sheet, "edit_folder", move |ui| edit_folder(ui, number))?;
         } else {
-            slot.title().to_owned()
-        };
-        sheet.title(ui, &title)?;
-        if slot.folder.is_none() && slot.link.present() {
             option(ui, sheet, "app_menu_rename_home", move |ui| {
                 rename(ui, number)
             })?;
-            if slot.link.url.is_empty()
-                && let Some(app) = slot.link.resolve(ui)
-            {
-                drawer::app_rows(ui, sheet, &app)?;
-                let heading = ui.s("app_menu_home_slot");
-                sheet.section(ui, &heading)?;
+        }
+        let replace = ui.s("menu_replace");
+        sheet.row(ui, Row::new(&replace).keep_open(), move |ui| {
+            if locked(ui) {
+                return unlock(ui);
             }
-        }
-        let choose = if slot.occupied() {
-            "change_app"
-        } else {
-            "select_app"
-        };
-        option(ui, sheet, choose, move |ui| {
-            let title = ui.s(choose);
-            ui.state.picker_current = Slot::read(ui, number).link.selection();
-            ui.pick_app(title, move |ui, app, previous| {
-                if locked(ui) {
-                    ui.enter(previous)?;
-                    return unlock(ui);
-                }
-                let link = Link::from_app(&app, ui.label(&app));
-                save_slot(ui, number, Slot { link, folder: None })?;
-                ui.enter(previous)
-            })
+            let slot = Slot::read(ui, number);
+            ui.submenu(|ui, sheet| choices(ui, sheet, number, &slot))
         })?;
-        option(ui, sheet, "add_website", move |ui| {
-            website(ui, move |ui, link| {
-                replace(ui, number, Slot { link, folder: None })
-            })
-        })?;
-        let edit = if slot.folder.is_some() {
-            "edit_folder"
+        sheet.gap(ui)?;
+        let name = ui.s(if folder {
+            "app_menu_remove_folder"
         } else {
-            "create_folder"
-        };
-        option(ui, sheet, edit, move |ui| edit_folder(ui, number))?;
-        if slot.occupied() {
-            sheet.gap(ui)?;
-            let name = ui.s(if slot.folder.is_some() {
-                "app_menu_remove_folder"
-            } else {
-                "app_menu_remove_home"
-            });
-            sheet.row(ui, Row::new(&name).destructive(), move |ui| {
-                remove(ui, number)
-            })?;
-        }
+            "app_menu_remove_home"
+        });
+        sheet.row(ui, Row::new(&name).destructive(), move |ui| {
+            remove(ui, number)
+        })?;
         Ok(())
     })
+}
+
+fn choices<'j>(
+    ui: &mut Ui<'_, 'j>,
+    sheet: &mut crate::sheet::Sheet<'j>,
+    number: usize,
+    slot: &Slot,
+) -> Result {
+    let choose = "app";
+    option(ui, sheet, choose, move |ui| {
+        let title = ui.s(choose);
+        ui.state.picker_current = Slot::read(ui, number).link.selection();
+        ui.pick_app(title, move |ui, app, previous| {
+            if locked(ui) {
+                ui.enter(previous)?;
+                return unlock(ui);
+            }
+            let link = Link::from_app(&app, ui.label(&app));
+            save_slot(ui, number, Slot { link, folder: None })?;
+            ui.enter(previous)
+        })
+    })?;
+    option(ui, sheet, "add_website", move |ui| {
+        website(ui, move |ui, link| {
+            replace(ui, number, Slot { link, folder: None })
+        })
+    })?;
+    if slot.folder.is_none() {
+        option(ui, sheet, "create_folder", move |ui| {
+            edit_folder(ui, number)
+        })?;
+    }
+    Ok(())
 }
 
 fn replace(ui: &mut Ui, number: usize, value: Slot) -> Result {

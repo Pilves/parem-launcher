@@ -144,7 +144,7 @@ const button = (tree, text) => tree.find(n => n.clickable && (n.text === text ||
 const edit = tree => tree.find(n => n.type === 'EditText' && n.desc === 'Search apps…');
 // The newer Home action has the same words as the onboarding heading.
 // Requiring the empty app slot keeps the two screens distinct.
-const home = tree => label(tree, 'Long press to select app') &&
+const home = tree => label(tree, 'Add shortcut') &&
   (button(tree, 'Make Parem your home screen') || button(tree, 'Set as default launcher'));
 // Android 10 includes the switch state in the content description.
 const focusRow = tree => button(tree, 'Focus mode') || button(tree, 'Focus mode, Off');
@@ -295,24 +295,32 @@ export async function exerciseUi(shell, resize, stopped = () => false) {
   tree = await wait('first-run tips after hiding the prompt', t => button(t, hintText));
   const hint = button(tree, hintText);
   input('swipe', ...point(hint), ...point(hint), 850);
-  tree = await wait('Home menu', t => button(t, 'Widget space'), true);
-  tap(button(tree, 'Widget space'));
-  await wait('Widget space', t => label(t, 'Widget space') && button(t, 'Add widget') &&
-    !button(t, 'Widget space'), true);
+  tree = await wait('Home menu', t => button(t, 'Widgets') && button(t, 'Settings') && button(t, 'Focus for 25 min'), true);
+  tap(button(tree, 'Widgets'));
+  await wait('widgets without a heading', t => button(t, 'Add widget') &&
+    !t.some(n => n.text === 'Widget space') && !button(t, 'Widgets'), true);
   input('keyevent', 'KEYCODE_BACK');
-  tree = await wait('Home after Widget space', t => label(t, 'Long press to select app') &&
+  tree = await wait('Home after Widget space', t => label(t, 'Add shortcut') &&
     !label(t, 'Widget space'));
   console.log('Widget space opened and returned to Home without changing gestures.');
   // The guidance row has gone, leaving its former position on the background.
   input('swipe', ...point(hint), ...point(hint), 850);
   tree = await wait('Home menu', t => button(t, 'Settings'), true);
   tap(button(tree, 'Settings'));
-  tree = await wait('Settings', focusRow, true);
+  tree = await wait('Settings', t => button(t, 'Calm'), true);
+  tap(button(tree, 'Calm'));
+  tree = await wait('Calm', focusRow, true);
   tap(focusRow(tree));
-  await wait('Focus dialog', t => label(t, 'Duration') && label(t, '25 minutes'));
+  tree = await wait('Focus dialog', t => button(t, 'Start…'));
+  tap(button(tree, 'Start…'));
+  await wait('Focus duration', t => label(t, 'Duration') && t.some(n => n.type === 'NumberPicker'));
   input('keyevent', 'KEYCODE_BACK');
-  await wait('dismissed Focus dialog', t => focusRow(t) && !label(t, 'Duration'));
-  console.log('Back, Home menu and the Focus settings dialog passed.');
+  await wait('cancelled duration', t => button(t, 'Start…'));
+  input('keyevent', 'KEYCODE_BACK');
+  await wait('dismissed Focus dialog', t => focusRow(t) && !button(t, 'Start…'));
+  input('keyevent', 'KEYCODE_BACK');
+  await wait('Settings root', t => button(t, 'Home & apps') && button(t, 'Calm') && button(t, 'Backup and about'));
+  console.log('Home menu, Focus duration cancellation and Settings Back passed.');
 }
 
 function command(program, args, input) {

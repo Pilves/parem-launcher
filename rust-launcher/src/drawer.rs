@@ -11,8 +11,11 @@ mod results;
 mod views;
 
 pub(crate) use history::{clear_history, record_launch};
+pub(crate) fn has_history(ui: &mut Ui) -> Result<bool> {
+    Ok(!history::read(ui)?.is_empty())
+}
 pub(crate) use index::{Index, SearchCache, Term};
-pub(crate) use menu::{activity_result, app_rows};
+pub(crate) use menu::activity_result;
 pub(crate) use providers::{ShortcutCache, contact_search, permission_result};
 pub(crate) use results::implicit_allowed;
 
@@ -607,6 +610,9 @@ fn choose(ui: &mut Ui, row: Row, long: bool) -> Result {
     let app = item.app.clone();
     if app.private && (ui.state.page != Page::Drawer || private::locked(ui, app.user)) {
         return apps_ready(ui);
+    }
+    if long && ui.state.page == Page::Picker {
+        return Ok(());
     }
     if long || ui.state.page == Page::Hidden {
         if matches!(row, Row::App(_)) {

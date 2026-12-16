@@ -35,6 +35,8 @@ pub(crate) struct Checklist {
     max: Option<(usize, String)>,
     single: bool,
     contains_private: bool,
+    commit: &'static str,
+    preserve_order: bool,
 }
 
 impl Checklist {
@@ -46,12 +48,23 @@ impl Checklist {
             max: None,
             single: false,
             contains_private: false,
+            commit: "quiet_continue",
+            preserve_order: false,
         }
     }
     pub(crate) fn selected(mut self, ids: Vec<String>) -> Self {
         let mut seen = HashSet::new();
         self.selected = ids;
         self.selected.retain(|id| seen.insert(id.clone()));
+        self
+    }
+    pub(crate) fn save(mut self) -> Self {
+        self.commit = "save";
+        self
+    }
+    /// The caller supplies unique packages in rank order.
+    pub(crate) fn ranked(mut self) -> Self {
+        self.preserve_order = true;
         self
     }
     /// Refuses a tick past `count` and shows `toast` instead.
@@ -422,11 +435,11 @@ fn list<'j>(ui: &mut Ui<'_, 'j>, picker: &Shared, done: &Done) -> Result<Obj<'j>
 }
 
 /// Cancel and Continue stay visible above the keyboard.
-fn actions<'j>(ui: &mut Ui<'_, 'j>, picker: &Shared, done: Done) -> Result<Obj<'j>> {
+fn actions<'j>(ui: &mut Ui<'_, 'j>, picker: &Shared, done: Done, commit: &str) -> Result<Obj<'j>> {
     let row = ui.row()?;
     ui.pad(&row, SIDE, 0, SIDE, 0)?;
     let size = body(ui);
-    for (key, primary) in [("cancel", false), ("quiet_continue", true)] {
+    for (key, primary) in [("cancel", false), (commit, true)] {
         let text = ui.s(key);
         let button = ui.button(&text, size)?;
         ui.describe(&button, &text)?;
@@ -491,7 +504,10 @@ impl Ui<'_, '_> {
         done: impl Fn(&mut Ui, Vec<String>) -> Result + 'static,
     ) -> Result {
         let done: Done = Rc::new(done);
-        list.sort(self.env)?;
+        if !list.preserve_order {
+            list.sort(self.env)?;
+        }
+        let commit = list.commit;
         let mut index = Index::default();
         for (_, label) in &list.entries {
             index.push(self.env, label)?;
@@ -511,7 +527,7 @@ impl Ui<'_, '_> {
                 // whole sheet scrolls.
                 sheet.weighted(ui, &apps)?;
                 if !picker.borrow().single {
-                    let actions = actions(ui, &picker, done)?;
+                    let actions = actions(ui, &picker, done, commit)?;
                     sheet.view(ui, &actions)?;
                 }
                 Ok(())
