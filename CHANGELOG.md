@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- In landscape, long press and swipe up work again in the empty space below a Home widget.
+- Screen readers can read every licence notice under Settings › Backup and about › About Parem Launcher › Licences.
 - Hold Home for Widgets, Focus or Settings. Menus show up to three actions at a time. Tap Add shortcut to choose an app, website or folder. Hold an app in the drawer to manage it. Search still jumps straight to a setting and Back returns to the query.
 
 - Back closes the app drawer, Hidden apps and app pickers again, even when the search field has text, as in v6.3.1.
