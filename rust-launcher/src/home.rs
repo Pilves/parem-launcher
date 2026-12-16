@@ -25,7 +25,7 @@ const CENTER: i32 = 17;
 const CENTER_VERTICAL: i32 = 16;
 const BOTTOM: i32 = 80;
 const OVERLAY: i32 = 1010;
-const ROOT: i32 = 1011;
+pub(crate) const ROOT: i32 = 1011;
 const CONTENT: i32 = 1013;
 pub(crate) const WIDGETS: i32 = 1014;
 const SCROLL: i32 = 1015;
@@ -53,6 +53,7 @@ pub(crate) fn reset(ui: &mut Ui) -> Result<bool> {
     // A repeat Home intent can retain the same views. Cancel the rejected
     // stroke's fade before invalidating its pending cleanup callback.
     trail::clear(ui)?;
+    input::clear_slide(ui)?;
     ui.state.home.touch.reset();
     Ok(ui.state.home.undo.take().is_some())
 }
@@ -653,6 +654,7 @@ pub(crate) fn start(ui: &mut Ui) -> Result {
 
 pub(crate) fn stop(ui: &mut Ui) -> Result {
     trail::clear(ui)?;
+    input::clear_slide(ui)?;
     ui.state.home.touch.reset();
     torch::stop(ui)?;
     accessibility::monitor(ui, false)

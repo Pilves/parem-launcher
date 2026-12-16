@@ -31,6 +31,7 @@ fn revision(ui: &Ui) -> Revision {
 struct Provider {
     info: GlobalRef,
     generated: Option<Preview>,
+    drawable: RefCell<Option<(WeakRef, i32)>>,
     package: String,
     profile: i32,
     app: String,
@@ -102,6 +103,7 @@ fn provider(
     Ok(Provider {
         info: env.new_global_ref(&info)?,
         generated: None,
+        drawable: RefCell::default(),
         package,
         profile: user,
         app: String::new(),
@@ -475,14 +477,14 @@ fn rows(
         if !providers[i].visible(ui) {
             return Ok(column);
         }
+        let reuse = ui.state.monitor.is_some() && opened == revision(ui);
         if let Some(preview) = &providers[i].generated {
-            let reuse = ui.state.monitor.is_some() && opened == revision(ui);
             match preview_image(ui, &column, preview, reuse) {
                 Ok(()) => return Ok(column),
                 Err(_) => ui.env.exception_clear()?,
             }
         }
-        if preview(ui, &column, providers[i].info.as_obj()).is_err() {
+        if preview(ui, &column, &providers[i], reuse).is_err() {
             ui.env.exception_clear()?;
         }
         Ok(column)
@@ -572,20 +574,69 @@ fn preview_image(ui: &mut Ui, column: &Obj, preview: &Preview, reuse: bool) -> R
     ui.add(column, &view, MATCH, ui.dp(96))
 }
 
-fn preview(ui: &mut Ui, column: &Obj, info: &Obj) -> Result {
-    let image = ui
-        .env
-        .call_method(
-            info,
-            "loadPreviewImage",
+// A generated preview can be unavailable even for a visible provider, e.g.
+// Android 15 with one-time binding consent. Fall back without prompting.
+// Keep only a weak ConstantState in this picker and never share a mutable
+// drawable between recycled ImageViews.
+fn drawable<'j>(
+    ui: &mut Ui<'_, 'j>,
+    provider: &Provider,
+    reuse: bool,
+) -> Result<Option<(Obj<'j>, i32)>> {
+    if reuse
+        && let Some((state, height)) = provider.drawable.borrow().as_ref()
+        && let Some(state) = state.upgrade_local(ui.env)?
+    {
+        let image = ui
+            .env
+            .call_method(
+                state,
+                "newDrawable",
+                "()Landroid/graphics/drawable/Drawable;",
+                &[],
+            )?
+            .l()?;
+        return Ok(Some((image, *height)));
+    }
+    for (method, height) in [("loadPreviewImage", 96), ("loadIcon", 48)] {
+        let image = match ui.env.call_method(
+            &provider.info,
+            method,
             "(Landroid/content/Context;I)Landroid/graphics/drawable/Drawable;",
             &[
                 JValue::Object(ui.activity),
                 ((ui.state.density * 160.) as i32).into(),
             ],
-        )?
-        .l()?;
-    if !image.is_null() {
+        ) {
+            Ok(value) => value.l()?,
+            Err(_) => {
+                ui.env.exception_clear()?;
+                continue;
+            }
+        };
+        if image.is_null() {
+            continue;
+        }
+        if reuse {
+            let state = ui
+                .env
+                .call_method(
+                    &image,
+                    "getConstantState",
+                    "()Landroid/graphics/drawable/Drawable$ConstantState;",
+                    &[],
+                )?
+                .l()?;
+            *provider.drawable.borrow_mut() =
+                ui.env.new_weak_ref(state)?.map(|state| (state, height));
+        }
+        return Ok(Some((image, height)));
+    }
+    Ok(None)
+}
+
+fn preview(ui: &mut Ui, column: &Obj, provider: &Provider, reuse: bool) -> Result {
+    if let Some((image, height)) = drawable(ui, provider, reuse)? {
         let view = ui.view("android/widget/ImageView")?;
         ui.env.call_method(
             &view,
@@ -593,7 +644,7 @@ fn preview(ui: &mut Ui, column: &Obj, info: &Obj) -> Result {
             "(Landroid/graphics/drawable/Drawable;)V",
             &[JValue::Object(&image)],
         )?;
-        ui.add(column, &view, MATCH, ui.dp(96))?;
+        ui.add(column, &view, MATCH, ui.dp(height))?;
     }
     Ok(())
 }

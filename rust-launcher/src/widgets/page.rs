@@ -6,9 +6,10 @@ use std::cell::Cell;
 
 const COLUMN: i32 = 3070;
 
-pub(super) fn header(ui: &mut Ui, column: &Obj, empty: bool) -> Result {
+pub(super) fn header(ui: &mut Ui, column: &Obj, count: usize) -> Result<usize> {
     let width = (ui.state.width as f32 / ui.state.density) as i32;
-    let side = ((width - 640) / 2).max(16);
+    let columns = crate::home_rules::widget_columns(width, count);
+    let side = ((width - 640 * columns as i32) / 2).max(16);
     ui.pad(column, side, 24, side, 16)?;
     let title = ui.s("widget_space");
     let heading = ui.title(&title, if ui.state.tablet { 32. } else { 28. })?;
@@ -17,14 +18,14 @@ pub(super) fn header(ui: &mut Ui, column: &Obj, empty: bool) -> Result {
         .call_method(&heading, "setAccessibilityHeading", "(Z)V", &[true.into()])?;
     ui.pad(&heading, 8, 8, 8, 16)?;
     ui.add(column, &heading, MATCH, WRAP)?;
-    if empty {
+    if count == 0 {
         let hint = ui.s("widget_space_hint");
         let text = ui.text(&hint, 18.)?;
         ui.color(&text, ui.state.muted)?;
         ui.pad(&text, 8, 0, 8, 12)?;
         ui.add(column, &text, MATCH, WRAP)?;
     }
-    Ok(())
+    Ok(columns)
 }
 
 pub(super) fn footer(ui: &mut Ui, column: &Obj) -> Result {
@@ -84,7 +85,11 @@ pub(crate) fn render_page(ui: &mut Ui) -> Result {
         .i()? as f32;
     let distance = (3. * slop).max(ui.dp(48) as f32);
     let start = Cell::new(None);
+    let motion = Cell::new(None);
     ui.on_touch(&scroll, move |ui, event| {
+        if event.action != 2 {
+            ui.follow_page(home::WIDGETS, motion.take(), 0.)?;
+        }
         match event.action {
             0 => start.set(Some((event.raw_x, event.raw_y))),
             1 => {
@@ -103,9 +108,20 @@ pub(crate) fn render_page(ui: &mut Ui) -> Result {
                     )
                 {
                     ui.back()?;
+                    ui.arrive(home::ROOT, event.raw_x < x)?;
                 }
             }
-            2 => {}
+            2 => {
+                if let Some((x, y)) = start.get() {
+                    let offset = crate::home_rules::page_offset(
+                        event.raw_x - x,
+                        event.raw_y - y,
+                        slop,
+                        ui.state.width as f32,
+                    );
+                    motion.set(ui.follow_page(home::WIDGETS, motion.get(), offset)?);
+                }
+            }
             _ => start.set(None),
         }
         Ok(false)

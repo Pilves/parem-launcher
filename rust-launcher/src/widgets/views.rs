@@ -1,7 +1,9 @@
+mod reorder;
 mod resize;
+pub(crate) use reorder::drop_event;
 
 use super::{Store, Surface, delete, host, picker, profile, provider_name};
-use crate::{MATCH, Obj, Page, Result, Ui, apps, home};
+use crate::{MATCH, Obj, Page, Result, Ui, WRAP, apps, home};
 use jni::{
     JNIEnv,
     objects::{GlobalRef, JObject, JValue},
@@ -97,18 +99,59 @@ pub(crate) fn render<'j>(
     // report only an actual, positive wrapper width to Android.
     ui.state.widgets.width_dp = 0;
     let ids = store.visible(surface);
-    if surface == Surface::Space {
-        super::page::header(ui, &column, ids.is_empty())?;
-    }
-    for (index, &id) in ids.iter().enumerate() {
-        let frame = ui.view("android/widget/FrameLayout")?;
-        ui.set_id(&frame, FRAME + index as i32)?;
-        let height = store.height(id);
-        let content = ui.view("android/widget/FrameLayout")?;
-        ui.set_id(&content, CONTENT + index as i32)?;
-        ui.add(&frame, &content, MATCH, MATCH)?;
-        resize::attach(ui, &frame, index, id, height, fitter.cloned())?;
-        ui.add(&column, &frame, MATCH, ui.dp(height))?;
+    let space = surface == Surface::Space;
+    let columns = if space {
+        super::page::header(ui, &column, ids.len())?
+    } else {
+        1
+    };
+    for (line, ids_in_row) in ids.chunks(columns).enumerate() {
+        let row = if columns == 2 { Some(ui.row()?) } else { None };
+        for (slot, &id) in ids_in_row.iter().enumerate() {
+            let index = line * columns + slot;
+            let frame = if space {
+                ui.column()?
+            } else {
+                ui.view("android/widget/FrameLayout")?
+            };
+            ui.set_id(&frame, FRAME + index as i32)?;
+            let height = store.height(id);
+            let content = ui.view("android/widget/FrameLayout")?;
+            ui.set_id(&content, CONTENT + index as i32)?;
+            let pixels = if space {
+                // A separate control strip leaves provider taps unobstructed.
+                ui.weight(&frame, &content, MATCH, 0, 1.)?;
+                if ids.len() > 1 {
+                    reorder::target(ui, &frame, index)?;
+                }
+                ui.dp(height) + ui.dp(resize::STRIP)
+            } else {
+                ui.add(&frame, &content, MATCH, MATCH)?;
+                ui.dp(height)
+            };
+            resize::attach(
+                ui,
+                &frame,
+                index,
+                id,
+                height,
+                fitter.cloned(),
+                space && ids.len() > 1,
+            )?;
+            if let Some(row) = &row {
+                ui.pad(&frame, 8, 0, 8, 0)?;
+                ui.weight(row, &frame, 0, pixels, 1.)?;
+            } else {
+                ui.add(&column, &frame, MATCH, pixels)?;
+            }
+        }
+        if let Some(row) = row {
+            if ids_in_row.len() == 1 {
+                let blank = ui.view("android/view/View")?;
+                ui.weight(&row, &blank, 0, 0, 1.)?;
+            }
+            ui.add(&column, &row, MATCH, WRAP)?;
+        }
     }
     if surface == Surface::Space {
         super::page::footer(ui, &column)?;
@@ -456,8 +499,23 @@ pub(super) fn options(ui: &mut Ui, id: i32) -> Result {
     ui.sheet(|ui, sheet| {
         let title = ui.s("widget_options");
         sheet.title(ui, &title)?;
+        if surface == Surface::Space && visible.len() > 1 && !ui.still()? {
+            let hint = ui.s("widget_drag_hint");
+            sheet.message(ui, &hint)?;
+        }
+        home::option(ui, sheet, "widget_resize", move |ui| resize::choose(ui, id))?;
         home::option(ui, sheet, "swap_widget", move |ui| picker::open(ui, id))?;
-        for (offset, key) in [(-1, "move_up"), (1, "move_down")] {
+        let moves = if surface == Surface::Space
+            && crate::home_rules::widget_columns(
+                (ui.state.width as f32 / ui.state.density) as i32,
+                visible.len(),
+            ) == 2
+        {
+            [(-1, "widget_earlier"), (1, "widget_later")]
+        } else {
+            [(-1, "move_up"), (1, "move_down")]
+        };
+        for (offset, key) in moves {
             if index
                 .checked_add_signed(offset)
                 .is_some_and(|i| i < visible.len())

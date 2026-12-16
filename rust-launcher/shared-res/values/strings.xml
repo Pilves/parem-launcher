@@ -477,4 +477,10 @@
     <string name="move_widget_home">Move to Home</string>
     <string name="move_widget_space">Move to widget space</string>
     <string name="widget_space_hint">Long press a widget on Home to move it here.</string>
+    <string name="widget_options_numbered">Widget %1$d options</string>
+    <string name="widget_resize">Widget height</string>
+    <string name="widget_height_dp">%1$d dp</string>
+    <string name="widget_drag_hint">Drag the handle to resize. Hold it first to reorder.</string>
+    <string name="widget_earlier">Move earlier</string>
+    <string name="widget_later">Move later</string>
 </resources>

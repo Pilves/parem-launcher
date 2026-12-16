@@ -107,6 +107,13 @@ device keys. Complete the physical restore and upgrade tests below.
       and height survive. Reorder widgets on one page and check the other.
 - [ ] Assign Widget space to either horizontal swipe. Scroll a long stack, resize
       its last widget and return to Home with Back or a swipe on the background.
+- [ ] Hold a handle in Widget space, drag it onto another widget and restart.
+      Verify the new order. Repeat with the menu and animations off. Check
+      numbered handles and Widget height with TalkBack and a keyboard.
+- [ ] Widen Widget space to 840dp with three widgets. Check the two columns,
+      the last widget’s width and the order after returning to portrait.
+- [ ] On Android 15 or later check the widget picker before and after granting
+      persistent binding access. Check a provider with only a generated preview.
 - [ ] Drag a widget taller and shorter with shortcuts above and below it.
       Check the live preview while holding the handle. Shortcuts move as
       each row fits or stops fitting. Releasing keeps that layout and shows

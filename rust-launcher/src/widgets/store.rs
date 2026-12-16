@@ -212,9 +212,16 @@ impl Store {
             .collect();
         if let Some(i) = indices.iter().position(|&index| self.ids[index] == id)
             && let Some(j) = i.checked_add_signed(by)
-            && let Some(&next) = indices.get(j)
+            && j < indices.len()
         {
-            self.ids.swap(indices[i], next);
+            // Shift intervening widgets on this page only.
+            let step = by.signum();
+            let mut current = i;
+            while current != j {
+                let next = current.wrapping_add_signed(step);
+                self.ids.swap(indices[current], indices[next]);
+                current = next;
+            }
         }
     }
 
@@ -366,6 +373,17 @@ mod tests {
         let mut host = vec![1, 2, 3, 4, 9];
         home_rules::orphan_ids(&mut host, &store.ids, None);
         assert_eq!(host, [9]);
+    }
+
+    #[test]
+    fn dragging_across_multiple_rows_preserves_the_order_on_both_pages() {
+        let mut store = Store::parse("1,2,3,4,5,6", "", "", "2,3,5,6");
+        store.move_by(2, 3);
+        assert_eq!(store.visible(Surface::Space), [3, 5, 6, 2]);
+        assert_eq!(store.visible(Surface::Home), [1, 4]);
+        store.move_by(2, -3);
+        store.move_by(3, -2);
+        assert_eq!(store.ids, [1, 2, 3, 4, 5, 6]);
     }
 
     #[test]

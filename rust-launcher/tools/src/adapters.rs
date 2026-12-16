@@ -377,6 +377,11 @@ pub fn listener() -> Vec<u8> {
             "(Landroid/view/View;Landroid/view/MotionEvent;)Z",
         ),
         (
+            "android/view/View$OnDragListener",
+            "onDrag",
+            "(Landroid/view/View;Landroid/view/DragEvent;)Z",
+        ),
+        (
             "android/view/View$OnApplyWindowInsetsListener",
             "onApplyWindowInsets",
             "(Landroid/view/View;Landroid/view/WindowInsets;)Landroid/view/WindowInsets;",

@@ -137,7 +137,9 @@ independent of Android, with their unit tests beside the code.
    evict its cached view. Reuse a healthy view only for the same provider,
    profile, package stamp and configuration. Android shares the widget
    callback across activities for host 1024. Only the most recent registration
-   can stop listening.
+   can stop listening. Keep the 48dp Widget space handle outside the
+   provider size. The last row reserves an empty cell so one measured
+   content width still applies to every provider.
 3. **Home slots are numbered 1 through 8.** `Slot::save` in `home/slots.rs`
    keeps `APP_<field>_<slot>` and the folder JSON in sync. Preserve the single page and the overflow notice.
 4. **Screen time replays usage events.** `calm/usage.rs` and

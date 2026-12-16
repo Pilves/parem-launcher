@@ -226,6 +226,9 @@ macro_rules! listener{
 }
 listener!(onClick(ui,t,_view:Obj<'j>)->(){ui.run_event(t,Event::Action,false)?;Ok(())});
 listener!(onLongClick(ui,t,_view:Obj<'j>)->jboolean{Ok(ui.run_event(t,Event::Action,false)?.into())});
+listener!(onDrag(ui,index,view:Obj<'j>,event:Obj<'j>)->jboolean{
+    Ok(widgets::drop_event(ui,index,&view,&event)?.into())
+});
 listener!(onTouch(ui,t,view:Obj<'j>,motion:Obj<'j>)->jboolean{
     ui.motion=motion;
     ui.motion_view=view;

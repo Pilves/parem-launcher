@@ -37,7 +37,12 @@ The earlier proposal is at `archive/docs-2026-12-09:docs/design/DESIGN.md`.
 - Home has no separate tablet keyline. In landscape, widgets use their own
   column next to the app list. Otherwise the chosen placement puts them
   above or below the apps. Widget space is a separate destination. Its
-  title, widgets and Add widget button scroll together in a single column.
+  title, widgets and Add widget button scroll together. Two or more widgets
+  use two equal columns when the window is at least 840dp wide. A 48dp strip
+  below each provider keeps its controls separate from the resize handle.
+  Horizontal swipes on the background move the page with the finger. Motion
+  stays off on e-ink and with system animations disabled. Home stays still
+  while drawing letters so the trail tracks the finger.
 - `drawer/views.rs` and `settings/table.rs` calculate side padding from
   available width and height. Onboarding centres its content at about
   560dp maximum width with at least 32dp on each side.

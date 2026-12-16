@@ -52,7 +52,7 @@ per package; the rest of each of those fragments is still in
 - **M7-WP22:** The repository has no Kotlin app. `:rust-launcher` is the only app module and holds its own version and SDK settings (`rust-launcher/build.gradle`), Android-free algorithms (`src/core/`), translated strings and icons (`shared-res/`), Full overrides (`res-full/`) and the Gradle lock filter (`gradle/accessibility_service_config.xml`). v6.3.1's Kotlin source is on `release/6.3`, kept only for a hotfix.
 - **M7-WP23 (PR #135):** Swiping up focuses drawer search immediately. Normal swipes start the keyboard before building the app list.
 - **M7-WP24 (PR #137):** Menus show every action at once. The entire window slides and fades, including the first six rows that used to appear in sequence.
-- **M7-WP25:** Widget space opens from the Home menu, accessibility actions or an optional horizontal swipe. Existing widgets stay on Home until moved.
+- **M7-WP25 (PR #146):** Widget space opens from the Home menu, accessibility actions or an optional horizontal swipe. Existing widgets stay on Home until moved.
 - **M7-WP26:** Eight Opus area audits compared the Rust launcher with v6.3.1's Kotlin and found no crash, data-loss or main-thread defect. The four low regressions they confirmed are fixed here.
 
 <!-- handoff:end -->

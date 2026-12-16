@@ -1,5 +1,5 @@
 //! A resize gesture changes the existing layout until release or cancellation.
-use super::{FRAME, options, report_size};
+use super::{FRAME, options, reorder, report_size};
 use crate::widgets::{
     Store,
     store::{MAX_HEIGHT, MIN_HEIGHT},
@@ -9,6 +9,7 @@ use jni::objects::JValue;
 use std::{cell::Cell, rc::Rc};
 
 const HANDLE: i32 = 24;
+pub(super) const STRIP: i32 = 48;
 // A provider can rebuild its entire RemoteViews on every size change. Keep
 // layout synchronous, but coalesce provider work while the finger moves.
 const PREVIEW_INTERVAL_MS: i64 = 100;
@@ -99,11 +100,57 @@ fn follow_handle(ui: &mut Ui, index: usize, start: i32) -> Result {
         return Ok(());
     }
     let viewport = ui.env.call_method(&stack, "getHeight", "()I", &[])?.i()?;
-    let bottom = ui.env.call_method(&frame, "getBottom", "()I", &[])?.i()?;
-    let target = scroll_target(start, bottom, viewport, ui.dp(HANDLE));
+    let mut bottom = ui.env.call_method(&frame, "getBottom", "()I", &[])?.i()?;
+    let space = ui.state.page == crate::Page::Widgets;
+    if space {
+        // On wide screens the frame is relative to its row.
+        let parent = ui
+            .env
+            .call_method(&frame, "getParent", "()Landroid/view/ViewParent;", &[])?
+            .l()?;
+        bottom += ui.env.call_method(parent, "getTop", "()I", &[])?.i()?;
+    }
+    let target = scroll_target(
+        start,
+        bottom,
+        viewport,
+        ui.dp(if space { STRIP } else { HANDLE }),
+    );
     ui.env
         .call_method(stack, "scrollTo", "(II)V", &[0.into(), target.into()])?
         .v()
+}
+
+pub(super) fn choose(ui: &mut Ui, id: i32) -> Result {
+    let current = Store::read(ui).height(id);
+    let mut heights = vec![
+        MIN_HEIGHT, 120, 160, 200, 280, 360, 480, MAX_HEIGHT, current,
+    ];
+    heights.sort_unstable();
+    heights.dedup();
+    ui.sheet(|ui, sheet| {
+        let title = ui.s("widget_resize");
+        sheet.title(ui, &title)?;
+        for height in heights {
+            let text = ui
+                .s("widget_height_dp")
+                .replace("%1$d", &height.to_string());
+            sheet.row(
+                ui,
+                crate::sheet::Row::new(&text).choice(current == height),
+                move |ui| {
+                    let mut store = Store::read(ui);
+                    if store.ids.contains(&id) && store.height(id) != height {
+                        store.resize(id, height);
+                        store.save(ui)?;
+                        ui.refresh()?;
+                    }
+                    Ok(())
+                },
+            )?;
+        }
+        Ok(())
+    })
 }
 
 pub(super) fn attach(
@@ -113,21 +160,39 @@ pub(super) fn attach(
     id: i32,
     initial: i32,
     fitter: Option<Rc<home::Fitter>>,
+    can_reorder: bool,
 ) -> Result {
+    let space = fitter.is_none();
     let handle = ui.view("android/widget/FrameLayout")?;
     let bar = ui.view("android/view/View")?;
     ui.background(&bar, ui.state.muted)?;
     ui.add(&handle, &bar, ui.dp(40), ui.dp(3))?;
     // Keep the grab bar inside Android's bottom widget padding. Centering
     // it in the entire touch target crossed the date on short clock widgets.
-    ui.pad(&handle, 0, 0, 0, 2)?;
-    placement(ui, &bar, 81)?; // BOTTOM | CENTER_HORIZONTAL
-    ui.add(frame, &handle, MATCH, ui.dp(HANDLE))?;
-    placement(ui, &handle, 80)?;
-    let description = ui.s("widget_options");
+    if space {
+        placement(ui, &bar, 17)?;
+        ui.add(frame, &handle, MATCH, ui.dp(STRIP))?;
+        ui.touchable(&handle)?;
+    } else {
+        ui.pad(&handle, 0, 0, 0, 2)?;
+        placement(ui, &bar, 81)?; // BOTTOM | CENTER_HORIZONTAL
+        ui.add(frame, &handle, MATCH, ui.dp(HANDLE))?;
+        placement(ui, &handle, 80)?;
+    }
+    let description = ui
+        .s("widget_options_numbered")
+        .replace("%1$d", &(index + 1).to_string());
     ui.describe(&handle, &description)?;
     ui.on_click(&handle, move |ui| options(ui, id))?;
-    ui.on_long(&handle, move |ui| options(ui, id))?;
+    ui.env
+        .call_method(&handle, "setFocusable", "(Z)V", &[true.into()])?;
+    ui.on_long(&handle, move |ui| {
+        if can_reorder && reorder::start(ui, index)? {
+            Ok(())
+        } else {
+            options(ui, id)
+        }
+    })?;
     // ScrollView clamps to the previous bounds until its child is laid out.
     let pending = Rc::new(Cell::new(None));
     let scroll = pending.clone();
@@ -143,7 +208,7 @@ pub(super) fn attach(
             fitter.resize_widget(ui, frame, from, to, finished)
         } else if from != to {
             // The widget page scrolls freely. No shortcuts need refitting.
-            home::set_height(ui, frame, ui.dp(to), None)
+            home::set_height(ui, frame, ui.dp(to) + ui.dp(STRIP), None)
         } else {
             Ok(())
         }
@@ -152,10 +217,17 @@ pub(super) fn attach(
         let mut drag = resize.get();
         let from = drag.height;
         if action == 2 {
+            let was_dragging = drag.dragging;
             drag.preview(ui.motion_raw_y()?, ui.state.density);
             resize.set(drag);
+            if !was_dragging && drag.dragging {
+                ui.env
+                    .call_method(&ui.motion_view, "cancelLongPress", "()V", &[])?;
+                ui.env
+                    .call_method(&ui.motion_view, "setPressed", "(Z)V", &[false.into()])?;
+            }
             if from == drag.height {
-                return Ok(true);
+                return Ok(drag.dragging);
             }
         }
         let wrapper = ui.find(FRAME + index as i32)?;
@@ -214,13 +286,13 @@ pub(super) fn attach(
                     // Restore the provider too on cancel or a round trip.
                     // report_size skips dimensions it has already sent.
                     report_size(ui, index, id, drag.height)?;
-                } else if action == 1 {
-                    options(ui, id)?;
+                    return Ok(true);
                 }
             }
             _ => {}
         }
-        Ok(true)
+        // Android handles clicks and long presses until a resize takes over.
+        Ok(drag.dragging)
     })
 }
 

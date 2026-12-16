@@ -89,7 +89,7 @@ pub(crate) fn height_px(ui: &Ui) -> i32 {
 }
 
 pub(crate) use page::{render_page, scroll_position};
-pub(crate) use views::{detach, measure_width, render};
+pub(crate) use views::{detach, drop_event, measure_width, render};
 
 /// Profile enumeration and provider lookup are independent. If the
 /// provider arrived first, retry any work widget with the resolved users.
