@@ -118,6 +118,9 @@ pub(crate) fn render<'j>(
             let height = store.height(id);
             let content = ui.view("android/widget/FrameLayout")?;
             ui.set_id(&content, CONTENT + index as i32)?;
+            if let Some(color) = backdrop(&store, id) {
+                ui.background(&content, color)?;
+            }
             let pixels = if space {
                 // A separate control strip leaves provider taps unobstructed.
                 ui.weight(&frame, &content, MATCH, 0, 1.)?;
@@ -134,7 +137,7 @@ pub(crate) fn render<'j>(
                 &frame,
                 index,
                 id,
-                height,
+                &store,
                 fitter.cloned(),
                 space && ids.len() > 1,
             )?;
@@ -463,6 +466,9 @@ fn query(ui: &mut Ui, surface: Surface, ids: Vec<i32>) -> Result {
                 ui.clear(&container)?;
                 let label = ui.s("widget_unavailable");
                 let placeholder = ui.text(&label, 16.)?;
+                if let Some(color) = backdrop(&store, id) {
+                    ui.color(&placeholder, color ^ 0x00ffffff)?;
+                }
                 ui.gravity(&placeholder, 17)?;
                 ui.on_click(&placeholder, move |ui| options(ui, id))?;
                 ui.add(&container, &placeholder, MATCH, MATCH)?;
@@ -488,6 +494,44 @@ fn profile_id(user: &str) -> Option<i32> {
 fn allowed_profile(user: i32, owner: i32, profiles: &[i32], private: &[i32]) -> bool {
     (user == owner || profiles.contains(&user)) && !private.contains(&user)
 }
+
+// Some providers draw white text on a transparent surface regardless of
+// the launcher theme. Never tint the provider or assume its foreground.
+fn backdrop(store: &Store, id: i32) -> Option<i32> {
+    store.background(id).map(|key| {
+        if key == "dark" {
+            0xff000000u32 as i32
+        } else {
+            -1
+        }
+    })
+}
+
+fn choose_background(ui: &mut Ui, id: i32) -> Result {
+    let current = Store::read(ui).background(id);
+    ui.sheet(|ui, sheet| {
+        let title = ui.s("widget_background");
+        sheet.title(ui, &title)?;
+        for choice in [None, Some("light"), Some("dark")] {
+            let label = ui.s(choice.unwrap_or("widget_transparent"));
+            sheet.row(
+                ui,
+                crate::sheet::Row::new(&label).choice(choice == current),
+                move |ui| {
+                    let mut store = Store::read(ui);
+                    if store.ids.contains(&id) && choice != store.background(id) {
+                        store.set_background(id, choice);
+                        store.save(ui)?;
+                        ui.refresh()?;
+                    }
+                    Ok(())
+                },
+            )?;
+        }
+        Ok(())
+    })
+}
+
 pub(super) fn options(ui: &mut Ui, id: i32) -> Result {
     let Some(surface) = Surface::for_page(ui.state.page) else {
         return Ok(());
@@ -504,6 +548,9 @@ pub(super) fn options(ui: &mut Ui, id: i32) -> Result {
             sheet.message(ui, &hint)?;
         }
         home::option(ui, sheet, "widget_resize", move |ui| resize::choose(ui, id))?;
+        home::option(ui, sheet, "widget_background", move |ui| {
+            choose_background(ui, id)
+        })?;
         home::option(ui, sheet, "swap_widget", move |ui| picker::open(ui, id))?;
         let moves = if surface == Surface::Space
             && crate::home_rules::widget_columns(

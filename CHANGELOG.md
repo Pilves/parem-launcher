@@ -11,7 +11,7 @@
 - Settings has a Licences link beside GitHub and Privacy. It shows Parem's copyright, the GPLv3 notice and link, the Olauncher credit and the licences of the Rust libraries Parem includes.
 - German shows the consent text for double-tap lock, Quiet notifications and contact search in English until a reviewed translation exists.
 - Long press Home to open Widget space, a scrollable page for widgets. Move widgets between Home and Widget space without setting them up again, or assign a left or right swipe to open it.
-- Widget space uses two columns on wide screens. Tap a widget’s handle to choose a height, drag to resize or hold before dragging to reorder. The picker can show an app icon when its widget preview is unavailable.
+- Widget space uses two columns on wide screens. Tap a widget’s handle to choose a height, drag to resize or hold before dragging to reorder. Choose a light or dark background for a hard-to-read widget. The picker can show an app icon when its widget preview is unavailable.
 
 ## v7.0.1 — 2026-12-16
 

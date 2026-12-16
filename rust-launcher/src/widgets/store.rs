@@ -79,6 +79,7 @@ pub(super) struct Store {
     pub ids: Vec<i32>,
     space: BTreeSet<i32>,
     heights: BTreeMap<i32, i32>,
+    backgrounds: BTreeMap<i32, &'static str>,
     providers: BTreeMap<i32, String>,
 }
 
@@ -109,6 +110,7 @@ impl Store {
                 .into_iter()
                 .filter(|id| seen.contains(id))
                 .collect(),
+            backgrounds: BTreeMap::new(),
             heights: pairs(heights)
                 .filter_map(|(id, height)| Some((id, height.parse().ok()?)))
                 .collect(),
@@ -123,6 +125,31 @@ impl Store {
             self.ids.push(legacy);
         }
         self
+    }
+
+    fn with_backgrounds(mut self, raw: &str) -> Self {
+        for (id, value) in pairs(raw) {
+            match value {
+                "light" => self.set_background(id, Some("light")),
+                "dark" => self.set_background(id, Some("dark")),
+                _ => {}
+            }
+        }
+        self
+    }
+
+    pub fn background(&self, id: i32) -> Option<&'static str> {
+        self.backgrounds.get(&id).copied()
+    }
+
+    pub fn set_background(&mut self, id: i32, choice: Option<&'static str>) {
+        if self.ids.contains(&id) {
+            if let Some(key) = choice {
+                self.backgrounds.insert(id, key);
+            } else {
+                self.backgrounds.remove(&id);
+            }
+        }
     }
 
     pub fn read(ui: &Ui) -> Self {
@@ -141,6 +168,7 @@ impl Store {
             &ui.string("WIDGET_SPACE_IDS"),
         )
         .with_legacy(legacy)
+        .with_backgrounds(&ui.string("WIDGET_BACKGROUNDS"))
     }
 
     pub fn surface(&self, id: i32) -> Surface {
@@ -167,7 +195,7 @@ impl Store {
         true
     }
 
-    fn fields(&self) -> [(&'static str, Value); 4] {
+    fn fields(&self) -> [(&'static str, Value); 5] {
         let encode_ids = |ids: &[i32]| {
             Value::String(ids.iter().map(i32::to_string).collect::<Vec<_>>().join(","))
         };
@@ -178,6 +206,10 @@ impl Store {
             (
                 "WIDGET_SPACE_IDS",
                 encode_ids(&self.visible(Surface::Space)),
+            ),
+            (
+                "WIDGET_BACKGROUNDS",
+                Value::String(encode(&self.backgrounds)),
             ),
         ]
     }
@@ -242,6 +274,7 @@ impl Store {
         self.ids.retain(|&saved| saved != id);
         self.space.remove(&id);
         self.heights.remove(&id);
+        self.backgrounds.remove(&id);
         self.providers.remove(&id);
     }
 
@@ -341,9 +374,22 @@ mod tests {
                 ),
                 ("WIDGET_IDS", Value::String("8,5,7".into())),
                 ("WIDGET_SPACE_IDS", Value::String(String::new())),
+                ("WIDGET_BACKGROUNDS", Value::String(String::new())),
             ]
         );
         assert!(!store.install(op, "x/X".to_owned()));
+    }
+
+    #[test]
+    fn background_follows_a_move_but_never_a_replacement_provider() {
+        let mut store =
+            Store::parse("1,2,3", "", "", "").with_backgrounds("1:dark,2:light,3:bad,4:dark");
+        store.move_to(1, Surface::Space);
+        assert_eq!(store.background(1), Some("dark"));
+        assert_eq!(store.fields()[4].1, Value::String("1:dark,2:light".into()));
+        store.set_background(2, None);
+        assert!(store.install(Pending::parse("2,4,1").unwrap(), "new/Widget".into()));
+        assert!(store.backgrounds.is_empty());
     }
 
     #[test]
@@ -363,7 +409,7 @@ mod tests {
             Value::String(s) => s,
             _ => panic!("widget fields must be strings"),
         });
-        let [heights, providers, ids, space] = fields;
+        let [heights, providers, ids, space, _] = fields;
         assert_eq!(space, "4,2,3");
         assert_eq!(Store::parse(&ids, &heights, &providers, &space), store);
         store.move_to(3, Surface::Home);

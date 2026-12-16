@@ -483,4 +483,6 @@
     <string name="widget_drag_hint">Drag the handle to resize. Hold it first to reorder.</string>
     <string name="widget_earlier">Move earlier</string>
     <string name="widget_later">Move later</string>
+    <string name="widget_background">Widget background</string>
+    <string name="widget_transparent">Transparent</string>
 </resources>

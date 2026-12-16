@@ -149,6 +149,7 @@ fn conversion(key: &str, tag: i64, data: i64) -> Conversion {
         | "QUIET_NOTIF_ALLOWED"
         | "WIDGET_IDS"
         | "WIDGET_SPACE_IDS"
+        | "WIDGET_BACKGROUNDS"
         | "WIDGET_HEIGHTS"
         | "WIDGET_PROVIDERS"
         | "CACHED_USAGE_STATS"
@@ -261,6 +262,7 @@ mod tests {
             assert_eq!(conversion(key, INT, 11), InvalidValue);
         }
         assert_eq!(conversion("DOUBLE_TAP_ACTION", INT, 10), InvalidValue);
+        assert_eq!(conversion("WIDGET_BACKGROUNDS", TEXT, 0), Keep);
         assert_eq!(conversion("WIDGET_SPACE_IDS", TEXT, 0), Keep);
         assert_eq!(conversion("WIDGET_SPACE_IDS", INT, 1), InvalidType);
     }

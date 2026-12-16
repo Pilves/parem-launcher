@@ -158,14 +158,20 @@ pub(super) fn attach(
     frame: &Obj,
     index: usize,
     id: i32,
-    initial: i32,
+    store: &Store,
     fitter: Option<Rc<home::Fitter>>,
     can_reorder: bool,
 ) -> Result {
     let space = fitter.is_none();
+    let initial = store.height(id);
     let handle = ui.view("android/widget/FrameLayout")?;
     let bar = ui.view("android/view/View")?;
-    ui.background(&bar, ui.state.muted)?;
+    let color = if space {
+        ui.state.muted
+    } else {
+        super::backdrop(store, id).map_or(ui.state.muted, |color| color ^ 0x00ffffff)
+    };
+    ui.background(&bar, color)?;
     ui.add(&handle, &bar, ui.dp(40), ui.dp(3))?;
     // Keep the grab bar inside Android's bottom widget padding. Centering
     // it in the entire touch target crossed the date on short clock widgets.

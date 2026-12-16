@@ -129,7 +129,7 @@ independent of Android, with their unit tests beside the code.
    in `rust-launcher/res/xml/`. Keep the scope limited to clicks inside Parem. An active device
    admin can lock when the service is unavailable.
 2. **Preserve widget ownership.** Keep host ID 1024, Android allocations,
-   `WIDGET_IDS`, `WIDGET_HEIGHTS` and `WIDGET_PROVIDERS` aligned. Both pages share
+   `WIDGET_IDS`, `WIDGET_HEIGHTS`, `WIDGET_BACKGROUNDS` and `WIDGET_PROVIDERS` aligned. Both pages share
    one ordered list of up to six IDs. `WIDGET_SPACE_IDS` selects the subset
    on Widget space. Filter only when laying out or editing a page. Include
    legacy `WIDGET_ID` and pending binds in orphan checks. Update the store

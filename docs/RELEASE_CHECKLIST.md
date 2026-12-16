@@ -107,6 +107,8 @@ device keys. Complete the physical restore and upgrade tests below.
       and height survive. Reorder widgets on one page and check the other.
 - [ ] Assign Widget space to either horizontal swipe. Scroll a long stack, resize
       its last widget and return to Home with Back or a swipe on the background.
+- [ ] On a light theme, give a white clock a dark widget background. Confirm
+      it survives a move and restart, then swap providers and check it resets.
 - [ ] Hold a handle in Widget space, drag it onto another widget and restart.
       Verify the new order. Repeat with the menu and animations off. Check
       numbered handles and Widget height with TalkBack and a keyboard.
