@@ -73,6 +73,7 @@ pub(crate) struct State {
     views: HashMap<i32, views::Cached>,
     picker_generation: u64,
     provider_generation: u64,
+    swipe: page::Swipe,
 }
 
 pub(crate) fn pick(ui: &mut Ui) -> Result {

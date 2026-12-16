@@ -7,6 +7,7 @@ mod input;
 mod slots;
 mod torch;
 mod updates;
+pub(crate) use input::{adopt, dispatch};
 pub(crate) use updates::{clock_changed, format_changed, release_clock, stop_clock};
 mod trail;
 pub(crate) use accessibility::{accessibility_action, accessibility_info, exploration_changed};
