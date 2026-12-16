@@ -1,4 +1,4 @@
-//! Home, picker and drawer policies. Kotlin keeps profile identities,
+//! Home, picker and drawer policies. Callers keep profile identities,
 //! localized labels, view objects and the order of callbacks.
 
 const PRIVATE: i32 = 1;
@@ -157,10 +157,6 @@ pub(crate) fn fit_slots(rows: &mut [i32], capacity: i32) {
     }
 }
 
-pub(crate) fn top_padding(bottom: i32, top: i32, gap: i32) -> i32 {
-    bottom.wrapping_sub(top).wrapping_add(gap).max(0)
-}
-
 pub(crate) fn fitting(height: i32, row: i32) -> i32 {
     if row <= 0 { 0 } else { height.max(0) / row }
 }
@@ -205,11 +201,6 @@ pub(crate) fn widget_result(stage: i32, success: bool, provider: Option<bool>) -
     }
 }
 
-/// -1 is an add. A legacy index after possible reordering is unsafe (-2).
-pub(crate) fn widget_target(saved_id: Option<i32>, legacy_index: i32) -> i32 {
-    saved_id.unwrap_or(if legacy_index >= 0 { -2 } else { -1 })
-}
-
 pub(crate) fn replace_widget(ids: &mut [i32], old_id: i32, new_id: i32) -> bool {
     let mut found = false;
     for id in ids {
@@ -237,10 +228,6 @@ pub(crate) fn accessibility_actions(left: bool, right: bool) -> Vec<i32> {
         actions.push(5);
     }
     actions
-}
-
-pub(crate) fn accessible_swipe(enabled: bool, opens_app: bool, configured: bool) -> bool {
-    enabled && opens_app && configured
 }
 
 /// 0 delegates to Android, 1 opens an empty drawer, 2 seeds the query.
@@ -289,10 +276,6 @@ pub(crate) fn pull_threshold(before: f32, distance: f32, threshold: f32, release
 pub(crate) fn past_slop(dx: f32, dy: f32, slop: f32) -> bool {
     // Match Kotlin's Float hypot: compute in double, round before comparing.
     (f64::from(dx).hypot(f64::from(dy)) as f32) > slop
-}
-
-pub(crate) fn remaining_hold(seen: i64, timeout: i64) -> i64 {
-    timeout.wrapping_sub(seen).max(0)
 }
 
 /// -1 means expired, 0 rotates examples, 1 shows new-install guidance.
@@ -493,7 +476,6 @@ mod tests {
         assert_eq!(rows, [HIDDEN_SLOT, FILLED, HIDDEN_SLOT, FILLED]);
         fit_slots(&mut rows, -1);
         assert_eq!(rows, [HIDDEN_SLOT; 4]);
-        assert_eq!(top_padding(1, 9, 2), 0);
         assert_eq!(fitting(100, 0), 0);
         assert_eq!(fitting(100, 30), 3);
         assert_eq!(widget_room(100, 30, 4), -20);
@@ -505,9 +487,6 @@ mod tests {
         assert!(widget_fits(5, None, 40));
         assert!(!widget_fits(5, Some(-1), 0));
         assert!(!widget_start(false, true));
-        assert_eq!(widget_target(None, 0), -2);
-        assert_eq!(widget_target(None, -1), -1);
-        assert_eq!(widget_target(Some(7), 2), 7);
         let mut saved = [1, 2, 1];
         assert!(!replace_widget(&mut saved, 4, 9));
         assert!(replace_widget(&mut saved, 1, 7));
@@ -522,7 +501,6 @@ mod tests {
     #[test]
     fn input_and_accessibility_priorities_match_the_kotlin_enums() {
         assert_eq!(accessibility_actions(false, true), [0, 1, 2, 3, 5]);
-        assert!(!accessible_swipe(true, false, true));
         assert_eq!(home_key(true, true, true), 0);
         assert_eq!(home_key(true, true, false), 1);
         assert_eq!(home_key(false, true, false), 2);
@@ -537,14 +515,12 @@ mod tests {
     }
 
     #[test]
-    fn threshold_transitions_remain_strict_and_holds_never_go_negative() {
+    fn threshold_transitions_remain_strict() {
         assert!(pull_threshold(8.0, 9.0, 9.0, false));
         assert!(!pull_threshold(9.0, 10.0, 9.0, false));
         assert!(pull_threshold(9.0, 9.0, 9.0, true));
         assert!(!past_slop(-3.0, 4.0, 5.0));
         assert!(past_slop(-3.0, 4.01, 5.0));
-        assert_eq!(remaining_hold(130, 120), 0);
-        assert_eq!(remaining_hold(-1, i64::MAX), 0);
     }
 
     #[test]

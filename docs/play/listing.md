@@ -3,20 +3,18 @@
 The listing text lives in `fastlane/metadata/android/<locale>/`: `title.txt`,
 `short_description.txt` and `full_description.txt` for `en-US`, `de` and `et`,
 plus `en-US/changelogs/<versionCode>.txt`. F-Droid reads the files from the
-release tag. Patric updates the Play listing by copying the text into Play
+release tag. Patrick updates the Play listing by copying the text into Play
 Console.
 
 Limits: Play allows a title of 30 characters, a short description of 80 and a
 full description of 4000, counted in Unicode characters including `<b>` tags;
 release notes are 500 per language. F-Droid's limits (50, 80, 4000) are looser.
-The fastlane files carry no trailing newline.
-
-German and Estonian copy was written by a non-native writer. The repo records
-no native review.
+The fastlane files carry no trailing newline. German and Estonian follow the
+languages decision in [DECISIONS.md](../design/DECISIONS.md).
 
 ## 1. Voice and wording
 
-- **Positioning:** Patric's "no bullshit minimal launcher": blunt, plain, one
+- **Positioning:** Patrick's "no bullshit minimal launcher": blunt, plain, one
   fed-up person's point of view.
 - **Name:** "Parem: Plain Minimal Launcher". "Minimal Launcher" is the head term
   and must stay. "No-Nonsense Minimal Launcher" with the brand runs to 35
@@ -57,8 +55,7 @@ no native review.
   apps.
 - Keep “nothing leaves your phone” and “collects no data” out of the listing
   (see [data flows](data-flows.md)). The app has no donation or coffee link.
-  Isolated startup tests cannot support general battery or speed claims.
-  E-ink support still needs a device check and `values-de` is partial.
+  Make no general battery, speed or e-ink claims.
   Avoid “app blocker” because Focus guards only launches through Parem.
 - **Locale folder.** `de/` works for F-Droid, but Play's code is `de-DE`, so
   `fastlane supply` would need that name. Pasting into Console is unaffected.

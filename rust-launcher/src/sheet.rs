@@ -15,11 +15,9 @@ type Action = Rc<dyn Fn(&mut Ui) -> Result>;
 
 pub(crate) const ROOT: i32 = 9000;
 const SCROLL: i32 = 9001;
-const COLUMN: i32 = 9002;
 const TIME: i32 = 9003;
 
 const SIDE: i32 = 24;
-const ANIMATED_ROWS: usize = 6;
 const CHECKED: i32 = 0x0101_00a0;
 const PRESSED: i32 = 0x0101_00a7;
 const FOCUSED: i32 = 0x0101_009c;
@@ -106,7 +104,6 @@ impl Row {
 
 pub(crate) struct Sheet<'j> {
     column: Obj<'j>,
-    rows: Vec<Obj<'j>>,
     on_dismiss: Option<Action>,
     drag: Rc<RefCell<Drag>>,
     slop: f32,
@@ -463,25 +460,38 @@ fn unspoken(ui: &mut Ui, view: &Obj) -> Result {
     )
 }
 
+// Once the sheet takes over a drag, the scroller will never receive UP.
+// Cancel its stretch using a copy of the event Android lent us. Calling
+// onTouchEvent directly avoids dispatching back through our listener.
+fn cancel_scroll(ui: &mut Ui, scroll: &Obj) -> Result {
+    if !ui.env.is_same_object(&ui.motion_view, scroll)? {
+        return Ok(());
+    }
+    let cancel = ui
+        .env
+        .call_static_method(
+            "android/view/MotionEvent",
+            "obtainNoHistory",
+            "(Landroid/view/MotionEvent;)Landroid/view/MotionEvent;",
+            &[(&ui.motion).into()],
+        )?
+        .l()?;
+    const ACTION_CANCEL: i32 = 3;
+    call(ui, &cancel, "setAction", "(I)V", &[ACTION_CANCEL.into()])?;
+    call(
+        ui,
+        scroll,
+        "onTouchEvent",
+        "(Landroid/view/MotionEvent;)Z",
+        &[(&cancel).into()],
+    )?;
+    call(ui, &cancel, "recycle", "()V", &[])
+}
+
 impl<'j> Sheet<'j> {
     fn new(ui: &mut Ui<'_, 'j>) -> Result<Self> {
         let column = ui.column()?;
-        ui.set_id(&column, COLUMN)?;
-        ui.pad(&column, 0, 12, 0, SIDE)?;
-        let surface = shape(ui, ui.state.surface, 0)?;
-        let corner = ui.dp(16) as f32;
-        let corners = ui.env.new_float_array(8)?;
-        let radii = [corner, corner, corner, corner, 0., 0., 0., 0.];
-        ui.env.set_float_array_region(&corners, 0, &radii)?;
-        call(
-            ui,
-            &surface,
-            "setCornerRadii",
-            "([F)V",
-            &[(&corners).into()],
-        )?;
-        set_drawable(ui, &column, "setBackground", &surface)?;
-
+        ui.pad(&column, 0, 0, 0, SIDE)?;
         let handle = ui.view("android/view/View")?;
         let bar = shape(ui, tints(ui).outline, 2)?;
         set_drawable(ui, &handle, "setBackground", &bar)?;
@@ -505,7 +515,6 @@ impl<'j> Sheet<'j> {
             .i()? as f32;
         Ok(Self {
             column,
-            rows: Vec::new(),
             on_dismiss: None,
             drag: Rc::default(),
             slop,
@@ -593,9 +602,6 @@ impl<'j> Sheet<'j> {
         } else {
             ui.add(&self.column, &view, MATCH, WRAP)?;
         }
-        if self.rows.len() < ANIMATED_ROWS && !ui.state.eink {
-            self.rows.push(ui.env.new_local_ref(&view)?);
-        }
         Ok(view)
     }
 
@@ -632,6 +638,40 @@ impl<'j> Sheet<'j> {
         })
     }
 
+    fn scroll_view(&self, ui: &mut Ui<'_, 'j>, fill: bool) -> Result<Obj<'j>> {
+        let scroll = ui.scroll(&self.column)?;
+        ui.set_id(&scroll, SCROLL)?;
+        // Keep the rounded background in place while the rows scroll.
+        let surface = shape(ui, ui.state.surface, 0)?;
+        let corner = ui.dp(16) as f32;
+        let corners = ui.env.new_float_array(8)?;
+        let radii = [corner, corner, corner, corner, 0., 0., 0., 0.];
+        ui.env.set_float_array_region(&corners, 0, &radii)?;
+        call(
+            ui,
+            &surface,
+            "setCornerRadii",
+            "([F)V",
+            &[(&corners).into()],
+        )?;
+        set_drawable(ui, &scroll, "setBackground", &surface)?;
+
+        // Android fades the scrollbar even when all the rows fit.
+        // A steady thumb only appears when there is more to scroll.
+        let width = ui.dp(2);
+        call(ui, &scroll, "setScrollBarSize", "(I)V", &[width.into()])?;
+        call(
+            ui,
+            &scroll,
+            "setScrollbarFadingEnabled",
+            "(Z)V",
+            &[false.into()],
+        )?;
+        call(ui, &scroll, "setFillViewport", "(Z)V", &[fill.into()])?;
+        self.draggable(ui, &scroll)?;
+        Ok(scroll)
+    }
+
     fn draggable(&self, ui: &mut Ui<'_, 'j>, view: &Obj) -> Result {
         let slop = self.slop;
         let drag = Rc::clone(&self.drag);
@@ -654,21 +694,16 @@ impl<'j> Sheet<'j> {
             match pull {
                 Pull::Pass => return Ok(false),
                 Pull::Start => {
+                    cancel_scroll(ui, &scroll)?;
                     // Both calls reach every row: the pressed one must not click or stay lit.
                     call(ui, &scroll, "cancelLongPress", "()V", &[])?;
                     call(ui, &scroll, "setPressed", "(Z)V", &[false.into()])?;
                 }
                 Pull::Move(by) => call(ui, &scroll, "setTranslationY", "(F)V", &[by.into()])?,
-                Pull::Settle => {
-                    let motion = get(
-                        ui,
-                        &scroll,
-                        "animate",
-                        "()Landroid/view/ViewPropertyAnimator;",
-                        &[],
-                    )?;
-                    animate(ui, &motion, "translationY", 0., 0, 200)?;
+                Pull::Settle if ui.still()? => {
+                    call(ui, &scroll, "setTranslationY", "(F)V", &[0f32.into()])?
                 }
+                Pull::Settle => ui.settle_y(&scroll)?,
                 Pull::Close => ui.dismiss()?,
             }
             Ok(true)
@@ -680,35 +715,6 @@ impl<'j> Sheet<'j> {
     pub(crate) fn on_dismiss(&mut self, action: impl Fn(&mut Ui) -> Result + 'static) {
         self.on_dismiss = Some(Rc::new(action));
     }
-}
-
-fn animate(ui: &mut Ui, motion: &Obj, property: &str, to: f32, delay: i64, ms: i64) -> Result {
-    const SELF: &str = "Landroid/view/ViewPropertyAnimator;";
-    call(ui, motion, property, &format!("(F){SELF}"), &[to.into()])?;
-    call(
-        ui,
-        motion,
-        "setStartDelay",
-        &format!("(J){SELF}"),
-        &[delay.into()],
-    )?;
-    call(
-        ui,
-        motion,
-        "setDuration",
-        &format!("(J){SELF}"),
-        &[ms.into()],
-    )?;
-    let curve = ui
-        .env
-        .new_object("android/view/animation/DecelerateInterpolator", "()V", &[])?;
-    call(
-        ui,
-        motion,
-        "setInterpolator",
-        &format!("(Landroid/animation/TimeInterpolator;){SELF}"),
-        &[(&curve).into()],
-    )
 }
 
 impl<'j> Ui<'_, 'j> {
@@ -750,41 +756,6 @@ impl<'j> Ui<'_, 'j> {
         set_drawable(self, view, "setBackground", &effect)
     }
 
-    /// Nothing may slide or fade on e-ink, or when the user turned any system animation off.
-    pub(crate) fn still(&mut self) -> Result<bool> {
-        Ok(self.motion_scale()? == 0.)
-    }
-
-    /// Framework animators use this scale automatically. A frame callback
-    /// needs it explicitly, including the zero that disables motion.
-    pub(crate) fn motion_scale(&mut self) -> Result<f32> {
-        if self.state.eink {
-            return Ok(0.);
-        }
-        let resolver = get(
-            self,
-            self.activity,
-            "getContentResolver",
-            "()Landroid/content/ContentResolver;",
-            &[],
-        )?;
-        let mut scale = |key| -> Result<f32> {
-            let key = self.js(key)?;
-            self.env
-                .call_static_method(
-                    "android/provider/Settings$Global",
-                    "getFloat",
-                    "(Landroid/content/ContentResolver;Ljava/lang/String;F)F",
-                    &[(&resolver).into(), (&key).into(), 1f32.into()],
-                )?
-                .f()
-        };
-        if scale("window_animation_scale")? == 0. || scale("transition_animation_scale")? == 0. {
-            return Ok(0.);
-        }
-        scale("animator_duration_scale")
-    }
-
     /// `fill` gives the sheet the whole height, for a list that scrolls inside it.
     pub(crate) fn raise(
         &mut self,
@@ -794,11 +765,7 @@ impl<'j> Ui<'_, 'j> {
         let mut sheet = Sheet::new(self)?;
         build(self, &mut sheet)?;
 
-        let scroll = self.scroll(&sheet.column)?;
-        self.set_id(&scroll, SCROLL)?;
-        call(self, &scroll, "setFillViewport", "(Z)V", &[fill.into()])?;
-        sheet.draggable(self, &scroll)?;
-
+        let scroll = sheet.scroll_view(self, fill)?;
         let root = self.view("android/widget/FrameLayout")?;
         self.set_id(&root, ROOT)?;
         let params = self.env.new_object(
@@ -849,21 +816,8 @@ impl<'j> Ui<'_, 'j> {
         if let Some(action) = sheet.on_dismiss {
             self.after_dismiss(move |ui| action(ui))?;
         }
-        self.present(&dialog)?;
-        if !still {
-            for (i, row) in sheet.rows.iter().enumerate() {
-                call(self, row, "setAlpha", "(F)V", &[0f32.into()])?;
-                let motion = get(
-                    self,
-                    row,
-                    "animate",
-                    "()Landroid/view/ViewPropertyAnimator;",
-                    &[],
-                )?;
-                animate(self, &motion, "alpha", 1., 30 * i as i64, 200)?;
-            }
-        }
-        Ok(())
+        // The window moves as a whole. All actions are visible together.
+        self.present(&dialog)
     }
 
     fn prepare_window(&mut self, dialog: &Obj, fill: bool, still: bool) -> Result {
@@ -1086,19 +1040,6 @@ pub(crate) fn insets(env: &mut JNIEnv, root: &Obj, insets: &Obj) -> Result {
         .l()?;
     let density = env.get_field(&metrics, "density", "F")?.f()?;
     let dp = |value: i32| (value as f32 * density).round() as i32;
-    let column = env
-        .call_method(
-            root,
-            "findViewById",
-            "(I)Landroid/view/View;",
-            &[COLUMN.into()],
-        )?
-        .l()?;
-    if !column.is_null() {
-        let bottom = dp(SIDE) + if keyboard > 0 { 0 } else { navigation };
-        let edges = [0, dp(12), 0, bottom].map(JValue::Int);
-        env.call_method(&column, "setPadding", "(IIII)V", &edges)?;
-    }
     let scroll = env
         .call_method(
             root,
@@ -1108,6 +1049,11 @@ pub(crate) fn insets(env: &mut JNIEnv, root: &Obj, insets: &Obj) -> Result {
         )?
         .l()?;
     if !scroll.is_null() {
+        // Put both insets on the viewport so a row can never scroll
+        // over the rounded corners or behind the navigation buttons.
+        let bottom = if keyboard > 0 { 0 } else { navigation };
+        let padding = [0, dp(12), 0, bottom].map(JValue::Int);
+        env.call_method(&scroll, "setPadding", "(IIII)V", &padding)?;
         let wide = configuration(env, root, "screenWidthDp")? > 640;
         let params = env
             .call_method(

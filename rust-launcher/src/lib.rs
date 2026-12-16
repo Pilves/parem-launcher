@@ -24,49 +24,34 @@ mod widgets;
 
 // Android-free algorithms shared by both channels, with their own tests.
 #[path = "core/action.rs"]
-#[allow(dead_code)]
 mod action;
 #[path = "core/gesture.rs"]
-#[allow(dead_code)]
 mod gesture;
 #[path = "core/home.rs"]
-#[allow(dead_code)]
 mod home_rules;
 #[path = "core/import.rs"]
-#[allow(dead_code)]
 mod import;
 #[path = "core/lookback.rs"]
-#[allow(dead_code)]
 mod lookback;
 #[path = "core/math.rs"]
-#[allow(dead_code)]
 mod math;
 #[path = "core/policy.rs"]
-#[allow(dead_code)]
 mod policy;
 #[path = "core/preferences.rs"]
-#[allow(dead_code)]
 mod preferences;
 #[path = "core/query.rs"]
-#[allow(dead_code)]
 mod query;
 #[path = "core/schedule.rs"]
-#[allow(dead_code)]
 mod schedule;
 #[path = "core/search.rs"]
-#[allow(dead_code)]
 mod search;
 #[path = "core/stored.rs"]
-#[allow(dead_code)]
 mod stored;
 #[path = "core/usage.rs"]
-#[allow(dead_code)]
 mod usage;
 #[path = "core/wallpaper.rs"]
-#[allow(dead_code)]
 mod wallpaper;
 #[path = "core/wellbeing.rs"]
-#[allow(dead_code)]
 mod wellbeing;
 
 use apps::App;

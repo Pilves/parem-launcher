@@ -11,6 +11,8 @@ const SHUTDOWN: i64 = 4;
 const STARTUP: i64 = 5;
 
 /// Return [begin, end, package] triples in the order spans are completed.
+/// Only tests read spans one by one; they pin the replay behind `totals`.
+#[cfg(test)]
 pub(crate) fn sessions(start: i64, events: &[i64]) -> Vec<i64> {
     let mut spans = Vec::new();
     replay(start, events, |begin, end, package| {
@@ -87,7 +89,7 @@ impl App {
     }
 }
 
-/// Event pairs [header, timestamp] from ForegroundSessions.record.
+/// Event pairs [header, timestamp] from calm::usage.
 /// The high 4 bits are the kind, followed by two 30-bit IDs. Android
 /// LongArrays have fewer than 2^30 pairs, so every ID fits its field.
 /// Packages are numbered per query, components within one package since boot.

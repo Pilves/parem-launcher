@@ -11,7 +11,7 @@ Install and seed these two non-debuggable release builds before running the test
 | Kotlin reference | `com.parem.launcher.perfref` | `com.parem.launcher.MainActivity` |
 | Rust candidate | `com.parem.launcher.rust` | `com.parem.launcher.MainActivity` |
 
-Use matching editions, ABI, compilation mode and install history. The harness checks the installed package flags and uses the notification permission declaration to distinguish Full from Play. It records both APK hashes. To compare fully compiled builds, have both fixtures compiled in Android's `speed` mode beforehand.
+Build the Kotlin reference from the `release/6.3` branch. Use matching editions, ABI, compilation mode and install history. The harness checks the installed package flags and uses the notification permission declaration to distinguish Full from Play. It records both APK hashes. To compare fully compiled builds, have both fixtures compiled in Android's `speed` mode beforehand.
 
 Complete onboarding in both apps. Keep one empty Home slot visible, disable automatic launch of a single match, and use identical display, icon, keyboard and search preferences. For a seeded run set `FIRST_OPEN=false`, `ONBOARDING_VERSION_SEEN=3`, `AUTO_LAUNCH_SINGLE_MATCH=false`, `TEXT_SIZE_SCALE=1.0` and `SEARCH_HINT_OPENS=20`. The last value keeps hints stable across repeated openings. The harness cannot read private preferences in release builds. Check the prepared fixtures before collecting evidence.
 
@@ -51,7 +51,7 @@ Frame intervals start at the device event timestamp. Only unflagged completed fr
 
 Drawer transitions can redraw after Android drops the swipe's input ID. Both apps use the same next-frame proxy for every swipe, recorded as `swipeNextFrameMs`. This may include unrelated redraws. Every swipe must produce a frame and an open drawer. The report also counts untagged swipes and gives the first tagged time separately where available. Always show the missing count alongside the timing. Extra input-associated frames, incomplete rows and non-input redraws are recorded separately. `typingOver100ms` counts long frames from intended vsync to completion throughout the typing and delete windows. The tail counts include non-input frames after the final key of the probe or deletion.
 
-These timing proxies cannot establish screen presentation, search completion, CPU time or battery consumption. PSS apportions shared pages. Record the device image, renderer, APK revisions and configuration alongside the report. The repository's debug performance gate uses a different input sequence and workload. Keep its thresholds separate from these release comparisons.
+These timing proxies cannot establish screen presentation, search completion, CPU time or battery consumption. PSS apportions shared pages. Record the device image, renderer, APK revisions and configuration alongside the report. `scripts/perf-budget.mjs` uses a different input sequence and workload. Keep its thresholds separate from these release comparisons.
 
 ## Measurements on 2026-12-15
 

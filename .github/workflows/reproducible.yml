@@ -1,7 +1,7 @@
-# F-Droid reproducibility check (scripts/check-reproducible.sh, docs/fdroid/README.md).
+# Reproducibility check (scripts/check-reproducible.sh).
 # Run by hand: with no tag it checks the selected commit builds identically
 # twice; with a release tag it also compares the published signed APK against
-# a fresh build of that tag, which is what F-Droid verifies before publishing.
+# a fresh build of that tag, so anyone can verify the GitHub APK from source.
 name: Reproducible build
 
 on:

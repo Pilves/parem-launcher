@@ -10,10 +10,12 @@ tag until it is fixed and the affected section is re-run.
 
 Run the following checks on the candidate commit before the device pass.
 
-- **Rust launcher** exercises both editions, the generated adapters, an
-  Android UI smoke test and a direct debug upgrade from v6.3.1. On Android
-  14 the upgrade must retire the old WorkManager job while keeping the
-  theme schedule, Home slot and app UID.
+- **Unit tests** and **Rust launcher** test and build both editions and the
+  generated adapters. **Smoke tests** runs the Android UI smoke test and a
+  direct debug upgrade from v6.3.1. On Android 14 the upgrade must retire
+  the old WorkManager job while keeping the theme schedule, Home slot and
+  app UID. Smoke tests does not run on a tag push, so start it by hand on
+  the candidate commit.
 - **Rust release smoke** installs test-signed release APKs, makes each one
   Home, checks onboarding, the drawer and calculator, schedules wallpaper,
   and exports and imports a setting.
@@ -163,16 +165,15 @@ covers paired release comparisons.
 
 Do not change `scripts/perf-baseline.json` to make a failing run pass. A
 change to the pinned reference or the regression thresholds needs explicit
-evidence and review; paired CI measurements keep runner drift out of that
-decision.
+evidence and review.
 
 Budgets are checked on a device, release build:
 
 - [ ] Mid-range phone, release APK installed and set up as home, USB
       debugging on: `node scripts/perf-budget.mjs --package com.parem.launcher`
       — cold start < 300 ms, return home < 100 ms, < 1% janky frames, no
-      frame > 32 ms. Ignore its REGRESSION lines (the baseline is the
-      emulator); record the numbers in the release PR
+      frame > 32 ms. Ignore its REGRESSION lines (the baseline is a Kotlin
+      debug build on the CI emulator); record the numbers in the release PR
 
 Device numbers (owner's pass; the script's `--out` JSON has the same keys).
 Measure the non-debuggable Rust release build. Keep the two channels and the
@@ -304,7 +305,7 @@ with TalkBack on unless a line says otherwise.
 - [ ] TalkBack walk of Settings reads each row once as "label, role, state"
       ("Auto show keyboard, switch, off"; "Theme mode, Dark"); no orphan "Off" nodes
 - [ ] Heading navigation jumps between the settings sections and the
-      BottomSheetMenu titles
+      sheet titles
 - [ ] App limits: each row names its app, usage today and limit; picking a
       limit updates what the row says
 - [ ] Mindful pause: "Open X" is spoken exactly once, when the countdown ends
@@ -465,5 +466,6 @@ These were written for one release each and no result is on record.
 
 - [ ] Every box above ticked on: device / Android version ___
 - [ ] Tablet pass on: device / Android version ___
-- [ ] CHANGELOG `[Unreleased]` renamed, fastlane changelog added, version
-      bumped — then tag `v*` and push
+- [ ] CHANGELOG `[Unreleased]` renamed, fastlane changelog and
+      `docs/releases/<tag>-notes.md` added, version bumped — then tag `v*`
+      and push

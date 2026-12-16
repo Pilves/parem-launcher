@@ -8,6 +8,7 @@ mod quiet;
 use crate::{Dismiss, Obj, Result, Ui, apps::java_string, bridge};
 use jni::JNIEnv;
 pub(crate) use listener::apps_changed;
+pub(crate) use lock::request_admin;
 pub(crate) use quiet::sync_import;
 
 #[derive(Default)]

@@ -1,6 +1,6 @@
 # Build the Rust launcher
 
-The next Parem release builds both editions from `:rust-launcher`.
+Parem builds both editions from `:rust-launcher`.
 All handwritten launcher code in these packages is Rust, including Home,
 settings, widgets, services and Full edition setup. Android supplies the
 views and system components. The Rust build tool generates the small callback
