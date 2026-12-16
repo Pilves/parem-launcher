@@ -5,6 +5,7 @@
 - Hold Home for Widgets, Focus or Settings. Menus show up to three actions at a time. Tap Add shortcut to choose an app, website or folder. Hold an app in the drawer to manage it. Search still jumps straight to a setting and Back returns to the query.
 
 - On-phone pairing for grayscale works again in GitHub builds. Start pairing under Grayscale › On this phone did nothing in v7.0.0 and v7.0.1.
+- First-run setup no longer offers the mindful pause and double-tap lock steps. Both stay in Settings.
 - Back closes the app drawer, Hidden apps and app pickers again, even when the search field has text, as in v6.3.1.
 - A web link or search blocked by Focus shows the same message as a blocked app, including when Focus ends and how to override it.
 - Adding a widget no longer gets stuck when the widget's setup screen reports a different widget ID. The add finishes, or it is cancelled and its reserved slot released.
