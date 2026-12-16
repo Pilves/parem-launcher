@@ -1,6 +1,9 @@
 //! Use Android's DNS-SD callbacks only while a pairing reply is active.
-//! Resolve one announcement at a time for Android 11 compatibility. A remote
-//! advertisement never becomes a connection target, even on a shared LAN.
+//! Resolve one announcement at a time for Android 11 compatibility. Only an
+//! announcement naming one of this device's addresses is used, and only its
+//! port: the connection itself always goes to loopback. The port is not
+//! authenticated, so a spoofed record can make setup fail, but SPAKE2 limits
+//! it to one guess at the code.
 use jni::{
     JNIEnv,
     errors::Result,

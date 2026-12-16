@@ -240,7 +240,8 @@ impl<'j> Ui<'_, 'j> {
         self.env.set_field(&adapter, "count", "I", count.into())?;
         self.env
             .call_method(&adapter, "notifyDataSetChanged", "()V", &[])?
-            .v()
+            .v()?;
+        self.env.delete_local_ref(adapter)
     }
     pub fn adapter(
         &mut self,
@@ -265,7 +266,8 @@ impl<'j> Ui<'_, 'j> {
                 "(Landroid/widget/ListAdapter;)V",
                 &[(&adapter).into()],
             )?
-            .v()
+            .v()?;
+        self.env.delete_local_ref(adapter)
     }
     pub(super) fn listener(&mut self, token: i32) -> Result<Obj<'j>> {
         self.env.new_object(
@@ -274,12 +276,15 @@ impl<'j> Ui<'_, 'j> {
             &[self.activity.into(), token.into()],
         )
     }
+    // A screen or settings page can bind dozens of listeners in one callback.
+    // Release each local once the view holds it.
     fn listen(&mut self, v: &Obj, method: &str, signature: &str, handler: Handler) -> Result {
         let token = self.state.bindings.insert(handler);
         let listener = self.listener(token)?;
         self.env
             .call_method(v, method, signature, &[(&listener).into()])?
-            .v()
+            .v()?;
+        self.env.delete_local_ref(listener)
     }
     pub fn on_layout(&mut self, v: &Obj, f: impl Fn(&mut Ui) -> Result + 'static) -> Result {
         self.listen(
@@ -481,7 +486,7 @@ impl<'j> Ui<'_, 'j> {
         } else {
             JValue::Object(handler.as_obj())
         };
-        if self
+        let posted = self
             .env
             .call_method(
                 &handler,
@@ -489,12 +494,12 @@ impl<'j> Ui<'_, 'j> {
                 "(Ljava/lang/Runnable;Ljava/lang/Object;J)Z",
                 &[(&run).into(), tag, ms.into()],
             )?
-            .z()?
-        {
+            .z()?;
+        if posted {
             // The main looper can only run the post after this callback returns.
             self.state.bindings.posted(token, callback);
         }
-        Ok(())
+        self.env.delete_local_ref(run)
     }
 
     /// The worker only receives the application Context. View and preference
@@ -549,7 +554,8 @@ impl<'j> Ui<'_, 'j> {
         let listener = self.listener(token)?;
         // Only the binding owns the Activity reference. A long-running
         // download must not hold its former Activity after it is destroyed.
-        let data = Arc::new((self.env.new_global_ref(listener)?, Mutex::new(None::<T>)));
+        let data = Arc::new((self.env.new_global_ref(&listener)?, Mutex::new(None::<T>)));
+        self.env.delete_local_ref(listener)?;
         let destination = Arc::downgrade(&data);
         let group = self.state.bindings.current;
         let callback: Handler = Rc::new(move |ui, _| {

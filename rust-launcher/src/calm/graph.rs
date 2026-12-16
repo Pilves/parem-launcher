@@ -111,7 +111,7 @@ fn compare(
             fallers.push((name, pair[1]));
         }
     }
-    // Rust ranks by size; tied changes go by package name.
+    // Rank by size; tied changes go by package name.
     risers.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
     fallers.sort_by(|a, b| a.1.cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
     Some(Review {

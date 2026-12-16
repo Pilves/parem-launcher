@@ -92,13 +92,13 @@ independent of Android, with their unit tests beside the code.
   `rust-launcher/shared-res/xml/` before adding a file. Opt-in crash reports live
   in `noBackupFilesDir`.
 - Keep the numeric job IDs in `network.rs` stable. The Rust launcher uses
-  Android's JobScheduler. On the first resume after a Kotlin upgrade, retire
+  Android's JobScheduler. On the first resume after an update from v6.3.1, retire
   the default and Android 14+ WorkManager namespaces before deleting its
   database. Cancel only WorkManager jobs. Test again after reboot.
 - The launcher contacts Open-Meteo, the ECB, the wallpaper list on GitHub
   Pages, its image hosts and a fixed Unsplash fallback. Update
-  `web/privacy.html`, `docs/play/data-flows.md` and the `NonFreeNet` text in
-  `docs/fdroid/com.parem.launcher.yml` when hosts or transmitted data change.
+  `web/privacy.html` and `docs/play/data-flows.md` when hosts or transmitted
+  data change.
   Coordinate public policy changes with release prep.
 
 ### Views and launches
@@ -168,9 +168,9 @@ leave it, return and verify the result after restarting the launcher.
 
 ## Build & release
 
-The next release upgrades v6.3.1 directly to `:rust-launcher`. Both versions
-use `com.parem.launcher`, the same component names and the same preference
-and widget stores. Keep the signing key for each distribution channel.
+Since v7.0.0 both editions build from `:rust-launcher`, which updates
+v6.3.1 in place. Both use `com.parem.launcher`, the same component names
+and the same preference and widget stores. Keep the signing key for each distribution channel.
 `rust-launcher/build.gradle` holds the version and SDK settings.
 
 ### Build and test
@@ -191,11 +191,7 @@ DEX classes, lock service, ABI libraries and 16 KiB alignment. Use
 
 Full includes on-device grayscale setup, its private receiver, notification
 permission and wording from `rust-launcher/res-full/`. Play excludes them.
-[Unit CI](.github/workflows/unit.yml) tests both editions and the adapter
-generator. [Smoke CI](.github/workflows/smoke.yml) runs Android UI tests
-and updates a v6.3.1 debug install on an emulator. The
-[Rust CI workflow](.github/workflows/rust-launcher.yml) builds and checks
-every package.
+`AGENTS.md`, Checks lists what the pull request workflows run.
 
 `debug-build.yml` uploads the two Rust debug APKs as `app-debug` for 14 days.
 A manual run also signs a Full release APK and a Play bundle with disposable
@@ -233,9 +229,8 @@ certificate pins in the signer and the following record in sync.
 ### Play App Signing
 
 - Google holds the Play app-signing key. `release.yml` signs the Play bundle with a separate upload key: RSA 4096, alias `parem-upload`, valid to 2076, certificate SHA-256 `D3:FC:30:BC:93:17:90:5D:CD:74:C3:98:55:DA:71:A7:F3:EF:33:85:75:FF:96:7E:0E:3A:E2:0F:B0:02:F4:94` (it matched the upload key shown in Play Console on 2026-12-09). Check the bundle's certificate against it before an upload. The upload key can be reset in Play Console. The manual `play-check` bundle from `debug-build.yml` is signed with a debug key and is never an upload candidate.
-- The release keystore (certificate SHA-256 `e3f739b2acf8094cbd61fe6016c532d6b102af36f8fb3b083c89dd78cf0fbc0f`, RSA 2048, valid to 2053; it matched the published v6.3.0 APK on 2026-12-09) signs the GitHub and F-Droid APK and is never given to Play. It cannot be replaced: installs from those channels accept updates only from it. GitHub secrets are write-only, so keep an offline backup of both keystores and their passwords.
+- The release keystore (certificate SHA-256 `e3f739b2acf8094cbd61fe6016c532d6b102af36f8fb3b083c89dd78cf0fbc0f`, RSA 2048, valid to 2053; it matched the published v6.3.0 APK on 2026-12-09) signs the GitHub APK and is never given to Play. It cannot be replaced: GitHub installs accept updates only from it. GitHub secrets are write-only, so keep an offline backup of both keystores and their passwords.
 - Play and GitHub builds carry different certificates. Moving between them means uninstalling, which erases app data, so users export their settings first.
-- The F-Droid recipe (`docs/fdroid/com.parem.launcher.yml`) names the release certificate in `AllowedAPKSigningKeys`.
 - Android developer verification ties `com.parem.launcher` to signing keys. Register both certificates: the release key's and Play's, from the Play App Signing page.
 
 ## Known issues / debt

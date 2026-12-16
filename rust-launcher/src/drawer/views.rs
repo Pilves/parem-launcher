@@ -9,7 +9,7 @@ use jni::objects::{JObjectArray, JValue};
 
 const CURRENT: i32 = 2005;
 
-// These are the drawer's values-w600dp / sw600dp-* reading widths.
+// These are Kotlin's drawer values-w600dp / sw600dp-* reading widths.
 // The launcher APK shares the strings and colors, but not AndroidX layouts.
 fn side_padding(width: i32, height: i32) -> i32 {
     match width {
@@ -660,8 +660,12 @@ fn bind<'j>(ui: &mut Ui<'_, 'j>, pos: i32, recycled: Obj<'j>) -> Result<Obj<'j>>
         // icon() always sets a drawable or null, even on a failed lookup.
         // Non-app rows also have to clear a previous profile's icon.
         if let Some(index) = app {
-            let app = ui.state.drawer.apps[index].app.clone();
-            ui.icon(&icon, &app)?;
+            // Lend the row's app instead of cloning its strings on every bind.
+            // Binding an icon never reads the drawer's apps.
+            let app = std::mem::take(&mut ui.state.drawer.apps[index].app);
+            let bound = ui.icon(&icon, &app);
+            ui.state.drawer.apps[index].app = app;
+            bound?;
         } else {
             ui.env.call_method(
                 &icon,

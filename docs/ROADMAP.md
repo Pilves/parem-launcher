@@ -103,7 +103,7 @@ enforces with a byte limit per request).
 - Apply for Play production access once the closed-test requirement (12 testers opted in for 14 days) is met.
 - Device checks still open in `docs/RELEASE_CHECKLIST.md`, including the WebUSB grant page on a real phone over USB and its "Never checked on a device" list.
 - The 18 machine-drafted translations of the Quiet access disclosure (M6-WP28) have had no native review. It is consent text: get them reviewed, or remove them so those languages show the English.
-- IzzyOnDroid listing request and F-Droid submission, carried over from M4 (draft in `docs/fdroid/`).
+- IzzyOnDroid listing request, carried over from M4. F-Droid is no longer planned; its draft recipe and notes (still for Kotlin v6.3.0) were removed on 2026-12-16: `git show a019005e10:docs/fdroid/README.md`.
 - The German and Estonian listing text has no native review on record. The Estonian description in Play Console still says the interface is in English; paste the corrected `fastlane/metadata/android/et/full_description.txt` there.
 
 ---

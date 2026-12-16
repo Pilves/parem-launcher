@@ -19,8 +19,8 @@ const KEYWORDS: &[(&str, Command)] = &[
     ("tuleta meelde ", Command::Remind),
 ];
 
-/// Skip token preparation for ordinary searches. Kotlin still folds the
-/// complete command with the runtime's Locale.ROOT before parsing.
+/// Skip token preparation for ordinary searches. omnibox::quick still
+/// lowercases the complete command before parsing.
 pub(crate) fn candidate(text: &str, unicode_spaces: bool) -> bool {
     if !text.starts_with(char::is_alphabetic) {
         return false;
@@ -59,7 +59,7 @@ pub(crate) fn is_prefix(text: &str) -> bool {
             .any(|&(key, _)| key.starts_with(text) || text.starts_with(key))
 }
 
-/// Kotlin prepares lowercase, space-separated tokens and keeps the original title.
+/// omnibox::quick prepares lowercase, space-separated tokens and keeps the original title.
 /// Return [kind, minutes since midnight or timer seconds, days ahead, title index].
 pub(crate) fn parse(text: &str, today: i32, now: i32) -> Option<[i32; 4]> {
     if !(1..=7).contains(&today) || !(0..1440).contains(&now) {

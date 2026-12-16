@@ -7,7 +7,7 @@ const CONNECT_TIMEOUT_MS: i32 = 10_000;
 // Bound how much a single successful read can return between cancellation checks.
 const MAX_CHUNK: i32 = 64 * 1024;
 
-/// The fixed hosts Kotlin contacts. Wallpaper images come from hosts the
+/// The fixed hosts Parem contacts. Wallpaper images come from hosts the
 /// wallpaper list names and go through `fetch` directly.
 const HOSTS: &[&str] = &[
     "api.open-meteo.com",

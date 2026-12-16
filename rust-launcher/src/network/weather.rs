@@ -78,21 +78,6 @@ fn forecast_url(lat: f64, lng: f64) -> Option<String> {
     ))
 }
 
-/// URLEncoder.encode(text, "UTF-8").
-fn form_encode(text: &str) -> String {
-    let mut out = String::new();
-    for b in text.bytes() {
-        match b {
-            b'a'..=b'z' | b'A'..=b'Z' | b'0'..=b'9' | b'.' | b'-' | b'*' | b'_' => {
-                out.push(b as char)
-            }
-            b' ' => out.push('+'),
-            _ => out.push_str(&format!("%{b:02X}")),
-        }
-    }
-    out
-}
-
 /// Kotlin trim(): Unicode whitespace at both ends.
 fn trim(text: &str) -> &str {
     let white = |c: char| u16::try_from(u32::from(c)).is_ok_and(preferences::whitespace);
@@ -102,7 +87,7 @@ fn trim(text: &str) -> &str {
 fn search_url(query: &str) -> String {
     format!(
         "https://geocoding-api.open-meteo.com/v1/search?name={}&count=10&language=en&format=json",
-        form_encode(trim(query))
+        crate::omnibox::encode(trim(query))
     )
 }
 
@@ -551,7 +536,7 @@ mod tests {
             search_url("  São Paulo\u{3000}"),
             "https://geocoding-api.open-meteo.com/v1/search?name=S%C3%A3o+Paulo&count=10&language=en&format=json"
         );
-        assert_eq!(form_encode("a.b-c*d_e~f&g"), "a.b-c*d_e%7Ef%26g");
+        assert_eq!(crate::omnibox::encode("a.b-c*d_e~f&g"), "a.b-c*d_e%7Ef%26g");
     }
 
     #[test]

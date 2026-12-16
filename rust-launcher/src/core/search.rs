@@ -1,4 +1,4 @@
-// Kotlin owns normalization and the raw case-insensitive comparison. Each
+// drawer::index owns normalization and the raw case-insensitive comparison. Each
 // packed key is [UTF-16 length, word count, word lengths..., code units...].
 #[derive(Clone, Copy)]
 struct Key<'a> {
@@ -191,15 +191,6 @@ pub(crate) fn shortcuts(ranks: &[i32], order: &[i32], multi: bool, limit: i32) -
     Some(matches)
 }
 
-/// Stable descending order keeps the drawer's original tie order, including
-/// rows for different profiles or activities with the same package name.
-pub(crate) fn usage_order(weights: &[i64]) -> Vec<i32> {
-    // Both the input length and the result indices are JVM array indices.
-    let mut order: Vec<_> = (0..weights.len() as i32).collect();
-    order.sort_by_key(|&i| std::cmp::Reverse(weights[i as usize]));
-    order
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -342,14 +333,5 @@ mod tests {
         let needle = key(&format!("{}c", "ab".repeat(4096)));
         assert_eq!(ranks(&labels, &needle, false), [-1, 2, -1]);
         assert_eq!(ranks(&labels, &needle, true), [-1; 3]);
-    }
-
-    #[test]
-    fn usage_order_keeps_ties_and_the_full_signed_weight_range() {
-        assert!(usage_order(&[]).is_empty());
-        assert_eq!(usage_order(&[7]), [0]);
-        assert_eq!(usage_order(&[0, 0, 0]), [0, 1, 2]);
-        let weights = [0, i64::MIN, 7, 0, i64::MAX, 7, -1, i64::MIN];
-        assert_eq!(usage_order(&weights), [4, 2, 5, 0, 3, 6, 1, 7]);
     }
 }

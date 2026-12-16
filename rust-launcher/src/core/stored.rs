@@ -1,5 +1,5 @@
-//! Existing preference formats, indexed in JVM UTF-16 code units. Kotlin
-//! retains the original strings for package names, labels and user handles.
+//! Existing preference formats, indexed in JVM UTF-16 code units. Callers
+//! retain the original strings for package names, labels and user handles.
 use crate::preferences::whitespace;
 use std::ops::Range;
 
@@ -22,7 +22,8 @@ fn trim(raw: &[u16], mut span: Range<usize>) -> Range<usize> {
     span
 }
 
-/// JVM Char.digitToIntOrNull handles non-ASCII digits before the call.
+/// Only ASCII digits parse here. calm::ascii_digits maps the others first
+/// for stored counts and limits.
 /// Accumulate negative values so the full signed range includes i32::MIN.
 fn integer(text: &[u16]) -> Option<i32> {
     const MINUS: u16 = b'-' as u16;

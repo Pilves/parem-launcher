@@ -1,7 +1,6 @@
-//! Arithmetic and conversion grammar for the omnibox. Kotlin handles
+//! Arithmetic and conversion grammar for the omnibox. The omnibox handles
 //! platform-specific Unicode classes and display formatting.
 
-/// Ordinals match NumericQuery in the Kotlin adapter.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub(crate) enum NumericQuery {
     None,
@@ -12,7 +11,6 @@ pub(crate) enum NumericQuery {
     Currency,
 }
 
-/// Keep the public Kotlin code list and the recognizer in sync.
 pub(crate) const CURRENCY_CODES: &str = "EUR USD JPY CZK DKK GBP HUF PLN RON SEK CHF ISK NOK TRY AUD BRL CAD CNY HKD IDR ILS INR KRW MXN MYR NZD PHP SGD THB ZAR";
 
 fn known_code(word: &str) -> bool {
@@ -24,7 +22,7 @@ fn known_code(word: &str) -> bool {
 }
 
 /// [end of number, start/end of source unit, start of target unit]. Indices
-/// refer to UTF-16 so Kotlin can take the tokens from the original string.
+/// refer to UTF-16 so the omnibox can take the tokens from the original string.
 pub(crate) struct Amount {
     pub(crate) spans: [i32; 4],
     pub(crate) currency: bool,
@@ -60,9 +58,10 @@ pub(crate) fn amount(text: &str) -> Option<Amount> {
         }
         to = target;
     }
-    // Non-ASCII characters admitted by the runtime's case-insensitive
-    // [a-zA-Z] character class were checked by Kotlin before this call.
-    if !from.chars().chain(to.chars()).all(char::is_alphabetic) {
+    // Kotlin's case-insensitive [a-zA-Z] on Android (ICU) also matched the
+    // long s and the Kelvin sign. Other scripts must not block auto-launch.
+    let latin = |c: char| c.is_ascii_alphabetic() || matches!(c, '\u{17f}' | '\u{212a}');
+    if !from.chars().chain(to.chars()).all(latin) {
         return None;
     }
     let start = end + rest.len() - rest.trim_start_matches(space).len();
@@ -356,7 +355,7 @@ pub(crate) fn convert(amount: f64, from: &str, to: &str) -> Option<(f64, &'stati
     })
 }
 
-/// Both rates are quoted per euro. Kotlin resolves EUR itself to 1.
+/// Both rates are quoted per euro. The rate table resolves EUR itself to 1.
 pub(crate) fn currency(amount: f64, from_rate: f64, to_rate: f64) -> f64 {
     amount / from_rate * to_rate
 }
@@ -486,6 +485,16 @@ mod tests {
             ("", "b"),
         ] {
             assert_eq!(convert(1.0, from, to), None);
+        }
+    }
+
+    #[test]
+    fn unit_words_are_latin_letters_as_in_kotlin() {
+        for text in ["5 абв где", "5 αβγ δεζ", "5 公里 英里", "5 é m"] {
+            assert!(amount(text).is_none(), "{text}");
+        }
+        for text in ["5 km mi", "5 eur in usd", "10u\u{17f}d EUR", "5\u{212a} c"] {
+            assert!(amount(text).is_some(), "{text}");
         }
     }
 

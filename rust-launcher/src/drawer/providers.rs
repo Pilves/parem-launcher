@@ -577,6 +577,7 @@ fn load_shortcuts(
             .l()?;
         let key = crate::bridge::to_string(env, &profile)?;
         let Some(parent) = parents.get(&key) else {
+            env.delete_local_ref(profile)?;
             continue;
         };
         let read = env.with_local_frame(8, |env| {
@@ -604,6 +605,7 @@ fn load_shortcuts(
                 for_user(env, &launcher, &profile, parent, ticket)
             })
         });
+        env.delete_local_ref(profile)?;
         // A stopped profile cannot poison future reads or hide healthy ones.
         let rows = match read {
             Ok(Some(rows)) => rows,

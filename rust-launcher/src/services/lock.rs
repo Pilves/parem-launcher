@@ -266,7 +266,7 @@ fn admin_active(ui: &mut Ui) -> Result<bool> {
         .z()
 }
 
-fn request_admin(ui: &mut Ui) -> Result {
+pub(crate) fn request_admin(ui: &mut Ui) -> Result {
     let admin = component(ui.env, ui.activity, ADMIN)?;
     let intent = ui.intent("android.app.action.ADD_DEVICE_ADMIN")?;
     let key = ui.js("android.app.extra.DEVICE_ADMIN")?;
@@ -442,7 +442,7 @@ impl Ui<'_, '_> {
         )?;
         self.env
             .call_method(&target, "setFocusable", "(Z)V", &[false.into()])?;
-        // Place the target below the content as in fragment_home.xml. A
+        // Place the target below the content as Kotlin's fragment_home.xml did. A
         // finger on the top edge must not become an accidental lock tap.
         let params = self.env.new_object(
             "android/widget/FrameLayout$LayoutParams",

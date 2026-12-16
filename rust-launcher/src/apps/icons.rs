@@ -500,7 +500,10 @@ impl Target {
                     &[],
                 )?
                 .l()?;
-            if actual.is_null() || !marker.is_same_object(env, &actual)? {
+            let shown = !actual.is_null() && marker.is_same_object(env, &actual)?;
+            env.delete_local_ref(actual)?;
+            if !shown {
+                env.delete_local_ref(view)?;
                 return Ok(None);
             }
         }
@@ -647,6 +650,8 @@ impl<'j> Ui<'_, 'j> {
                     continue;
                 }
             };
+            // Cache hits keep looping on this callback, so free each row's
+            // references instead of holding them until it returns.
             if let Some(icon) = self.cached(&key)? {
                 if self
                     .set_icon(&view, target.placeholder.is_none(), &icon)
@@ -654,8 +659,11 @@ impl<'j> Ui<'_, 'j> {
                 {
                     self.env.exception_clear()?;
                 }
+                self.env.delete_local_ref(icon)?;
+                self.env.delete_local_ref(view)?;
                 continue;
             }
+            self.env.delete_local_ref(view)?;
             batch.push((key, target));
         }
         if batch.is_empty() {
