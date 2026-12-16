@@ -249,7 +249,12 @@ fn licences(ui: &mut Ui) -> Result {
     ui.sheet(|ui, sheet| {
         sheet.title(ui, &title)?;
         sheet.message(ui, &notice)?;
-        sheet.message(ui, include_str!("../../third-party-notices.txt"))
+        // One view per paragraph: a single 26 KB text view never reaches
+        // the accessibility tree whole, so screen readers stopped early.
+        for paragraph in include_str!("../../third-party-notices.txt").split("\n\n") {
+            sheet.message(ui, paragraph)?;
+        }
+        Ok(())
     })
 }
 
