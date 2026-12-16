@@ -377,15 +377,6 @@ pub(crate) fn rerun(ui: &mut Ui) -> Result {
     Ok(())
 }
 
-pub(crate) fn back(ui: &mut Ui) -> Result<bool> {
-    if !ui.state.drawer.query.is_empty() {
-        set_query(ui, "", false)?;
-        Ok(true)
-    } else {
-        Ok(false)
-    }
-}
-
 // Activity.onKeyDown only receives keys Android did not dispatch to a
 // child. Before the new drawer's first layout, the editor can be focused
 // but still have no bounds. Deliver those queued edits to the real field.

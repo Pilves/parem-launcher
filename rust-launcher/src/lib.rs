@@ -366,7 +366,6 @@ impl Ui<'_, '_> {
         let page = self.state.page;
         match page {
             Page::Home => return Ok(()),
-            Page::Drawer | Page::Hidden | Page::Picker if drawer::back(self)? => return Ok(()),
             Page::Picker => self.state.picker = None,
             Page::Onboarding => return onboarding::back(self),
             _ => {}
