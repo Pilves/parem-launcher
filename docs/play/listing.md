@@ -130,7 +130,7 @@ What the GPL does require:
    README and git history cover this; a dated line in "Credits and licence"
    would make it unarguable.
 3. Section 5(d): interactive interfaces display Appropriate Legal Notices
-   (copyright, no warranty, how to view the licence). Settings › Licences
+   (copyright, no warranty, how to view the licence). Settings › About Parem Launcher › Licences
    shows them (`licences_notice` in `rust-launcher/res/values/strings.xml`),
    with the Olauncher credit and the GPLv3 URL.
 4. Third-party notices, which the crates' own licences require: the same
