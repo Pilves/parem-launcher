@@ -459,7 +459,7 @@ fn settle(ui: &mut Ui, op: Pending, success: bool) -> Result {
     Ok(())
 }
 
-pub(crate) fn activity_result(ui: &mut Ui, request: i32, result: i32, data: &Obj) -> Result<bool> {
+pub(crate) fn activity_result(ui: &mut Ui, request: i32, result: i32) -> Result<bool> {
     let stage = match request {
         REQUEST_BIND => BIND,
         REQUEST_CONFIGURE => CONFIGURE,
@@ -471,21 +471,8 @@ pub(crate) fn activity_result(ui: &mut Ui, request: i32, result: i32, data: &Obj
     if op.stage != stage {
         return Ok(true);
     }
-    if !data.is_null() {
-        let key = ui.js("appWidgetId")?;
-        let id = ui
-            .env
-            .call_method(
-                data,
-                "getIntExtra",
-                "(Ljava/lang/String;I)I",
-                &[JValue::Object(&key), JValue::Int(op.id)],
-            )?
-            .i()?;
-        if id > 0 && id != op.id {
-            return Ok(true);
-        }
-    }
+    // The pending id, not the result's extra, owns the allocation: a provider
+    // that echoes a wrong id must not strand the add.
     settle(ui, op, result == -1)?;
     Ok(true)
 }
