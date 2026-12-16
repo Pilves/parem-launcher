@@ -207,12 +207,16 @@ impl<'j> Ui<'_, 'j> {
     }
     pub(crate) fn update_style(&mut self) -> Result {
         self.state.scale = scale(self.state.system_scale, self.float("TEXT_SIZE_SCALE", 1.0));
-        let dark = network::theme(self)?.unwrap_or_else(|| {
-            match self.int("APP_THEME", if self.state.eink { 1 } else { 2 }) {
-                1 => false,
-                2 => true,
-                _ => self.state.night_mode == 0x20,
-            }
+        // E-ink starts light. Storing that once, also after an import without
+        // a theme, lets the jobs, the theme sheet and export agree on Dark as
+        // the fallback for everything else.
+        if self.state.eink && !self.has("APP_THEME") {
+            self.set_int("APP_THEME", 1)?;
+        }
+        let dark = network::theme(self)?.unwrap_or_else(|| match self.int("APP_THEME", 2) {
+            1 => false,
+            2 => true,
+            _ => self.state.night_mode == 0x20,
         });
         let (fg, muted, accent, surface, scrim): (u32, u32, u32, u32, u32) = if self.state.eink {
             if dark {
