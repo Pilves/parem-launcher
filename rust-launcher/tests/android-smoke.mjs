@@ -140,7 +140,9 @@ export function missingScreen(xml) {
 }
 
 const label = (tree, text) => tree.find(n => n.text === text || n.desc === text);
-const button = (tree, text) => tree.find(n => n.clickable && (n.text === text || n.desc === text));
+// A Settings topic carries its hint after the label: "Calm\n\nFocus, …".
+const button = (tree, text) => tree.find(n => n.clickable &&
+  (n.text === text || n.text?.startsWith(text + '\n') || n.desc === text));
 const edit = tree => tree.find(n => n.type === 'EditText' && n.desc === 'Search apps…');
 // The newer Home action has the same words as the onboarding heading.
 // Requiring the empty app slot keeps the two screens distinct.
@@ -319,7 +321,8 @@ export async function exerciseUi(shell, resize, stopped = () => false) {
   input('keyevent', 'KEYCODE_BACK');
   await wait('dismissed Focus dialog', t => focusRow(t) && !button(t, 'Start…'));
   input('keyevent', 'KEYCODE_BACK');
-  await wait('Settings root', t => button(t, 'Home & apps') && button(t, 'Calm') && button(t, 'Backup and about'));
+  await wait('Settings root', t => button(t, 'Home screen') && button(t, 'Calm') &&
+    button(t, 'About Parem Launcher'));
   console.log('Home menu, Focus duration cancellation and Settings Back passed.');
 }
 

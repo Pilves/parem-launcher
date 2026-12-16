@@ -2,8 +2,13 @@
 
 ## [Unreleased]
 
+- A swipe that starts on a widget no longer opens the widget. On Home it works as a swipe from the background, such as up for the app drawer, and on Widget space a sideways swipe returns to Home. Widgets with a list that can scroll that way still scroll.
+- App alignment shows Center as the current choice when Home is centred. It showed Left and ticked nothing.
+- Settings opens on seven topics, each with a line naming what is inside, and every setting is two taps from the top. The device-admin lock moved to Settings › Gestures.
+- Moving a widget to Home from Widget space checks for room, as adding one does. When it would not fit, Parem shows the same message and leaves the widget on Widget space.
+- Widget space shows Move from Home… whenever Home has a widget, so every Home widget can be moved off even when Home cuts it off.
 - In landscape, long press and swipe up work again in the empty space below a Home widget.
-- Screen readers can read every licence notice under Settings › Backup and about › About Parem Launcher › Licences.
+- Screen readers can read every licence notice under Settings › About Parem Launcher › Licences.
 - Hold Home for Widgets, Focus or Settings. Menus show up to three actions at a time. Tap Add shortcut to choose an app, website or folder. Hold an app in the drawer to manage it. Search still jumps straight to a setting and Back returns to the query.
 - On-phone pairing for grayscale works again in GitHub builds. Start pairing under Grayscale › On this phone did nothing in v7.0.0 and v7.0.1.
 - First-run setup no longer offers the mindful pause and double-tap lock steps. Both stay in Settings.
@@ -13,7 +18,7 @@
 - Weather and daily wallpaper stay off after a phone-to-phone transfer, and importing settings keeps this phone's own weather and daily wallpaper switches. Settings exports no longer include them.
 - Turning on Daily new wallpaper first explains which sites the phone contacts. Wallpaper photos are only downloaded from images.unsplash.com and images.pexels.com; a list entry on any other host gets the fixed fallback photo.
 - E-ink devices without a saved theme store Light the first time Parem starts, so scheduled jobs, the theme sheet and exports agree with the screen.
-- Settings › Backup and about › About Parem Launcher includes Licences. It shows Parem's copyright, the GPLv3 notice and link, the Olauncher credit and the licences of the Rust libraries Parem includes.
+- Settings › About Parem Launcher includes Licences. It shows Parem's copyright, the GPLv3 notice and link, the Olauncher credit and the licences of the Rust libraries Parem includes.
 - German shows the consent text for double-tap lock, Quiet notifications and contact search in English until a reviewed translation exists.
 - Long press Home to open Widget space, a scrollable page for widgets. Move widgets between Home and Widget space without setting them up again, or assign a left or right swipe to open it.
 - Widget space uses two columns on wide screens. Tap a widget’s handle to choose a height, drag to resize or hold before dragging to reorder. Choose a light or dark background for a hard-to-read widget. The picker can show an app icon when its widget preview is unavailable.

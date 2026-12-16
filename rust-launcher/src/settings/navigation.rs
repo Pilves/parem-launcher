@@ -1,4 +1,4 @@
-//! Settings has a single page. Branches change the visible rows in place.
+//! Settings has two levels: topics, then rows.
 //! Search and Back use the same tree as the renderer.
 use super::table::{Row, Target};
 
@@ -19,119 +19,106 @@ const GROUPS: &[(&str, &[Entry])] = &[
     (
         ROOT,
         &[
-            Group("menu_home_apps"),
-            Group("settings_calm_section"),
-            Group("settings_backup_section"),
-        ],
-    ),
-    (
-        "menu_home_apps",
-        &[
             Group("home_screen"),
             Group("appearance"),
-            Group("menu_drawer_gestures"),
+            Group("gestures"),
+            Group("settings_app_list_search"),
+            Group("settings_calm_section"),
+            Group("settings_backup_android"),
+            Group("about_parem"),
         ],
     ),
     (
         "home_screen",
         &[
-            Group("menu_layout"),
-            Group("menu_clock_weather"),
+            Setting(HomeApps),
+            Setting(Alignment),
+            Setting(LayoutLock),
+            Setting(DateTime),
+            Setting(Weather),
+            Setting(StatusBar),
             Setting(WidgetPlacement),
         ],
-    ),
-    (
-        "menu_layout",
-        &[Setting(HomeApps), Setting(Alignment), Setting(LayoutLock)],
-    ),
-    (
-        "menu_clock_weather",
-        &[Setting(DateTime), Setting(Weather), Setting(StatusBar)],
     ),
     (
         "appearance",
         &[
             Setting(Theme),
-            Group("menu_text_icons"),
-            Group("app_menu_wallpaper"),
+            Setting(TextSize),
+            Setting(Font),
+            Setting(ShowIcons),
+            Wallpaper,
+            Setting(DailyWallpaper),
+            Setting(DimWallpaper),
         ],
     ),
     (
-        "menu_text_icons",
-        &[Setting(TextSize), Setting(Font), Setting(ShowIcons)],
-    ),
-    (
-        "app_menu_wallpaper",
-        &[Wallpaper, Setting(DailyWallpaper), Setting(DimWallpaper)],
-    ),
-    (
-        "menu_drawer_gestures",
+        "gestures",
         &[
-            Group("menu_list"),
-            Group("settings_search_section"),
-            Group("gestures"),
+            Setting(SwipeLeft),
+            Setting(SwipeRight),
+            Setting(SwipeDown),
+            Setting(DoubleTap),
+            Setting(LockMethod),
+            Setting(GestureLetters),
         ],
     ),
     (
-        "menu_list",
+        "settings_app_list_search",
         &[
-            Setting(SortByUsage),
             Setting(HiddenApps),
+            Setting(SortByUsage),
             Setting(AutoLaunch),
-        ],
-    ),
-    (
-        "settings_search_section",
-        &[
             Setting(AutoKeyboard),
             Setting(ContactSearch),
             Setting(SearchHistory),
         ],
     ),
     (
-        "gestures",
-        &[
-            Group("menu_swipes"),
-            Setting(DoubleTap),
-            Setting(GestureLetters),
-        ],
-    ),
-    (
-        "menu_swipes",
-        &[Setting(SwipeLeft), Setting(SwipeRight), Setting(SwipeDown)],
-    ),
-    (
         "settings_calm_section",
         &[
             Setting(Focus),
-            Group("screen_time"),
-            Group("menu_quiet_gray"),
+            Week,
+            Setting(AppLimits),
+            Setting(ScreenTime),
+            Setting(Quiet),
+            Setting(Grayscale),
         ],
     ),
     (
-        "screen_time",
-        &[Week, Setting(AppLimits), Setting(ScreenTime)],
-    ),
-    ("menu_quiet_gray", &[Setting(Quiet), Setting(Grayscale)]),
-    (
-        "settings_backup_section",
+        "settings_backup_android",
         &[
-            Group("menu_backup"),
-            Group("menu_android"),
-            Group("about_parem"),
+            Setting(Export),
+            Setting(Import),
+            Setting(SetDefault),
+            AppInfo,
         ],
-    ),
-    ("menu_backup", &[Setting(Export), Setting(Import)]),
-    (
-        "menu_android",
-        &[Setting(SetDefault), AppInfo, Setting(LockMethod)],
     ),
     (
         "about_parem",
-        &[Setting(Github), Group("menu_privacy"), Setting(Licences)],
+        &[
+            Setting(Privacy),
+            Setting(CrashReports),
+            Setting(Licences),
+            Setting(Github),
+        ],
     ),
-    ("menu_privacy", &[Setting(Privacy), Setting(CrashReports)]),
 ];
+
+/// The one-line hint under a topic on the root. An explicit table, because
+/// a missing string would show its raw key.
+pub(super) fn hint(group: &str) -> Option<&'static str> {
+    Some(match group {
+        "home_screen" => "settings_hint_home",
+        "appearance" => "settings_hint_appearance",
+        "gestures" => "settings_hint_gestures",
+        "settings_app_list_search" => "settings_hint_app_list",
+        "settings_calm_section" => "settings_hint_calm",
+        "settings_backup_android" => "settings_hint_backup",
+        "about_parem" => "settings_hint_about",
+        _ => return None,
+    })
+}
 
 pub(super) fn group(id: usize) -> (&'static str, &'static [Entry]) {
     GROUPS.get(id).copied().unwrap_or(GROUPS[0])
@@ -170,19 +157,30 @@ mod tests {
     use super::*;
     #[test]
     fn every_setting_is_reachable_once_and_every_branch_fits() {
+        let strings = include_str!("../../shared-res/values/strings.xml");
         let mut seen = Vec::new();
         for (i, (key, entries)) in GROUPS.iter().enumerate() {
             assert_eq!(index(key), i);
-            assert!((1..=3).contains(&entries.len()));
+            if i == 0 {
+                assert!((5..=8).contains(&entries.len()));
+            } else {
+                assert!((1..=9).contains(&entries.len()), "{key}");
+                assert_eq!(parent(Group(key)), Some(0), "{key}");
+            }
             for &entry in *entries {
                 assert!(!seen.contains(&entry));
                 seen.push(entry);
-                if let Group(child) = entry {
-                    assert!(index(child) > i);
+                if i == 0 {
+                    let Group(name) = entry else {
+                        panic!("{entry:?}")
+                    };
+                    let hint = hint(name).expect(name);
+                    for key in [name, hint] {
+                        assert!(strings.contains(&format!("name=\"{key}\"")), "{key}");
+                    }
+                } else {
+                    assert!(!matches!(entry, Group(_)), "{key}");
                 }
-            }
-            if i > 0 {
-                assert!(parent(Group(key)).is_some());
             }
         }
         for spec in ROWS {

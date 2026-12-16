@@ -32,6 +32,21 @@ impl Ui<'_, '_> {
         ))
     }
 
+    pub(crate) fn touch(&mut self, action: i32) -> Result<Touch> {
+        Ok(Touch {
+            action,
+            raw_x: self
+                .env
+                .call_method(&self.motion, "getRawX", "()F", &[])?
+                .f()?,
+            raw_y: self.motion_raw_y()?,
+            time: self
+                .env
+                .call_method(&self.motion, "getEventTime", "()J", &[])?
+                .j()?,
+        })
+    }
+
     pub(crate) fn motion_raw_y(&mut self) -> Result<f32> {
         self.env
             .call_method(&self.motion, "getRawY", "()F", &[])?
@@ -317,15 +332,7 @@ impl<'j> Ui<'_, 'j> {
         f: impl Fn(&mut Ui, Touch) -> Result<bool> + 'static,
     ) -> Result {
         self.on_motion(v, move |ui, action| {
-            let touch = Touch {
-                action,
-                raw_x: ui.env.call_method(&ui.motion, "getRawX", "()F", &[])?.f()?,
-                raw_y: ui.motion_raw_y()?,
-                time: ui
-                    .env
-                    .call_method(&ui.motion, "getEventTime", "()J", &[])?
-                    .j()?,
-            };
+            let touch = ui.touch(action)?;
             f(ui, touch)
         })
     }

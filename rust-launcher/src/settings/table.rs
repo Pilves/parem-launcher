@@ -430,8 +430,14 @@ pub(crate) fn alignment_options(rtl: bool) -> [(&'static str, i32); 3] {
 pub(crate) fn alignment_label(gravity: i32, rtl: bool) -> &'static str {
     alignment_options(rtl)
         .iter()
-        .find(|o| o.1 == gravity)
+        .find(|o| same_side(o.1, gravity))
         .map_or("left", |o| o.0)
+}
+
+/// CENTER is stored as Gravity.CENTER (17), which also carries vertical bits,
+/// so compare only the horizontal part of both values.
+pub(crate) fn same_side(a: i32, b: i32) -> bool {
+    a & 0x0080_0007 == b & 0x0080_0007
 }
 
 pub(crate) const TEXT_SIZE_OPTIONS: [(&str, f32); 4] = [
@@ -922,6 +928,8 @@ mod tests {
         assert_eq!(alignment_label(START, false), "left");
         assert_eq!(alignment_label(END, false), "right");
         assert_eq!(alignment_label(START, true), "right");
+        assert_eq!(alignment_label(CENTER, false), "center");
+        assert_eq!(alignment_label(CENTER, true), "center");
         assert_eq!(alignment_label(END, true), "left");
         assert_eq!(alignment_label(CENTER, true), "center");
         assert_eq!(alignment_label(3, false), "left");

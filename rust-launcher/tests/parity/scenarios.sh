@@ -113,8 +113,8 @@ open_settings() {
     while :; do
         dump || return 1
         if grep -Fq "package=\"$PKG\"" "$CUR" &&
-           grep -Fq 'text="Calm"' "$CUR" &&
-           grep -Fq 'text="Backup and about"' "$CUR"; then return 0; fi
+           grep -Fq 'text="Calm&#10;' "$CUR" &&
+           grep -Fq 'text="About Parem Launcher&#10;' "$CUR"; then return 0; fi
         [ "$SECONDS" -ge "$end" ] && { die "timed out waiting for Settings"; return 1; }
         sleep 0.3
     done
@@ -397,12 +397,12 @@ back_to_settings() {
         case "$(foreground)" in
             "$PKG"/*)
                 recent_dump || dump
-                grep -q 'text="Backup and about"' "$CUR" && return 0 ;;
+                grep -Fq 'text="About Parem Launcher&#10;' "$CUR" && return 0 ;;
         esac
         key BACK
         settle
     done
-    case "$(foreground)" in "$PKG"/*) dump; grep -q 'text="Backup and about"' "$CUR" && return 0 ;; esac
+    case "$(foreground)" in "$PKG"/*) dump; grep -Fq 'text="About Parem Launcher&#10;' "$CUR" && return 0 ;; esac
     die "did not return from row"
 }
 
@@ -432,7 +432,7 @@ scenario_settings-rows() {
             key BACK
             wait_foreground "$PKG"
             step returned-default-home-app
-            if ! grep -q 'text="Backup and about"' "$CUR"; then open_settings; fi
+            if ! grep -Fq 'text="About Parem Launcher&#10;' "$CUR"; then open_settings; fi
         fi
         back_to_settings
     done

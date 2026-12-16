@@ -192,9 +192,10 @@ for (const [action, clear, focus, keyboard, showWithHardware, imeChecks] of [
     xml(node('2+2', 'EditText', 'Search apps…'), node('= 4'), node('', 'ListView')), home,
     tips, xml(node('Widgets'), node('Settings'), node('Focus for 25 min')),
     xml(node('Add widget')), xml(node('Add shortcut')), xml(node('Settings')),
-    xml(node('Calm')), settings, xml(node('Start…'), node('Schedule')),
+    xml(node('Calm&#10;&#10;Focus, screen time')), settings, xml(node('Start…'), node('Schedule')),
     xml(node('Duration'), node('', 'NumberPicker')), xml(node('Start…')), settings,
-    xml(node('Home &amp; apps'), node('Calm'), node('Backup and about')),
+    xml(node('Home screen&#10;&#10;Number of apps'), node('Calm&#10;&#10;Focus, screen time'),
+      node('About Parem Launcher&#10;&#10;Privacy')),
   ];
   const actions = [];
   let checks = 0;

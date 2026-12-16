@@ -9,8 +9,10 @@ The earlier proposal is at `archive/docs-2026-12-09:docs/design/DESIGN.md`.
 - Give each menu one to three actions. Apps, fonts, widget providers,
   saved rules and other user content stay in lists. Pick a value with
   one control and commit explicitly. Back discards an unfinished choice.
-- Keep Settings on one page. `settings/navigation.rs` defines each level.
-  Back returns to its parent, or to the original query after a search jump.
+- Settings has two levels: the root lists topics, each with a hint naming
+  what is inside, and every setting is at most two taps from the root. The
+  one-to-three rule covers menus, not Settings. `settings/navigation.rs`
+  defines both levels. Back returns to its parent, or to the original query after a search jump.
   Every setting needs a route. Searching for a switch never changes it.
 - Edit shortcuts on Home and manage installed apps in the drawer.
   Keep destructive actions explicit. Removing a shortcut offers Undo.

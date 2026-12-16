@@ -373,7 +373,7 @@ fn span(ui: &mut Ui, text: &Obj, span: &Obj, from: usize, to: usize) -> Result {
 }
 
 /// Label, a 4dp line and the summary in one text, so that a row stays one widget.
-fn set_summary(ui: &mut Ui, view: &Obj, label: &str, summary: &str) -> Result {
+pub(crate) fn set_summary(ui: &mut Ui, view: &Obj, label: &str, summary: &str) -> Result {
     let units = |text: &str| text.encode_utf16().count();
     let gap = units(label) + 1;
     let (start, end) = (gap + 1, gap + 1 + units(summary));

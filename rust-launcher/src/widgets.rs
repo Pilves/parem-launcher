@@ -73,6 +73,7 @@ pub(crate) struct State {
     views: HashMap<i32, views::Cached>,
     picker_generation: u64,
     provider_generation: u64,
+    swipe: page::Swipe,
 }
 
 pub(crate) fn pick(ui: &mut Ui) -> Result {
@@ -319,10 +320,7 @@ fn bind(ui: &mut Ui, provider: &Obj, replace: i32) -> Result {
         let first = store.visible(Surface::Home).is_empty();
         let needed = ui.dp(store::DEFAULT_HEIGHT + if first { 8 } else { 0 });
         if !home_rules::widget_fits(store.ids.len() as i32, home::widget_room(ui), needed) {
-            let text = ui
-                .s("widget_doesnt_fit")
-                .replace("%1$d", &ui.int("HOME_APPS_NUM", 4).to_string());
-            return ui.toast(&text);
+            return no_room(ui);
         }
     } else if !store.ids.contains(&replace) {
         return Ok(());
@@ -353,6 +351,13 @@ fn bind(ui: &mut Ui, provider: &Obj, replace: i32) -> Result {
         home::message(ui, "widget_add_failed")?;
     }
     Ok(())
+}
+
+fn no_room(ui: &mut Ui) -> Result {
+    let text = ui
+        .s("widget_doesnt_fit")
+        .replace("%1$d", &ui.int("HOME_APPS_NUM", 4).to_string());
+    ui.toast(&text)
 }
 
 fn request_bind(ui: &mut Ui, provider: &Obj, op: Pending) -> Result {

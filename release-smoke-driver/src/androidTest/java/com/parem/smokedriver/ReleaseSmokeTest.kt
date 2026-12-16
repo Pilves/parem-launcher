@@ -23,8 +23,8 @@ import org.junit.runner.RunWith
 class ReleaseSmokeTest {
     private val pkg = "com.parem.launcher"
     private val rust = InstrumentationRegistry.getArguments().getString("launcher") == "rust"
-    private val wallpaperPage = arrayOf("Home & apps", "Appearance", "Wallpaper")
-    private val backupPage = arrayOf("Backup and about", "Backup")
+    private val wallpaperPage = arrayOf("Appearance")
+    private val backupPage = arrayOf("Backup & Android")
 
     private fun scroll() = UiScrollable(UiSelector().packageName(pkg).className("android.widget.ScrollView"))
     private fun wallpaper() = By.pkg(pkg).desc("Daily new wallpaper")
@@ -78,7 +78,9 @@ class ReleaseSmokeTest {
         settings.click()
 
         openSettings(device, *wallpaperPage)
-        // Unset, Dim wallpaper follows the daily switch, which is off.
+        // Unset, Dim wallpaper follows the daily switch, which is off. It is
+        // the last row on Appearance, so it can start below the screen.
+        assertTrue(scroll().scrollIntoView(UiSelector().description("Dim wallpaper")))
         setSwitch(device, dim(), true)
         setWallpaper(device, true)
         openSettings(device, *backupPage, "Export settings")
@@ -90,6 +92,7 @@ class ReleaseSmokeTest {
         assertEquals("settings export missing", "/sdcard/Download/parem_settings.json", device.executeShellCommand("ls /sdcard/Download/parem_settings.json").trim())
         openSettings(device, *wallpaperPage)
         setWallpaper(device, false)
+        assertTrue(scroll().scrollIntoView(UiSelector().description("Dim wallpaper")))
         setSwitch(device, dim(), false)
         openSettings(device, *backupPage, "Import settings")
         assertTrue("import warning missing", device.wait(
@@ -117,12 +120,15 @@ class ReleaseSmokeTest {
             Until.hasObject(wallpaper().checked(false)), 5_000))
     }
 
-    /** Back climbs one Settings level. Only the root lists both sections. */
+    /**
+     * Back climbs one Settings level. Only the root lists both topics, each
+     * with its hint after a line break; a topic page's title is the bare label.
+     */
     private fun openSettings(device: UiDevice, vararg path: String) {
-        val root = { device.hasObject(By.pkg(pkg).text("Home & apps")) &&
-            device.hasObject(By.pkg(pkg).text("Backup and about")) }
+        val root = { device.hasObject(By.pkg(pkg).textStartsWith("Home screen\n")) &&
+            device.hasObject(By.pkg(pkg).textStartsWith("About Parem Launcher\n")) }
         for (i in 0 until 6) {
-            device.wait(Until.hasObject(By.pkg(pkg).text("Backup and about")), 2_000)
+            device.wait(Until.hasObject(By.pkg(pkg).textStartsWith("About Parem Launcher\n")), 2_000)
             if (root()) break
             device.pressBack()
         }
@@ -134,8 +140,9 @@ class ReleaseSmokeTest {
         val deadline = SystemClock.elapsedRealtime() + 15_000
         while (SystemClock.elapsedRealtime() < deadline) {
             try {
-                if (!scroll().scrollIntoView(UiSelector().text(label))) continue
-                val row = device.wait(Until.findObject(By.pkg(pkg).text(label)), 1_000)
+                // A topic's text continues with its hint.
+                if (!scroll().scrollIntoView(UiSelector().textStartsWith(label))) continue
+                val row = device.wait(Until.findObject(By.pkg(pkg).textStartsWith(label)), 1_000)
                 if (row != null) {
                     row.click()
                     return
