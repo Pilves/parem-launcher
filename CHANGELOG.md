@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- In landscape, long press and swipe up work again in the empty space below a Home widget instead of being taken by the widget column.
+- Screen readers can read every licence notice in Settings › Licences, not only the first.
 - Back closes the app drawer, Hidden apps and app pickers again, even when the search field has text, as in v6.3.1.
 - A web link or search blocked by Focus shows the same message as a blocked app, including when Focus ends and how to override it.
 - Adding a widget no longer gets stuck when the widget's setup screen reports a different widget ID. The add finishes, or it is cancelled and its reserved slot released.
