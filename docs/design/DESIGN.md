@@ -36,7 +36,8 @@ The earlier proposal is at `archive/docs-2026-12-09:docs/design/DESIGN.md`.
   changes, including folding and unfolding.
 - Home has no separate tablet keyline. In landscape, widgets use their own
   column next to the app list. Otherwise the chosen placement puts them
-  above or below the apps.
+  above or below the apps. Widget space is a separate destination. Its
+  title, widgets and Add widget button scroll together in a single column.
 - `drawer/views.rs` and `settings/table.rs` calculate side padding from
   available width and height. Onboarding centres its content at about
   560dp maximum width with at least 32dp on each side.
@@ -47,7 +48,7 @@ The earlier proposal is at `archive/docs-2026-12-09:docs/design/DESIGN.md`.
   scrim colours. `sheet.rs` adds outlines, destructive actions and the
   text colour for filled buttons. System-bar icons follow the theme.
 - Home puts shadowed text over the wallpaper. Dim wallpaper defaults
-  to the daily wallpaper setting. The drawer and settings use a 90%
+  to the daily wallpaper setting. The drawer, Widget space and settings use a 90%
   surface over the wallpaper. Sheets use a solid surface.
 - On e-ink use opaque black and white, without wallpaper dim or text
   shadows. Light is the default until the user chooses a theme.
@@ -102,7 +103,7 @@ The earlier proposal is at `archive/docs-2026-12-09:docs/design/DESIGN.md`.
   Once a letter is captured, the same stroke cannot also launch a slot
   or swipe to the drawer.
 - `home/accessibility.rs` offers named actions for All apps, Settings,
-  Notifications, Add widget and the two configured swipe apps on the
+  Notifications, Add widget, Open widget space and the configured swipe apps on the
   background and each slot. Long-pressing the background also offers
   Wallpaper, a Focus session and grayscale when granted.
 - Keep single-match auto-launch off during touch exploration or spoken

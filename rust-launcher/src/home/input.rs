@@ -522,6 +522,7 @@ fn execute(ui: &mut Ui, key: &'static str, action: i32) -> Result {
         7 => ui.quiet(),
         8 => ui.quick_focus(),
         9 => ui.grayscale(),
+        crate::preferences::OPEN_WIDGET_SPACE if key != DOUBLE => ui.open_widgets(),
         _ => Ok(()),
     }
 }

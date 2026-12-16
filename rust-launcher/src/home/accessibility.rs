@@ -118,6 +118,7 @@ pub(crate) fn accessibility_info(ui: &mut Ui, info: &Obj) -> Result {
             1 => ui.s("settings"),
             2 => ui.s("notifications"),
             3 => ui.s("add_widget"),
+            6 => ui.s("open_widget_space"),
             4 | 5 => {
                 let name = if kind == 4 { &left } else { &right };
                 let Some(name) = name else {
@@ -152,6 +153,7 @@ pub(crate) fn accessibility_action(ui: &mut Ui, id: i32) -> Result<bool> {
         Some(1) => ui.open_settings()?,
         Some(2) => ui.notifications()?,
         Some(3) => widgets::pick(ui)?,
+        Some(6) => ui.open_widgets()?,
         Some(kind @ (4 | 5)) if input::swipe_name(ui, kind == 4).is_some() => {
             input::swipe_app(ui, kind == 4)?
         }

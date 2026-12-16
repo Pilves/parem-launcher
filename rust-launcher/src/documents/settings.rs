@@ -29,6 +29,7 @@ const FLOAT_KEYS: &[&str] = &[TEXT_SIZE];
 const EXCLUDED: &[&str] = &[
     "WIDGET_ID",
     "WIDGET_IDS",
+    "WIDGET_SPACE_IDS",
     "WIDGET_HEIGHTS",
     "WIDGET_PLACEMENT",
     "WIDGET_PROVIDERS",
@@ -354,13 +355,16 @@ mod tests {
             "RENAME_x".to_string(),
             Value::String("Ünï \"quoted\"".into()),
         );
+        values.insert("SWIPE_LEFT_ACTION".to_string(), Value::Int(10));
         values.insert("WIDGET_IDS".to_string(), Value::String("1".into()));
+        values.insert("WIDGET_SPACE_IDS".to_string(), Value::String("1".into()));
         values.insert("HOME_GUIDANCE_SWIPE".to_string(), Value::Boolean(false));
         values.insert("SEARCH_HINT_OPENS".to_string(), Value::Int(8));
         let text = export(values.clone()).unwrap();
         assert!(text.contains("\"__parem_export_version\": 1"));
         assert!(
             !text.contains("WIDGET_IDS")
+                && !text.contains("WIDGET_SPACE_IDS")
                 && !text.contains("HOME_GUIDANCE")
                 && !text.contains("SEARCH_HINT")
         );
@@ -371,6 +375,7 @@ mod tests {
             "APP_THEME",
             "HIDDEN_APPS",
             "RENAME_x",
+            "SWIPE_LEFT_ACTION",
         ] {
             assert_eq!(back[key], values[key], "{key}");
         }
@@ -462,6 +467,7 @@ mod tests {
     fn import_keeps_device_state_text_size_and_a_running_focus_session() {
         let current: BTreeMap<String, Value> = [
             ("WIDGET_ID", Value::Int(-1)),
+            ("WIDGET_SPACE_IDS", Value::String("3,4".into())),
             ("HOME_GUIDANCE_SWIPE", Value::Boolean(false)),
             ("SEARCH_HINT_OPENS", Value::Int(8)),
             ("TEXT_SIZE_SCALE", Value::Float(1.3)),
@@ -476,12 +482,14 @@ mod tests {
         .map(|(k, v)| (k.to_string(), v))
         .collect();
         let imported = file(
-            r#","WIDGET_ID":-2147483648,"HOME_GUIDANCE_SWIPE":true,"SEARCH_HINT_OPENS":0,
+            r#","WIDGET_ID":-2147483648,"WIDGET_SPACE_IDS":"1,2",
+               "HOME_GUIDANCE_SWIPE":true,"SEARCH_HINT_OPENS":0,
                "FOCUS_SCHEDULE_ENABLED":false,"FOCUS_MODE_WHITELIST":"","FIRST_OPEN":true"#,
         )
         .unwrap();
         let merged = merge(current.clone(), imported.clone(), true);
         assert_eq!(merged["WIDGET_ID"], Value::Int(-1));
+        assert_eq!(merged["WIDGET_SPACE_IDS"], Value::String("3,4".into()));
         assert_eq!(merged["HOME_GUIDANCE_SWIPE"], Value::Boolean(false));
         assert_eq!(merged["SEARCH_HINT_OPENS"], Value::Int(8));
         assert_eq!(merged["TEXT_SIZE_SCALE"], Value::Float(1.3));

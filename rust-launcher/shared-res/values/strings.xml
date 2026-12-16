@@ -472,4 +472,9 @@
     <string name="picker_clear_search">Clear search</string>
     <string name="no_widgets_found">No widgets found</string>
     <string name="widget_picker_result_count">%1$d widgets shown</string>
+    <string name="widget_space">Widget space</string>
+    <string name="open_widget_space">Open widget space</string>
+    <string name="move_widget_home">Move to Home</string>
+    <string name="move_widget_space">Move to widget space</string>
+    <string name="widget_space_hint">Long press a widget on Home to move it here.</string>
 </resources>

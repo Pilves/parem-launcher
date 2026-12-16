@@ -1,4 +1,4 @@
-//! A resize gesture changes the existing Home layout until release or cancellation.
+//! A resize gesture changes the existing layout until release or cancellation.
 use super::{FRAME, options, report_size};
 use crate::widgets::{
     Store,
@@ -85,7 +85,6 @@ impl Resize {
     }
 }
 
-// A tall stack scrolls inside Home so at least one shortcut stays visible.
 // Follow this handle only as far as necessary, relative to the starting
 // scroll position. Dragging back then restores the original view.
 fn scroll_target(start: i32, bottom: i32, viewport: i32, handle: i32) -> i32 {
@@ -113,7 +112,7 @@ pub(super) fn attach(
     index: usize,
     id: i32,
     initial: i32,
-    fitter: Rc<home::Fitter>,
+    fitter: Option<Rc<home::Fitter>>,
 ) -> Result {
     let handle = ui.view("android/widget/FrameLayout")?;
     let bar = ui.view("android/view/View")?;
@@ -139,6 +138,16 @@ pub(super) fn attach(
         Ok(())
     })?;
     let resize = Rc::new(Cell::new(Resize::new(initial)));
+    let layout = move |ui: &mut Ui, frame: &Obj, from, to, finished| {
+        if let Some(fitter) = &fitter {
+            fitter.resize_widget(ui, frame, from, to, finished)
+        } else if from != to {
+            // The widget page scrolls freely. No shortcuts need refitting.
+            home::set_height(ui, frame, ui.dp(to), None)
+        } else {
+            Ok(())
+        }
+    };
     ui.on_motion(&handle, move |ui, action| {
         let mut drag = resize.get();
         let from = drag.height;
@@ -168,7 +177,7 @@ pub(super) fn attach(
             }
             2 => {
                 pending.set(Some(drag.scroll_y));
-                fitter.resize_widget(ui, &wrapper, from, drag.height, false)?;
+                layout(ui, &wrapper, from, drag.height, false)?;
                 if drag.queue_preview() {
                     let latest = resize.clone();
                     ui.after(PREVIEW_INTERVAL_MS, move |ui| {
@@ -196,7 +205,7 @@ pub(super) fn attach(
                     }
                     let changed = drag.finish(action == 1);
                     resize.set(drag);
-                    fitter.resize_widget(ui, &wrapper, from, drag.height, true)?;
+                    layout(ui, &wrapper, from, drag.height, true)?;
                     if changed {
                         let mut store = Store::read(ui);
                         store.resize(id, drag.height);

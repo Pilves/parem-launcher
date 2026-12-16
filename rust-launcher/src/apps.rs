@@ -492,6 +492,7 @@ impl<'j> Ui<'_, 'j> {
                     };
                     match ui.state.page {
                         Page::Home => ui.home_apps_ready(cleared, icons_changed)?,
+                        Page::Widgets => crate::widgets::profiles_ready(ui)?,
                         Page::Drawer | Page::Hidden | Page::Picker => drawer::apps_ready(ui)?,
                         Page::Settings => ui.screen(crate::settings::resume)?,
                         Page::Onboarding => {}

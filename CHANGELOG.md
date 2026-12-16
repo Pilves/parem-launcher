@@ -10,6 +10,7 @@
 - E-ink devices without a saved theme store Light the first time Parem starts, so scheduled jobs, the theme sheet and exports agree with the screen.
 - Settings has a Licences link beside GitHub and Privacy. It shows Parem's copyright, the GPLv3 notice and link, the Olauncher credit and the licences of the Rust libraries Parem includes.
 - German shows the consent text for double-tap lock, Quiet notifications and contact search in English until a reviewed translation exists.
+- Long press Home to open Widget space, a scrollable page for widgets. Move widgets between Home and Widget space without setting them up again, or assign a left or right swipe to open it.
 
 ## v7.0.1 — 2026-12-16
 

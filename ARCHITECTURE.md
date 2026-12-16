@@ -24,7 +24,7 @@ Start in [rust-launcher/src/](rust-launcher/src/). A module such as
 | Menus and pickers | `sheet.rs`, `sheet/checklist.rs`, `ui/dialog.rs` | Rows, app checklists, time pickers, drag dismissal and stacked windows |
 | Home | `home.rs`, `home/slots.rs`, `home/edit.rs` | Single-page layout, fitting, overflow notice, slots, folders, websites and Undo |
 | Home input and live information | `home/input.rs`, `home/accessibility.rs`, `home/clock.rs`, `home/updates.rs` | Swipes, letters, accessible actions, clock, weather display, battery and time changes |
-| Widgets | `widgets.rs`, `widgets/store.rs`, `widgets/views.rs`, `widgets/picker.rs` | Host lifecycle, binding, configuration, saved IDs, provider checks, selection and resizing |
+| Widgets | `widgets.rs`, `widgets/store.rs`, `widgets/views.rs`, `widgets/page.rs`, `widgets/picker.rs` | Shared host, Home and Widget space, binding, configuration, saved IDs, provider checks, selection and resizing |
 | Installed apps | `apps.rs`, `apps/list.rs`, `apps/icons.rs`, `apps/intents.rs` | Profile snapshots, package changes, icons, Home role and launching |
 | Drawer | `drawer.rs`, `drawer/index.rs`, `drawer/results.rs`, `drawer/views.rs` | Query state, ranking, hidden apps, pickers and recycled list rows |
 | Search sources | `omnibox.rs`, `omnibox/`, `drawer/providers.rs`, `drawer/history.rs`, `drawer/routes.rs` | Calculations, conversions, commands, shortcuts, contacts, history and settings targets |
@@ -129,7 +129,9 @@ independent of Android, with their unit tests beside the code.
    in `rust-launcher/res/xml/`. Keep the scope limited to clicks inside Parem. An active device
    admin can lock when the service is unavailable.
 2. **Preserve widget ownership.** Keep host ID 1024, Android allocations,
-   `WIDGET_IDS`, `WIDGET_HEIGHTS` and `WIDGET_PROVIDERS` aligned. Include
+   `WIDGET_IDS`, `WIDGET_HEIGHTS` and `WIDGET_PROVIDERS` aligned. Both pages share
+   one ordered list of up to six IDs. `WIDGET_SPACE_IDS` selects the subset
+   on Widget space. Filter only when laying out or editing a page. Include
    legacy `WIDGET_ID` and pending binds in orphan checks. Update the store
    before calling `delete` in `widgets.rs` to release an allocation and
    evict its cached view. Reuse a healthy view only for the same provider,

@@ -218,9 +218,9 @@ pub(crate) fn orphan_ids(host: &mut Vec<i32>, saved: &[i32], pending: Option<i32
     host.retain(|id| Some(*id) != pending && !saved.contains(id));
 }
 
-/// Return the ordered HomeAccessibilityActions.Kind ordinals for each view.
+/// Keep the legacy swipe IDs 4 and 5 while grouping the two widget actions.
 pub(crate) fn accessibility_actions(left: bool, right: bool) -> Vec<i32> {
-    let mut actions = vec![0, 1, 2, 3];
+    let mut actions = vec![0, 1, 2, 3, 6];
     if left {
         actions.push(4);
     }
@@ -499,8 +499,13 @@ mod tests {
     }
 
     #[test]
-    fn input_and_accessibility_priorities_match_the_kotlin_enums() {
-        assert_eq!(accessibility_actions(false, true), [0, 1, 2, 3, 5]);
+    fn widget_space_is_available_without_reassigning_a_swipe() {
+        assert_eq!(accessibility_actions(false, false), [0, 1, 2, 3, 6]);
+        assert_eq!(accessibility_actions(true, true), [0, 1, 2, 3, 6, 4, 5]);
+    }
+
+    #[test]
+    fn input_priorities_match_the_kotlin_enums() {
         assert_eq!(home_key(true, true, true), 0);
         assert_eq!(home_key(true, true, false), 1);
         assert_eq!(home_key(false, true, false), 2);

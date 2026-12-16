@@ -68,7 +68,7 @@ device keys. Complete the physical restore and upgrade tests below.
 - [ ] Swipe down runs its configured action
 - [ ] Swipe left / right launch their apps; disabled ones do nothing
 - [ ] Long press on empty home: haptic tick, menu with All apps, Notifications,
-      Add widget, Wallpaper, Focus for 25 min, Manual grayscale on/off (only
+      Add widget, Widget space, Wallpaper, Focus for 25 min, Manual grayscale on/off (only
       once grayscale is granted) and Settings; each does what it says
 - [ ] Draw each mapped gesture letter — the right app launches; a fast letter
       does not also fire a swipe
@@ -101,7 +101,12 @@ device keys. Complete the physical restore and upgrade tests below.
 
 ### 5. Widgets — portrait and landscape
 
-- [ ] Add a widget (bind + configure screens complete and return home)
+- [ ] Add a widget on Home and another in Widget space. Binding and configuration
+      return to the destination that opened the picker.
+- [ ] Move a configured widget in both directions. Check that its configuration
+      and height survive. Reorder widgets on one page and check the other.
+- [ ] Assign Widget space to either horizontal swipe. Scroll a long stack, resize
+      its last widget and return to Home with Back or a swipe on the background.
 - [ ] Drag a widget taller and shorter with shortcuts above and below it.
       Check the live preview while holding the handle. Shortcuts move as
       each row fits or stops fitting. Releasing keeps that layout and shows
@@ -279,7 +284,7 @@ with TalkBack on unless a line says otherwise.
       landscape) and opens the drawer; turning TalkBack off from the volume-key
       shortcut while home is showing hides it again
 - [ ] TalkBack actions menu on a slot lists All apps, Settings, Notifications,
-      Add widget and the configured swipe apps; each one does what it says
+      Add widget, Open widget space and the configured swipe apps; each one does what it says
 - [ ] Screen time reads "Screen time today, 1 minute" (not "1 m"); the settings
       info icon reads "App info"; a work-profile app's dot reads "Work profile"
 - [ ] With the "All apps" row showing, no slot is cut off at the bottom

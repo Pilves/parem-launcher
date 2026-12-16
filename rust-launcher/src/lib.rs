@@ -71,6 +71,7 @@ const WRAP: i32 = -2;
 enum Page {
     #[default]
     Home,
+    Widgets,
     Drawer,
     Hidden,
     Picker,
@@ -235,7 +236,9 @@ impl Ui<'_, '_> {
             self.state.stale = true;
             self.hide_private_apps()?;
         }
-        let refresh = theme_changed || cleared || (role_changed && self.state.page == Page::Home);
+        let refresh = theme_changed
+            || cleared
+            || (role_changed && widgets::Surface::for_page(self.state.page).is_some());
         let redraw = refresh && self.state.dialogs.is_empty();
         if redraw {
             self.refresh()?;
@@ -304,6 +307,7 @@ impl Ui<'_, '_> {
         self.prepare_icons()?;
         match self.state.page {
             Page::Home => home::render(self),
+            Page::Widgets => widgets::render_page(self),
             Page::Drawer | Page::Hidden | Page::Picker => drawer::render(self),
             Page::Settings => settings::render(self),
             Page::Onboarding => onboarding::render(self),
@@ -340,7 +344,9 @@ impl Ui<'_, '_> {
             self.state.picker_include_hidden = false;
             self.state.picker_current = None;
         }
-        let leaving_home = page != Page::Home && self.state.page == Page::Home;
+        if self.state.page != page && widgets::Surface::for_page(self.state.page).is_some() {
+            widgets::detach(self);
+        }
         let returning_home = page == Page::Home && self.state.page != Page::Home;
         self.state.page = page;
         self.state.visit = self.state.visit.wrapping_add(1);
@@ -351,9 +357,7 @@ impl Ui<'_, '_> {
             drawer::reset(self, key)?;
         }
         self.refresh()?;
-        if leaving_home {
-            widgets::detach(self);
-        } else if returning_home {
+        if returning_home {
             self.refresh_weather()?;
         }
         Ok(())
@@ -372,6 +376,10 @@ impl Ui<'_, '_> {
         }
         let previous = self.state.stack.pop().unwrap_or(Page::Home);
         self.enter(previous)
+    }
+
+    fn open_widgets(&mut self) -> Result {
+        self.go(Page::Widgets)
     }
 
     fn open_settings(&mut self) -> Result {

@@ -190,7 +190,9 @@ for (const [action, clear, focus, keyboard, showWithHardware, imeChecks] of [
     // The old drawer can still be on screen when the second launch returns.
     ...(imeChecks ? [drawer, returnedHome, drawer, home] : []),
     xml(node('2+2', 'EditText', 'Search apps…'), node('= 4'), node('', 'ListView')), home,
-    tips, xml(node('Settings')), settings,
+    tips, xml(node('Widget space'), node('Add widget')),
+    xml(node('Widget space').replace('clickable="true"', 'clickable="false"'), node('Add widget')),
+    xml(node('Long press to select app')), xml(node('Settings')), settings,
     xml(node('Duration'), node('25 minutes')), settings,
   ];
   const actions = [];
@@ -221,6 +223,7 @@ for (const [action, clear, focus, keyboard, showWithHardware, imeChecks] of [
     'text %scale', 'keyevent KEYCODE_BACK', 'keyevent KEYCODE_BACK',
     ...(imeChecks ? ['swipe 110 162 110 124 360', 'swipe 110 242 110 204 360', 'keyevent KEYCODE_BACK'] : []),
     'text 2+2', 'keyevent KEYCODE_BACK', 'swipe 110 140 110 140 850', 'swipe 110 140 110 140 850',
+    'tap 110 140', 'keyevent KEYCODE_BACK', 'swipe 110 140 110 140 850',
     'tap 110 140', 'tap 110 140', 'keyevent KEYCODE_BACK',
   ]);
 });

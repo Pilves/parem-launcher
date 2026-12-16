@@ -100,6 +100,7 @@ fn home_menu(ui: &mut Ui) -> Result {
         option(ui, sheet, "a11y_all_apps", drawer)?;
         option(ui, sheet, "notifications", |ui| ui.notifications())?;
         option(ui, sheet, "add_widget", widgets::pick)?;
+        option(ui, sheet, "widget_space", |ui| ui.open_widgets())?;
         option(ui, sheet, "app_menu_wallpaper", |ui| ui.wallpaper())?;
         option(ui, sheet, "quick_focus_25", |ui| ui.quick_focus())?;
         if ui.grayscale_granted() {
@@ -481,7 +482,7 @@ impl Fitter {
     }
 }
 
-fn set_height(ui: &mut Ui, child: &Obj, pixels: i32, weight: Option<f32>) -> Result {
+pub(crate) fn set_height(ui: &mut Ui, child: &Obj, pixels: i32, weight: Option<f32>) -> Result {
     let params = ui
         .env
         .call_method(
@@ -868,7 +869,7 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
         queued: Cell::new(false),
     });
     let widgets = if widget_height > 0 {
-        let widget = widgets::render(ui, &fitter)?;
+        let widget = widgets::render(ui, Some(&fitter))?;
         ui.set_id(&widget, WIDGETS)?;
         Some(widget)
     } else {
