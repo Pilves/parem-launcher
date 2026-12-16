@@ -1,1 +1,1 @@
-No-nonsense minimal launcher. Focus, app limits. No ads. No accounts. No catch.
+No-nonsense Android launcher with text shortcuts, a widget page and Focus mode.
