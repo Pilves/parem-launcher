@@ -3,6 +3,7 @@
 ## [Unreleased]
 
 - Moving a widget to Home from Widget space checks for room, as adding one does. When it would not fit, Parem shows the same message and leaves the widget on Widget space.
+- Widget space shows Move from Home… whenever Home has a widget, so every Home widget can be moved off even when Home cuts it off.
 - In landscape, long press and swipe up work again in the empty space below a Home widget.
 - Screen readers can read every licence notice under Settings › Backup and about › About Parem Launcher › Licences.
 - Hold Home for Widgets, Focus or Settings. Menus show up to three actions at a time. Tap Add shortcut to choose an app, website or folder. Hold an app in the drawer to manage it. Search still jumps straight to a setting and Back returns to the query.
