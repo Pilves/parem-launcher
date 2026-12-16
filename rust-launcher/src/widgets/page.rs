@@ -30,20 +30,13 @@ pub(super) fn footer(ui: &mut Ui, column: &Obj) -> Result {
     let store = Store::read(ui);
     let full = !crate::home_rules::widget_fits(store.ids.len() as i32, None, 0);
     let pending = Pending::read(ui).is_some();
-    if full && !pending && !store.visible(Surface::Space).is_empty() {
-        return Ok(());
-    }
-    let label = ui.s(if pending {
-        "widget_setup_in_progress"
-    } else if full {
-        "menu_move_from_home"
-    } else {
-        "add_widget"
-    });
-    let button = ui.button(&label, 18.)?;
-    ui.color(&button, ui.state.accent)?;
-    ui.pad(&button, 8, 14, 8, 14)?;
-    if full && !pending {
+    // Listing Home's widgets by name keeps each one reachable even when an
+    // overfull Home clips it.
+    if !pending && !store.visible(Surface::Home).is_empty() {
+        let label = ui.s("menu_move_from_home");
+        let button = ui.button(&label, 18.)?;
+        ui.color(&button, ui.state.accent)?;
+        ui.pad(&button, 8, 14, 8, 14)?;
         ui.on_click(&button, move |ui| {
             ui.sheet(|ui, sheet| {
                 for (index, id) in Store::read(ui)
@@ -59,9 +52,20 @@ pub(super) fn footer(ui: &mut Ui, column: &Obj) -> Result {
                 Ok(())
             })
         })?;
-    } else {
-        ui.on_click(&button, pick)?;
+        ui.add(column, &button, MATCH, WRAP)?;
     }
+    if full && !pending {
+        return Ok(());
+    }
+    let label = ui.s(if pending {
+        "widget_setup_in_progress"
+    } else {
+        "add_widget"
+    });
+    let button = ui.button(&label, 18.)?;
+    ui.color(&button, ui.state.accent)?;
+    ui.pad(&button, 8, 14, 8, 14)?;
+    ui.on_click(&button, pick)?;
     ui.add(column, &button, MATCH, WRAP)
 }
 
