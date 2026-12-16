@@ -325,7 +325,7 @@ fn alignment(ui: &mut Ui) -> Result {
     ui.sheet(|ui, sheet| {
         sheet.title(ui, &title)?;
         let horizontal = ui.s("menu_horizontal");
-        let side = ui.s(table::alignment_label(current & 0x0080_0007, rtl));
+        let side = ui.s(table::alignment_label(current, rtl));
         sheet.row(
             ui,
             Item::new(&horizontal).summary(&side).keep_open(),
@@ -335,7 +335,7 @@ fn alignment(ui: &mut Ui) -> Result {
                         let gravity = *gravity;
                         sheet.row(
                             ui,
-                            Item::new(label).choice(gravity == current & 0x0080_0007),
+                            Item::new(label).choice(table::same_side(gravity, current)),
                             move |ui| {
                                 ui.set_int("HOME_ALIGNMENT", gravity)?;
                                 sync(ui)

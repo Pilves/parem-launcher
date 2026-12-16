@@ -2,6 +2,7 @@
 
 ## [Unreleased]
 
+- App alignment shows Center as the current choice when Home is centred. It showed Left and ticked nothing.
 - Settings opens on seven topics, each with a line naming what is inside, and every setting is two taps from the top. The device-admin lock moved to Settings › Gestures.
 - Moving a widget to Home from Widget space checks for room, as adding one does. When it would not fit, Parem shows the same message and leaves the widget on Widget space.
 - Widget space shows Move from Home… whenever Home has a widget, so every Home widget can be moved off even when Home cuts it off.
