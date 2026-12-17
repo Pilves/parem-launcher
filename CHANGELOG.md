@@ -2,7 +2,7 @@
 
 ## [Unreleased]
 
-- Once Widget space has a widget, Add widget and Move from Home… leave the page and appear when you hold a widget. On an empty page they sit at the bottom, only as wide as their text, and a swipe that starts on them moves the page instead of opening them.
+- Once Widget space has a widget, Add widget and Move from Home… leave the page and appear when you hold the page or a widget. On an empty page they sit at the bottom, only as wide as their text, and a swipe that starts on them moves the page instead of opening them.
 
 ## v7.1.0 — 2026-12-16
 

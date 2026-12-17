@@ -577,17 +577,8 @@ pub(super) fn options(ui: &mut Ui, id: i32) -> Result {
                 ui.submenu(|ui, sheet| moves(ui, sheet, id, surface, index, visible.len()))
             })?;
         }
-        if surface == Surface::Space && super::Pending::read(ui).is_none() {
-            let store = Store::read(ui);
-            if crate::home_rules::widget_fits(store.ids.len() as i32, None, 0) {
-                home::option(ui, sheet, "add_widget", super::pick)?;
-            }
-            if !store.visible(Surface::Home).is_empty() {
-                let label = ui.s("menu_move_from_home");
-                sheet.row(ui, Row::new(&label).keep_open(), |ui| {
-                    ui.submenu(super::page::from_home)
-                })?;
-            }
+        if surface == Surface::Space {
+            super::page::add_rows(ui, sheet)?;
         }
         let remove = ui.s("remove_widget");
         sheet.gap(ui)?;

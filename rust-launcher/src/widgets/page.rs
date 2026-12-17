@@ -61,6 +61,46 @@ pub(super) fn footer(ui: &mut Ui, column: &Obj, count: usize) -> Result {
     ui.add(column, &button, WRAP, WRAP)
 }
 
+/// Add and Move from Home for a populated page, shared by a widget's menu
+/// and a hold on the page background. Reports whether it added any row.
+pub(super) fn add_rows<'j>(
+    ui: &mut Ui<'_, 'j>,
+    sheet: &mut crate::sheet::Sheet<'j>,
+) -> Result<bool> {
+    if Pending::read(ui).is_some() {
+        return Ok(false);
+    }
+    let store = Store::read(ui);
+    let add = crate::home_rules::widget_fits(store.ids.len() as i32, None, 0);
+    let from = !store.visible(Surface::Home).is_empty();
+    if add {
+        home::option(ui, sheet, "add_widget", pick)?;
+    }
+    if from {
+        let label = ui.s("menu_move_from_home");
+        sheet.row(ui, crate::sheet::Row::new(&label).keep_open(), |ui| {
+            ui.submenu(from_home)
+        })?;
+    }
+    Ok(add || from)
+}
+
+fn hold(ui: &mut Ui) -> Result {
+    let store = Store::read(ui);
+    if Pending::read(ui).is_some()
+        || (!crate::home_rules::widget_fits(store.ids.len() as i32, None, 0)
+            && store.visible(Surface::Home).is_empty())
+    {
+        return Ok(());
+    }
+    let page = ui.find(home::WIDGETS)?;
+    if !page.is_null() {
+        ui.env
+            .call_method(&page, "performHapticFeedback", "(I)Z", &[0.into()])?;
+    }
+    ui.sheet(|ui, sheet| add_rows(ui, sheet).map(|_| ()))
+}
+
 /// Rows that move one of Home's widgets to this page.
 pub(super) fn from_home<'j>(ui: &mut Ui<'_, 'j>, sheet: &mut crate::sheet::Sheet<'j>) -> Result {
     for (index, id) in Store::read(ui)
@@ -84,6 +124,7 @@ fn pass_swipes(ui: &mut Ui, button: &Obj) -> Result {
     ui.on_touch(button, move |ui, event| {
         let (action, raw_x, raw_y) = (event.action, event.raw_x, event.raw_y);
         swipe(ui, event)?;
+        ui.state.widgets.swipe.held = None;
         match action {
             0 => {
                 origin.set((raw_x, raw_y));
@@ -207,6 +248,9 @@ pub(crate) struct Swipe {
     start: Option<(f32, f32)>,
     motion: Option<bool>,
     slop: f32,
+    timeout: i64,
+    /// Down time of a press still inside the slop, for the background hold.
+    held: Option<i64>,
 }
 
 pub(super) fn swipe(ui: &mut Ui, event: Touch) -> Result {
@@ -214,15 +258,33 @@ pub(super) fn swipe(ui: &mut Ui, event: Touch) -> Result {
         start,
         motion,
         slop,
+        timeout,
+        ..
     } = ui.state.widgets.swipe;
     if event.action != 2 {
         ui.state.widgets.swipe.motion = None;
         ui.follow_page(home::WIDGETS, motion, 0.)?;
     }
     match event.action {
-        0 => ui.state.widgets.swipe.start = Some((event.raw_x, event.raw_y)),
+        0 => {
+            ui.state.widgets.swipe.start = Some((event.raw_x, event.raw_y));
+            let stamp = event.time;
+            ui.state.widgets.swipe.held = Some(stamp);
+            ui.after(timeout, move |ui| {
+                if ui.state.widgets.swipe.held != Some(stamp)
+                    || ui.state.page != crate::Page::Widgets
+                    || !ui.state.resumed
+                    || !ui.state.dialogs.is_empty()
+                {
+                    return Ok(());
+                }
+                ui.state.widgets.swipe.held = None;
+                hold(ui)
+            })?;
+        }
         1 => {
             ui.state.widgets.swipe.start = None;
+            ui.state.widgets.swipe.held = None;
             let distance = (3. * slop).max(ui.dp(48) as f32);
             if let Some((x, y)) = start
                 && matches!(
@@ -244,6 +306,10 @@ pub(super) fn swipe(ui: &mut Ui, event: Touch) -> Result {
         }
         2 => {
             if let Some((x, y)) = start {
+                let (dx, dy) = (event.raw_x - x, event.raw_y - y);
+                if dx * dx + dy * dy > slop * slop {
+                    ui.state.widgets.swipe.held = None;
+                }
                 let offset = crate::home_rules::page_offset(
                     event.raw_x - x,
                     event.raw_y - y,
@@ -253,7 +319,10 @@ pub(super) fn swipe(ui: &mut Ui, event: Touch) -> Result {
                 ui.state.widgets.swipe.motion = ui.follow_page(home::WIDGETS, motion, offset)?;
             }
         }
-        _ => ui.state.widgets.swipe.start = None,
+        _ => {
+            ui.state.widgets.swipe.start = None;
+            ui.state.widgets.swipe.held = None;
+        }
     }
     Ok(())
 }
@@ -298,8 +367,19 @@ pub(crate) fn render_page(ui: &mut Ui) -> Result {
         .env
         .call_method(config, "getScaledTouchSlop", "()I", &[])?
         .i()? as f32;
+    let timeout = i64::from(
+        ui.env
+            .call_static_method(
+                "android/view/ViewConfiguration",
+                "getLongPressTimeout",
+                "()I",
+                &[],
+            )?
+            .i()?,
+    );
     ui.state.widgets.swipe = Swipe {
         slop,
+        timeout,
         ..Swipe::default()
     };
     ui.on_touch(&scroll, move |ui, event| {
