@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v7.1.1 — 2026-12-17
+
 - Once Widget space has a widget, Add widget and Move from Home… leave the page and appear when you hold the empty page, together with Settings. The page always ends in space to hold, even when full. Holding a widget opens only its own options. On an empty page they sit at the bottom, only as wide as their text, and a swipe that starts on them moves the page instead of opening them.
 
 ## v7.1.0 — 2026-12-16

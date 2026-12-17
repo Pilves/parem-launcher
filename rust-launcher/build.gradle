@@ -10,8 +10,8 @@ android {
     defaultConfig {
         applicationId "com.parem.launcher"
         // Bump both before tagging; tests/check-package.mjs reads them here.
-        versionCode 117
-        versionName "v7.1.0"
+        versionCode 118
+        versionName "v7.1.1"
         minSdk 29
         targetSdk 36
     }
