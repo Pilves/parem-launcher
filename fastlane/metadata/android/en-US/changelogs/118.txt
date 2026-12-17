@@ -1,0 +1,1 @@
+Widget space: once it has a widget, hold the empty page for Add widget, Move from Home and Settings. The page always ends in space to hold, even when full. Holding a widget opens only its own options. On an empty page the buttons are only as wide as their text, and a swipe that starts on them moves the page instead of opening them.
