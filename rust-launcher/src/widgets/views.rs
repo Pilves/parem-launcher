@@ -160,7 +160,7 @@ pub(crate) fn render<'j>(
         }
     }
     if surface == Surface::Space {
-        super::page::footer(ui, &column)?;
+        super::page::footer(ui, &column, ids.len())?;
     }
     // A previous page's screen-scoped query was cancelled during navigation.
     ui.state.widgets.loading = false;

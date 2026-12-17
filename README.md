@@ -87,7 +87,7 @@ Limits, pause and focus cover apps opened through Parem. They are speed bumps, n
 
 ### Widgets
 
-- Hold the Home background and choose **Widgets**. Tap **Add widget** to put one there, or select **On Home** before choosing the widget
+- Hold the Home background and choose **Widgets**. Tap **Add widget** to put one there, or select **On Home** before choosing the widget. Once Widget space has a widget, hold the empty page for **Add widget**, **Move from Home…** and **Settings**; holding a widget opens its own options
 - Tap the bar under a widget to choose its height or move it between pages. You can have six widgets in total
 - If a transparent widget blends into the page, tap its bar and choose **Edit widget › Widget background** to put a light or dark background behind it
 - In Widget space, drag the bar to resize or hold it before dragging to reorder. With animations off, use the bar’s menu to reorder
