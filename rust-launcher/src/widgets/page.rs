@@ -11,7 +11,8 @@ pub(super) fn header(ui: &mut Ui, column: &Obj, count: usize) -> Result<usize> {
     let columns = crate::home_rules::widget_columns(width, count);
     let side = ((width - 640 * columns as i32) / 2).max(16);
     ui.set_id(column, COLUMN)?;
-    ui.pad(column, side, 24, side, 16)?;
+    // A full page still ends in background to hold for the page menu.
+    ui.pad(column, side, 24, side, if count == 0 { 16 } else { 96 })?;
     let title = ui.s("widget_space");
     let name = ui.js(&title)?;
     ui.env.call_method(
@@ -25,8 +26,9 @@ pub(super) fn header(ui: &mut Ui, column: &Obj, count: usize) -> Result<usize> {
     Ok(columns)
 }
 
-/// Once the page holds a widget, Add and Move from Home live in its long-press
-/// menu, so the footer only reports a setup in progress.
+/// Once the page holds a widget, Add and Move from Home live in the menu a
+/// hold on the page background opens, so the footer only reports a setup in
+/// progress.
 pub(super) fn footer(ui: &mut Ui, column: &Obj, count: usize) -> Result {
     let store = Store::read(ui);
     let full = !crate::home_rules::widget_fits(store.ids.len() as i32, None, 0);
@@ -61,48 +63,35 @@ pub(super) fn footer(ui: &mut Ui, column: &Obj, count: usize) -> Result {
     ui.add(column, &button, WRAP, WRAP)
 }
 
-/// Add and Move from Home for a populated page, shared by a widget's menu
-/// and a hold on the page background. Reports whether it added any row.
-pub(super) fn add_rows<'j>(
-    ui: &mut Ui<'_, 'j>,
-    sheet: &mut crate::sheet::Sheet<'j>,
-) -> Result<bool> {
-    if Pending::read(ui).is_some() {
-        return Ok(false);
-    }
-    let store = Store::read(ui);
-    let add = crate::home_rules::widget_fits(store.ids.len() as i32, None, 0);
-    let from = !store.visible(Surface::Home).is_empty();
-    if add {
-        home::option(ui, sheet, "add_widget", pick)?;
-    }
-    if from {
-        let label = ui.s("menu_move_from_home");
-        sheet.row(ui, crate::sheet::Row::new(&label).keep_open(), |ui| {
-            ui.submenu(from_home)
-        })?;
-    }
-    Ok(add || from)
-}
-
+/// A hold on the page background opens the page's own menu; a hold on a
+/// widget opens that widget's options instead.
 fn hold(ui: &mut Ui) -> Result {
     let store = Store::read(ui);
-    if Pending::read(ui).is_some()
-        || (!crate::home_rules::widget_fits(store.ids.len() as i32, None, 0)
-            && store.visible(Surface::Home).is_empty())
-    {
-        return Ok(());
-    }
+    let free = Pending::read(ui).is_none();
+    let add = free && crate::home_rules::widget_fits(store.ids.len() as i32, None, 0);
+    let from = free && !store.visible(Surface::Home).is_empty();
     let page = ui.find(home::WIDGETS)?;
     if !page.is_null() {
         ui.env
             .call_method(&page, "performHapticFeedback", "(I)Z", &[0.into()])?;
     }
-    ui.sheet(|ui, sheet| add_rows(ui, sheet).map(|_| ()))
+    ui.sheet(move |ui, sheet| {
+        if add {
+            home::option(ui, sheet, "add_widget", pick)?;
+        }
+        if from {
+            let label = ui.s("menu_move_from_home");
+            sheet.row(ui, crate::sheet::Row::new(&label).keep_open(), |ui| {
+                ui.submenu(from_home)
+            })?;
+        }
+        // Keeps the menu useful at capacity, when it has nothing to add.
+        home::option(ui, sheet, "settings", |ui| ui.open_settings())
+    })
 }
 
 /// Rows that move one of Home's widgets to this page.
-pub(super) fn from_home<'j>(ui: &mut Ui<'_, 'j>, sheet: &mut crate::sheet::Sheet<'j>) -> Result {
+fn from_home<'j>(ui: &mut Ui<'_, 'j>, sheet: &mut crate::sheet::Sheet<'j>) -> Result {
     for (index, id) in Store::read(ui)
         .visible(Surface::Home)
         .into_iter()
@@ -386,5 +375,8 @@ pub(crate) fn render_page(ui: &mut Ui) -> Result {
         swipe(ui, event)?;
         Ok(false)
     })?;
+    // Screen readers reach the page menu through the page's long-press action;
+    // ScrollView never long-clicks from touch, so a finger uses the timer.
+    ui.on_long(&scroll, hold)?;
     ui.show(&scroll)
 }

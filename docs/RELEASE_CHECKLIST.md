@@ -105,8 +105,9 @@ device keys. Complete the physical restore and upgrade tests below.
 
 - [ ] Open Widgets and check that the empty page shows just Add widget,
       and that a sideways swipe starting on it returns Home without opening
-      the picker. Add here; the button disappears. Hold the page background, then
-      the widget, and check both menus offer Add widget. Choose it, then select On Home and add again. Binding and configuration
+      the picker. Add here; the button disappears. Hold the page background and
+      choose Add widget; holding the widget shows only its own options. Fill
+      the page and check the strip at its end still opens the page menu. Then, then select On Home and add again. Binding and configuration
       return to the chosen destination. Check Move from Home at six on Home.
 - [ ] Cancel removal of a widget and verify its data survives. Then confirm
       removal and verify a slot becomes available.

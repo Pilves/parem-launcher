@@ -577,9 +577,6 @@ pub(super) fn options(ui: &mut Ui, id: i32) -> Result {
                 ui.submenu(|ui, sheet| moves(ui, sheet, id, surface, index, visible.len()))
             })?;
         }
-        if surface == Surface::Space {
-            super::page::add_rows(ui, sheet)?;
-        }
         let remove = ui.s("remove_widget");
         sheet.gap(ui)?;
         sheet.row(ui, Row::new(&remove).destructive().keep_open(), move |ui| {
