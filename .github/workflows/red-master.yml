@@ -1,5 +1,7 @@
-# A check that fails after a push to master opens one "Master is red" issue,
-# or comments on it if it is already open, so the follow-up fix is not missed.
+# A check that fails after a push to master is rerun once, since emulator
+# and download flakes usually pass the second time. If the rerun fails too,
+# it opens one "Master is red" issue, or comments on it if it is already
+# open, so the follow-up fix is not missed.
 # Close the issue by hand from the fixing PR. Add a workflow here when it
 # starts running on master pushes.
 name: Red master
@@ -16,6 +18,7 @@ on:
     branches: [master]
 
 permissions:
+  actions: write
   issues: write
 
 # No concurrency group: a pending run would be replaced by the next completed
@@ -26,7 +29,20 @@ jobs:
     if: github.event.workflow_run.event == 'push' && contains(fromJSON('["failure", "timed_out", "startup_failure"]'), github.event.workflow_run.conclusion)
     runs-on: ubuntu-latest
     steps:
+      # A startup failure has no jobs to rerun, so it is reported at once, as
+      # is a rerun that cannot be started.
+      - name: Rerun a first failure once
+        id: rerun
+        if: github.event.workflow_run.run_attempt == 1 && github.event.workflow_run.conclusion != 'startup_failure'
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          RUN_ID: ${{ github.event.workflow_run.id }}
+        run: gh run rerun "$RUN_ID" --failed
+
       - name: Open or update the issue
+        if: github.event.workflow_run.run_attempt > 1 || github.event.workflow_run.conclusion == 'startup_failure' || steps.rerun.outcome == 'failure'
         env:
           GH_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
