@@ -51,8 +51,10 @@ The earlier proposal is at `archive/docs-2026-12-09:docs/design/DESIGN.md`.
 - Home has no separate tablet keyline. In landscape, widgets use their own
   column next to the app list. Otherwise the chosen placement puts them
   above or below the apps. Widget space is a separate destination. Its
-  name is spoken only. Widgets and Add widget scroll together. Hide Add
-  at capacity and offer a move if all six are on Home. Two or more widgets
+  name is spoken only. An empty page shows Add widget and Move from Home
+  at the bottom, sized to their text; a swipe that starts on them moves
+  the page. Once the page holds a widget, both move into each widget's
+  long-press menu. Hide Add at capacity. Two or more widgets
   use two equal columns when the window is at least 840dp wide. A 48dp strip
   below each provider keeps its controls separate from the resize handle.
   Horizontal swipes on the background move the page with the finger. Motion

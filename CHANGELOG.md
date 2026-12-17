@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Once Widget space has a widget, Add widget and Move from Home… leave the page and appear when you hold a widget. On an empty page they sit at the bottom, only as wide as their text, and a swipe that starts on them moves the page instead of opening them.
+
 ## v7.1.0 — 2026-12-16
 
 - A swipe that starts on a widget no longer opens the widget. On Home it works as a swipe from the background, such as up for the app drawer, and on Widget space a sideways swipe returns to Home. Widgets with a list that can scroll that way still scroll.
