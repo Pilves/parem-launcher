@@ -280,7 +280,7 @@
     <string name="quiet_needs_access">Needs access</string>
     <string name="quiet_allowed_apps">Allowed apps</string>
     <string name="quiet_make_silent">Make silent</string>
-    <string name="quiet_card_hint">A sound or vibration may still occur. Make silent opens Android notification settings; silent notifications may remain in the shade. Choose a swipe in Parem settings to open the quiet list.</string>
+    <string name="quiet_card_hint">A sound or vibration may still occur. Make silent opens Android notification settings; silent notifications may remain in the shade. Open Quiet list from Settings › Calm › Quiet notifications, or choose a swipe in Parem settings to open it from home.</string>
     <string name="quiet_card_needs_access">Notification access is off. Tap Needs access.</string>
     <string name="quiet_list">Quiet list</string>
     <string name="quiet_list_empty">Nothing waiting</string>

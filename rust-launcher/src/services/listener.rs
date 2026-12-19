@@ -574,6 +574,7 @@ mod tests {
         for category in [
             "",
             "call",
+            "missed_call",
             "alarm",
             "navigation",
             "transport",

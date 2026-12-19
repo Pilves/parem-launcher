@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Quiet notifications lets missed-call notifications through, as it already did for calls. The App rules hint now says where to find the Quiet list in Settings.
+
 ## v7.1.1 — 2026-12-17
 
 - Once Widget space has a widget, Add widget and Move from Home… leave the page and appear when you hold the empty page, together with Settings. The page always ends in space to hold, even when full. Holding a widget opens only its own options. On an empty page they sit at the bottom, only as wide as their text, and a swipe that starts on them moves the page instead of opening them.

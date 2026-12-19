@@ -129,14 +129,15 @@ pub(crate) fn quiet(
     group_summary: bool,
     media: bool,
 ) -> bool {
-    // Notification.CATEGORY_CALL, ALARM, NAVIGATION, TRANSPORT, SYSTEM and ERROR.
+    // Notification.CATEGORY_CALL, MISSED_CALL, ALARM, NAVIGATION, TRANSPORT,
+    // SYSTEM and ERROR. MISSED_CALL is API 31, but apps may set it earlier.
     ongoing
         || !clearable
         || group_summary
         || media
         || matches!(
             category,
-            "call" | "alarm" | "navigation" | "transport" | "sys" | "err"
+            "call" | "missed_call" | "alarm" | "navigation" | "transport" | "sys" | "err"
         )
 }
 
@@ -265,7 +266,15 @@ mod tests {
     #[test]
     fn any_exemption_skips_the_quiet_lookups() {
         assert!(!quiet("", false, true, false, false));
-        for category in ["call", "alarm", "navigation", "transport", "sys", "err"] {
+        for category in [
+            "call",
+            "missed_call",
+            "alarm",
+            "navigation",
+            "transport",
+            "sys",
+            "err",
+        ] {
             assert!(quiet(category, false, true, false, false));
         }
         assert!(quiet("msg", true, true, false, false));
