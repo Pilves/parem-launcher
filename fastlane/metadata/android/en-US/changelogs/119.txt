@@ -1,0 +1,1 @@
+Quiet notifications now lets missed-call notifications through, as it already did for calls. The hint under Quiet notifications › App rules now says where to find the Quiet list in Settings.

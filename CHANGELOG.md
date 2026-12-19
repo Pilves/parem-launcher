@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v7.1.2 — 2026-12-19
+
 - Quiet notifications lets missed-call notifications through, as it already did for calls. The App rules hint now says where to find the Quiet list in Settings.
 
 ## v7.1.1 — 2026-12-17
