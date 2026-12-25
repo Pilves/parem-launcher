@@ -5,6 +5,75 @@
 - Quiet notifications brings a held notification back once. When its hold ends it stays in the shade. Before, one you had not opened came back with its sound every 8 hours and was hidden again.
 - Home shows how many notifications are held, under the date. Tap it to open the Quiet list. It is there only while something is held.
 - Quiet notifications › Rules › Bring back returns held notifications at a time of day you choose instead of after 8 hours.
+- Home text turns light or dark to suit your wallpaper. It followed the theme before, so it could disappear on a pale picture.
+- Add widget stays under the last widget in Widget space until you have six.
+- New installs show the status bar. Existing installs keep their setting.
+- A comma before exactly three digits groups thousands in sums, as it already did in conversions: 1,200/3 gives 400, not 0.4.
+- App limits and its Add app list use the names you gave your apps.
+- A swipe up that starts on “Swipe up for apps” opens the app drawer. Before, the tip swallowed the swipe. Swipes that start on the Undo message work too.
+- Swipes that start on the clock, date, screen time or the number of held notifications work like swipes from the background. Taps and holds on them do what they did before.
+- Only the date text opens the calendar. A tap or double tap beside it counts as the background again, as in v6.3.1.
+- The first-run tips also show while Home still offers “Make Parem your home screen”, so people who chose Not now see how to open the apps.
+- Gesture letters drawn narrower than they are tall are recognised more often, most of all O and N.
+- Tapping an item in the Quiet list opens its app when the notification itself has nothing to open. If the app cannot be opened either, Parem says so and the item stays in the list.
+- Quiet notifications › Rules › Allowed apps no longer lists the default phone and SMS apps. They always alert, and the list now says so.
+- Make silent opens App info for the work copy of a work-profile app. Before, it opened the personal copy's notification settings.
+- Quiet notifications setup says that only new notifications move to the Quiet list and where to find the list in Settings. The sheet shown without notification access no longer says that access was lost.
+- Mindful pause is in the Calm menu of every personal app: hold an app in the app list, tap Calm, then Mindful pause. It no longer needs a time limit or usage access first. Searching for "mindful pause" leads to App limits in Settings.
+- Uninstalling an app from Parem's app list also removes its shortcut from Home. Before, the name could stay and say App not found.
+- Edit folder lists apps that are hidden or no longer installed, so you can untick them and free their place.
+- The mindful pause and the limit warning use the name you gave an app in the app list.
+- Settings › App list & search › Search history offers Clear history again when there is something to clear.
+- App search lists the closest matches first: names that start with what you typed, then later words, then initials, then letters inside a name. Typing “ma” and pressing Enter opens Maps, not Gmail.
+- One or two letters found only inside an app's name no longer open that app by themselves. Initials still do.
+- With contact search on, Enter opens the first app in the list. Tap the contact line to call, or press Enter when nothing is listed. A matching contact also keeps a single app from opening by itself.
+- Typing a sum that starts with a bracket, a minus or a decimal point no longer opens an app after the first digit.
+- The calculator accepts × and ÷ and an equals sign at the end, as in 6×7 or 2+2=.
+- Phone numbers written with hyphens, dots or brackets, such as 555-123-4567 or +1 (555) 123-4567, offer Call. They were calculated or sent to web search.
+- A list inside a widget scrolls again when Widget space or the widgets on Home are taller than the screen. It moves to its end first, then the page scrolls.
+- Only the area around the bar under a widget resizes it or opens its options. Scrolls and swipes that start beside the bar move the page, or work as a swipe on the widget on Home. A resize also needs a slightly longer drag before it starts.
+- With TalkBack, touching a widget finds the buttons and text inside it instead of one item called “Widget”. The numbered handle still opens the widget's options.
+- When a widget does not fit on Home, the message also suggests making a widget shorter.
+- If a widget setup was interrupted, for example by a restart, Parem says so and tells you to cancel it before adding widgets.
+- Screen time after midnight is no longer counted twice when an app was open across midnight. The total on Home, the app list, the graph and app limits all showed too much.
+- The 7-day graph includes the evening part of an app you kept using past midnight. That time was missing from the day before.
+- The daily average in the screen-time sheet covers only the days since the first recorded use and counts today as the part that has passed, so it is no longer too low on a new phone or early in the day.
+- In Arabic, Hebrew and other right-to-left languages, tapping a bar in the screen-time graph selects that day instead of the opposite one.
+- The usage access screen says everything the access is for: the total on Home, the weekly graph and review, app limits, sort by usage and per-app grayscale. It used to mention only app limits.
+- Screen time in the setup steps opens the weekly screen-time view once access is on. It opened App limits.
+- Settings › App list & search always shows Sort apps by usage. Without usage access it reads Needs access, and a tap explains why.
+- After Parem restarts, Home shows the screen time saved earlier today instead of 0m while it counts again. A failed count no longer resets it to 0m.
+- Focus for 25 min says when only calls work because no apps are allowed, and how to end it. The message for an app blocked by a session you started also says to hold the home screen to end Focus.
+- Apps you have uninstalled no longer use up places in Focus › Allowed apps or count as selected.
+- Changing a Focus schedule or turning it on again takes effect at once, even after you ended the current window early. Saving it unchanged keeps the pause.
+- With usage access turned off, you can still see and clear app limits in Settings › Calm › App limits or by holding the app. The usage access sheet now says what happens to limits without it.
+- The App limits row no longer counts uninstalled apps.
+- The app menu shows Grayscale as On only when it can work. If something is missing, it says Set up and offers the missing step or turning it off for that app.
+- Setting up grayscale from an app's menu carries on with that app once the permission arrives, instead of opening the settings for the whole phone.
+- After you turn color back on in Android, the next Focus session or marked app turns the screen gray again. Before, it could be skipped once.
+- The grayscale gesture works the first time after color was turned back on from the notification shade.
+- The Grayscale row in Settings shows the right state straight after setup.
+- Weather shows Fahrenheit with its letter, such as 37°F, where the phone's region uses it. Elsewhere it still shows 3°. On Android 14 and later, the temperature unit in Android's regional preferences decides if you have set one.
+- City search for weather uses your language, so Москва, Wien, Warszawa and 東京 find the right city. Before, it only searched in English.
+- Changing the theme with Daily new wallpaper on fetches the matching photo soon after. Before, a plain colour or the photo for the other theme could stay for hours.
+- Sunrise/Sunset says which fixed times it uses until you set a weather place.
+- Daily new wallpaper and Use black wallpaper say that they change both the home and lock screens. Turning daily wallpaper off leaves the last photo in place.
+- After a failed weather request, Parem tries again after 10 minutes when you return to Home. Before, it could take 30.
+- Currency conversion no longer says it is offline when a download fails for another reason. With no saved rates it tries again after 30 seconds instead of 10 minutes.
+- The optional Calm pages in setup have a heading again, and Set up Calm ends with Done. Before, only Back left that page.
+- Set as default home and Make Parem your home screen open Android's Home app settings when Android no longer shows its prompt. After "Don't ask again" they did nothing.
+- In the light theme, text fields show their line and cursor, app lists show the pressed or selected row, and pickers and menus show their lines and scrollbar. They used colours meant for the dark theme.
+- The double-tap lock consent says to find Parem Launcher in Android's list, and that Android shows its full control warning for every accessibility service.
+- Crash reports now says what it covers: Parem saves a report when its own code hits an internal error. The title no longer says Parem crashed, because it can keep running after such an error.
+- Import settings says that exports leave out weather, daily wallpaper, widgets and a custom font file.
+- Contact search no longer says Android won't ask again when you only closed the permission prompt.
+- The Feature guide row in setup is readable in Estonian. Hebrew no longer swaps Left and Right in App alignment. A wrong Japanese "Not now" and a wrong "Unable to open app" message in 16 languages show in English until they are translated.
+- Settings changed after opening Parem from its app icon, Google Play or App info now show and apply when you press Home. Before, new shortcuts, widgets, limits or a Focus session could be missing until Parem restarted, and a later edit on Home could overwrite them.
+- Importing settings from a file without a weather city keeps the city on this phone when Weather is on. Before, the temperature disappeared while Weather still said On.
+- Align at bottom stays on when you import or transfer settings before making Parem the home app.
+- Settings keeps its scroll position when the screen rotates or the system theme changes.
+- Import settings and Choose font file show a message when the phone has no app to pick a file. Before, nothing happened.
+- Settings › Appearance › Daily new wallpaper offers Source as soon as the first photo is set, without restarting Parem.
 
 ## v7.1.3 — 2026-12-25
 

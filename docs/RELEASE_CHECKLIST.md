@@ -244,8 +244,7 @@ Expected background work for the Rust build
   with network and sufficient battery) and a one-shot Focus end when
   grayscale needs to be restored (ID 3).
 - A visible Home date line can refresh enabled weather. Successful readings
-  are cached for an hour. Failures set a ten-minute retry delay. The Home
-  activity also throttles checks to once every 30 minutes. Focus schedules
+  are cached for an hour. Failures set a ten-minute retry delay. Focus schedules
   are checked on use instead of polling their boundaries.
 - The quiet listener is disabled until enabled by the user. It checks
   the notification before looking up apps that might need filtering.
@@ -287,6 +286,24 @@ power-use measurement.
 Rewrite this section for each release from `[Unreleased]` in CHANGELOG.md and
 the roadmap rows that landed: one line per change, saying what to try on the
 device. Delete it again once the tag is pushed.
+
+7.2.0, the checks that only a phone can settle, most important first:
+
+- [ ] Fresh install as the home app: a swipe up that starts on "Swipe up for apps" opens the app list. A tap on the tip does too.
+- [ ] Home on a pale and on a dark wallpaper, with both themes: text and status bar icons are readable. Change the wallpaper while Home is showing and again from Android settings: the colour follows.
+- [ ] Open Parem from App info › Open, add a shortcut, change the theme and start Focus, then press Home: all of it shows at once.
+- [ ] Hold a notification, set Quiet notifications › Rules › Bring back to two minutes from now (Android 11 or later): Home shows "1 held", the item returns to the shade at that time and is not hidden again.
+- [ ] Widget space with three widgets, one of them a long list: the list scrolls to its end, then the page scrolls. Add widget shows under the last one.
+- [ ] Swipes that start on the clock, date and screen time act like swipes from the background; taps and holds still open their own things. A double tap beside the date runs the double-tap action.
+- [ ] Hold an app › Calm › Mindful pause works without usage access.
+- [ ] No allowed apps, Focus for 25 min: the message says only calls work and how to end it, and fits at 200% font.
+- [ ] Type ma, ps, (18+6)/3, 1,200/3 and 6×7 in search. Nothing opens by itself while typing a sum.
+- [ ] A video app left open across midnight: the total on Home the next morning is not doubled.
+- [ ] Weather city search in the phone's own language. On English (United States) the temperature shows °F.
+- [ ] Daily new wallpaper on, change the theme: the matching photo arrives within minutes.
+- [ ] Make Parem your home screen, cancelled twice with Don't ask again: the third tap opens Android's Home app settings.
+- [ ] Uninstall an app from the app list: its Home shortcut goes too.
+- [ ] TalkBack on a calendar or music widget: the buttons inside it can be found and used.
 
 ## UX device checks from 6.0
 
@@ -385,7 +402,7 @@ From the fixes of 2026-12-09:
 
 **Quiet notifications**
 - [ ] Snoozed notifications survive a reboot; note whether the end of a hold or a release alerts audibly.
-- [ ] Set Quiet notifications › Rules › Bring back to two minutes from now with an item held: it returns to the shade at that time and stays there. A new message in the same conversation is held again.
+- [ ] On Android 11 or later, set Quiet notifications › Rules › Bring back to two minutes from now with an item held: it returns to the shade at that time and stays there. A new message in the same conversation is held again.
 - [ ] Home shows "1 held" under the date within a minute of a notification being held, opens the quiet list on tap, and drops the line after Dismiss all.
 - [ ] Install v6.0.2, let Quiet hide a notification, then update to this build: the notification is still in the quiet list.
 - [ ] A quiet-list item for an app with mindful pause still opens after the pause.

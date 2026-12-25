@@ -90,6 +90,15 @@ app on `release/6.3`.
   is 8 h or until a daily time, and Home shows the count under the date. A
   permanent notification for the count was rejected: it would fill the shade
   that Quiet clears.
+- **Audit decisions (2026-12-25, owner).** Home text and the system bar icons on
+  Home follow the wallpaper (`wallpaper_tone` in `ui/style.rs`), not the theme;
+  sheets and pages keep the theme. Add widget stays visible until Widget space
+  is full, which reverses that part of v7.1.1. New installs show the status
+  bar. A comma before exactly three digits groups thousands in sums too, which
+  reverses the calculator's rule from v6.
+- **Weather unit (2026-12-25).** Regions that use Fahrenheit see it with its
+  letter; everyone else sees the number and a degree sign. Android's own
+  regional preference wins where it exists. There is no setting of our own.
 - **Languages (2026-12-09, owner).** English is the only language kept complete.
   Every other locale, Estonian and German included, is a community translation:
   it is welcome, it needs a native speaker's review, and no change waits for it.

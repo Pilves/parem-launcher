@@ -294,7 +294,6 @@
     <string name="onboarding_guide_gestures">Viiped, tähed ja klaviatuur</string>
     <string name="onboarding_guide_appearance">Välimus ja hõlbustus</string>
     <string name="onboarding_guide_data">Varundamine, privaatsus ja tagasivahetamine</string>
-    <string name="weather_disclosure">Sinu otsing ja valitud koha ümardatud koordinaadid saadetakse Open-Meteole.</string>
     <string name="weather_credit">Ilmaandmed: Open-Meteo.com. Asukohaandmed: GeoNames Open-Meteo kaudu.</string>
     <string name="agree">Nõustun</string>
     <string name="pause_only">Ainult paus</string>
