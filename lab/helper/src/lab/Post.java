@@ -19,6 +19,7 @@ import java.util.Collections;
 /** am broadcast -n lab.chat/lab.Post --ei id 1 --es title Ann --el when 1700000000000 ... */
 public class Post extends BroadcastReceiver {
     @Override public void onReceive(Context c, Intent i) {
+        if (i.getBooleanExtra("free", false)) { setResultData(Freer.free()); return; }
         try { run(c, i); setResultData("posted"); }
         catch (Throwable t) { Log.e("LabPost", "failed", t); setResultData("failed " + t); }
     }

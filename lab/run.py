@@ -428,14 +428,18 @@ def early_off():
     back('a new letter with the filter off', ['mail:1'], 'early-off-new'); shade('early-off-new')
 
 
-def early_summary():
-    """Would releasing the summary and then its children have freed the group?"""
-    a, h = state()
-    for k in sorted(h, key=lambda k: k.split('|')[2] not in ('100', '30', '40', '60')):
-        sh(f"cmd notification snooze --for 1 '{k}'")
-    time.sleep(4); a, h = state(); check('after releasing each summary and then its children', None, dict(shade=lab(a), held=lab(h)))
+def free(name):
+    """Release what Android still holds the other way round: each group summary first, then its children."""
+    sh('cmd notification allow_listener lab.news/lab.Freer'); time.sleep(2)
+    r = sh('am broadcast -f 0x10000020 -n lab.news/lab.Post --ez free true'); time.sleep(4)
+    a, h = state(name); check('released summary first', not h, dict(answer=r.split('data=')[-1], shade=lab(a), held=lab(h))); shade(name)
+    sh('cmd notification disallow_listener lab.news/lab.Freer')
 
 
-main({'eight': [eight_start, eight_kill, eight_dead, eight_reboot], 'early': [early_allow, early_dismissed, early_off, early_summary],
-      'basic': [basic_on, basic_posts, basic_list, basic_rules, basic_burst, basic_revoked, basic_off, early_summary],
+def early_free():
+    free('early-freed')
+
+
+main({'eight': [eight_start, eight_kill, eight_dead, eight_reboot], 'early': [early_allow, early_dismissed, early_off, early_free],
+      'basic': [basic_on, basic_posts, basic_list, basic_rules, basic_burst, basic_revoked, basic_off, early_free],
       'ret': [ret_start, ret_return, ret_repost, ret_kill, ret_off]})
