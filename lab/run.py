@@ -7,7 +7,7 @@ REL = PKG == 'com.parem.launcher'
 COMP = f'{PKG}/{ACTIVITY}'
 HOME = 'am start -W -a android.intent.action.MAIN -c android.intent.category.HOME'
 SETTINGS = 'am start -W --activity-clear-top --activity-single-top -a android.settings.SETTINGS'
-STUBS = sorted(pathlib.Path('stubs').glob('s*.apk'))
+STUBS = sorted(pathlib.Path('stubs').glob('s[0-9]*.apk'))
 PREFS = f'/data/data/{PKG}/shared_prefs/com.parem.launcher.xml'
 
 
@@ -301,7 +301,74 @@ def trim():
     healthy('after trim'); measure('after trim')
 
 
-STEPS = {'perf': [setup, bench_before, add_apps, shortcuts, bench_after, widgets, bench_icons, first_list, browse, idle, errors],
+def settle(limit=150):
+    """Wait until the emulator has finished the work that installs cause."""
+    t0 = time.time()
+    while time.time() - t0 < limit and num(r'(\d+\.\d+)', sh('cat /proc/loadavg')) > 1.5: time.sleep(4)
+    check('settled', None, f'{time.time() - t0:.0f} s, load ' + sh('cat /proc/loadavg'))
+
+
+def picker_time(name, n, cold):
+    """From the tap on Add widget to the filled list, seen in the window and view count without uiautomator."""
+    took, w, h = [], *size()
+    for i in range(n):
+        if cold: sh(SETTINGS); sh(f'am force-stop {PKG}'); time.sleep(.5)
+        key('HOME'); time.sleep(2); menu(); tap('Widgets'); time.sleep(1); x, y = find('Add widget').centre
+        # The keyboard is asked for only when the filled picker is shown.
+        r = sh(f"logcat -c; input tap {x} {y}; date +%s.%N; i=0; while [ $i -lt 240 ]; do dumpsys input_method | grep -q 'mInputShown=true\\|isInputViewShown=true' && break; i=$((i+1)); sleep 0.05; done; date +%s.%N; echo tries $i", timeout=120)
+        a, b = re.findall(r'(\d+\.\d+)', r)[:2]; took.append(round(float(b) - float(a), 2)); time.sleep(.6)
+        if not i: shot('picker ' + name)
+        if i < n - 1: key('HOME')
+    check('picker opens, ' + name, None, took)
+
+
+def picker():
+    adb('install', '-t', 'stubs/spack.apk', timeout=180); time.sleep(5); settle()
+    picker_time('new process, 120 widgets', 4, True); key('BACK'); time.sleep(1); measure('picker open')
+    sh(f'dumpsys gfxinfo {PKG} reset')
+    for i in range(14): swipe(.5, .8, .5, .25, 120); (shot(f'picker scroll {i}') if i % 5 == 4 else None)
+    g = sh(f'dumpsys gfxinfo {PKG}'); check('frames picker scroll', None, ' '.join(re.findall(r'(?:Total frames rendered|Janky frames|\d+th percentile): [^\n]*', g)[:7]))
+    measure('picker after scrolling')
+    for _ in range(3):
+        for i in range(12): swipe(.5, .8, .5, .25, 90)
+        for i in range(12): swipe(.5, .35, .5, .85, 90)
+    shot('picker after long scrolling', dump=True); measure('picker after long scrolling'); key('HOME'); time.sleep(2); measure('picker closed')
+    picker_time('same process', 4, False); key('HOME')
+
+
+def picker_with_apps(): add_apps(); picker_time('right after 250 installs', 2, True); settle(); picker_time('250 apps, settled', 4, True); key('HOME')
+
+
+def rebuilt():
+    """Configuration changes that Parem does not handle itself replace the activity."""
+    turn = ('settings put secure font_weight_adjustment 300', 'settings put secure font_weight_adjustment 0') if int(sh('getprop ro.build.version.sdk')) > 30 else \
+           ('cmd overlay enable com.android.theme.color.ocean', 'cmd overlay disable com.android.theme.color.ocean')
+    count = lambda: sh(f'logcat -d -b events | grep -c "wm_on_destroy_called.*parem"')
+    key('HOME'); measure('start')
+    loop('rebuilt on Home', 15, f'{turn[0]}; sleep 1.2; {turn[1]}; sleep 1.2'); check('destroyed activities', None, count())
+    up(); time.sleep(1); type_text('har'); shot('list before rebuild'); sh(turn[0]); time.sleep(2); shot('list after rebuild'); sh(turn[1]); time.sleep(2)
+    check('search text survives', any(n.text == 'har' for n in tree()), texts(pkg=PKG)[:6]); key('HOME')
+    menu(); tap('Settings'); tap('Calm'); shot('settings before rebuild'); before = texts(pkg=PKG); sh(turn[0]); time.sleep(2); shot('settings after rebuild'); after = texts(pkg=PKG)
+    check('settings page survives', before == after, f'{before[:5]} -> {after[:5]}'); sh(turn[1]); time.sleep(1); key('HOME'); measure('after pages'); check('destroyed activities, all', None, count())
+
+
+def long_list():
+    w, h = size(); x = w // 2; go = f'input swipe {x} {int(h * .8)} {x} {int(h * .3)} 150'
+    for i in range(3): loop(f'open list {i}', 100, f'{go}; sleep 0.4; input keyevent KEYCODE_HOME; sleep 0.2')
+    sh('am force-stop com.google.android.inputmethod.latin'); time.sleep(3); measure('keyboard app restarted')
+
+
+def odd_labels():
+    for q in ('the comp', 'pneu', 'lines', 'zalgo', 'same', 'minus', 'spaced', 'hello', 'donau'):
+        key('HOME'); up(); time.sleep(.8); type_text(q); time.sleep(.6); shot('label ' + q)
+    key('HOME'); up(); time.sleep(1)
+    for i in range(9): swipe(.5, .8 if i else .5, .5, .1, 60); time.sleep(.3)
+    for i in range(6): shot(f'end of list {i}'); swipe(.5, .3, .5, .8, 700)
+    key('HOME')
+
+
+STEPS = {'picker': [setup, picker, picker_with_apps, errors], 'rebuild': [setup, add_apps, shortcuts, widgets, rebuilt, long_list, odd_labels, errors],
+         'perf': [setup, bench_before, add_apps, shortcuts, bench_after, widgets, bench_icons, first_list, browse, idle, errors],
          'timing': [setup, add_apps, shortcuts, widgets, swipe_after_return, cold_swipe, browse, errors],
          'walker': [setup, add_apps, shortcuts, widgets, walkers, trim, idle, errors],
          'monkey': [setup, add_apps, shortcuts, widgets, monkeys, trim, idle, errors],

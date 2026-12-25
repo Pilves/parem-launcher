@@ -32,3 +32,19 @@ for i, label in enumerate(labels):
 <activity android:name="android.app.Activity" android:exported="true"><intent-filter>
 <action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter></activity>
 </application></manifest>''')
+
+
+# One app that offers 120 widgets, each with its own large preview picture, like a few widget packs together.
+d = pathlib.Path(sys.argv[1]) / 'spack'; (d / 'res/drawable-nodpi').mkdir(parents=True); (d / 'res/xml').mkdir(); (d / 'res/layout').mkdir()
+(d / 'res/layout/l.xml').write_text('<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" android:layout_width="match_parent" android:layout_height="match_parent"/>')
+W, H, receivers = 1000, 700, ''
+ramp = b''.join(bytes((x * 7 % 256, x * 3 % 256, x % 256, 255)) for x in range(2 * W))
+chunk = lambda k, b: struct.pack('>I', len(b)) + k + b + struct.pack('>I', zlib.crc32(k + b))
+for i in range(120):
+    rows = b''.join(b'\0' + ramp[4 * ((y * (i % 9 + 1) + i * 37) % W):][:4 * W] for y in range(H))
+    (d / f'res/drawable-nodpi/p{i:03d}.png').write_bytes(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', W, H, 8, 6, 0, 0, 0)) + chunk(b'IDAT', zlib.compress(rows, 1)) + chunk(b'IEND', b''))
+    (d / f'res/xml/w{i:03d}.xml').write_text(f'<appwidget-provider xmlns:android="http://schemas.android.com/apk/res/android" android:minWidth="180dp" android:minHeight="80dp" android:previewImage="@drawable/p{i:03d}" android:initialLayout="@layout/l"/>')
+    receivers += (f'<receiver android:name="lab.pack.W{i:03d}" android:label="Packed {i:03d}" android:exported="true"><intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>'
+                  f'<meta-data android:name="android.appwidget.provider" android:resource="@xml/w{i:03d}"/></receiver>')
+(d / 'AndroidManifest.xml').write_text(f'''<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="lab.pack" android:versionCode="1" android:versionName="1">
+<uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34"/><application android:hasCode="false" android:label="Widget pack">{receivers}</application></manifest>''')

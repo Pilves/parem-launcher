@@ -1,6 +1,4 @@
-[{"name": "timing30", "api": 30, "part": "timing", "ram": "2048M", "pkg": "com.parem.launcher"},
- {"name": "timing36", "api": 36, "part": "timing", "pkg": "com.parem.launcher"},
- {"name": "walker30", "api": 30, "part": "walker", "ram": "2048M", "seeds": [31, 32], "steps": 150},
- {"name": "walker36", "api": 36, "part": "walker", "pkg": "com.parem.launcher", "seeds": [41, 42], "steps": 150},
- {"name": "monkey30", "api": 30, "part": "monkey", "ram": "2048M", "pkg": "com.parem.launcher", "seeds": [11, 14, 15, 16]},
- {"name": "monkey36", "api": 36, "part": "monkey", "seeds": [24, 25, 26]}]
+[{"name": "picker30", "api": 30, "part": "picker", "ram": "2048M", "pkg": "com.parem.launcher"},
+ {"name": "picker36", "api": 36, "part": "picker", "pkg": "com.parem.launcher"},
+ {"name": "rebuild30", "api": 30, "part": "rebuild", "ram": "2048M", "pkg": "com.parem.launcher"},
+ {"name": "rebuild36", "api": 36, "part": "rebuild"}]
