@@ -77,8 +77,8 @@ pub(super) fn ensure(ui: &mut Ui) -> Result {
     if rates.busy || (rates.tried && !rates.date.is_empty()) {
         return Ok(());
     }
-    // Load only on the first conversion in this drawer. A fresh cache or
-    // a throttled retry still needs to show the saved quote immediately.
+    // Saved rates load once per drawer, on the first conversion. A fresh cache
+    // or a throttled retry still needs to show the saved quote immediately.
     let rates = Rates::cached(&ui.string(CACHE));
     let saved = !rates.date.is_empty();
     ui.state.drawer.rates = rates;
