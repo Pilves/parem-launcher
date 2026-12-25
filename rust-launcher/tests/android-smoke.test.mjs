@@ -145,7 +145,9 @@ test('empty-screen diagnostics distinguish system failures without exposing UI c
   assert.equal(missingScreen(xml(node('private').replace(pkg, 'other.app'))), 'another window in front');
   assert.equal(missingScreen(xml(node('private').replace(pkg, 'com.android.systemui'))), 'System UI in front');
   const alert = '<node package="android" resource-id="android:id/aerr_wait" text="Wait"/>';
-  assert.equal(missingScreen(xml(alert)), 'Android app error dialog');
+  const dialog = text => missingScreen(xml(alert, node(text).replace(pkg, 'android')));
+  assert.equal(dialog('Messages isn&apos;t responding'), 'Android app error dialog, another app not responding');
+  assert.equal(dialog('Parem Rust keeps stopping'), 'Android app error dialog, Parem stopped');
   assert.equal(missingScreen(xml(alert, node('System UI').replace(pkg, 'android'))), 'System UI error dialog');
   assert.equal(missingScreen(xml(node('private').replace('enabled="true"', 'enabled="false"'))), 'no enabled launcher views');
 });

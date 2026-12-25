@@ -132,7 +132,11 @@ export function nodes(xml) {
 export function missingScreen(xml) {
   if (!xml.includes('</hierarchy>')) return 'incomplete UI dump';
   if (xml.includes('resource-id="android:id/aerr_')) {
-    return xml.includes('System UI') ? 'System UI error dialog' : 'Android app error dialog';
+    if (xml.includes('System UI')) return 'System UI error dialog';
+    // Say whether it is ours without printing another app's name.
+    const owner = /text="Parem/.test(xml) ? 'Parem' : 'another app';
+    const kind = /respond/.test(xml) ? 'not responding' : 'stopped';
+    return `Android app error dialog, ${owner} ${kind}`;
   }
   if (xml.includes(`package="${PKG}"`)) return 'no enabled launcher views';
   if (xml.includes('package="com.android.systemui"')) return 'System UI in front';
@@ -218,7 +222,11 @@ export async function exerciseUi(shell, resize, stopped = () => false) {
       await delay(250);
     } while (performance.now() < until);
     const state = shell(`pidof ${PKG} >/dev/null && echo running || echo stopped`);
-    throw new Error(`Timed out waiting for ${step} (${summary}, launcher process ${state}).`);
+    // Android's own record of what failed and why, not the log around it.
+    const cause = summary.startsWith('Android app error dialog')
+      ? shell("logcat -d -b main,system,crash | grep -E 'ANR in |Reason: |FATAL EXCEPTION|Process: ' | cut -c1-200 | tail -n 6 || true")
+      : '';
+    throw new Error(`Timed out waiting for ${step} (${summary}, launcher process ${state}).${cause && '\n' + cause}`);
   }
 
   function launch() {
