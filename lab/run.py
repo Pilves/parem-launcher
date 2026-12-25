@@ -1,4 +1,5 @@
 from kit import *
+from store import *
 
 
 # ---------------------------------------------------------------- focus
@@ -71,6 +72,16 @@ def focus_dst():
     clock(2027, 10, 31, 6, 59, 40); opens('autumn 1 06 59', False); until(7, 0, 1); opens('autumn 2 07 00', True)
 
 
+def focus_gap():
+    """Windows that start or end inside the hour that the spring change skips."""
+    setprefs(FOCUS_SCHEDULE='64,120,210', FOCUS_SCHEDULE_ENABLED=True, FOCUS_SCHEDULE_SKIP_UNTIL=(0,))
+    clock(2027, 3, 28, 2, 30); opens('gap 1 02 30', False); check('gap status', None, focus_status('gap menu'))
+    clock(2027, 3, 28, 4, 0, 5); opens('gap 2 04 00', True)
+    home_menu(); tap('Settings'); tap('Calm', exact=False); tap('Focus mode', exact=False); tap('Schedule', exact=False); shot('gap window text'); check('gap window text', None, texts(pkg=PKG)); home()
+    clock(2027, 10, 31, 3, 15); opens('repeated hour 1, first 03 15', False); check('repeated status', None, focus_status())
+    clock(2027, 10, 31, 3, 40); opens('repeated hour 2, first 03 40', True); clock(2027, 10, 31, 3, 15, fold=1); opens('repeated hour 3, second 03 15', False)
+
+
 def focus_ui():
     """Make a window by hand, in both hour formats."""
     setprefs(FOCUS_SCHEDULE='', FOCUS_SCHEDULE_ENABLED=False)
@@ -94,33 +105,29 @@ def focus_ui():
 # ---------------------------------------------------------------- reboot
 
 def reboot_inside():
-    """Windows around the real clock, because a reboot may bring that back."""
-    now = local(); a = now - timedelta(minutes=50); b = now + timedelta(minutes=9)
-    # Move the zone so that the window began yesterday evening.
-    shift = -(now.hour) if now.hour <= 12 else 24 - now.hour
-    off = int(now.utcoffset().total_seconds() // 3600) + shift
-    off = off if -12 <= off <= 14 else off - 24 if off > 14 else off + 24
-    z = f'Etc/GMT{-off:+d}' if off else 'Etc/GMT'
-    zone(z); now = local(); a, b = now - timedelta(minutes=70), now + timedelta(minutes=9)
-    check('window crosses midnight', None, f'{a:%a %H:%M} to {b:%a %H:%M} in {z}')
-    sh(f'pm grant {PKG} android.permission.WRITE_SECURE_SETTINGS')
-    setprefs(FOCUS_SCHEDULE=f'{1 << a.weekday()},{a.hour * 60 + a.minute},{b.hour * 60 + b.minute}', FOCUS_SCHEDULE_ENABLED=True,
-             FOCUS_SCHEDULE_SKIP_UNTIL=(0,), GRAYSCALE_ON_FOCUS=True)
-    opens('reboot 1 before', False); check('before', None, focus_status('reboot before'))
-    check('gray before', None, gray()); check('jobs before', None, jobs())
+    """The emulator goes back to UTC and the real time at boot, so use both from the start."""
+    zone('Etc/UTC'); set_epoch(time.time()); sh(f'pm grant {PKG} android.permission.WRITE_SECURE_SETTINGS')
+    now = local(); b = now + timedelta(minutes=6 if LEG.get('timed') else 7); kind = 'timer' if LEG.get('timed') else 'window'
+    if LEG.get('timed'): setprefs(FOCUS_MODE_ENABLED=True, FOCUS_MODE_END_TIME=(int(b.timestamp() * 1000),), GRAYSCALE_ON_FOCUS=True)
+    else:
+        b = b.replace(second=0); a = now + timedelta(minutes=25); y = now - timedelta(days=1)  # began yesterday, later than the time now
+        setprefs(FOCUS_SCHEDULE=f'{1 << y.weekday()},{a.hour * 60 + a.minute},{b.hour * 60 + b.minute}', FOCUS_SCHEDULE_ENABLED=True,
+                 FOCUS_SCHEDULE_SKIP_UNTIL=(0,), GRAYSCALE_ON_FOCUS=True)
+    check(kind, None, f'{pref("FOCUS_SCHEDULE")} now {now:%a %H:%M:%S} ends {b:%H:%M:%S}')
+    opens(f'reboot 1 {kind} before', False); check('before', None, focus_status('reboot before'))
+    check('gray before', gray().endswith('1'), gray()); check('jobs before', None, jobs())
     adb('reboot'); time.sleep(8); adb('wait-for-device', timeout=240)
     end = time.time() + 240
     while time.time() < end and sh('getprop sys.boot_completed') != '1': time.sleep(1)
     time.sleep(6); root(); say('booted', local())
     sh('input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; svc power stayon true; settings put global hide_error_dialogs 1')
     time.sleep(6); shot('after boot'); check('Parem is Home after the boot', PKG in front(), front())
-    check('zone kept', sh('getprop persist.sys.timezone') == z, sh('getprop persist.sys.timezone'))
-    wait('Clock', 30); opens('reboot 2 after', False); check('after', None, focus_status('reboot after'))
-    check('gray after', None, gray()); check('jobs after', None, jobs())
-    # Leave Parem and let the window end while another app is in front.
-    sh('am start -W -a android.settings.SETTINGS'); left = (b.replace(second=0) - local()).total_seconds(); say('seconds left', left)
-    time.sleep(max(0, left) + 45); check('colour came back while away', gray().endswith('0'), f'{gray()} {local():%H:%M:%S} {jobs()}')
-    shot('after the end, away'); home(); opens('reboot 3 window over', True); check('gray at the end', gray().endswith('0'), gray())
+    check('zone and clock kept', sh('getprop persist.sys.timezone') == 'Etc/UTC' and abs(epoch() - time.time()) < 60, f'{sh("getprop persist.sys.timezone")} {epoch() - time.time()}')
+    wait('Clock', 30); opens(f'reboot 2 {kind} after', False); check('after', None, focus_status('reboot after'))
+    check('gray after', gray().endswith('1'), gray()); check('jobs after', None, jobs())
+    sh('am start -W -a android.settings.SETTINGS'); left = (b - local()).total_seconds(); say('seconds left', left)
+    time.sleep(max(0, left) + 40); check('colour came back while away', gray().endswith('0'), f'{gray()} {local():%H:%M:%S} {jobs()}')
+    shot('after the end, away'); home(); opens(f'reboot 3 {kind} over', True); check('gray at the end', gray().endswith('0'), gray())
 
 
 def gray(): return 'mode ' + sh('settings get secure accessibility_display_daltonizer') + ' on ' + sh('settings get secure accessibility_display_daltonizer_enabled').replace('null', '0')
@@ -167,7 +174,7 @@ def theme_sun():
     setprefs(THEME_SCHEDULE_MODE=2, WEATHER_LAT='59.45', WEATHER_LNG='24.75', APP_THEME=1)
     # Sunrise/sunset: 27 Mar about 05:57/18:47 (UTC+2), 28 Mar about 06:54/19:50 (UTC+3), 30 Oct 08:12/17:27 (+3), 31 Oct 07:15/16:25 (+2)
     for i, (d, dark) in enumerate([((2027, 3, 27, 6, 20), False), ((2027, 3, 28, 6, 20), True), ((2027, 3, 28, 19, 20), False), ((2027, 3, 28, 20, 20), True),
-                                   ((2027, 10, 30, 17, 5), False), ((2027, 10, 31, 17, 5), True), ((2027, 10, 31, 7, 45), False)]):
+                                   ((2027, 10, 30, 17, 5), False), ((2027, 10, 31, 17, 5), True), ((2027, 10, 31, 8, 10), False)]):
         clock(*d); look(f'sun {i + 1} {d[1]}-{d[2]} {d[3]}h{d[4]}', dark)
 
 
@@ -245,6 +252,52 @@ def usage_zones():
         zone(z); time.sleep(2); s = seen(); shot(f'zone {i + 2}'); check(f'zone {z}', None, f'{local()} {s}'); graph(f'zone {i + 2} graph')
 
 
+def week():
+    """A finished week with sessions over midnight and over a clock change."""
+    z = LEG.get('zone', TAL); zone(z); y, m, d = LEG['today']; clock(y, m, d, 12, 5)
+    opens('real use of Clock', True); sh('am start -W -a android.settings.SETTINGS'); time.sleep(2); home()
+    today = datetime(y, m, d); at = lambda back, h, mi=0: int((today - timedelta(days=back) + timedelta(hours=h, minutes=mi)).replace(tzinfo=ZoneInfo(z)).timestamp())
+    S = [('A', at(k, 10), at(k, 12)) for k in range(7, 14)]
+    S += [('A', at(6, 9), at(6, 12)), ('B', at(5, 9), at(5, 10)), ('A', at(4, 22, 30), at(3, 5)), ('B', at(2, 18), at(2, 18, 35)),
+          ('A', at(1, 23), at(0, 1, 30)), ('B', at(0, 9), at(0, 9, 45))]
+    if not rewrite(S): return
+    STATE['S'] = S; shot('week home'); check('week home', None, seen()); compare('week in its own zone')
+    n = next((x for x in graph_open('week sheet') if x.desc.startswith('Sun')), None)
+    if n: tap(n); time.sleep(0.8); shot('week Sunday'); check('Sunday list', None, texts(pkg=PKG)[-6:])
+    key('BACK'); home()
+
+
+def graph_open(name):
+    home(); n = next((x for x in tree() if x.desc.startswith('Screen time today')), None)
+    if not n: check(name + ': no screen time on Home', False, seen()); return []
+    tap(n); time.sleep(3); nodes = [x for x in tree() if x.pkg == PKG]; shot(name); check(name, None, [x.text for x in nodes if x.text]); return nodes
+
+
+def compare(name):
+    s = seen(); nodes = graph_open(name); key('BACK'); home(); now = epoch(); today = local(now)
+    got = [x.desc for x in nodes if re.search(r', .*(minutes|hours)', x.desc)]; want = []
+    for back in range(6, -1, -1):
+        d = (today - timedelta(days=back)).replace(tzinfo=None, hour=0, minute=0, second=0); want.append(sum(expected(STATE['S'], d, now).values()) // 60)
+    num = lambda t: int((re.search(r'(\d+) hours', t) or [0, 0])[1]) * 60 + int((re.search(r'(\d+) minutes', t) or [0, 0])[1])
+    have = [num(t) for t in got]; ok = len(have) == 7 and all(abs(a - b) <= 2 for a, b in zip(have, want))
+    check(name + ' is right', ok, f'{got} want {want}'); check(name + ' Home total', abs((minutes(s['usage']) or 0) - want[-1]) <= 2, f'{s} want {want[-1]}')
+
+
+def week_zones():
+    first = STATE['zone']
+    for z in ('Etc/GMT-10', 'Etc/GMT+6', first): zone(z); time.sleep(2); compare('week in ' + z)
+
+
+def week_limit():
+    setprefs(BAD_HABIT_APPS=f'{STATE["app"]}=60', APP_DRAWER_SORT_BY_USAGE=True); time.sleep(3)
+    swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1.5); shot('sorted drawer'); check('sorted drawer', None, texts(pkg=PKG)[:14])
+    away(); revoke(); key('BACK'); time.sleep(1.5); shot('drawer after revoking'); check('drawer after revoking', None, f'{front()} {texts(pkg=PKG)[:14]}'); allow(); home()
+    time.sleep(2); opens('over the limit', False); time.sleep(0.8); shot('limit warning', dump=True); check('limit warning', None, texts(pkg=PKG)[:8]); revoke()
+    tap('Open anyway'); time.sleep(1); shot('open anyway after revoking'); check('open anyway after revoking', None, front()); home()
+    opens('limited app without access', False); time.sleep(1); shot('no access'); check('no access sheet', None, texts(pkg=PKG)[:8]); key('BACK'); home()
+    home_menu(); tap('Settings'); tap('Calm', exact=False); tap('App limits', exact=False); time.sleep(1); shot('limits without access'); check('limits without access', None, texts(pkg=PKG)[-6:]); allow(); home()
+
+
 def revoke(): sh(f'appops set {PKG} GET_USAGE_STATS ignore'); time.sleep(0.5)
 def allow(): sh(f'appops set {PKG} GET_USAGE_STATS allow'); time.sleep(0.5)
 def away(): sh('am start -W -a android.settings.SETTINGS'); time.sleep(1)
@@ -259,7 +312,7 @@ def usage_revoke():
     home(); allow(); home(); graph('revoke sheet in front', close=False); revoke()
     w, h = size(); tap((w // 2, int(h * 0.55))); time.sleep(1); shot('tap a day after revoking'); check('after a tap', None, texts(pkg=PKG)[:12])
     allow(); home()
-    setprefs(BAD_HABIT_APPS=f'{STATE["app"]}:15', APP_DRAWER_SORT_BY_USAGE=True); time.sleep(3)
+    setprefs(BAD_HABIT_APPS=f'{STATE["app"]}=15', APP_DRAWER_SORT_BY_USAGE=True); time.sleep(3)
     swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1.5); shot('sorted drawer'); check('sorted drawer', None, texts(pkg=PKG)[:14]); revoke(); away()
     sh(f'am start -n {PKG}/{ACTIVITY} -a android.intent.action.MAIN -c android.intent.category.LAUNCHER'); time.sleep(2)
     shot('drawer after revoking'); check('drawer after revoking', None, texts(pkg=PKG)[:14]); home()
@@ -268,6 +321,7 @@ def usage_revoke():
     tap('App limits', exact=False); time.sleep(1); shot('limits without access'); check('limits', None, texts(pkg=PKG)[:14]); allow(); home()
 
 
-main({'focus': [ready, focus_normal, focus_night, focus_end_early, focus_timer, focus_dst, focus_ui],
+main({'focus': [ready, focus_normal, focus_night, focus_end_early, focus_timer, focus_dst, focus_gap, focus_ui],
       'reboot': [ready, reboot_inside], 'theme': [ready, theme_times, theme_job, theme_sun, theme_newyork, hours],
-      'usage': [ready, usage_midnight, usage_day_change_on_home, usage_steps, usage_zones, usage_revoke]})
+      'usage': [ready, usage_midnight, usage_day_change_on_home, usage_steps, usage_zones, usage_revoke],
+      'week': [ready, week, week_zones, week_limit]})
