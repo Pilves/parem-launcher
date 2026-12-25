@@ -206,7 +206,6 @@
     <string name="quiet_allowed_apps">Lubatud rakendused</string>
     <string name="quiet_make_silent">Muuda hääletuks</string>
     <string name="quiet_card_needs_access">Vajab juurdepääsu teavitustele. Seadete avamiseks puuduta „Vajab juurdepääsu”.</string>
-    <string name="quiet_list_empty">Ootel teavitusi pole</string>
     <string name="quiet_list_dismiss_all">Eemalda kõik</string>
     <string name="quiet_pick_title">Rakendused, mille teavitused on lubatud</string>
     <string name="quiet_continue">Jätka</string>
@@ -341,7 +340,6 @@
         <item>kohtumine reedel kell 15 hambaarst</item>
         <item>100 eur in usd</item>
     </string-array>
-    <string name="quiet_needs_access_body">Paremil pole enam juurdepääsu teavitustele. Peidetud teavitused võivad jääda edasilükatuks kuni tähtaja lõpuni.</string>
     <string name="quiet_keep_info">Mõned peidetud teavitused võivad jääda edasilükatuks kuni tähtaja lõpuni.</string>
     <string name="picker_selected_count">%1$s · valitud %2$d</string>
     <string name="picker_section_selected">Valitud (%1$d)</string>

@@ -2,7 +2,7 @@
 //! connected listener only until Android disconnects it. Notifications and
 //! their text are never serialized or sent off the device.
 use super::{keys, package_name, quiet, service};
-use crate::{Obj, Result, Ui, apps::java_string, bridge, policy, prefs};
+use crate::{Obj, Result, Ui, apps::java_string, bridge, now_ms, policy, prefs};
 use jni::{
     JNIEnv,
     objects::{GlobalRef, JObjectArray, JString},
@@ -28,6 +28,9 @@ struct Connection {
     check_ranking: bool,
     apps: AppFacts,
     passes: HashMap<String, i64>,
+    // The version that came back when its hold ended. Chat apps post their
+    // unchanged items again with every new message, which must not hide them.
+    returned: HashMap<String, i64>,
     // Home shows how many items wait. It asks again only after a change.
     changed: bool,
 }
@@ -308,8 +311,9 @@ pub extern "system" fn posted<'j>(
         let now = elapsed(env)?;
         let stored = keys::take(env, &listener, &key)?;
         let mark = stored.mark;
-        // Only a live dismissal mark can match a version of this post.
-        let when = if mark.is_some() {
+        let returned = CONNECTION.with_borrow_mut(|c| c.returned.remove(&key));
+        // Only a live dismissal mark or a returned item needs the version.
+        let when = if mark.is_some() || returned.is_some() || stored.hold_ended {
             env.get_field(&notification, "when", "J")?.j()?
         } else {
             0
@@ -321,7 +325,7 @@ pub extern "system" fn posted<'j>(
             mark.is_some(),
             mark.unwrap_or_default(),
             when,
-            stored.hold_ended,
+            stored.hold_ended || returned == Some(when),
         ) {
             0 => return Ok(()),
             1 => {
@@ -337,7 +341,10 @@ pub extern "system" fn posted<'j>(
                 return keys::forget(env, &listener, std::iter::once(key.as_str()));
             }
             3 => {
-                CONNECTION.with_borrow_mut(|c| c.changed = true);
+                CONNECTION.with_borrow_mut(|c| {
+                    c.changed = true;
+                    c.returned.insert(key.clone(), when);
+                });
                 return keys::forget(env, &listener, std::iter::once(key.as_str()));
             }
             _ => {}
@@ -516,12 +523,18 @@ pub(super) fn release(env: &mut JNIEnv, listener: &Obj, apps: Option<&HashSet<St
     keys::forget(env, listener, released.iter().map(String::as_str))
 }
 
-/// Held items follow a new return time. Snoozing a snoozed key again only moves
-/// the end of its hold.
-pub(super) fn reschedule(env: &mut JNIEnv, listener: &Obj) -> Result {
-    let hold = hold(env, listener)?;
+/// Held items follow a new return time. From Android 11, snoozing a snoozed key
+/// again only moves the end of its hold. The fixed hold keeps counting from the
+/// post, so an item that has already waited longer returns now.
+pub(super) fn reschedule(env: &mut JNIEnv, listener: &Obj, minute: i32) -> Result {
+    let next = hold(env, listener)?;
     let (_, items) = ours(env, listener)?;
     for item in items {
+        let hold = if minute < 0 {
+            policy::hold_left(now_ms() - item.post_time)
+        } else {
+            next
+        };
         env.with_local_frame(8, |env| -> Result {
             let key = env.new_string(&item.key)?;
             env.call_method(
@@ -564,10 +577,7 @@ impl Item {
         })
     }
 
-    pub(super) fn open(&self, ui: &mut Ui) -> Result {
-        let Some(active) = connected() else {
-            return Ok(());
-        };
+    fn send(&self, ui: &mut Ui) -> Result {
         let notification = ui
             .env
             .call_method(
@@ -581,35 +591,62 @@ impl Item {
             .env
             .get_field(notification, "contentIntent", "Landroid/app/PendingIntent;")?
             .l()?;
-        if !pending.is_null() {
-            let options = if ui.state.sdk >= 34 {
-                let opts = ui
-                    .env
-                    .call_static_method(
-                        "android/app/ActivityOptions",
-                        "makeBasic",
-                        "()Landroid/app/ActivityOptions;",
-                        &[],
-                    )?
-                    .l()?;
-                // API 36 can restrict the launch to this visible user tap.
-                let mode = if ui.state.sdk >= 36 { 4 } else { 1 };
-                ui.env.call_method(
-                    &opts,
-                    "setPendingIntentBackgroundActivityStartMode",
-                    "(I)Landroid/app/ActivityOptions;",
-                    &[mode.into()],
-                )?;
-                ui.env
-                    .call_method(&opts, "toBundle", "()Landroid/os/Bundle;", &[])?
-                    .l()?
-            } else {
-                Obj::null()
-            };
-            let null = Obj::null();
-            ui.env.call_method(pending, "send",
-                "(Landroid/content/Context;ILandroid/content/Intent;Landroid/app/PendingIntent$OnFinished;Landroid/os/Handler;Ljava/lang/String;Landroid/os/Bundle;)V",
-                &[ui.activity.into(), 0.into(), (&null).into(), (&null).into(), (&null).into(), (&null).into(), (&options).into()])?;
+        if pending.is_null() {
+            return Err(jni::errors::Error::NullPtr("contentIntent"));
+        }
+        let options = if ui.state.sdk >= 34 {
+            let opts = ui
+                .env
+                .call_static_method(
+                    "android/app/ActivityOptions",
+                    "makeBasic",
+                    "()Landroid/app/ActivityOptions;",
+                    &[],
+                )?
+                .l()?;
+            // API 36 can restrict the launch to this visible user tap.
+            let mode = if ui.state.sdk >= 36 { 4 } else { 1 };
+            ui.env.call_method(
+                &opts,
+                "setPendingIntentBackgroundActivityStartMode",
+                "(I)Landroid/app/ActivityOptions;",
+                &[mode.into()],
+            )?;
+            ui.env
+                .call_method(&opts, "toBundle", "()Landroid/os/Bundle;", &[])?
+                .l()?
+        } else {
+            Obj::null()
+        };
+        let null = Obj::null();
+        ui.env.call_method(pending, "send",
+            "(Landroid/content/Context;ILandroid/content/Intent;Landroid/app/PendingIntent$OnFinished;Landroid/os/Handler;Ljava/lang/String;Landroid/os/Bundle;)V",
+            &[ui.activity.into(), 0.into(), (&null).into(), (&null).into(), (&null).into(), (&null).into(), (&options).into()])?.v()
+    }
+
+    fn launch(&self, ui: &mut Ui) -> Result {
+        let app = ui
+            .state
+            .apps
+            .iter()
+            .find(|app| app.user == self.profile && app.package == self.package)
+            .cloned()
+            .ok_or(jni::errors::Error::NullPtr("app"))?;
+        ui.launch_profile(&app, None)
+    }
+
+    pub(super) fn open(&self, ui: &mut Ui) -> Result {
+        let Some(active) = connected() else {
+            return Ok(());
+        };
+        // Not every notification has a tap action, and an app can cancel it.
+        if let Err(error) = self.send(ui) {
+            bridge::report(ui.env, "quiet.send", Some(&error));
+            if let Err(error) = self.launch(ui) {
+                bridge::report(ui.env, "quiet.launch", Some(&error));
+                let message = ui.s("unable_to_open_app");
+                return ui.toast(&message);
+            }
         }
         // The listener writes day and count together. Only personal package
         // names may enter the main preference file used for device transfer.

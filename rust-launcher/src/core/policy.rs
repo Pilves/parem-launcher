@@ -151,6 +151,12 @@ pub(crate) fn hold_ms(minute: i32, second_of_day: i32) -> i64 {
     i64::from(if left == 0 { DAY } else { left }) * 1000
 }
 
+/// What is left of the fixed hold for an item posted that long ago. Android
+/// needs a positive time to release one that is already due.
+pub(crate) fn hold_left(held: i64) -> i64 {
+    (HOLD_MS - held).clamp(1, HOLD_MS)
+}
+
 /// Android never delivers a post on a snoozed key, so one that arrives as its
 /// hold ends is the held item coming back. Later than that, the app withdrew
 /// the item and this is a new post.
@@ -361,5 +367,15 @@ mod tests {
         assert_eq!(hold_ms(EVENING, 18 * 3600), 24 * HOUR);
         assert_eq!(hold_ms(EVENING, 19 * 3600), 23 * HOUR);
         assert_eq!(hold_ms(0, 23 * 3600), HOUR);
+    }
+
+    #[test]
+    fn going_back_to_the_fixed_hold_counts_from_the_post() {
+        assert_eq!(hold_left(0), HOLD_MS);
+        assert_eq!(hold_left(7 * 3_600_000), 3_600_000);
+        assert_eq!(hold_left(HOLD_MS), 1);
+        assert_eq!(hold_left(24 * 3_600_000), 1);
+        // The clock was set back after the post.
+        assert_eq!(hold_left(-1), HOLD_MS);
     }
 }

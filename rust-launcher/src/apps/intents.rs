@@ -400,7 +400,7 @@ impl<'j> Ui<'_, 'j> {
     pub fn launch_direct(&mut self, app: &App) -> Result {
         self.launch_target(app, None)
     }
-    fn launch_profile(&mut self, app: &App, shortcut: Option<&str>) -> Result {
+    pub(crate) fn launch_profile(&mut self, app: &App, shortcut: Option<&str>) -> Result {
         let launcher = self.service("launcherapps")?;
         let profile = self.user_handle(app.user)?;
         if app.private {

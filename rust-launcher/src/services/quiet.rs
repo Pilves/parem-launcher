@@ -163,12 +163,16 @@ fn turn_off(ui: &mut Ui) -> Result {
 }
 
 fn needs_access(ui: &mut Ui, starting: bool) -> Result {
-    let title = ui.s("quiet_notif");
-    let message = ui.s(if starting {
+    let title = ui.s("settings_quiet_notifications");
+    let mut message = ui.s(if starting {
         "quiet_starting"
     } else {
         "quiet_needs_access_body"
     });
+    // Setup can stop before access is given, with nothing hidden yet.
+    if !starting && !keys::read(ui.env, ui.activity)?.snoozed.is_empty() {
+        message = format!("{message}\n\n{}", ui.s("quiet_keep_info"));
+    }
     let settings = ui.s("quiet_open_settings");
     let off = ui.s("quiet_turn_off");
     ui.sheet(|ui, sheet| {
@@ -208,24 +212,34 @@ fn disclosure(ui: &mut Ui) -> Result {
 
 // Hidden apps may post too. Across profiles the allowlist stores one entry
 // per package. A private profile must never leak its packages into exports.
-fn choices(apps: &[App], label: impl Fn(&App) -> String) -> Vec<(String, String)> {
+// The filter never holds the default phone and SMS apps, so a tick could not
+// change anything for them.
+fn choices(
+    apps: &[App],
+    defaults: &[String],
+    label: impl Fn(&App) -> String,
+) -> Vec<(String, String)> {
     let mut seen = HashSet::new();
     apps.iter()
-        .filter(|app| !app.private && !app.package.is_empty() && seen.insert(&app.package))
+        .filter(|app| {
+            !app.private
+                && !app.package.is_empty()
+                && !defaults.contains(&app.package)
+                && seen.insert(&app.package)
+        })
         .map(|app| (app.package.clone(), label(app)))
         .collect()
 }
 
 fn pick_allowed(ui: &mut Ui, starting: bool) -> Result {
     let title = ui.s("quiet_pick_title");
-    let mut saved = listener::allowed(ui.env, ui.activity)?;
-    if starting {
-        match listener::defaults(ui.env, ui.activity) {
-            Ok(defaults) => saved.extend(defaults),
-            Err(err) => bridge::report(ui.env, "quiet.defaults", Some(&err)),
-        }
-    }
-    let entries = choices(&ui.state.apps, |app| ui.label(app));
+    let note = ui.s("quiet_pick_note");
+    let saved = listener::allowed(ui.env, ui.activity)?;
+    let defaults = listener::defaults(ui.env, ui.activity).unwrap_or_else(|err| {
+        bridge::report(ui.env, "quiet.defaults", Some(&err));
+        Default::default()
+    });
+    let entries = choices(&ui.state.apps, &defaults, |app| ui.label(app));
     if entries.is_empty() {
         let message = ui.s("no_apps_found");
         return ui.toast(&message);
@@ -235,11 +249,15 @@ fn pick_allowed(ui: &mut Ui, starting: bool) -> Result {
         .filter(|(pkg, _)| saved.contains(pkg))
         .map(|(pkg, _)| pkg.clone())
         .collect();
-    let list = Checklist::new(&title, entries).selected(initial);
+    let list = Checklist::new(&title, entries)
+        .note(&note)
+        .selected(initial);
     ui.app_checklist(
         if starting { list } else { list.save() },
-        move |ui, selected| {
+        move |ui, mut selected| {
             let before = listener::allowed(ui.env, ui.activity)?;
+            // Keep an earlier tick for when another app becomes the default.
+            selected.extend(defaults.iter().filter(|pkg| before.contains(*pkg)).cloned());
             ui.set_string(listener::ALLOWED, &selected.join(","))?;
             let added = selected
                 .into_iter()
@@ -285,6 +303,8 @@ fn open_item(ui: &mut Ui, app: &App, key: &str) -> Result {
             .find(|item| item.key == key && item.package == pkg && item.profile == profile)
         {
             item.open(ui)?;
+            // The tap action need not leave Home.
+            crate::home::refresh_held(ui)?;
         }
         Ok(())
     })
@@ -314,9 +334,16 @@ fn return_label(ui: &mut Ui) -> String {
 }
 
 fn save_return(ui: &mut Ui, minute: i32) -> Result {
+    // Tapping the current choice must not move the holds already running.
+    if ui.int(listener::RETURN, -1) == minute {
+        return Ok(());
+    }
     ui.set_int(listener::RETURN, minute)?;
-    if let Some(active) = listener::connected()
-        && let Err(error) = listener::reschedule(ui.env, active.as_obj())
+    // Android 10 ignores a new end for a hold already running. Storing one
+    // would hide the item a second time when it comes back.
+    if ui.state.sdk >= 30
+        && let Some(active) = listener::connected()
+        && let Err(error) = listener::reschedule(ui.env, active.as_obj(), minute)
     {
         bridge::report(ui.env, "quiet.reschedule", Some(&error));
     }
@@ -482,6 +509,10 @@ impl Ui<'_, '_> {
                         let title = ui.s("quiet_make_silent");
                         ui.pick_app(title, |ui, app, previous| {
                             ui.enter(previous)?;
+                            // Android's page can show only this profile's copy of an app.
+                            if app.user != ui.state.user {
+                                return crate::drawer::show_info(ui, &app);
+                            }
                             settings(
                                 ui,
                                 "android.settings.APP_NOTIFICATION_SETTINGS",
@@ -503,7 +534,7 @@ impl Ui<'_, '_> {
 mod tests {
     use super::*;
     #[test]
-    fn picker_is_one_row_per_public_package_even_across_profiles() {
+    fn picker_is_one_row_per_public_package_without_the_default_apps() {
         let app = |package: &str, user: i32, private: bool| App {
             package: package.into(),
             label: format!("profile {user}"),
@@ -513,13 +544,16 @@ mod tests {
         };
         let items = [
             app("", 0, false),
+            app("sms", 0, false),
+            app("sms", 10, false),
             app("shared", 15, true),
             app("private", 15, true),
             app("shared", 0, false),
             app("shared", 10, false),
             app("work", 10, false),
         ];
-        let visible = choices(&items, |app| app.label.clone());
+        let defaults = [String::new(), "sms".into()];
+        let visible = choices(&items, &defaults, |app| app.label.clone());
         assert_eq!(
             visible,
             [
