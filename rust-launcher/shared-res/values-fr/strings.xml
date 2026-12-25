@@ -40,7 +40,6 @@
     <string name="disabled">Désactivé</string>
     <string name="please_turn_on_double_tap_to_unlock">Veuillez appuyer deux fois pour verrouiller.</string>
     <string name="long_press_to_select_app">Appuyez longuement pour sélectionner une application.</string>
-    <string name="unable_to_open_app">Impossible d\'ouvrir les informations sur l\'application</string>
     <string name="copied">Copié</string>
     <string name="type_a_new_app_name_first">Tapez d\'abord un nouveau nom d\'application.</string>
     <string name="app_not_found">Application introuvable</string>

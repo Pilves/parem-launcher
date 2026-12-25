@@ -18,7 +18,6 @@
     <string name="disabled">禁用</string>
     <string name="please_turn_on_double_tap_to_unlock">请打开双击以锁定</string>
     <string name="long_press_to_select_app">长按选择应用程序</string>
-    <string name="unable_to_open_app">无法打开应用程序信息</string>
     <string name="copied">已复制</string>
     <string name="type_a_new_app_name_first">首先输入新的应用程序名称</string>
     <string name="off">否</string>

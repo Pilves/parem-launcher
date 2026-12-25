@@ -20,7 +20,6 @@
     <string name="disabled">無効</string>
     <string name="please_turn_on_double_tap_to_unlock">ダブルタップしてロックをオンにしてください</string>
     <string name="long_press_to_select_app">長押ししてアプリを選択します</string>
-    <string name="unable_to_open_app">アプリ情報を開けません</string>
     <string name="copied">コピーされました</string>
     <string name="type_a_new_app_name_first">最初に新しいアプリ名を入力します</string>
     <string name="off">オフ</string>
@@ -44,7 +43,6 @@
     <string name="dark">ダーク</string>
     <string name="light">ライト</string>
     <string name="close">閉じる</string>
-    <string name="not_now">今はやめろ</string>
     <string name="date">日にち</string>
     <string name="date_only">日付のみ</string>
     <string name="please_set_parem_as_default_first">まず Parem Launcher をデフォルトのランチャーとして設定してください</string>

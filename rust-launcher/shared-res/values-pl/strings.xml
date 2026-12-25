@@ -19,7 +19,6 @@
     <string name="disabled">Wyłączony</string>
     <string name="please_turn_on_double_tap_to_unlock">Włącz podwójne dotknięcie, aby zablokować</string>
     <string name="long_press_to_select_app">Naciśnij długo, aby wybrać aplikację</string>
-    <string name="unable_to_open_app">Nie można otworzyć informacji o aplikacji</string>
     <string name="copied">Skopiowane</string>
     <string name="type_a_new_app_name_first">Najpierw wpisz nową nazwę aplikacji</string>
     <string name="off">Nie</string>
