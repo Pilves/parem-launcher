@@ -191,7 +191,7 @@ pub(crate) fn evaluate(input: &str) -> Option<f64> {
                     .take_while(|b| matches!(b, b'0'..=b'9' | b'.' | b','))
                     .count();
                 let (literal, tail) = token.split_at(len);
-                values.push(decimal(literal)?);
+                values.push(number(literal)?);
                 rest = tail;
                 need_value = false;
             }
@@ -243,21 +243,23 @@ fn decimal(text: &str) -> Option<f64> {
     }
 }
 
-/// Only an amount before a unit or currency can contain a grouping comma.
-/// A leading zero or more than three digits before the comma makes it decimal.
+/// A comma followed by exactly three digits groups thousands: 1,200 or
+/// 1,234,567.8. A leading zero or more than three digits before the first
+/// comma makes it a decimal comma. Sums and conversions read amounts alike.
 pub(crate) fn number(text: &str) -> Option<f64> {
-    if let Some((whole, fraction)) = text.split_once(',') {
-        let digits = whole.strip_prefix(['+', '-']).unwrap_or(whole);
-        if (1..=3).contains(&digits.len())
-            && !digits.starts_with('0')
-            && fraction.len() == 3
-            && digits
-                .bytes()
-                .chain(fraction.bytes())
-                .all(|b| b.is_ascii_digit())
-        {
-            return text.replace(',', "").parse().ok();
-        }
+    let digits = |part: &str| part.bytes().all(|b| b.is_ascii_digit());
+    let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
+    let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
+    if let Some((first, groups)) = whole.split_once(',')
+        && (1..=3).contains(&first.len())
+        && !first.starts_with('0')
+        && digits(first)
+        && digits(fraction)
+        && groups
+            .split(',')
+            .all(|part| part.len() == 3 && digits(part))
+    {
+        return text.replace(',', "").parse().ok();
     }
     decimal(text)
 }
@@ -436,8 +438,12 @@ mod tests {
     }
 
     #[test]
-    fn amounts_and_calculations_treat_grouping_differently() {
-        assert_eq!(evaluate("1,500+1"), Some(2.5));
+    fn amounts_and_calculations_read_a_grouping_comma_alike() {
+        assert_eq!(evaluate("1,200/3"), Some(400.0));
+        assert_eq!(evaluate("1,500+1"), Some(1501.0));
+        assert_eq!(evaluate("1,5+1"), Some(2.5));
+        assert_eq!(evaluate("0,125*8"), Some(1.0));
+        assert_eq!(evaluate("1,234.5*2"), Some(2469.0));
         for (text, expected) in [
             ("1,500", 1500.0),
             ("-12,500", -12500.0),
@@ -450,7 +456,10 @@ mod tests {
         ] {
             assert_eq!(number(text), Some(expected), "{text}");
         }
-        assert_eq!(number("1,234,567"), None);
+        assert_eq!(number("1,234,567"), Some(1_234_567.0));
+        assert_eq!(number("1,234.56"), Some(1234.56));
+        assert_eq!(number("1,23,456"), None);
+        assert_eq!(number("1,234.5.6"), None);
         assert_eq!(number("--1,000"), None);
     }
 

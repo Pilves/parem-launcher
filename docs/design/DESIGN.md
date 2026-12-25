@@ -53,9 +53,10 @@ The earlier proposal is at `archive/docs-2026-12-09:docs/design/DESIGN.md`.
   above or below the apps. Widget space is a separate destination. Its
   name is spoken only. An empty page shows Add widget and Move from Home
   at the bottom, sized to their text; a swipe that starts on them moves
-  the page. Once the page holds a widget, both move into the
-  page menu: a hold on the background, which always ends in a
-  96dp strip so a full page still has room to hold. The menu always offers
+  the page. Once the page holds a widget, Add widget stays under the last
+  one until the page is full and Move from Home moves into the page menu:
+  a hold on the background, which always ends in a 96dp strip so a full
+  page still has room to hold. The menu always offers
   Settings; screen readers reach it through the page's long-press action.
   A hold on a widget opens only that widget's options. Hide Add at capacity. Two or more widgets
   use two equal columns when the window is at least 840dp wide. A 48dp strip

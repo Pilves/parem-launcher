@@ -26,19 +26,16 @@ pub(super) fn header(ui: &mut Ui, column: &Obj, count: usize) -> Result<usize> {
     Ok(columns)
 }
 
-/// Once the page holds a widget, Add and Move from Home live in the menu a
-/// hold on the page background opens, so the footer only reports a setup in
-/// progress.
+/// Add widget stays under the last widget until the page is full, because
+/// nothing else on the page says how to add one. Move from Home shows only on
+/// an empty page; after that it is in the menu a hold on the background opens.
 pub(super) fn footer(ui: &mut Ui, column: &Obj, count: usize) -> Result {
     let store = Store::read(ui);
     let full = !crate::home_rules::widget_fits(store.ids.len() as i32, None, 0);
     let pending = Pending::read(ui).is_some();
-    if count > 0 && !pending {
-        return Ok(());
-    }
     // Listing Home's widgets by name keeps each one reachable even when an
     // overfull Home clips it.
-    if !pending && !store.visible(Surface::Home).is_empty() {
+    if count == 0 && !pending && !store.visible(Surface::Home).is_empty() {
         let label = ui.s("menu_move_from_home");
         let button = ui.button(&label, 18.)?;
         ui.color(&button, ui.state.accent)?;
