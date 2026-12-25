@@ -1,2 +1,6 @@
-[{"name": "api29-settings", "api": 29, "part": "settings"}, {"name": "api34-drawer", "api": 34, "part": "drawer"},
- {"name": "api34-settings", "api": 34, "part": "settings"}, {"name": "api36-settings", "api": 36, "part": "settings"}]
+[{"name": "g34-edges", "api": 34, "part": "edges", "nav": "gestural"},
+ {"name": "b36-edges", "api": 36, "part": "edges", "nav": "threebutton"},
+ {"name": "g36-labels", "api": 36, "part": "labels", "nav": "gestural"},
+ {"name": "b34-shortcut", "api": 34, "part": "shortcut", "nav": "threebutton"},
+ {"name": "g34-actions1", "api": 34, "part": "actions1", "nav": "gestural"},
+ {"name": "g34-letters", "api": 34, "part": "letters", "nav": "gestural"}]
