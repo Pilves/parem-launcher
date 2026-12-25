@@ -1,24 +1,351 @@
+"""Every screen at one or more sizes. Legs choose the sizes and the group."""
 from lab import *
+import html
+
+STR = json.loads(pathlib.Path('lab/strings.json').read_text())
+SDK = int(sh('getprop ro.build.version.sdk'))
+FILE = 'shared_prefs/com.parem.launcher.xml'
+
+# name: width px, height px, density
+SHAPES = {
+    'small': (720, 1280, 320), 'small360': (720, 1280, 360),
+    'big': (1080, 2400, 540), 'phone': (1080, 2400, 420),
+    'tab600p': (1200, 1920, 320), 'tab600l': (1920, 1200, 320),
+    'tab840p': (1680, 2560, 320), 'tab840l': (2560, 1680, 320),
+    'foldopen': (1840, 2208, 420), 'foldshut': (1080, 2092, 420),
+}
+APPS = {
+    'en': ['Phone', 'Messages', 'Authenticator', 'Google Play Store', 'Calendar and reminders for the family', 'Camera', 'Maps', 'Podcasts'],
+    'de': ['Telefon', 'Nachrichten', 'Einstellungen', 'Kontoverwaltung', 'Geschwindigkeitsmessung und Karten', 'Kamera', 'Karten', 'Verkehrsbetriebe'],
+    'et': ['Telefon', 'Sõnumid', 'Autentimisrakendus', 'Google Play pood', 'Kalender ja meeldetuletused', 'Kaamera', 'Kaardid', 'Rongipiletid'],
+    'ar': ['الهاتف', 'الرسائل', 'Authenticator', 'متجر Google Play', 'التقويم والتذكيرات العائلية', 'الكاميرا', 'خرائط', 'Podcasts'],
+}
+L = ['en']
+TAG = ['']
+nodes = []
 
 
-def setup():
-    check('android', None, sh('getprop ro.build.version.release') + ' / ' + sh('getprop ro.product.cpu.abilist'))
-    install(); launch(); shot('setup', dump=True)
-    tap('Not now'); shot('optional'); tap('Done'); shot('home', dump=True)
-    check('set home', None, set_home()); key('HOME'); time.sleep(1); shot('home-default')
-    check('Parem in front', PKG in top(), top())
+def T(key):
+    return STR[L[0]].get(key, key).split('\n')[0]
 
 
-def drawer():
-    swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1); shot('drawer', dump=True)
-    type_text('2+2'); shot('calc'); check('sum', bool(find('= 4')), texts(pkg=PKG)[:12])
-    key('BACK'); key('BACK'); key('HOME')
+def look():
+    """Dump into nodes and return the raw xml."""
+    global nodes
+    for _ in range(6):
+        raw = adb('exec-out', 'uiautomator dump /data/local/tmp/ui.xml >/dev/null 2>&1; cat /data/local/tmp/ui.xml; rm /data/local/tmp/ui.xml', binary=True)
+        try:
+            nodes = [Node(e.attrib) for e in ET.fromstring(raw).iter('node')]
+            return raw
+        except ET.ParseError:
+            time.sleep(0.5)
+    nodes = []
+    return b''
 
 
-def settings():
-    home_menu(); shot('home-menu', dump=True)
-    tap('Settings'); shot('settings', dump=True)
-    check('prefs readable', bool(prefs()), list(prefs()))
+def cap(name):
+    raw = look()
+    stem = shot(f'{TAG[0]}-{name}')
+    (OUT / (stem + '.xml')).write_bytes(raw)
+    return stem
 
 
-main({'drawer': [setup, drawer], 'settings': [finish_setup, settings]})
+def pick(text):
+    hits = [n for n in nodes if n.pkg == PKG or n.pkg == 'android' for s in (n.text, n.desc)
+            if s and (s == text or s.split('\n')[0] == text or s.startswith(text + ',') or s.startswith(text + '.'))]
+    return next((n for n in hits if n.clickable), hits[0] if hits else None)
+
+
+def scroller():
+    hits = [n for n in nodes if n.scrollable and n.pkg == PKG]
+    return hits[-1] if hits else None
+
+
+def drag(node, up=True):
+    l, t, r, b = node.box
+    x, h = (l + r) // 2, b - t
+    a, z = b - h // 6, t + h // 5
+    if not up:
+        a, z = z, a
+    sh(f'input swipe {x} {a} {x} {z} 700'); time.sleep(0.5)
+
+
+def pages(name, most=3):
+    cap(name)
+    for i in range(most):
+        s = scroller()
+        if not s:
+            return
+        before = [(n.text, n.desc, n['bounds']) for n in nodes]
+        drag(s); look()
+        if [(n.text, n.desc, n['bounds']) for n in nodes] == before:
+            return
+        cap(f'{name}-more{i + 1}')
+
+
+def go(key, raw=False):
+    """Tap a row by its string key, scrolling when it is further down."""
+    text = key if raw else T(key)
+    n = pick(text)
+    for _ in range(7):
+        w, h = size()
+        if n and n.box[3] - n.box[1] > 20:
+            break
+        s = scroller()
+        if not s:
+            look(); n = pick(text)
+            if n: break
+            time.sleep(0.4)
+            continue
+        drag(s); look(); n = pick(text)
+    if not n:
+        raise AssertionError(f'no {text!r}: ' + ', '.join(texts(nodes))[:500])
+    x, y = n.centre
+    sh(f'input tap {x} {y}'); time.sleep(0.8)
+
+
+def back(times=1):
+    for _ in range(times):
+        sh('input keyevent KEYCODE_BACK'); time.sleep(0.6)
+
+
+def part(name):
+    """Record a failure of one group and go on with the next."""
+    def wrap(f):
+        def run(*a):
+            try:
+                f(*a)
+            except Exception as e:
+                check(f'{TAG[0]} {name} stopped', False, f'{type(e).__name__}: {e}')
+                cap(name + '-stopped')
+        return run
+    return wrap
+
+
+def shape(name, font=1.0):
+    w, h, d = SHAPES[name]
+    sh(f'wm size {w}x{h}; wm density {d}; settings put system font_scale {font}')
+    time.sleep(2.5)
+
+
+def stop():
+    sh(f'am force-stop {PKG}')
+
+
+def seed(values):
+    """Write preferences while the app is stopped."""
+    stop()
+    raw = sh(f'run-as {PKG} cat {FILE}')
+    root_ = ET.fromstring(raw) if raw.startswith('<?xml') else ET.Element('map')
+    for key, value in values.items():
+        for e in [e for e in root_ if e.get('name') == key]:
+            root_.remove(e)
+        if isinstance(value, bool):
+            ET.SubElement(root_, 'boolean', name=key, value=str(value).lower())
+        elif isinstance(value, int):
+            ET.SubElement(root_, 'int', name=key, value=str(value))
+        elif isinstance(value, float):
+            ET.SubElement(root_, 'float', name=key, value=str(value))
+        else:
+            ET.SubElement(root_, 'string', name=key).text = value
+    data = b"<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n" + ET.tostring(root_, encoding='utf-8')
+    adb('shell', f"run-as {PKG} sh -c 'mkdir -p shared_prefs; cat > {FILE}'", data=data)
+    stop()
+
+
+def home():
+    sh(f'am start -W -a android.intent.action.MAIN -c android.intent.category.HOME -n {PKG}/{ACTIVITY}')
+    time.sleep(1)
+
+
+def fresh():
+    sh(f'pm clear {PKG}')
+    if SDK >= 33:
+        sh(f'cmd locale set-app-locales {PKG} --user 0 --locales {L[0]}'); time.sleep(0.5)
+
+
+@part('setup')
+def setup_pages():
+    launch()
+    pages('setup')
+    go('not_now'); pages('setup-calm')
+    go('menu_setup_calm'); pages('setup-rows')
+    back(); look(); go('onboarding_feature_guide'); pages('setup-guide', 2)
+    back()
+    cap('home-first')
+
+
+@part('drawer')
+def drawer_pages():
+    swipe(0.5, 0.75, 0.5, 0.3); time.sleep(1.5)
+    cap('drawer-first')
+    back(2); home(); swipe(0.5, 0.75, 0.5, 0.3); time.sleep(1.5)
+    type_text('set'); time.sleep(0.8); cap('drawer-query')
+    rows = [n for n in nodes if n.pkg == PKG and n.text.split('\n')[0] == 'Settings']
+    rows = rows or [n for n in nodes if n.pkg == PKG and 'Settings' in (n.text + n.desc)]
+    hold(rows[-1]); cap('app-menu')
+    go('settings_calm_section'); cap('app-menu-calm')
+    go('app_menu_time_limit'); cap('limit')
+    go('menu_duration'); cap('limit-wheel')
+    back(3); look()
+    if not pick(T('menu_manage_app')):
+        home(); swipe(0.5, 0.75, 0.5, 0.3); time.sleep(1); type_text('set'); time.sleep(0.8); look()
+        rows = [n for n in nodes if n.pkg == PKG and 'Settings' in (n.text + n.desc)]
+        hold(rows[-1]); look()
+    go('menu_manage_app'); cap('app-menu-manage')
+    go('rename'); time.sleep(0.8); cap('rename')
+    back(4); home()
+
+
+def shortcuts(count=8):
+    v = {'HOME_APPS_NUM': count, 'BAD_HABIT_APPS': 'com.android.settings=30', 'MINDFUL_PAUSE_APPS': 'com.android.settings',
+         'GESTURE_LETTERS_ENABLED': True, 'HOME_GUIDANCE_SWIPE': True, 'HOME_GUIDANCE_LONG_PRESS': True,
+         'FOCUS_SCHEDULE': '62,540,1020;65,1320,420', 'FOCUS_SCHEDULE_ENABLED': False}
+    for i, name in enumerate(APPS[L[0]][:count], 1):
+        v[f'APP_NAME_{i}'] = name
+        v[f'APP_PACKAGE_{i}'] = 'com.android.settings'
+        v[f'APP_ACTIVITY_CLASS_NAME_{i}'] = 'com.android.settings.Settings'
+        v[f'APP_USER_{i}'] = 'UserHandle{0}'
+    return v
+
+
+@part('home')
+def home_pages():
+    seed(shortcuts() | EXTRA)
+    home(); time.sleep(1); cap('home-eight')
+    first = pick(APPS[L[0]][0])
+    if first:
+        sh('input tap %d %d' % first.centre); time.sleep(1); cap('pause')
+        time.sleep(6); cap('pause-ready'); back()
+    look(); n = pick(APPS[L[0]][0])
+    if n:
+        hold(n); cap('shortcut-menu')
+        go('menu_replace'); cap('shortcut-replace'); go('create_folder'); time.sleep(0.8); cap('folder')
+        back(4)
+    home()
+
+
+@part('home menu')
+def menu_pages():
+    home(); w, h = size(); hold((int(w * (0.06 if L[0] == 'ar' else 0.94)), int(h * 0.45))); cap('home-menu')
+    go('menu_widgets'); time.sleep(0.8); cap('widget-space')
+    go('add_widget'); time.sleep(2.5); cap('widget-picker')
+    type_text('clock'); time.sleep(1); cap('widget-picker-query')
+    back(3); home()
+
+
+def open_settings():
+    home(); w, h = size(); hold((int(w * (0.06 if L[0] == 'ar' else 0.94)), int(h * 0.45))); look(); go('settings'); time.sleep(0.5)
+
+
+ROWS = {
+    'home_screen': ['apps_on_home_screen', 'home_layout_alignment', 'settings_clock_date', 'weather', 'widget_placement'],
+    'appearance': ['theme_mode', 'text_size', 'font', 'show_icons', 'menu_choose_wall', 'daily_wallpaper_update'],
+    'gestures': ['swipe_left_action', 'swipe_down_for', 'double_tap_action', 'gesture_letters'],
+    'settings_app_list_search': ['contact_search'],
+    'settings_calm_section': ['settings_quiet_notifications', 'grayscale', 'app_limits', 'menu_week'],
+    'settings_backup_android': [],
+    'about_parem': ['licences'],
+}
+
+
+def topic(group):
+    @part('topic ' + group)
+    def run():
+        look()
+        if not pick(T(group)):
+            open_settings()
+            look()
+        if group == 'home_screen':
+            pages('settings'); open_settings(); look()
+        go(group); pages('topic-' + group)
+        for key in ROWS[group]:
+            look(); go(key); time.sleep(0.6 if key != 'menu_week' else 2.5)
+            pages('sheet-' + key, 2)
+            deeper(key)
+            for _ in range(3):
+                look()
+                if pick(T(key)) and not any(n['resource-id'] == '' and n.cls == 'Button' and n.text == T('go_back') for n in nodes) and on_topic(group):
+                    break
+                back()
+    run()
+    home(); open_settings()
+
+
+def on_topic(group):
+    rows = ROWS[group]
+    return all(pick(T(k)) for k in rows[:1]) or bool(pick(T(rows[-1])) if rows else True)
+
+
+def deeper(key):
+    if key == 'theme_mode':
+        go('menu_automatic'); cap('theme-automatic')
+        go('scheduled'); time.sleep(0.6); cap('theme-time'); back(3)
+    elif key in ('apps_on_home_screen', 'text_size', 'swipe_down_for'):
+        back()
+    elif key == 'app_limits':
+        go('Settings', raw=True); cap('limit-rule'); back(2)
+    else:
+        back()
+
+
+@part('focus')
+def focus_pages():
+    look()
+    if not pick(T('settings_calm_section')):
+        open_settings(); look()
+    go('settings_calm_section'); look(); go('focus_mode'); cap('focus')
+    go('menu_start'); cap('focus-wheel'); back()
+    look(); s = T('focus_allowed_apps')
+    n = next((n for n in nodes if s in (n.text or n.desc)), None)
+    if n:
+        sh('input tap %d %d' % n.centre); time.sleep(1); cap('focus-allowed'); back(2)
+    look()
+    if not pick(T('focus_schedule')):
+        open_settings(); look(); go('settings_calm_section'); look(); go('focus_mode'); look()
+    go('focus_schedule'); pages('focus-schedule', 2)
+    go('focus_schedule_add'); pages('focus-days', 2)
+    go('OK', raw=True); time.sleep(0.8); cap('focus-time')
+    back(5); home()
+
+
+@part('focus active')
+def focus_active():
+    seed({'FOCUS_MODE_ENABLED': True, 'FOCUS_MODE_WHITELIST': ''} | EXTRA)
+    home(); w, h = size(); hold((int(w * (0.06 if L[0] == 'ar' else 0.94)), int(h * 0.45))); cap('home-menu-focus')
+    go('focus_mode'); cap('focus-active'); go('disable_focus'); time.sleep(0.5); cap('focus-end')
+    back(3); home(); look()
+    n = pick(APPS[L[0]][0])
+    if n:
+        sh('input tap %d %d' % n.centre); time.sleep(0.3); cap('focus-blocked')
+    seed({'FOCUS_MODE_ENABLED': False}); home()
+
+
+EXTRA = {}
+
+
+def walk():
+    sh('settings put secure show_ime_with_hard_keyboard 1')
+    check('android', None, sh('getprop ro.build.version.release'))
+    install()
+    group = LEG['part']
+    for run in LEG['runs']:
+        EXTRA.clear(); EXTRA.update(run.get('prefs', {}))
+        L[0] = run.get('lang', 'en')
+        TAG[0] = f"{run['shape']}-{run.get('font', 1)}-{L[0]}" + ('-light' if EXTRA.get('APP_THEME') == 1 else '') + run.get('tag', '')
+        log('##', TAG[0])
+        began = time.time()
+        shape(run['shape'], run.get('font', 1.0))
+        fresh()
+        sh(f'appops set {PKG} GET_USAGE_STATS allow')
+        if group in ('main', 'all'):
+            setup_pages(); drawer_pages(); home_pages(); menu_pages(); focus_pages(); focus_active()
+        if group in ('settings', 'all'):
+            seed(shortcuts() | {'ONBOARDING_VERSION_SEEN': 3} | EXTRA); home(); open_settings()
+            for g in ROWS:
+                topic(g)
+        log('seconds', TAG[0], round(time.time() - began))
+        home()
+
+
+main([walk])
