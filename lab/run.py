@@ -41,13 +41,52 @@ def after_app():
     check('swipe right after returning from an app', not lost, lost)
     lost = []
     for gap in [100, 300, 700]:
-        inj(up()); time.sleep(1.5); tap('Settings', scroll=True); time.sleep(1.8)
+        inj(up()); time.sleep(1.5); type_text('sett'); time.sleep(2)
         if PKG in top(): check('app opened from the list', False, top()); shot('not-opened')
         inj(f'k 3 w {gap} ' + up(110))
         ok, t, s = expect('drawer', True)
         if not ok: lost.append((gap, s)); shot(f'after-own-launch-{gap}')
         home()
     check('swipe after an app opened from the list', not lost, lost)
+
+
+def odd_starts():
+    bad = []
+    for name, before, wait_s in [('cold process', lambda: sh(f'am force-stop {PKG}'), 2.5), ('screen off and on', lambda: (key('SLEEP'), time.sleep(1.5), key('WAKEUP'), sh('wm dismiss-keyguard')), 1),
+                                 ('app with its own keyboard', lambda: (sh('am start -a android.settings.SETTINGS'), time.sleep(1.5), sh('am start -a android.settings.APP_SEARCH_SETTINGS'), time.sleep(2)), 1),
+                                 ('after the shade', lambda: (sh('cmd statusbar expand-notifications'), time.sleep(1), sh('cmd statusbar collapse')), 0.8),
+                                 ('no animations', lambda: sh('settings put global animator_duration_scale 0; settings put global window_animation_scale 0; settings put global transition_animation_scale 0'), 1),
+                                 ('slow animations', lambda: sh('settings put global animator_duration_scale 5'), 1)]:
+        for turn in range(3):
+            before(); key('HOME'); time.sleep(wait_s); inj(up(110))
+            ok, t, s = expect('drawer', True)
+            if not ok: bad.append((name, turn, s)); shot(f'{name}-{turn}')
+            if turn == 2: inj(up(100) + 'w 60 k 3'); time.sleep(2)
+            home()
+    sh('settings put global animator_duration_scale 1; settings put global window_animation_scale 1; settings put global transition_animation_scale 1')
+    check('swipe after a cold start, wake, other keyboard, shade, other animation speeds', not bad, bad)
+
+
+def returning():
+    """How soon after HOME does a swipe count? Parem against the smallest home app."""
+    log(adb('install', '-t', 'apk/ctl.apk'))
+    gaps = [100, 200, 300, 400, 500, 600, 700, 800, 1000, 1300]
+    out = {}
+    for who in ('parem', 'control', 'parem', 'control'):
+        sh('cmd package set-home-activity ' + ('lab.home/.Home' if who == 'control' else f'{PKG}/{ACTIVITY}')); time.sleep(1); key('HOME'); time.sleep(1.5)
+        if who == 'control': shot('control home')
+        for gap in gaps:
+            sh('am start -a android.settings.SETTINGS'); time.sleep(1.8); adb('logcat', '-b', 'all', '-c')
+            t = dict(inj(f'k 3 w {gap} ' + up(110))); time.sleep(1.5)
+            if who == 'parem': ok = expect('drawer', True, 3)[0]
+            else: ok = 'touch 0' in sh('logcat -d -s LABHOME:I')
+            ev = sh("logcat -d -b events -v uptime | grep -E 'wm_new_intent|wm_set_resumed|wm_on_resume|wm_on_top|input_focus|wm_transition|am_new_intent|am_on_resume|am_set_resumed'")
+            (OUT / 'returning.txt').open('a').write(f'--- {who} gap {gap} ok={ok} sent {t}\n{ev}\n' + (sh('logcat -d -s LABHOME:I') + '\n' if who == 'control' else ''))
+            out.setdefault((who, gap), []).append('yes' if ok else 'no')
+            if who == 'parem': home()
+            else: key('HOME'); time.sleep(0.5)
+    for who in ('parem', 'control'):
+        check(f'{who}: swipe counts after HOME by gap', None, {g: out[who, g] for g in gaps})
 
 
 def quick_home():
@@ -231,18 +270,103 @@ def long_settings():
 
 
 def long_lists():
-    inj(up()); time.sleep(2); end('app list'); home()
+    home(); inj(up()); time.sleep(2); end('app list'); home()
     settings('About Parem Launcher'); tap('Licences'); time.sleep(1); end('Licences', 60); home()
     settings('Gestures'); tap('Gesture letters'); time.sleep(0.5); tap('Gesture letters'); time.sleep(1); end('letters'); home()
     settings('Calm'); tap('Focus mode'); tap('Allowed apps', exact=False); time.sleep(1.5); shot('allowed apps', dump=True); end('allowed apps')
     home(); home_menu(); tap('Widgets'); tap('Add widget'); time.sleep(3); shot('widget picker', dump=True); end('widget picker'); home()
 
 
+def field(name, *opens):
+    """Open a form, bring up its keyboard and see whether every button clears it."""
+    try:
+        home()
+        for o in opens: o(); time.sleep(0.8)
+        if not ime():
+            f = next((x for x in mine(tree()) if x.cls == 'EditText'), None)
+            if not f: check(name + ': no field', None, texts()[:8]); shot(name + ' no field'); return
+            tap(f); time.sleep(1.5)
+        shot(name + ' keyboard', dump=True); edge = ime_top(); low = lowest()
+        check(name + ': nothing under the keyboard', edge is not None and low.box[3] <= edge + 4, f'keyboard from {edge}, lowest {low!r}')
+        inj(f's {W // 2} {(edge or H * 0.6) - 60:.0f} {W // 2} {H * 0.15:.0f} 200'); time.sleep(1); shot(name + ' scrolled', dump=True)
+        edge = ime_top(); low = lowest(); limit = edge or bar_top()
+        check(name + ': end clears keyboard or bar', low.box[3] <= limit + 4, f'limit {limit} keyboard {bool(edge)}, lowest {low!r}')
+        back(); back()
+    except AssertionError as e:
+        check(name + ' not walked', None, e)
+
+
+def menu(text): return lambda: (home_menu(), tap(text))
+
+
+def forms():
+    field('website', T('Add shortcut'), T('Add website…'))
+    field('folder', T('Add shortcut'), T('Create folder'))
+    field('app for home', T('Add shortcut'), T('App'))
+    field('rename', lambda: inj(up()) or time.sleep(1.5), lambda: hold('Calendar'), T('Rename'))
+    field('widget search', menu('Widgets'), T('Add widget'), lambda: time.sleep(2))
+    field('allowed apps', menu('Settings'), T('Calm'), T('Focus mode'), lambda: tap('Allowed apps', exact=False))
+    field('weather', menu('Settings'), T('Home screen'), T('Weather'), lambda: find('Agree') and tap('Agree'))
+    field('silent search', lambda: inj(up()) or time.sleep(1.5))
+
+
+def begin_long():
+    begin_only(); finish_setup(); sh(f'am force-stop {PKG}'); key('HOME'); time.sleep(2)
+    if LEG.get('big'): key('HOME')
+
+
+# --- Other window modes ---
+
+def tasks():
+    return sh(f"dumpsys activity activities | grep -E 'Task\\{{|TaskRecord|Hist #|mWindowingMode|bounds=' | head -40")
+
+
+def windows_mode():
+    sh('settings put global enable_freeform_support 1; settings put global force_resizable_activities 1; settings put global development_settings_enabled 1')
+    api = int(sh('getprop ro.build.version.sdk'))
+    app = f'-a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n {PKG}/{ACTIVITY}'
+    log(sh(f'am start --windowingMode 5 {app}')); time.sleep(3); shot('freeform default home', dump=True); log(tasks())
+    key('HOME'); time.sleep(1)
+    if api <= 30:
+        log(sh('am start --windowingMode 3 -a android.settings.SETTINGS')); time.sleep(3); shot('split settings, home below', dump=True); log(tasks())
+        inj(f's {W // 2} {H * 0.85:.0f} {W // 2} {H * 0.6:.0f} 150'); time.sleep(3); shot('split after swipe up', dump=True)
+        key('BACK'); time.sleep(1); shot('split back'); key('HOME'); time.sleep(1.5); shot('split home')
+        log(sh(f'am start --windowingMode 4 {app}')); time.sleep(3); shot('split parem as app', dump=True); log(tasks())
+        inj(f's {W // 2} {H * 0.85:.0f} {W // 2} {H * 0.6:.0f} 150'); time.sleep(3); shot('split parem as app, swipe up', dump=True)
+        key('BACK'); key('BACK'); key('HOME'); time.sleep(1); shot('after split')
+        return
+    # A second copy of Parem opened from its icon is an ordinary app and can be split.
+    sh('am start -a android.settings.SETTINGS'); time.sleep(2); sh(f'am start {app}'); time.sleep(2); log(tasks())
+    t = sh('dumpsys activity activities')
+    ids = {}
+    for m in re.finditer(r'Task\{\S+ #(\d+) .*?\}', t):
+        block = t[m.end():m.end() + 1500]
+        if 'standard' in m.group(0):
+            for k in (PKG, 'com.android.settings'):
+                if k in m.group(0) or k in block.split('* Task{')[0]: ids.setdefault(k, m.group(1))
+    log('ids', ids); (OUT / 'activities.txt').write_text(t)
+    if len(ids) < 2: check('split: tasks not found', None, ids); return
+    shell = 'dumpsys activity service SystemUIService WMShell splitscreen '
+    log(sh(shell + f"moveToSideStage {ids[PKG]} 1")); time.sleep(1); log(sh(f'am start -a android.settings.SETTINGS')); time.sleep(3); shot('split', dump=True)
+    log(sh('dumpsys activity service SystemUIService WMShell help | head -60'))
+    inj(f's {W // 2} {H * 0.85:.0f} {W // 2} {H * 0.6:.0f} 150'); time.sleep(3); shot('split swipe up', dump=True)
+    key('BACK'); time.sleep(1); shot('split back'); key('HOME'); time.sleep(1.5); shot('home after split')
+    check('Home after split', page() == 'home', page())
+
+
+def edges():
+    kit.BACK = 'edge' if LEG.get('edge') else 'key'
+
+
 def start():
     begin(); globals().update(W=kit.W, H=kit.H)
 
 
-main({'keyboard': [start, probes, swipes, after_app, quick_home, quick_back],
+main({'keyboard': [start, swipes, after_app, odd_starts, quick_home, quick_back],
+      'return': [start, returning],
+      'barsback': [start, edges, bars, back_lists, back_settings],
+      'forms': [begin_long, forms, long_settings, long_lists],
+      'modes': [start, windows_mode],
       'back': [start, back_lists, back_settings, back_widgets],
       'bars': [start, bars],
       'long': [long_setup, long_settings, long_lists]})

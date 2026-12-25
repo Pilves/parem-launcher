@@ -45,6 +45,7 @@ public class Inj {
         im = get.invoke(null);
         inject = c.getMethod("injectInputEvent", InputEvent.class, int.class);
         for (int i = 0; i < a.length; ) {
+            if (!a[i].equals("w")) System.out.println(a[i] + " " + SystemClock.uptimeMillis());
             switch (a[i]) {
                 case "s": swipe(f(a[i + 1]), f(a[i + 2]), f(a[i + 3]), f(a[i + 4]), Long.parseLong(a[i + 5])); i += 6; break;
                 case "t": swipe(f(a[i + 1]), f(a[i + 2]), f(a[i + 1]), f(a[i + 2]), 30); i += 3; break;

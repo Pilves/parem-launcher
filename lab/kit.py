@@ -35,6 +35,7 @@ def nav(mode):
 def inj(command, timeout=60):
     r = sh('CLASSPATH=/data/local/tmp/inj.jar app_process /system/bin Inj ' + command, timeout=timeout)
     if 'done' not in r: raise AssertionError('inject: ' + r[:600])
+    return [(a, int(b)) for a, b in re.findall(r'^(\w+) (\d+)$', r, re.M)]
 
 
 def up(ms=120, x=0.5, y1=0.8, y2=0.35):
@@ -120,3 +121,25 @@ def bar():
     """What the window manager says about the status bar."""
     t = sh("dumpsys window | grep -iE 'type=(ITYPE_)?status_?bars?' | grep -iE 'visible=' | sort | uniq | head -12")
     return sorted(set(re.findall(r'[vV]isible=(\w+)', t))), t
+
+
+def ime_top():
+    """Top edge of the light keyboard, or None."""
+    w, h, p = raw()
+    def light(y): return sum(min(p[(y * w + int(w * (0.02 + 0.024 * i))) * 4:][:3]) > 165 for i in range(40)) > 20
+    y = int(h * 0.93); miss = 0
+    while y > 0:
+        miss = 0 if light(y) else miss + 1
+        if miss >= 5: break
+        y -= 8
+    top = y + 40
+    return top if top < h * 0.85 else None
+
+
+def lowest():
+    n = [x for x in mine(tree()) if x.text or x.desc]
+    return max(n, key=lambda x: x.box[3])
+
+
+def bar_top():
+    return H - round((24 if 'gestural' in NAV else 48) * int(sh('wm density').split(':')[-1]) / 160)
