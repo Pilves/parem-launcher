@@ -56,6 +56,7 @@ The user initiates each hand-off. Another app may transmit the data after receiv
 | S3 | **Android vitals** to Google, for crashes and ANRs | Device-level usage and diagnostics sharing for Play installs | System diagnostics, independent of Parem's optional private report | `crash.rs` covers Parem’s Rust panic hook only. See policy section 5 for Android diagnostics |
 | S4 | **GitHub Pages** logs for `pilves.github.io/parem-launcher/` | Visitor opens the page | IP and browser details to GitHub. The grant page's CSP blocks page-initiated connections | `settings/table.rs`, `web/grant/index.html`, `.github/workflows/pages.yml` |
 | S5 | **Support mail** to the publisher | User writes | Whatever the user includes | Policy sections 4 and 7 |
+| S6 | **Send feedback** in Settings opens Parem's Play Store page (Play) or a new, public GitHub issue (GitHub build) | User taps, then writes | Whatever the user includes there. Parem adds nothing | `settings/table.rs` (`URL_FEEDBACK`) |
 
 Device transfer (S2) and settings import restore the saved switches for crash reports and search history. `prefs.rs` clears device-specific state after a transfer. `documents/settings.rs` preserves local exclusions on import. The history switch can return even though the entries themselves stay on the original phone.
 

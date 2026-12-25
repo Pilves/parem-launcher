@@ -452,7 +452,7 @@
     <string name="settings_hint_app_list">Hidden apps, sorting, auto-open, keyboard, contacts, history</string>
     <string name="settings_hint_calm">Focus, screen time, app limits, quiet notifications, grayscale</string>
     <string name="settings_hint_backup">Export, import, default home app, app info</string>
-    <string name="settings_hint_about">Privacy, crash reports, licences, GitHub</string>
+    <string name="settings_hint_about">Feedback, privacy, crash reports, licences</string>
     <string name="settings_default_home">Default home app</string>
     <string name="settings_set_default_home">Set as default home</string>
     <string name="settings_clock_date">Clock and date</string>
@@ -529,4 +529,5 @@
     <string name="menu_system_picker">System picker…</string>
     <string name="menu_week">This week</string>
     <string name="menu_widgets">Widgets</string>
+    <string name="send_feedback">Send feedback</string>
 </resources>
