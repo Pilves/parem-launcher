@@ -101,14 +101,16 @@ def photos():
     for n in range(1, 13): pair(f'photo{n:02d}')
 
 
-def compare():
-    """Parem, the bare wallpaper and the sample labels on the same picture."""
-    bring(); time.sleep(1)
-    for name in ['black', 'white', 'stock', 'paletop', 'darktop'] + [f'photo{n:02d}' for n in range(1, 13)]:
-        change(name); shot(name + '-live'); colours = said(name)
-        sh('am start -W -n lab.wall/.Blank'); time.sleep(1); shot(name + '-blank')
-        sh('am start -W -f 0x18000000 -n lab.wall/.Proto'); time.sleep(1); shot(name + '-proto', dump=name == 'black')
-        check('colours ' + name, None, colours + ' | ' + said('proto')); bring(); time.sleep(0.6)
+def reset():
+    """Back to the stock picture after a white one: do the reported colours follow?"""
+    bring(); time.sleep(1); change('white'); shot('white')
+    sh('logcat -c'); sh('am broadcast --receiver-foreground -f 32 -n lab.wall/.Set --es n stock'); time.sleep(6)
+    check('after reset', None, said('stock')); shot('reset-6s')
+    for wait_more in (15, 30):
+        time.sleep(wait_more); sh('logcat -c'); sh('am broadcast --receiver-foreground -f 32 -n lab.wall/.Set --es n look'); time.sleep(3)
+        check(f'{wait_more} s later', None, said('look'))
+    key('HOME'); time.sleep(2); shot('reset-stock-launcher', dump=True); bring(); time.sleep(2); shot('reset-resumed')
+    sh('am force-stop ' + PKG); bring(); time.sleep(3); shot('reset-restarted')
 
 
-main({'compare': [setup, compare]})
+main({'reset': [setup, reset]})
