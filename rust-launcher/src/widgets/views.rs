@@ -653,7 +653,7 @@ pub(super) fn transfer(ui: &mut Ui, id: i32, destination: Surface) -> Result {
             ui.dp(8),
         )
     {
-        return super::no_room(ui);
+        return home::message(ui, "widget_doesnt_fit");
     }
     store.move_to(id, destination);
     store.save(ui)?;

@@ -65,19 +65,15 @@ fn scroll_request(dx: f32, dy: f32) -> (bool, i32) {
     (vertical, if delta < 0. { 1 } else { -1 })
 }
 
-/// Lists and stacks inside a provider keep drags they can use, as in Launcher3.
-fn scrolls(env: &mut JNIEnv, view: &JObject, vertical: bool, direction: i32) -> Result<bool> {
-    let method = if vertical {
-        "canScrollVertically"
-    } else {
-        "canScrollHorizontally"
-    };
-    if env
-        .call_method(view, method, "(I)Z", &[direction.into()])?
-        .z()?
-        || env.is_instance_of(view, "android/widget/StackView")?
-    {
-        return Ok(true);
+/// Whether a visible view of the widget passes `test`. It answers None to be
+/// asked about the children too.
+fn any_view(
+    env: &mut JNIEnv,
+    view: &JObject,
+    test: &impl Fn(&mut JNIEnv, &JObject) -> Result<Option<bool>>,
+) -> Result<bool> {
+    if let Some(answer) = test(env, view)? {
+        return Ok(answer);
     }
     if !env.is_instance_of(view, "android/view/ViewGroup")? {
         return Ok(false);
@@ -94,13 +90,67 @@ fn scrolls(env: &mut JNIEnv, view: &JObject, vertical: bool, direction: i32) -> 
             .l()?;
         let found = !child.is_null()
             && env.call_method(&child, "getVisibility", "()I", &[])?.i()? == 0
-            && scrolls(env, &child, vertical, direction)?;
+            && any_view(env, &child, test)?;
         env.delete_local_ref(child)?;
         if found {
             return Ok(true);
         }
     }
     Ok(false)
+}
+
+/// Lists and stacks inside a provider keep drags they can use, as in Launcher3.
+fn scrolls(env: &mut JNIEnv, view: &JObject, vertical: bool, direction: i32) -> Result<bool> {
+    let method = if vertical {
+        "canScrollVertically"
+    } else {
+        "canScrollHorizontally"
+    };
+    any_view(env, view, &|env, view| {
+        let keeps = env
+            .call_method(view, method, "(I)Z", &[direction.into()])?
+            .z()?
+            || env.is_instance_of(view, "android/widget/StackView")?;
+        Ok(keeps.then_some(true))
+    })
+}
+
+/// A page taller than the screen would take every vertical drag before the
+/// widget sees it. Nested scrolling moves a list under the finger to its end
+/// first and gives the page the rest; a drag beside the list stays with the
+/// page. Returns true for a stack, which has no end and needs the whole drag.
+fn claims_drags(env: &mut JNIEnv, view: &JObject) -> Result<bool> {
+    any_view(env, view, &|env, view| {
+        if env.is_instance_of(view, "android/widget/AbsListView")? {
+            env.call_method(view, "setNestedScrollingEnabled", "(Z)V", &[true.into()])?;
+            return Ok(Some(false));
+        }
+        Ok(env
+            .is_instance_of(view, "android/widget/StackView")?
+            .then_some(true))
+    })
+}
+
+/// Keep the page's ScrollView from taking over the rest of this stream.
+fn hold_page(ui: &mut Ui) -> Result {
+    let parent = ui
+        .env
+        .call_method(
+            &ui.motion_view,
+            "getParent",
+            "()Landroid/view/ViewParent;",
+            &[],
+        )?
+        .l()?;
+    if !parent.is_null() {
+        ui.env.call_method(
+            parent,
+            "requestDisallowInterceptTouchEvent",
+            "(Z)V",
+            &[true.into()],
+        )?;
+    }
+    Ok(())
 }
 
 /// Tell any pressed provider child that the launcher claimed this stream.
@@ -138,12 +188,7 @@ fn hand(ui: &mut Ui, page: Page, event: Touch) -> Result {
     }
 }
 
-pub(super) fn observe(ui: &mut Ui, frame: &Obj, id: i32) -> Result {
-    let page = ui.state.page;
-    let overlay = ui.view("android/view/View")?;
-    let label = ui.s("a11y_widget");
-    ui.describe(&overlay, &label)?;
-    ui.on_long(&overlay, move |ui| options(ui, id))?;
+pub(super) fn slop(ui: &mut Ui) -> Result<f32> {
     let config = ui
         .env
         .call_static_method(
@@ -153,10 +198,25 @@ pub(super) fn observe(ui: &mut Ui, frame: &Obj, id: i32) -> Result {
             &[ui.activity.into()],
         )?
         .l()?;
-    let slop = ui
+    Ok(ui
         .env
         .call_method(config, "getScaledTouchSlop", "()I", &[])?
-        .i()? as f32;
+        .i()? as f32)
+}
+
+pub(super) fn observe(ui: &mut Ui, frame: &Obj, id: i32) -> Result {
+    let page = ui.state.page;
+    let overlay = ui.view("android/view/View")?;
+    // Leave touch exploration to the widget underneath, which Android names
+    // after its provider. A long click listener here would take the hover
+    // events. The numbered handle opens the options for screen readers.
+    ui.env.call_method(
+        &overlay,
+        "setImportantForAccessibility",
+        "(I)V",
+        &[2.into()],
+    )?;
+    let slop = slop(ui)?;
     let timeout = i64::from(
         ui.env
             .call_static_method(
@@ -192,6 +252,9 @@ pub(super) fn observe(ui: &mut Ui, frame: &Obj, id: i32) -> Result {
                 .env
                 .call_method(&ui.motion, "getDownTime", "()J", &[])?
                 .j()?;
+            if claims_drags(ui.env, &view)? {
+                hold_page(ui)?;
+            }
             let pressed = view.clone();
             current = Hold::press(stamp, x, y);
             let timer = hold.clone();
@@ -231,23 +294,7 @@ pub(super) fn observe(ui: &mut Ui, frame: &Obj, id: i32) -> Result {
                 hold.set(current);
                 if !vertical {
                     // Keep a sideways page swipe when the finger drifts vertically.
-                    let parent = ui
-                        .env
-                        .call_method(
-                            &ui.motion_view,
-                            "getParent",
-                            "()Landroid/view/ViewParent;",
-                            &[],
-                        )?
-                        .l()?;
-                    if !parent.is_null() {
-                        ui.env.call_method(
-                            parent,
-                            "requestDisallowInterceptTouchEvent",
-                            "(Z)V",
-                            &[true.into()],
-                        )?;
-                    }
+                    hold_page(ui)?;
                 }
                 // Raw coordinates keep the start where the page would have seen it.
                 let start = Touch {

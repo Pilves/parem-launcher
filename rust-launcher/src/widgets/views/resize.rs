@@ -3,13 +3,17 @@ use super::{FRAME, options, reorder, report_size};
 use crate::widgets::{
     Store,
     store::{MAX_HEIGHT, MIN_HEIGHT},
+    touch,
 };
-use crate::{MATCH, Obj, Result, Ui, home};
+use crate::{Obj, Result, Ui, home};
 use jni::objects::JValue;
 use std::{cell::Cell, rc::Rc};
 
 const HANDLE: i32 = 24;
 pub(super) const STRIP: i32 = 48;
+// Only the area around the visible bar resizes. Scrolls and swipes that start
+// beside it belong to the page or the widget.
+const HANDLE_WIDTH: i32 = 96;
 // A provider can rebuild its entire RemoteViews on every size change. Keep
 // layout synchronous, but coalesce provider work while the finger moves.
 const PREVIEW_INTERVAL_MS: i64 = 100;
@@ -36,6 +40,7 @@ fn placement(ui: &mut Ui, child: &Obj, gravity: i32) -> Result {
 
 #[derive(Clone, Copy)]
 struct Resize {
+    slop: f32,
     start_y: f32,
     scroll_y: i32,
     saved: i32,
@@ -45,8 +50,9 @@ struct Resize {
 }
 
 impl Resize {
-    fn new(height: i32) -> Self {
+    fn new(height: i32, slop: f32) -> Self {
         Self {
+            slop,
             start_y: 0.,
             scroll_y: 0,
             saved: height,
@@ -57,10 +63,10 @@ impl Resize {
     }
 
     fn preview(&mut self, y: f32, density: f32) {
-        let delta = (y - self.start_y) / density;
-        if self.dragging || delta.abs() >= 4. {
+        let delta = y - self.start_y;
+        if self.dragging || delta.abs() > self.slop {
             self.dragging = true;
-            self.height = (self.saved + delta as i32).clamp(MIN_HEIGHT, MAX_HEIGHT);
+            self.height = (self.saved + (delta / density) as i32).clamp(MIN_HEIGHT, MAX_HEIGHT);
         }
     }
 
@@ -173,13 +179,14 @@ pub(super) fn attach(
     // it in the entire touch target crossed the date on short clock widgets.
     if space {
         placement(ui, &bar, 17)?;
-        ui.add(frame, &handle, MATCH, ui.dp(STRIP))?;
+        ui.add(frame, &handle, ui.dp(HANDLE_WIDTH), ui.dp(STRIP))?;
+        placement(ui, &handle, 1)?;
         ui.touchable(&handle)?;
     } else {
         ui.pad(&handle, 0, 0, 0, 2)?;
         placement(ui, &bar, 81)?; // BOTTOM | CENTER_HORIZONTAL
-        ui.add(frame, &handle, MATCH, ui.dp(HANDLE))?;
-        placement(ui, &handle, 80)?;
+        ui.add(frame, &handle, ui.dp(HANDLE_WIDTH), ui.dp(HANDLE))?;
+        placement(ui, &handle, 81)?;
     }
     let description = ui
         .s("widget_options_numbered")
@@ -204,7 +211,8 @@ pub(super) fn attach(
         }
         Ok(())
     })?;
-    let resize = Rc::new(Cell::new(Resize::new(initial)));
+    let slop = touch::slop(ui)?;
+    let resize = Rc::new(Cell::new(Resize::new(initial, slop)));
     let layout = move |ui: &mut Ui, frame: &Obj, from, to, finished| {
         if let Some(fitter) = &fitter {
             fitter.resize_widget(ui, frame, from, to, finished)
@@ -304,7 +312,7 @@ mod tests {
 
     #[test]
     fn a_burst_reports_only_the_latest_height_without_saving_it() {
-        let mut drag = Resize::new(200);
+        let mut drag = Resize::new(200, 16.);
         assert!(!drag.queue_preview());
         drag.preview(44., 2.);
         assert!(drag.queue_preview());
@@ -321,7 +329,7 @@ mod tests {
 
     #[test]
     fn a_late_callback_cannot_reapply_a_cancelled_preview() {
-        let mut drag = Resize::new(200);
+        let mut drag = Resize::new(200, 8.);
         drag.preview(-40., 1.);
         assert!(drag.queue_preview());
         assert_eq!(drag.take_preview(), Some(160));
@@ -349,10 +357,12 @@ mod tests {
 
     #[test]
     fn drag_previews_are_absolute_and_the_next_press_starts_at_the_committed_size() {
-        let mut resize = Resize::new(200);
+        let mut resize = Resize::new(200, 21.);
         resize.start_y = 1200.;
-        resize.preview(1208., 2.625);
-        assert!(!resize.dragging);
+        for y in [1221., 1179.] {
+            resize.preview(y, 2.625); // A tap can move this far.
+            assert!(!resize.dragging);
+        }
         resize.preview(1404., 2.625);
         assert_eq!((resize.saved, resize.height), (200, 277));
         resize.preview(1608., 2.625);
@@ -367,7 +377,7 @@ mod tests {
 
     #[test]
     fn cancelling_or_returning_to_the_start_leaves_the_saved_height_alone() {
-        let mut resize = Resize::new(200);
+        let mut resize = Resize::new(200, 8.);
         resize.start_y = 1000.;
         resize.preview(0., 1.);
         assert_eq!(resize.height, MIN_HEIGHT);
