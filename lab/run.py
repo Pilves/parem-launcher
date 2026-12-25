@@ -152,7 +152,7 @@ def state(want=''):
 
 def page(nodes=None):
     s = [x.split('\n')[0] for x in texts(nodes, PKG)]
-    if 'Slot target' in s and 'Kit' in s: return 'home'
+    if ('Slot target' in s and 'Kit' in s) or 'Add shortcut' in s: return 'home'
     return 'parem: ' + ' / '.join(s)[:200]
 
 
@@ -161,11 +161,11 @@ def drawer():
 
 
 def double():
-    w, h = size(); x, y = int(w * 0.85), int(h * 0.66); sh(f'input tap {x} {y}; sleep 0.07; input tap {x} {y}'); time.sleep(0.3)
+    w, h = size(); x, y = int(w * 0.85), int(h * 0.66); sh(f'input tap {x} {y}; {"" if API == 30 else "sleep 0.07;"} input tap {x} {y}'); time.sleep(0.3)
 
 
 def letter_l():
-    w, h = size(); x, y = int(w * 0.62), int(h * 0.36); d = int(w * 0.022)
+    w, h = size(); x, y = int(w * 0.62), int(h * 0.6); d = int(w * 0.018)
     p = [(x, y + i * d * 2) for i in range(1, 11)]; p += [(x + i * d, p[-1][1]) for i in range(1, 13)]
     sh(f'input motionevent DOWN {x} {y}; ' + '; '.join(f'input motionevent MOVE {a} {b}' for a, b in p) + f'; input motionevent UP {p[-1][0]} {p[-1][1]}')
 
@@ -246,9 +246,9 @@ def focus_reach():
 
 def focus_hidden():
     """Hide the blocked app, then open it from the page of hidden apps."""
-    go_home(); drawer(); typed('lab'); hold(row('Lab Target')); tap('Manage app', scroll=False); time.sleep(0.4); tap('Hide', exact=False, scroll=False); time.sleep(0.6); shot('hidden-done')
+    go_home(); drawer(); typed('lab'); time.sleep(1); hold(row('Lab Target')); tap('Manage app', scroll=False); time.sleep(0.4); tap('Hide', exact=False, scroll=False); time.sleep(0.6); shot('hidden-done')
     def open_hidden():
-        drawer(); typed('hidden apps'); time.sleep(0.5); shot('search-hidden', dump=True); key('ENTER'); time.sleep(1); shot('hidden-page', dump=True)
+        drawer(); typed('hidden apps'); time.sleep(0.5); shot('search-hidden', dump=True); key('ENTER'); time.sleep(1); tap('Hidden apps'); time.sleep(0.8); shot('hidden-page', dump=True)
         n = row('Lab Target'); tap(n); time.sleep(0.4); shot('hidden-menu', dump=True)
         if find('Open app'): tap('Open app', scroll=False)
     go('hidden app', 'toast', open_hidden)
@@ -331,6 +331,84 @@ def limit_answers():
     for r in ('home shortcut', 'single match', 'app list', 'app shortcut'): go('focus over both: ' + r, 'toast', ROUTES[r], lambda: check('  page after', None, page()))
 
 
+def limit_leaving():
+    sh(f'appops set {PKG} GET_USAGE_STATS allow'); calm('Focus mode'); tap('Disable', scroll=False); tap(wait('End focus', 9)); time.sleep(0.6)
+    calm('App limits'); time.sleep(0.6); tap('Lab Target', exact=False); time.sleep(0.4); tap('Mindful pause', scroll=False); time.sleep(0.5); check('limit only', None, calm_prefs())
+    asleep = lambda: (sh('input keyevent KEYCODE_SLEEP'), time.sleep(3), sh('input keyevent KEYCODE_WAKEUP'), sh('wm dismiss-keyguard'), time.sleep(1.5))
+    for r in ('home shortcut', 'single match'):
+        go(f'{r}, limit, Home key', 'sheet', ROUTES[r], lambda: (key('HOME'), time.sleep(0.6), check('  home', page() == 'home', f'{top()} {page()}')))
+        go(f'{r}, limit, screen off', 'sheet', ROUTES[r], lambda: (asleep(), check('  after waking', 'You’ve used' in str(texts()), f'{page()} [{shot("limit-woken")}]')))
+        if find('Open anyway'): tap('Open anyway', scroll=False); time.sleep(1); check('  opens after waking', T in top(), top())
+        go(f'{r}, limit, process ended', 'sheet', ROUTES[r], lambda: (kill(), check('  not opened', T not in top(), f'{top()} {page()} [{shot("limit-killed")}]')))
+    go_home(); x, y = find('Slot target').centre
+    sh(f'input tap {x} {y}; input tap {x} {y}; input tap {x} {y}'); time.sleep(2.5); check('three quick taps', None, f'{top()} {page()} [{shot("limit-quick-taps")}]')
+    key('BACK'); time.sleep(0.8); check('  one Back closes it', page() == 'home', f'{top()} {page()}')
+
+
+# ---- a new install: clock, date and swipes as they come ----
+def plain():
+    sh('am start -W -n com.google.android.deskclock/com.android.deskclock.DeskClock'); time.sleep(2)
+    check('android', None, sh('getprop ro.build.version.release')); helpers(); install(); launch(); tap('Not now'); tap('Done'); set_home(); go_home(); time.sleep(2); shot('home', dump=True)
+    check('clock and calendar apps', None, {k: v for k, v in pref_all().items() if k.startswith(('CLOCK_APP', 'CALENDAR_APP'))})
+
+
+def number(n): return lambda: (drawer(), typed(n), time.sleep(0.5), key('ENTER'), time.sleep(2))
+def swipe_left(): swipe(0.8, 0.62, 0.25, 0.63, 180)
+
+
+def plain_routes(when):
+    go(f'{when}: clock', None, r_clock); go(f'{when}: date', None, r_date)
+    go(f'{when}: swipe right', None, ROUTES['swipe right']); go(f'{when}: swipe left', None, swipe_left)
+    for n in ('112', '911', '1123'): go(f'{when}: type {n}, Enter', None, number(n))
+    go(f'{when}: phone', None, lambda: (drawer(), typed('phone')))
+    go(f'{when}: website typed', None, lambda: (drawer(), typed('example.com'), time.sleep(0.4), shot('typed-website'), key('ENTER'), time.sleep(1.5)))
+
+
+def plain_free(): plain_routes('no focus')
+
+
+def plain_focus():
+    go_home(); menu(); tap('Focus for 25 min', scroll=False); time.sleep(0.5); shot('quick-focus'); time.sleep(4); plain_routes('focus')
+    calm('App limits'); time.sleep(0.5); shot('limits-in-focus'); go_home()
+
+
+def expiry():
+    """The 25 minutes run out while Home is in front, then while another app is."""
+    root(); sh('settings put global auto_time 0'); go('blocked before the end', 'toast', lambda: (drawer(), typed('targ')))
+    go_home(); sh(f'date @{int(sh("date +%s")) + 1560}'); time.sleep(2); shot('focus-over-home')
+    go('opens after the end', 'opened', lambda: (drawer(), typed('targ')))
+    go_home(); menu(); shot('menu-after-end', dump=True); check('menu offers Focus again', bool(find('Focus for 25 min')), texts(pkg=PKG)); key('BACK')
+    check('saved state', None, calm_prefs())
+
+
+def plain_pause():
+    for name in ('clock', 'calendar'):
+        go_home(); drawer(); typed(name); time.sleep(1)
+        if 'clock' in top() or 'calendar' in top(): key('HOME')
+    # Pause both without opening them: hold the row in the full list.
+    for name in ('Calendar', 'Clock'):
+        go_home(); drawer(); time.sleep(1); hold(row(name)); tap('Calm', scroll=False); time.sleep(0.4); tap('Mindful pause', scroll=False); time.sleep(0.6)
+    check('paused', None, calm_prefs())
+    go('pause: clock', 'sheet', r_clock, lambda: shot('pause-clock')); go('pause: date', 'sheet', r_date)
+
+
+# ---- a tablet turns ----
+def turn_all():
+    check('android', None, sh('getprop ro.build.version.release') + str(size())); helpers(); install(); launch(); tap('Not now'); tap('Done'); seed(HOME); set_home(); go_home(); shot('home', dump=True)
+
+
+def tablet_pause():
+    for r in ('home shortcut', 'folder', 'single match'):
+        for ready in (False, True):
+            go(f'{r}, turn {"when ready" if ready else "during the wait"}', 'sheet', ROUTES[r])
+            if ready: wait('Open Lab Target', 8)
+            rotate(1); time.sleep(1); check('  turned', 'Why' in str(texts(pkg=PKG)), f'{page()} [{shot("turned", dump=True)}]')
+            n = wait('Open Lab Target', 8)
+            if n: tap(n); time.sleep(1.2)
+            check('  opens after turning', T in top(), f'{top()} {page()}'); go_home(); shot('home-turned'); rotate(0)
+    go('turn, then Back', 'sheet', ROUTES['single match']); rotate(1); key('BACK'); time.sleep(0.8); check('  page', None, f'{page()} [{shot("turned-then-back")}]'); rotate(0)
+
+
 # ---- leaving ----
 def as_root(): check('root', root(), sh('id -u')); time.sleep(1)
 
@@ -390,7 +468,7 @@ def rotation():
 
 
 def kill():
-    old = sh(f'pidof {PKG}'); sh(f'kill -9 {old}'); time.sleep(3)
+    old = sh(f'pidof {PKG}'); sh(f'su 0 kill -9 {old} || kill -9 {old}'); time.sleep(3)
     check('  process ended', None, f'{old} -> {sh("pidof " + PKG)}')
 
 
@@ -431,5 +509,7 @@ def focus_end():
 
 main({'focus': [setup, quiet_on, widget_on, baseline, focus_start, focus_routes, focus_reach, focus_hidden, focus_installs],
       'pause': [setup, quiet_on, widget_on, pause_on, pause_routes],
-      'limit': [setup, quiet_on, widget_on, limit_on, limit_routes, limit_answers],
+      'limit': [setup, quiet_on, widget_on, limit_on, limit_routes, limit_answers, limit_leaving],
+      'default': [plain, plain_free, plain_focus, expiry, plain_pause],
+      'tablet': [turn_all, pause_on, tablet_pause, focus_end],
       'leave': [as_root, setup, pause_on, leaving, screen_off, rotation, kills, elsewhere, focus_end, package_changes, schedule_starts]})
