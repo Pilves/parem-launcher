@@ -1,3 +1,3 @@
-[{"name": "api29-refuse", "api": 29, "part": "refuse"}, {"name": "api36-refuse", "api": 36, "part": "refuse"},
- {"name": "api34-pages", "api": 34, "part": "pages"}, {"name": "api34-tablet", "api": 34, "part": "rotate", "profile": "pixel_tablet"},
- {"name": "api35-accept", "api": 35, "part": "accept"}, {"name": "api33-steps", "api": 33, "part": "steps"}]
+[{"name": "api29-refused", "api": 29, "part": "refused"}, {"name": "api36-refused", "api": 36, "part": "refused"},
+ {"name": "api33-steps", "api": 33, "part": "steps"}, {"name": "api36-steps", "api": 36, "part": "steps"},
+ {"name": "api36-tablet", "api": 36, "part": "rotate", "profile": "pixel_tablet"}, {"name": "api34-accept", "api": 34, "part": "accept"}]

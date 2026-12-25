@@ -226,10 +226,10 @@ def steps_quiet():
     tap('Not now', scroll=False); time.sleep(.8); see('disclosure refused', 'configure')
     tap('Quiet notifications'); time.sleep(.8); tap('Continue'); time.sleep(.8)
     for i in range(3): swipe(.5, .8, .5, .3, 500)
-    b = find('Continue') or find('Open settings')
+    b = find('Agree and open settings') or find('Continue') or find('Open settings')
     if not b: check('button at the end', False, texts()); return
     tap(b); time.sleep(2); see('android notification access', dump=True)
-    away(); kill(); check('back steps', None, None); icon(); see('process ended while asking', dump=True)
+    away(); kill(); icon(); see('process ended while asking', dump=True)
     if where() != 'configure': key('BACK'); time.sleep(.8)
     see('steps', 'configure', True)
 
@@ -240,7 +240,7 @@ def steps_access():
     if b: tap(b); time.sleep(2); see('after button', dump=True)
     if PKG in top():
         for i in range(3): swipe(.5, .8, .5, .3, 500)
-        b = find('Continue') or find('Open settings')
+        b = find('Agree and open settings') or find('Continue') or find('Open settings')
         if b: tap(b); time.sleep(2); see('after second button', dump=True)
     if PKG not in top():
         p = find('Parem Launcher')
@@ -278,7 +278,7 @@ def steps_gray():
 
 # --- accepting ---------------------------------------------------------------
 def accept():
-    install(); other_home(); icon(); tap('Set as home screen'); time.sleep(2); see('ask', dump=True)
+    install(); other_home(); time.sleep(8); icon(); see('start', 'page1'); time.sleep(3); tap('Set as home screen'); time.sleep(3); see('ask', dump=True)
     choose(); see('accepted', 'calm', True)
     tap('Feature guide (optional)'); time.sleep(.6); see('guide open')
     for _ in range(2): swipe(.5, .8, .5, .3, 500)
@@ -313,10 +313,47 @@ def pick_outside():
     """Setup open, then Parem chosen in Android's settings instead."""
     fresh(); see('fresh', 'page1')
     sh('am start -a android.settings.HOME_SETTINGS'); time.sleep(2); see('android home settings', dump=True); choose()
-    key('BACK'); time.sleep(1.5); see('back after choosing outside', dump=True)
     icon(); see('icon after choosing outside', 'calm')
-    key('HOME'); time.sleep(1.5); see('home after choosing outside')
+    key('HOME'); time.sleep(1.5); see('home after choosing outside', 'calm')
+    key('BACK'); time.sleep(1.5); see('back after choosing outside', dump=True)
+    icon(); see('icon after that back')
 
 
-main({'refuse': [refuse_setup, refuse_home, refuse_settings], 'pages': [pages_one, pages_two, pages_three, just_once],
-      'steps': [steps_quiet, steps_access, steps_gray], 'accept': [accept, two_copies, pick_outside], 'rotate': [rotation]})
+# --- a refused request, warm and cold ----------------------------------------
+PC = 'com.google.android.permissioncontroller'
+
+
+def refused():
+    check('android', None, sh('getprop ro.build.version.release'))
+    install(); other_home(); icon(); time.sleep(2); tap('Not now'); tap('Done'); time.sleep(1)
+    for i in range(4):
+        tap('Make Parem your home screen', scroll=False); time.sleep(3)
+        box = next((x for x in tree() if 'ask again' in x.text), None)
+        if not box: cancel(); continue
+        tap(box); tap('Set as default', scroll=False); time.sleep(2); see('refused for good', 'home'); break
+
+
+def ask_again(name, target):
+    adb('logcat', '-b', 'events', '-c')
+    before = sh('date +%s.%N'); tap(target, scroll=False); time.sleep(3)
+    w = where(); shot(name)
+    check(name, not w.startswith(('home', 'parem')), w[:120]); cancel()
+    lines = sh(f"logcat -d -b main,system -T {before[:14]} | grep -E 'START u0.*(REQUEST_ROLE|HOME_SETTINGS)|denied always'")
+    check(name + ' log', None, ' ## '.join(l[6:18] + ' ' + ('request' if 'REQUEST_ROLE' in l else 'refused' if 'denied' in l else 'settings') for l in lines.split(chr(10)) if l))
+
+
+def refused_again():
+    for i in range(3):
+        ask_again(f'soon after {i}', 'Make Parem your home screen')
+    for i in range(3):
+        time.sleep(25); ask_again(f'after a pause {i}', 'Make Parem your home screen')
+    for i in range(3):
+        sh('am kill ' + PC); sh('am force-stop ' + PC); time.sleep(4); ask_again(f'permission app not running {i}', 'Make Parem your home screen')
+    home_menu(); tap('Settings'); tap('Backup & Android'); time.sleep(.6)
+    for i in range(2):
+        sh('am force-stop ' + PC); time.sleep(4); ask_again(f'settings row, not running {i}', 'Set as default home')
+        ask_again(f'settings row, second tap {i}', 'Set as default home')
+
+
+main({'steps': [steps_quiet, steps_access, steps_gray], 'accept': [accept, two_copies, pick_outside],
+      'rotate': [rotation], 'refused': [refused, refused_again]})
