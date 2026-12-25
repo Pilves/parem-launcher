@@ -1,0 +1,12 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="lab.wall" android:versionCode="1" android:versionName="1">
+  <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34"/>
+  <uses-permission android:name="android.permission.SET_WALLPAPER"/>
+  <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+  <application android:label="Lab wall">
+    <activity android:name=".Main" android:exported="true" android:theme="@android:style/Theme.DeviceDefault.Light">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity>
+    <activity android:name=".Blank" android:exported="true" android:theme="@style/Bare"/>
+    <receiver android:name=".Set" android:exported="true"/>
+  </application>
+</manifest>
