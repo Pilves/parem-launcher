@@ -83,6 +83,11 @@ impl Store {
                 "TEXT_SIZE_SCALE",
                 Value::Float(if fresh { 1.15 } else { 1.0 }),
             ));
+            // The row's own default stays off, so existing installs that never
+            // touched it keep a hidden status bar.
+            if fresh {
+                writes.push(("STATUS_BAR", Value::Boolean(true)));
+            }
         }
         if self.value("HOME_GUIDANCE_INITIALIZED").is_none() {
             writes.push(("HOME_GUIDANCE_INITIALIZED", Value::Boolean(true)));
@@ -544,11 +549,12 @@ mod tests {
             .values
             .insert("SCHEDULED_JOBS_STALE".to_owned(), Value::Boolean(true));
         let edits = store.initial_values(true, 123);
-        assert_eq!(edits.len(), 7);
+        assert_eq!(edits.len(), 8);
         for (key, value) in edits {
             store.values.insert(key.to_owned(), value);
         }
         assert_eq!(store.value("TEXT_SIZE_SCALE"), Some(&Value::Float(1.15)));
+        assert_eq!(store.value("STATUS_BAR"), Some(&Value::Boolean(true)));
         assert_eq!(store.value("FIRST_OPEN_TIME"), Some(&Value::Long(123)));
         assert_eq!(store.value("FIRST_OPEN"), Some(&Value::Boolean(false)));
         assert_eq!(
@@ -580,6 +586,7 @@ mod tests {
             Some(&Value::Boolean(false))
         );
         assert!(!changes.contains_key("FIRST_OPEN_TIME"));
+        assert!(!changes.contains_key("STATUS_BAR"));
         store
             .values
             .insert("TEXT_SIZE_SCALE".to_owned(), Value::Float(1.3));
