@@ -234,6 +234,15 @@ def bars():
     check('bars', None, [(r['at'], r['visible'], r['first'][1] if r['first'] else None) for r in rows])
 
 
+def light():
+    """Bar icons and page ends in the light theme."""
+    settings('Appearance'); shot('light before'); tap('Theme mode'); tap('Light'); time.sleep(1.5); shot('light appearance')
+    tap('Text size'); time.sleep(1); shot('light sheet'); key('BACK'); home(); shot('light home'); home_menu(); time.sleep(0.5); shot('light home menu'); key('BACK')
+    inj(up()); time.sleep(2); shot('light app list'); hold(find('Calendar', exact=False)); shot('light app menu'); home()
+    settings('Calm'); tap('Focus mode'); tap('Allowed apps', exact=False); time.sleep(1.5); shot('light full sheet'); home()
+    home_menu(); tap('Widgets'); time.sleep(1); shot('light widget space'); tap('Add widget'); time.sleep(2.5); shot('light widget picker'); home()
+
+
 # --- Long pages ---
 
 def end(name, times=30):
@@ -345,7 +354,7 @@ def forms():
 
 
 def begin_long():
-    begin_only(); finish_setup(); sh(f'am force-stop {PKG}'); key('HOME'); time.sleep(2)
+    begin_only(); install(); launch(); shot('setup 1'); tap('Not now'); shot('setup 2'); tap('Done'); set_home(); key('HOME'); time.sleep(1); sh(f'am force-stop {PKG}'); key('HOME'); time.sleep(2)
     if LEG.get('big'): key('HOME')
 
 
@@ -399,8 +408,8 @@ main({'keyboard': [start, swipes, after_app, odd_starts, quick_home, quick_back]
       'return': [start, returning],
       'barsback': [start, edges, bars, back_lists, back_settings],
       'forms': [begin_long, weather, forms, sheet_ends, long_settings],
-      'weather': [begin_long, weather, sheet_ends],
+      'weather': [begin_long, weather],
       'modes': [start, windows_mode],
-      'back': [start, back_lists, back_settings, back_widgets],
-      'bars': [start, bars],
+      'back': [start, light, back_widgets, back_lists, back_settings],
+      'bars': [start, bars, light],
       'long': [long_setup, long_settings, long_lists]})
