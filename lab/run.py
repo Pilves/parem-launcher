@@ -410,6 +410,7 @@ def early_allow():
     quiet_settings(); tap('Rules'); tap('Allowed apps'); time.sleep(0.6); tap('Lab Chat'); tap('Save'); time.sleep(5)
     back('allowing an app brings its grouped chats back', ['chat:1', 'chat:2'], 'early-allowed'); shade('early-allowed')
     go_home(); check('count after allowing', held_line() == 2, held_line())
+    check('list after allowing', None, quiet_list('after-allowing')); go_home()
     post('chat', 1, 'Chat 1', style='chat', when=ms(), text='Are you there', group='g', sum=True); time.sleep(2)
     back('a new message in that chat, app now allowed', ['chat:1']); shade('early-new-message')
 
@@ -421,7 +422,7 @@ def early_dismissed():
 
 
 def early_off():
-    quiet_settings(); tap('Turn off filter'); time.sleep(0.3); shot('early-turned-off'); time.sleep(5)
+    quiet_settings(); tap('Turn off filter'); time.sleep(0.3); shot('early-turned-off'); time.sleep(1); shot('early-turned-off-later'); time.sleep(4)
     back('turning off brings the grouped letter back', ['mail:1'], 'early-off'); a, h = state()
     check('dismissed items come back when turned off', None, [k for k in lab(a) if k.startswith('shop')]); shade('early-off')
     post('mail', 1, 'Third letter', when=ms(), group='m', sum=True); time.sleep(2)

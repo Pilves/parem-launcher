@@ -1,27 +1,17 @@
 [
  {
-  "name": "api30-early",
-  "api": 30,
+  "name": "api29-early",
+  "api": 29,
   "part": "early"
  },
  {
-  "name": "api31-early",
-  "api": 31,
+  "name": "api32-early",
+  "api": 32,
   "part": "early"
  },
  {
-  "name": "api34-early",
-  "api": 34,
-  "part": "early"
- },
- {
-  "name": "api36-ret",
-  "api": 36,
-  "part": "ret"
- },
- {
-  "name": "api30-ret",
-  "api": 30,
-  "part": "ret"
+  "name": "api29-basic",
+  "api": 29,
+  "part": "basic"
  }
 ]
