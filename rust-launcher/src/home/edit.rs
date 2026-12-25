@@ -339,8 +339,27 @@ fn app_key(link: &Link) -> String {
     format!("{}|{}|{}", link.package, link.activity, link.user)
 }
 
+/// A member can be hidden, uninstalled or in a paused work profile. It still
+/// takes a place in the folder, so it needs a ticked row that can be cleared.
+fn add_members(
+    entries: &mut Vec<(String, String)>,
+    choices: &mut HashMap<String, Link>,
+    members: Vec<Link>,
+) -> Vec<String> {
+    let mut selected = Vec::new();
+    for link in members {
+        let id = app_key(&link);
+        let name = link.name.clone();
+        if choices.insert(id.clone(), link).is_none() {
+            entries.push((id.clone(), name));
+        }
+        selected.push(id);
+    }
+    selected
+}
+
 /// Preserve labels, hidden apps and temporarily unavailable work-profile apps
-/// when re-opening an existing folder. Only offer currently visible apps.
+/// when re-opening an existing folder. Only offer currently visible apps to add.
 fn choose_members(ui: &mut Ui, number: usize, draft: Folder) -> Result {
     let hidden = ui.strings("HIDDEN_APPS");
     let mut entries = Vec::new();
@@ -359,10 +378,7 @@ fn choose_members(ui: &mut Ui, number: usize, draft: Folder) -> Result {
         choices.insert(id, link);
     }
     let (sites, apps): (Vec<_>, Vec<_>) = draft.links.into_iter().partition(|l| !l.url.is_empty());
-    let selected = apps.iter().map(app_key).collect::<Vec<_>>();
-    for app in apps {
-        choices.insert(app_key(&app), app);
-    }
+    let selected = add_members(&mut entries, &mut choices, apps);
     let title = ui.s("select_apps");
     let limit = ui.s("folder_full");
     let list = Checklist::new(&title, entries)
@@ -406,5 +422,29 @@ mod tests {
         };
         assert_ne!(app_key(&app), app_key(&work));
         assert_ne!(app_key(&app), app_key(&secondary));
+    }
+
+    #[test]
+    fn every_folder_member_has_a_row_even_when_its_app_is_gone() {
+        let link = |name: &str, package: &str| Link {
+            name: name.into(),
+            package: package.into(),
+            ..Link::default()
+        };
+        let installed = link("Mail", "mail");
+        let mut entries = vec![(app_key(&installed), installed.name.clone())];
+        let mut choices = HashMap::from([(app_key(&installed), installed)]);
+        let (renamed, gone) = (link("Post", "mail"), link("Old game", "game"));
+        let members = vec![renamed.clone(), gone.clone()];
+        let selected = add_members(&mut entries, &mut choices, members);
+        assert_eq!(selected, [app_key(&renamed), app_key(&gone)]);
+        assert_eq!(
+            entries,
+            [
+                (app_key(&renamed), "Mail".to_owned()),
+                (app_key(&gone), "Old game".to_owned())
+            ]
+        );
+        assert_eq!(choices[&app_key(&renamed)], renamed);
     }
 }
