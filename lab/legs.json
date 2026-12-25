@@ -1,3 +1,2 @@
-[{"name": "gray-36", "api": 36, "part": "gray", "wait": 34}, {"name": "gray-35", "api": 35, "part": "gray", "wait": 10}, {"name": "gray-34", "api": 34, "part": "gray", "wait": 6},
- {"name": "zones-36", "api": 36, "part": "zones", "today": [2027, 3, 31], "west": "Etc/GMT+6"},
- {"name": "zones-29", "api": 29, "part": "zones", "today": [2027, 3, 31], "west": "Etc/GMT+6"}, {"name": "theme-29", "api": 29, "part": "theme"}]
+[{"name": "reuse-29", "api": 29, "part": "reuse"}, {"name": "reuse-34", "api": 34, "part": "reuse"}, {"name": "reboot-36", "api": 36, "part": "reboot"},
+ {"name": "usage-36", "api": 36, "part": "usage"}, {"name": "reboot-34", "api": 34, "part": "reboot"}, {"name": "theme-34", "api": 34, "part": "theme"}]

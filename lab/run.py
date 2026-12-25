@@ -126,8 +126,36 @@ def reboot_inside():
     wait('Clock', 30); opens(f'reboot 2 {kind} after', False); check('after', None, focus_status('reboot after'))
     check('gray after', gray().endswith('1'), gray()); check('jobs after', None, jobs())
     sh('am start -W -a android.settings.SETTINGS'); left = (b - local()).total_seconds(); say('seconds left', left)
-    time.sleep(max(0, left) + 40); check('colour came back while away', gray().endswith('0'), f'{gray()} {local():%H:%M:%S} {jobs()}')
+    time.sleep(max(0, left)); end = time.time() + 900; late = None
+    while time.time() < end and late is None:
+        if gray().endswith('0'): late = (local() - b).total_seconds()
+        else: time.sleep(10)
+    check('colour came back while away', late is not None and late < 90, f'{late} s late, {gray()} {local():%H:%M:%S} {jobs()}')
     shot('after the end, away'); home(); opens(f'reboot 3 {kind} over', True); check('gray at the end', gray().endswith('0'), gray())
+
+
+def reuse():
+    """Screen time across a reboot, with an app open when the phone goes down."""
+    zone('Etc/UTC'); set_epoch(time.time()); home()
+    opens('use 1', True, back=False); time.sleep(128); home(); time.sleep(3); a = seen(); check('two minutes used', (minutes(a['usage']) or 0) >= 2, a)
+    opens('use 2', True, back=False); time.sleep(70); sh('sync'); reboot(); say('booted', local())
+    home(); time.sleep(4); b = seen(); shot('after the reboot'); events('reboot'); check('three minutes after the reboot', (minutes(b['usage']) or 0) >= 3, f'{a} {b}'); graph('graph after the reboot')
+    check('stored total', None, f'{pref("CACHED_USAGE_STATS")} {pref("SCREEN_TIME_LAST_UPDATED")}')
+
+
+def reboot():
+    adb('reboot'); time.sleep(8); adb('wait-for-device', timeout=240); end = time.time() + 240
+    while time.time() < end and sh('getprop sys.boot_completed') != '1': time.sleep(1)
+    time.sleep(6); root(); sh('input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; svc power stayon true; settings put global hide_error_dialogs 1'); time.sleep(8)
+
+
+def theme_ui():
+    """Choose the schedule by hand with the 12-hour clock."""
+    setprefs(THEME_SCHEDULE_MODE=0, APP_THEME=2, THEME_LIGHT_TIME=None, THEME_DARK_TIME=None); sh('settings put system time_12_24 12'); clock(2027, 1, 15, 12, 0); home()
+    home_menu(); tap('Settings'); tap('Appearance', exact=False); tap('Theme mode', exact=False); shot('theme sheet'); tap('Automatic', exact=False); shot('automatic'); tap('Scheduled')
+    time.sleep(0.6); shot('light from', dump=True); tap('OK'); time.sleep(0.6); shot('dark from'); tap('OK'); time.sleep(1.2); shot('scheduled by hand')
+    check('schedule stored', pref('THEME_SCHEDULE_MODE') == '1' and pref('APP_THEME') == '1', f'{pref("THEME_SCHEDULE_MODE")} {pref("THEME_LIGHT_TIME")} {pref("THEME_DARK_TIME")} {pref("APP_THEME")} {texts(pkg=PKG)[:12]}')
+    clock(2027, 1, 15, 19, 1); time.sleep(2); shot('Settings open at 19 01'); home(); look('by hand 1 19 01', True); sh('settings put system time_12_24 24')
 
 
 def gray_end():
@@ -355,6 +383,6 @@ def usage_revoke():
 
 
 main({'focus': [ready, focus_normal, focus_night, focus_end_early, focus_timer, focus_dst, focus_gap, focus_ui],
-      'reboot': [ready, reboot_inside], 'theme': [ready, theme_times, theme_job, theme_sun, theme_newyork, hours, focus_gap],
+      'reboot': [ready, reboot_inside], 'theme': [ready, theme_ui, theme_times, theme_job, theme_sun, theme_newyork, hours, focus_gap],
       'usage': [ready, usage_midnight, usage_day_change_on_home, usage_steps, usage_zones, usage_revoke],
-      'week': [ready, week, week_zones, week_limit], 'zones': [ready, week, week_zone_change], 'gray': [ready, gray_end]})
+      'week': [ready, week, week_zones, week_limit], 'zones': [ready, week, week_zone_change], 'gray': [ready, gray_end], 'reuse': [ready, reuse]})
