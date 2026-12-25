@@ -3,6 +3,7 @@
 use super::{drawer, edit, home_menu, slots::Link, torch, trail};
 use crate::{Obj, Page, Result, Touch, Ui, gesture, home_rules, policy, stored};
 use jni::objects::{GlobalRef, JValue};
+use std::cell::Cell;
 
 pub(super) const BACKGROUND: i32 = 1005;
 const LEFT: &str = "SWIPE_LEFT_ACTION";
@@ -229,6 +230,64 @@ pub(super) fn attach(ui: &mut Ui, view: &Obj, slot: Option<usize>) -> Result {
     })
 }
 
+/// One touch on a label such as the clock or the first-run tip.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Press {
+    Idle,
+    Down(Point, i64),
+    Swipe,
+}
+
+impl Press {
+    fn advance(self, event: &Touch, slop: f32) -> Self {
+        let point = [event.raw_x, event.raw_y];
+        match (self, event.action) {
+            (_, 0) => Self::Down(point, event.time),
+            // A flick can end before Android reports any movement.
+            (Self::Down([x, y], _), 1 | 2)
+                if home_rules::past_slop(point[0] - x, point[1] - y, slop) =>
+            {
+                Self::Swipe
+            }
+            (Self::Down(..), 2) | (Self::Swipe, _) => self,
+            _ => Self::Idle,
+        }
+    }
+}
+
+/// Let a drag that starts on a label continue as a background swipe. The
+/// label keeps its own tap and hold, also for screen readers.
+pub(super) fn pass_swipes(ui: &mut Ui, view: &Obj) -> Result {
+    let press = Cell::new(Press::Idle);
+    ui.on_touch(view, move |ui, event| {
+        let before = press.get();
+        press.set(before.advance(&event, ui.state.home.touch.slop));
+        if press.get() != Press::Swipe {
+            return Ok(false);
+        }
+        if let Press::Down([raw_x, raw_y], time) = before {
+            // The hold already opened a menu. Do not swipe Home behind it.
+            if !ui.state.dialogs.is_empty() {
+                press.set(Press::Idle);
+                return Ok(false);
+            }
+            ui.env
+                .call_method(&ui.motion_view, "cancelLongPress", "()V", &[])?;
+            ui.env
+                .call_method(&ui.motion_view, "setPressed", "(Z)V", &[false.into()])?;
+            let start = Touch {
+                action: 0,
+                raw_x,
+                raw_y,
+                time,
+            };
+            adopt(ui, &start)?;
+        }
+        dispatch(ui, event, None)?;
+        Ok(true)
+    })
+}
+
 fn pressed(ui: &mut Ui, slot: Option<usize>, value: bool) -> Result {
     if let Some(n) = slot {
         let view = ui.find(1100 + n as i32)?;
@@ -310,8 +369,8 @@ pub(super) fn clear_slide(ui: &mut Ui) -> Result {
     Ok(())
 }
 
-/// A swipe that leaves a widget continues as if it began on the background.
-/// Its tap, double tap and hold stay with the widget.
+/// A swipe that leaves a widget or label continues as if it began on the
+/// background. Its tap, double tap and hold stay with that view.
 pub(crate) fn adopt(ui: &mut Ui, start: &Touch) -> Result {
     clear_slide(ui)?;
     if ui.state.home.touch.ink.is_some() {
@@ -620,6 +679,34 @@ mod tests {
         t.down([10., 60.], 100, true);
         assert!(!t.held(token));
         assert!(t.held(t.serial));
+    }
+    #[test]
+    fn a_label_keeps_its_tap_and_hands_over_only_a_drag() {
+        let touch = |action, raw_x, raw_y| Touch {
+            action,
+            raw_x,
+            raw_y,
+            time: 7,
+        };
+        let down = Press::Idle.advance(&touch(0, 10., 60.), 8.);
+        assert_eq!(down, Press::Down([10., 60.], 7));
+        // A tap or a hold may drift within the slop.
+        assert_eq!(down.advance(&touch(2, 10., 52.), 8.), down);
+        assert_eq!(down.advance(&touch(1, 10., 52.), 8.), Press::Idle);
+        let swipe = down.advance(&touch(2, 10., 51.), 8.);
+        assert_eq!(swipe, Press::Swipe);
+        // The label never gets the stroke back, wherever the finger ends.
+        for action in [1, 2, 3, 5] {
+            assert_eq!(swipe.advance(&touch(action, 10., 60.), 8.), Press::Swipe);
+        }
+        assert_eq!(swipe.advance(&touch(0, 10., 60.), 8.), down);
+        assert_eq!(down.advance(&touch(1, 10., 20.), 8.), Press::Swipe);
+        // A second finger or a scrolling parent ends the press.
+        for action in [3, 5] {
+            let idle = down.advance(&touch(action, 10., 20.), 8.);
+            assert_eq!(idle, Press::Idle);
+            assert_eq!(idle.advance(&touch(2, 10., 20.), 8.), Press::Idle);
+        }
     }
     #[test]
     fn only_a_short_swipe_can_need_a_release_velocity_sample() {

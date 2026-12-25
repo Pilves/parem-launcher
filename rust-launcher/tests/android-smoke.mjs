@@ -240,7 +240,11 @@ export async function exerciseUi(shell, resize, stopped = () => false) {
     /-(?:nokeys|keyshidden)-/.test(shell('am', 'get-config').split('\n')[0]);
   const ready = t => drawer(t) && edit(t).focused && titles(t).length >= 2 &&
     (!expectIme || /\bmInputShown=true\b/.test(shell('dumpsys input_method | grep -m1 mInputShown=')));
-  swipe(tree[0]);
+  // A new user swipes up on the words themselves. The tip is tappable, so
+  // without a pass-through it would swallow the stroke.
+  const swipeTip = button(tree, 'Swipe up for apps');
+  requireThat(swipeTip, 'Expected the swipe tip on the first Home.');
+  input('swipe', ...point(swipeTip), ...point(tree[0], 0.31), 360);
   tree = await wait(expectIme ? 'drawer with apps and keyboard' : 'drawer with apps', ready);
   input('text', '2+2');
   tree = await wait('calculator result', calc);
@@ -288,13 +292,13 @@ export async function exerciseUi(shell, resize, stopped = () => false) {
   await wait('hardware calculator from Home', t => calc(t) && edit(t).focused);
   tree = await backHome();
   console.log('Rapid keyboard input from Home reached the focused drawer.');
-  // As in the original launcher, first-run hints wait until the default
-  // prompt is out of the way. Long press hides the prompt on this install.
+  // The first-run tip shows together with the default prompt. Long press
+  // hides the prompt on this install and leaves the tip.
   const prompt = button(tree, 'Make Parem your home screen') || button(tree, 'Set as default launcher');
   const hintText = 'Long press the background for settings';
-  requireThat(prompt && !label(tree, hintText), 'Expected only the default Home prompt.');
+  requireThat(prompt && button(tree, hintText), 'Expected the default Home prompt and the hold tip.');
   input('swipe', ...point(prompt), ...point(prompt), 850);
-  tree = await wait('first-run tips after hiding the prompt', t => button(t, hintText));
+  tree = await wait('first-run tip after hiding the prompt', t => button(t, hintText) && !home(t));
   const hint = button(tree, hintText);
   input('swipe', ...point(hint), ...point(hint), 850);
   tree = await wait('Home menu', t => button(t, 'Widgets') && button(t, 'Settings') && button(t, 'Focus for 25 min'), true);

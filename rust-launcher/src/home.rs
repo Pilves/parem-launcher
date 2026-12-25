@@ -98,11 +98,9 @@ pub(crate) fn option<'j>(
 fn home_menu(ui: &mut Ui) -> Result {
     if ui.boolean("HOME_GUIDANCE_LONG_PRESS", false) {
         ui.set_boolean("HOME_GUIDANCE_LONG_PRESS", false)?;
-        // Only a visible tip changes Home's available height. Refit after
-        // the menu closes, including Back or a repeat Home intent.
-        if !ui.state.home.labels.role_visible {
-            ui.state.refresh_pending = true;
-        }
+        // The tip takes height from Home. Refit after the menu closes,
+        // including Back or a repeat Home intent.
+        ui.state.refresh_pending = true;
     }
     ui.sheet(|ui, sheet| {
         option(ui, sheet, "menu_widgets", |ui| ui.open_widgets())?;
@@ -724,10 +722,6 @@ fn prompt<'j>(ui: &mut Ui<'_, 'j>) -> Result<Option<Obj<'j>>> {
         ui.on_long(&view, home_menu)?;
         return Ok(Some(view));
     }
-    // As in the original Home, give the default-launcher prompt priority.
-    if ui.state.home.labels.role_visible {
-        return Ok(None);
-    }
     let mut hints = Vec::new();
     if ui.boolean("HOME_GUIDANCE_SWIPE", false) {
         hints.push(ui.s("home_guidance_swipe"));
@@ -932,6 +926,7 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
         ui.add(&column, widget, MATCH, layout.widget_height)?;
     }
     if let Some(footer) = &footer {
+        input::pass_swipes(ui, footer)?;
         ui.add(&screen, footer, MATCH, footer_height)?;
     }
     ui.add(&root, &screen, MATCH, MATCH)?;

@@ -1,6 +1,6 @@
 //! Home uses one clock, date and battery subscription. Format labels only
 //! when their values change, including after a locale or time-zone change.
-use super::{alignment, option, shadow, slots::Link};
+use super::{alignment, input::pass_swipes, option, shadow, slots::Link};
 use crate::{MATCH, Obj, Page, Result, Ui, WRAP, apps::java_string, calm::fill, network, now_ms};
 use jni::objects::JObjectArray;
 
@@ -104,7 +104,8 @@ fn open(ui: &mut Ui, clock: bool) -> Result {
 
 fn actions(ui: &mut Ui, view: &Obj, clock: bool) -> Result {
     ui.on_click(view, move |ui| open(ui, clock))?;
-    ui.on_long(view, move |ui| super::pick_clock(ui, clock))
+    ui.on_long(view, move |ui| super::pick_clock(ui, clock))?;
+    pass_swipes(ui, view)
 }
 
 pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
@@ -166,6 +167,7 @@ pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
         ui.pad(&text, if mode == 1 { 12 } else { 3 }, 8, 3, 8)?;
         shadow(ui, &text)?;
         ui.on_click(&text, |ui| ui.screen_time())?;
+        pass_swipes(ui, &text)?;
         ui.add(&row, &text, WRAP, WRAP)?;
         ui.add(&info, &row, if inline { WRAP } else { MATCH }, WRAP)?;
     }
@@ -181,7 +183,8 @@ pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
             ui.add(&row, &text, WRAP, WRAP)?;
         }
         actions(ui, &row, false)?;
-        ui.add(&info, &row, if inline { WRAP } else { MATCH }, WRAP)?;
+        // Only the text takes taps, so double tap still works beside it.
+        ui.add(&info, &row, WRAP, WRAP)?;
         // Hidden until something waits in the quiet list. Like screen time,
         // its height then takes part in the post-layout fit.
         let held = ui.text("", 16.)?;
@@ -192,6 +195,7 @@ pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
         ui.pad(&held, if inline { 16 } else { 3 }, 8, 3, 8)?;
         shadow(ui, &held)?;
         ui.on_click(&held, |ui| ui.quiet())?;
+        pass_swipes(ui, &held)?;
         ui.add(&info, &held, WRAP, WRAP)?;
     }
     if role {
@@ -206,6 +210,7 @@ pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
             ui.refresh()?;
             super::message(ui, "set_as_default_launcher")
         })?;
+        pass_swipes(ui, &text)?;
         ui.add(&top, &text, MATCH, ui.dp(48))?;
     }
     ui.add(parent, &top, MATCH, WRAP)?;
@@ -225,7 +230,7 @@ fn battery(ui: &mut Ui) -> Result<i32> {
 pub(super) struct Labels {
     pub(super) visible: bool,
     pub(super) show_time: bool,
-    pub(super) role_visible: bool,
+    role_visible: bool,
     date: Option<(i64, i32)>,
     date_text: String,
     zero: Option<u16>,

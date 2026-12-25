@@ -174,15 +174,17 @@ for (const [action, clear, focus, keyboard, showWithHardware, imeChecks] of [
   ['Make Parem your home screen', 'Clear query', 'Focus mode', 'keysexposed-qwerty', '1', 1],
   ['Make Parem your home screen', 'Clear query', 'Focus mode, Off', 'keyshidden-nokeys', 'null', 2],
 ]) test(`UI walk with "${action}" and "${focus}" only touches expected controls and never submits a query`, async () => {
-  const home = xml(node(action), node('Add shortcut'));
-  const returnedHome = xml(node(action, 'TextView', '', 180), node('Add shortcut'));
-  const tips = xml(node('Add shortcut'), node('Long press the background for settings'));
+  const firstHome = xml(node(action), node('Add shortcut'), node('Swipe up for apps', 'TextView', '', 500));
+  const hold = node('Long press the background for settings', 'TextView', '', 500);
+  const home = xml(node(action), node('Add shortcut'), hold);
+  const returnedHome = xml(node(action, 'TextView', '', 180), node('Add shortcut'), hold);
+  const tips = xml(node('Add shortcut'), hold);
   const search = (text, ...rows) => xml(node(text, 'EditText', 'Search apps…'), node('', 'ListView', '', 300),
     ...rows.map(label => node(label, 'TextView', '', 360)));
   const drawer = search('', 'Calendar', 'Clock');
   const settings = xml(node('', 'LinearLayout', focus));
   const snapshots = [
-    xml(node('Make Parem your home screen'), node('Not now')), xml(node('Done')), home, drawer,
+    xml(node('Make Parem your home screen'), node('Not now')), xml(node('Done')), firstHome, drawer,
     // Focus can arrive before the software keyboard is visible.
     ...(imeChecks === 2 ? [drawer] : []),
     xml(node('2+2', 'EditText', 'Search apps…'), node('×', 'TextView', clear), node('= 4'), node('', 'ListView')),
@@ -221,11 +223,11 @@ for (const [action, clear, focus, keyboard, showWithHardware, imeChecks] of [
   assert.equal(launches, imeChecks ? 2 : 1);
   assert.deepEqual(snapshots, []);
   assert.deepEqual(actions, [
-    'tap 110 140', 'tap 110 140', 'swipe 110 162 110 124 360', 'text 2+2', 'tap 110 140',
+    'tap 110 140', 'tap 110 140', 'swipe 110 540 110 124 360', 'text 2+2', 'tap 110 140',
     'text %scale', 'keyevent KEYCODE_BACK', 'keyevent KEYCODE_BACK',
     ...(imeChecks ? ['swipe 110 162 110 124 360', 'swipe 110 242 110 204 360', 'keyevent KEYCODE_BACK'] : []),
-    'text 2+2', 'keyevent KEYCODE_BACK', 'swipe 110 140 110 140 850', 'swipe 110 140 110 140 850',
-    'tap 110 140', 'keyevent KEYCODE_BACK', 'swipe 110 140 110 140 850',
+    'text 2+2', 'keyevent KEYCODE_BACK', 'swipe 110 140 110 140 850', 'swipe 110 540 110 540 850',
+    'tap 110 140', 'keyevent KEYCODE_BACK', 'swipe 110 540 110 540 850',
     'tap 110 140', 'tap 110 140', 'tap 110 140', 'tap 110 140',
     'keyevent KEYCODE_BACK', 'keyevent KEYCODE_BACK', 'keyevent KEYCODE_BACK',
   ]);
