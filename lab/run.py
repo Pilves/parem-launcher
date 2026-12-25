@@ -41,6 +41,7 @@ def store(values, name=MAIN):
     p = OUT / 'tmp.xml'; p.write_text("<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n<map>\n" + '\n'.join(rows) + '\n</map>\n')
     adb('push', p, '/data/local/tmp/p.xml'); p.unlink()
     f = f'{DATA}/shared_prefs/{name}'
+    sh('am start -W -a android.settings.SETTINGS'); time.sleep(1.5)  # Parem must not be in front, or Android restarts it at once
     log(sh(f'am force-stop {PKG}; mkdir -p {DATA}/shared_prefs; O=$(stat -c %u {DATA}); rm -f {f}.bak; '
            f'cp /data/local/tmp/p.xml {f}; chown $O:$O {DATA}/shared_prefs {f}; chmod 660 {f}; restorecon -R {DATA}/shared_prefs; am force-stop {PKG}'))
     time.sleep(1)
@@ -222,7 +223,7 @@ def add_widget():
 
 def quiet_on():
     settings(*([] if KOTLIN else ['Calm'])); tap('Quiet notifications'); time.sleep(1); tap('Continue', scroll=False); time.sleep(1); shot('old-quiet-consent')
-    tap(find('Agree', exact=False) or 'Agree', scroll=False); time.sleep(1.5); shot('old-quiet-access')
+    tap('Agree and open settings'); time.sleep(1.5); shot('old-quiet-access')
     check('allow listener', None, sh(f'cmd notification allow_listener {LISTENER}')); time.sleep(1); home(); time.sleep(3)
     post('Dentist at nine', 1); post('Call the bank', 2); time.sleep(2)
     check('old version holds the notifications', 'snoozed:' in raw(QUIET), raw(QUIET)[-500:]); notes('old')
@@ -278,7 +279,7 @@ def drawer(tag):
 
 def quiet_list(tag):
     home(); swipe(0.15, 0.75, 0.9, 0.75, 250); time.sleep(1.5); shot(f'{tag}-quiet', dump=True)
-    check(f'{tag} held item listed', bool(find('Dentist at nine', exact=False)), texts(pkg=PKG)[:14]); key('BACK'); home()
+    check(f'{tag} held item listed', bool(find('Dentist', exact=False)), texts(pkg=PKG)[:14]); key('BACK'); home()
 
 
 def calm(tag):
@@ -294,6 +295,39 @@ def letters(tag):
 
 def appearance(tag):
     settings('Appearance'); shot(f'{tag}-appearance', dump=True); key('BACK'); tap('Home screen'); shot(f'{tag}-homescreen', dump=True); home()
+
+
+def later():
+    """Seven hours on: the theme must have turned dark and Focus must be over."""
+    sh('settings put global auto_time 0'); log(sh('date @$(($(date +%s)+25200))')); time.sleep(1); home(); time.sleep(3); shot('later-home', dump=True)
+    p = load(); check('dark theme and no Focus seven hours later', p.get('APP_THEME') == ('int', '2') and p.get('FOCUS_MODE_ENABLED') == ('boolean', 'false'),
+                      {k: p.get(k) for k in ('APP_THEME', 'FOCUS_MODE_ENABLED', 'FOCUS_MODE_END_TIME', 'THEME_DARK_TIME')} | dict(now=sh('date')))
+    settings(); shot('later-settings'); home(); jobs('later')
+
+
+def one_bar(tag):
+    """Is the status bar really hidden? Android 10 reports it as mTopIsFullscreen."""
+    text = sh('dumpsys window'); m = re.search(r'mTopIsFullscreen=(\w+)', text)
+    seen = m.group(1) == 'true' if API < 30 and m else 'type=statusBars frame=[0,0]' in text and 'visible=false' in text.split('type=statusBars', 1)[1][:90]
+    shot(tag); check(f'{tag}: status bar hidden', seen, m and m.group(0)); return seen
+
+
+def bar_steps(v):
+    check(f'{v} version', None, version())
+    home(); time.sleep(2); one_bar(f'{v} start')
+    tap(find('Tööd', exact=False), scroll=False); time.sleep(1); key('BACK'); time.sleep(2); one_bar(f'{v} after folder and Back')
+    home(); time.sleep(1.5); one_bar(f'{v} after Home again')
+    menu(); key('BACK'); time.sleep(2); one_bar(f'{v} after Home menu and Back')
+    settings(); time.sleep(1.5); one_bar(f'{v} in Settings'); home(); time.sleep(1.5); one_bar(f'{v} Home from Settings')
+    swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1.5); one_bar(f'{v} in the app list'); home(); time.sleep(1.5); one_bar(f'{v} Home from the app list')
+    sh('am start -W -n lab.notes/.Main'); time.sleep(1); home(); time.sleep(2); one_bar(f'{v} Home from another app')
+    sh('cmd statusbar expand-notifications'); time.sleep(1.5); sh('cmd statusbar collapse'); time.sleep(2.5); one_bar(f'{v} after the shade')
+
+
+def bars():
+    attempt(setup); attempt(fill); attempt(bar_steps, '6.3.1')
+    adb('install', '-r', '-d', 'apk/v713.apk', timeout=180); time.sleep(2); attempt(bar_steps, '7.1.3')
+    adb('install', '-r', '-d', NEW, timeout=180); time.sleep(2); attempt(bar_steps, 'new')
 
 
 # ---- parts ----
@@ -312,8 +346,9 @@ def upgrade():
     time.sleep(3); jobs('new', want); notes('new'); look('new'); tick('looked')
     was = save_state('before-reboot'); reboot(); time.sleep(4); shot('reboot-first', dump=True)
     compare('settings after the reboot', was, save_state('reboot'), {'CACHED_USAGE_STATS', 'WEATHER_CACHED_TEMP', 'WEATHER_LAST_FETCHED', 'WEATHER_LAST_SUCCESS_MS', 'SCREEN_TIME_LAST_UPDATED', 'OPEN_COUNTS'})
-    jobs('reboot', want); check('listener after reboot', None, sh('dumpsys notification | grep -A6 "Live notification listeners"')); notes('reboot'); look('reboot')
+    jobs('reboot', want); check('listener after reboot', PKG in sh('dumpsys notification | grep -A14 "Live notification listeners"'), ''); notes('reboot'); look('reboot')
     post('Third note', 3); time.sleep(2); notes('after a new post'); attempt(quiet_list, 'late'); home(); shot('end-home')
+    if LEG.get('clock'): attempt(later)
 
 
 # ---- settings files ----
@@ -332,7 +367,7 @@ def import_(tag, *path):
     n = wait('parem_settings.json', 8, exact=False); shot(f'{tag}-picker', dump=True)
     if not n:
         tap(find('Show roots') or 'Show roots', scroll=False); time.sleep(1); tap('Downloads', scroll=False); time.sleep(2)
-    tap(find('parem_settings.json', exact=False) or 'parem_settings.json', scroll=False)
+    tap(next(n for n in tree() if n.text == 'parem_settings.json'))
     for i in range(3): time.sleep(0.7); shot(f'{tag}-imported-{i}')
     time.sleep(2)
 
@@ -351,8 +386,8 @@ def against(name, file, got, unused=()):
 
 
 def fresh(apk, tag):
-    log(adb('uninstall', PKG)); install(apk); sh(f'appops set {PKG} GET_USAGE_STATS allow'); launch(); shot(f'{tag}-setup')
-    tap('Not now', scroll=False)
+    log(adb('uninstall', PKG)); time.sleep(3); install(apk); sh(f'appops set {PKG} GET_USAGE_STATS allow'); launch(); shot(f'{tag}-setup')
+    if find('Not now'): tap('Not now')
     if find('Done'): tap('Done')
     set_home(); home(); shot(f'{tag}-fresh', dump=True)
 
@@ -378,4 +413,4 @@ def files():
     against('new file in the old version', f, save_state('back'), {'SCHEDULED_JOBS_STALE'}); jobs('back')
 
 
-main({'upgrade': [begin, upgrade], 'files': [begin, files]})
+main({'upgrade': [begin, upgrade], 'files': [begin, files], 'bars': [begin, bars]})
