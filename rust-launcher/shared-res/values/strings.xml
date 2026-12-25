@@ -116,7 +116,7 @@
     <string name="alignment_changed">Alignment changed</string>
     <string name="home_screen">Home screen</string>
     <string name="notification_bar">Notification bar</string>
-    <string name="widget_setup_in_progress">Finish the current widget setup first.</string>
+    <string name="widget_setup_in_progress">A widget setup was interrupted. Cancel it to add widgets.</string>
     <string name="widget_unavailable">Widget unavailable. Tap for options.</string>
     <string name="remove_widget">Remove widget</string>
     <string name="add_widget">Add widget</string>
@@ -258,7 +258,7 @@
     <string name="weekly_review_faller">Most down: %1$s, \u2212%2$s/day</string>
     <string name="apps_dont_fit">Only %1$d apps fit — resize or remove widgets first</string>
     <string name="home_apps_hidden">Only %1$d apps fit — hidden: %2$s. Resize or remove widgets, or lower Apps on home screen</string>
-    <string name="widget_doesnt_fit">No room for a widget with %1$d apps on home — lower Apps on home screen in Settings first</string>
+    <string name="widget_doesnt_fit">No room on Home. Make a widget shorter or lower Apps on home screen in Settings.</string>
     <string name="folder_name_hint">Social, Work, etc.</string>
     <string name="folder_needs_name_and_app">Enter a name and select at least one app</string>
     <string name="unable_to_open_link">Unable to open link</string>
@@ -342,7 +342,6 @@
     <string name="a11y_work_profile">Work profile</string>
     <string name="a11y_screen_time_today">Screen time today, %1$s</string>
     <string name="a11y_screen_time_under_minute">Screen time today, under 1 minute</string>
-    <string name="a11y_widget">Widget</string>
     <string name="a11y_wallpaper_source">Wallpaper source, opens in browser</string>
     <string name="a11y_app_limit_row">%1$s, %2$s today, %3$s</string>
     <string name="a11y_app_limit_value">limit %1$s</string>
