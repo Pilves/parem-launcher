@@ -30,6 +30,7 @@ type Shared = Rc<RefCell<Picker>>;
 /// the ids come back in the order they were ticked.
 pub(crate) struct Checklist {
     title: String,
+    note: Option<String>,
     entries: Vec<(String, String)>,
     selected: Vec<String>,
     max: Option<(usize, String)>,
@@ -43,6 +44,7 @@ impl Checklist {
     pub(crate) fn new(title: &str, entries: Vec<(String, String)>) -> Self {
         Self {
             title: title.to_owned(),
+            note: None,
             entries,
             selected: Vec::new(),
             max: None,
@@ -51,6 +53,11 @@ impl Checklist {
             commit: "quiet_continue",
             preserve_order: false,
         }
+    }
+    /// A line under the title, for example why an app is missing.
+    pub(crate) fn note(mut self, text: &str) -> Self {
+        self.note = Some(text.to_owned());
+        self
     }
     pub(crate) fn selected(mut self, ids: Vec<String>) -> Self {
         let mut seen = HashSet::new();
@@ -515,6 +522,9 @@ impl Ui<'_, '_> {
         self.child_modal(|ui| {
             ui.raise(true, |ui, sheet: &mut Sheet| {
                 sheet.title(ui, &list.title)?;
+                if let Some(note) = &list.note {
+                    sheet.message(ui, note)?;
+                }
                 let private = list.contains_private;
                 let picker = Rc::new(RefCell::new(Picker::new(list, index)));
                 let search = search_row(ui, &picker)?;

@@ -533,8 +533,8 @@ fn refresh(ui: &mut Ui, reason: Refresh) -> Result {
     }
     let day = update_date(ui)?;
     update_weather(ui)?;
-    // An app can withdraw a held item without telling the listener, so
-    // returning to Home always counts again.
+    // An item its app withdrew leaves when its hold ends without telling the
+    // listener, so returning to Home always counts again.
     if crate::services::held_changed() || matches!(reason, Refresh::Full) {
         refresh_held(ui)?;
     }

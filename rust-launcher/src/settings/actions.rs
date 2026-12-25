@@ -216,6 +216,10 @@ pub(super) fn quiet_control(ui: &mut Ui, target: Target) -> Result {
             let title = ui.s("select_app");
             ui.pick_app(title, |ui, app: App, previous| {
                 ui.enter(previous)?;
+                // Android's page can show only this profile's copy of an app.
+                if app.user != ui.state.user {
+                    return drawer::show_info(ui, &app);
+                }
                 system::notification_settings(ui, &app.package)
             })
         }

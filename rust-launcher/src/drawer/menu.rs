@@ -32,7 +32,7 @@ fn uninstallable(ui: &mut Ui, app: &App) -> Result<bool> {
     Ok(flags & (1 | 128) == 0) // FLAG_SYSTEM | FLAG_UPDATED_SYSTEM_APP
 }
 
-fn show_info(ui: &mut Ui, target: &App) -> Result {
+pub(crate) fn show_info(ui: &mut Ui, target: &App) -> Result {
     if app_info(ui, target).is_err() {
         ui.env.exception_clear()?;
         let message = ui.s("unable_to_open_app");

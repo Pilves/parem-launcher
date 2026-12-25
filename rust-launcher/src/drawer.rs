@@ -15,7 +15,7 @@ pub(crate) fn has_history(ui: &mut Ui) -> Result<bool> {
     Ok(!history::read(ui)?.is_empty())
 }
 pub(crate) use index::{Index, SearchCache, Term};
-pub(crate) use menu::activity_result;
+pub(crate) use menu::{activity_result, show_info};
 pub(crate) use providers::{ShortcutCache, contact_search, permission_result};
 pub(crate) use results::implicit_allowed;
 
