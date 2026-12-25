@@ -1,0 +1,1 @@
+New: Send feedback, under Settings › About Parem Launcher. It opens Parem's Play Store page, where testers can write to the developer privately. Tell us what confused you, broke or would make you switch back.
