@@ -1,32 +1,32 @@
 [
  {
-  "name": "api34-basic",
+  "name": "api34-eight",
   "api": 34,
-  "part": "basic"
+  "part": "eight"
  },
  {
-  "name": "api30-basic",
+  "name": "api30-eight",
   "api": 30,
-  "part": "basic"
+  "part": "eight"
  },
  {
-  "name": "api36-basic",
+  "name": "api36-eight",
   "api": 36,
-  "part": "basic"
+  "part": "eight"
  },
  {
-  "name": "api34-ret",
+  "name": "api34-early",
   "api": 34,
-  "part": "ret"
+  "part": "early"
  },
  {
-  "name": "api30-ret",
-  "api": 30,
-  "part": "ret"
+  "name": "api33-early",
+  "api": 33,
+  "part": "early"
  },
  {
-  "name": "api36-ret",
-  "api": 36,
-  "part": "ret"
+  "name": "api35-early",
+  "api": 35,
+  "part": "early"
  }
 ]

@@ -10,6 +10,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ShortcutInfo;
 import android.content.pm.ShortcutManager;
+import android.graphics.Bitmap;
 import android.graphics.drawable.Icon;
 import android.os.Build;
 import android.util.Log;
@@ -30,6 +31,15 @@ public class Post extends BroadcastReceiver {
             m.createNotificationChannel(new NotificationChannel(ch[0], "Lab " + ch[0], Integer.parseInt(ch[1])));
         int many = i.getIntExtra("many", 1);
         for (int n = 0; n < many; n++) one(c, i, m, id + n, many > 1 ? " " + (n + 1) : "");
+        // The way chat and mail apps do it: every message comes with its group summary.
+        if (i.getBooleanExtra("sum", false)) m.notify(100, new Notification.Builder(c, i.hasExtra("ch") ? i.getStringExtra("ch") : "high")
+            .setSmallIcon(android.R.drawable.stat_notify_chat).setContentTitle("Summary").setContentText("New messages")
+            .setGroup(i.getStringExtra("group")).setGroupSummary(true).setAutoCancel(true)
+            .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN).setWhen(i.getLongExtra("when", System.currentTimeMillis())).build());
+    }
+
+    private static Bitmap dot() {
+        Bitmap b = Bitmap.createBitmap(96, 96, Bitmap.Config.ARGB_8888); b.eraseColor(0xff3366aa); return b;
     }
 
     private static void one(Context c, Intent i, NotificationManager m, int id, String suffix) {
@@ -55,7 +65,7 @@ public class Post extends BroadcastReceiver {
             Person p = new Person.Builder().setName(title).setKey(title).build();
             String sid = "s" + id;
             ShortcutInfo.Builder s = new ShortcutInfo.Builder(c, sid).setShortLabel(title).setPerson(p).setLongLived(true)
-                .setIcon(Icon.createWithResource("android", android.R.drawable.sym_def_app_icon))
+                .setIcon(Icon.createWithBitmap(dot()))
                 .setIntent(new Intent(c, Main.class).setAction(Intent.ACTION_VIEW));
             ShortcutManager sm = c.getSystemService(ShortcutManager.class);
             sm.addDynamicShortcuts(Collections.singletonList(s.build()));
