@@ -479,6 +479,7 @@ impl<'j> Ui<'_, 'j> {
                             &[(&key).into(), font::CUSTOM.into()],
                         )?;
                         env.call_method(&editor, "apply", "()V", &[])?;
+                        crate::prefs::count_write();
                     }
                     Ok(installed)
                 },

@@ -154,7 +154,7 @@ pub(super) fn click(ui: &mut Ui, row: Row) -> Result {
         Row::TextSize => text_size(ui),
         Row::Font => ui.pick_font(),
         Row::DailyWallpaper if ui.boolean("DAILY_WALLPAPER", false) => ui.sheet(|ui, sheet| {
-            if !ui.string("DAILY_WALLPAPER_URL").is_empty() {
+            if !crate::network::wallpaper_url(ui)?.is_empty() {
                 crate::home::option(ui, sheet, "menu_source", wallpaper_source)?;
             }
             crate::home::option(ui, sheet, "menu_off", |ui| ui.daily_wallpaper())

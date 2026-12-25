@@ -147,7 +147,7 @@ macro_rules! activity{
 }
 activity!(create(ui,state:Obj<'j>)->(){ui.create(&state)});
 activity!(save(ui,state:Obj<'j>)->(){crate::saved::save(ui,&state)});
-activity!(start(ui)->(){ui.state.started=true; ui.start_calm()?; crate::home::start(ui)?; widgets::start(ui)});
+activity!(start(ui)->(){ui.state.started=true; ui.sync_settings()?; ui.start_calm()?; crate::home::start(ui)?; widgets::start(ui)});
 activity!(resume(ui)->(){ui.resume()});
 activity!(windowFocus(ui,focused:jboolean)->(){
     if focused != 0 { ui.window_focused()?; }
