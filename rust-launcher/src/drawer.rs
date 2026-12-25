@@ -173,8 +173,9 @@ impl State {
             return false;
         }
         // A failed profile read also consumes the edit. An unrelated later
-        // package update must never launch a result on its behalf.
-        std::mem::take(&mut self.auto_launch) && ready
+        // package update must never launch a result on its behalf. A matching
+        // contact may be who the user is typing, so it leaves the choice open.
+        std::mem::take(&mut self.auto_launch) && ready && !matches!(self.mode, Mode::Contact(_))
     }
 }
 
@@ -490,7 +491,7 @@ fn update_query(ui: &mut Ui, scroll_to_start: bool) -> Result {
             && ui.state.dialogs.is_empty()
             && matches!(
                 ui.state.drawer.mode,
-                Mode::Apps | Mode::Setting(_) | Mode::Search | Mode::Duck
+                Mode::Apps | Mode::Setting(_) | Mode::Contact(_) | Mode::Search | Mode::Duck
             )
         {
             if !ui.state.apps_ready && !local_submission(ui.state.page, &ui.state.drawer) {
@@ -515,7 +516,7 @@ fn update_query(ui: &mut Ui, scroll_to_start: bool) -> Result {
 /// failed. An implicit web search always needs the complete hidden-app list.
 fn local_submission(page: Page, drawer: &State) -> bool {
     match drawer.mode {
-        Mode::Setting(_) => true,
+        Mode::Setting(_) | Mode::Contact(_) => true,
         // An incomplete list has no web hints yet. A bang is still a web
         // request in the normal drawer, even if an app happens to match.
         Mode::Apps if page == Page::Drawer && drawer.query.starts_with('!') => false,
@@ -523,6 +524,16 @@ fn local_submission(page: Page, drawer: &State) -> bool {
             drawer.rows.first(),
             Some(Row::App(_) | Row::Shortcut { .. } | Row::Space { .. })
         ),
+        _ => false,
+    }
+}
+
+/// Enter alone lets a matching app win over a setting or a contact. A tap on
+/// the line above the list is explicit.
+fn opens_row(mode: &Mode, tip: bool, listed: bool) -> bool {
+    match mode {
+        Mode::Apps => true,
+        Mode::Setting(_) | Mode::Contact(_) => !tip && listed,
         _ => false,
     }
 }
@@ -540,7 +551,6 @@ fn submit(ui: &mut Ui, tip: bool) -> Result {
     }
     let mode = ui.state.drawer.mode.clone();
     begin_action(ui);
-    // Tapping a setting is explicit. Enter alone lets a matching app win.
     if tip && matches!(mode, Mode::Setting(_)) {
         return mode.run(ui, &text);
     }
@@ -549,10 +559,10 @@ fn submit(ui: &mut Ui, tip: bool) -> Result {
     // leading space is an explicit web command, independent of the list.
     if !ui.state.apps_ready
         && (ui.state.loading_apps || !local_submission(ui.state.page, &ui.state.drawer))
-        && matches!(
+        && (matches!(
             mode,
             Mode::Apps | Mode::Duck | Mode::Search | Mode::Setting(_)
-        )
+        ) || (!tip && matches!(mode, Mode::Contact(_))))
     {
         ui.state.drawer.pending_submit = true;
         if ui.state.loading_apps {
@@ -562,7 +572,7 @@ fn submit(ui: &mut Ui, tip: bool) -> Result {
         ui.toast(&message)?;
         return ui.reload_apps();
     }
-    if matches!(mode, Mode::Apps) || (!tip && matches!(mode, Mode::Setting(_)) && first.is_some()) {
+    if opens_row(&mode, tip, first.is_some()) {
         if let Some(row) = first {
             return choose(ui, row, false);
         }
@@ -713,8 +723,10 @@ mod tests {
     fn partial_list_permits_explicit_local_results_only() {
         let mut drawer = State::default();
         assert!(!local_submission(Page::Drawer, &drawer));
-        drawer.mode = Mode::Setting("font");
-        assert!(local_submission(Page::Drawer, &drawer));
+        for mode in [Mode::Setting("font"), Mode::Contact("123".into())] {
+            drawer.mode = mode;
+            assert!(local_submission(Page::Drawer, &drawer));
+        }
         drawer.mode = Mode::Apps;
         for row in [
             Row::App(1),
@@ -735,6 +747,28 @@ mod tests {
             drawer.mode = mode;
             assert!(!local_submission(Page::Drawer, &drawer));
         }
+    }
+
+    #[test]
+    fn enter_opens_a_listed_app_before_a_contact_or_a_setting() {
+        for mode in [Mode::Contact("123".into()), Mode::Setting("font")] {
+            assert!(opens_row(&mode, false, true));
+            assert!(!opens_row(&mode, false, false));
+            assert!(!opens_row(&mode, true, true));
+        }
+        assert!(opens_row(&Mode::Apps, true, true));
+        assert!(!opens_row(&Mode::Dial("123".into()), false, true));
+    }
+
+    #[test]
+    fn a_matching_contact_holds_back_the_only_app_for_that_edit() {
+        let mut drawer = State::opened(3, false, Some('z'));
+        drawer.mode = Mode::Contact("123".into());
+        assert!(!drawer.take_auto_launch(true, false));
+        drawer.mode = Mode::Apps;
+        assert!(!drawer.take_auto_launch(true, false));
+        assert!(drawer.replace_query("zo".into(), true));
+        assert!(drawer.take_auto_launch(true, false));
     }
 
     #[test]

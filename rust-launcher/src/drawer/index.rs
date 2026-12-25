@@ -264,7 +264,7 @@ impl Index {
         let mut fallback = |index: usize| {
             let start = if index == 0 { 0 } else { self.ends[index - 1] };
             if result[index] < 0 && self.folded[start..self.ends[index]].contains(&query.raw) {
-                result[index] = 2;
+                result[index] = 3;
             }
         };
         if query.cross_ascii {
@@ -385,9 +385,9 @@ mod tests {
         assert_eq!(fold("Σςσı"), "σσσi");
         assert_ne!(fold("ß"), fold("ss"));
         let labels = Index::plain(&["Notes", "Mail", "Φως"]);
-        assert_eq!(labels.ranks(&term("ſ")), [2, -1, -1]);
-        assert_eq!(labels.ranks(&term("maıl")), [-1, 2, -1]);
-        assert_eq!(labels.ranks(&term("σ")), [-1, -1, 2]);
+        assert_eq!(labels.ranks(&term("ſ")), [3, -1, -1]);
+        assert_eq!(labels.ranks(&term("maıl")), [-1, 3, -1]);
+        assert_eq!(labels.ranks(&term("σ")), [-1, -1, 3]);
     }
     #[test]
     fn packed_ascii_matches_utf16_including_empty_words_and_control_chars() {
@@ -412,8 +412,8 @@ mod tests {
     #[test]
     fn raw_fallback_stops_at_each_label_boundary() {
         let labels = Index::plain(&["Ma", "", "Il", "Mail", "Φως", "Σ", "😀"]);
-        assert_eq!(labels.ranks(&term("maıl")), [-1, -1, -1, 2, -1, -1, -1]);
-        assert_eq!(labels.ranks(&term("σ")), [-1, -1, -1, -1, 2, 0, -1]);
+        assert_eq!(labels.ranks(&term("maıl")), [-1, -1, -1, 3, -1, -1, -1]);
+        assert_eq!(labels.ranks(&term("σ")), [-1, -1, -1, -1, 3, 0, -1]);
         assert_eq!(labels.ranks(&term("σσ")), [-1; 7]);
     }
 
