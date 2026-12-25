@@ -309,31 +309,29 @@ def settle(limit=150):
 
 
 def picker_time(name, n, cold):
-    """From the tap on Add widget to the filled list, seen in the window and view count without uiautomator."""
-    took, w, h = [], *size()
+    """From the tap on Add widget to the filled list. One look takes about a second."""
+    took = []
     for i in range(n):
         if cold: sh(SETTINGS); sh(f'am force-stop {PKG}'); time.sleep(.5)
-        key('HOME'); time.sleep(2); menu(); tap('Widgets'); time.sleep(1); x, y = find('Add widget').centre
-        # The keyboard is asked for only when the filled picker is shown.
-        r = sh(f"logcat -c; input tap {x} {y}; date +%s.%N; i=0; while [ $i -lt 240 ]; do dumpsys input_method | grep -q 'mInputShown=true\\|isInputViewShown=true' && break; i=$((i+1)); sleep 0.05; done; date +%s.%N; echo tries $i", timeout=120)
-        a, b = re.findall(r'(\d+\.\d+)', r)[:2]; took.append(round(float(b) - float(a), 2)); time.sleep(.6)
+        key('HOME'); time.sleep(2); menu(); tap('Widgets'); time.sleep(1); at = find('Add widget').centre
+        sh('input tap %d %d' % at); t0 = time.time(); ok = wait('On Home', 60); took.append(round(time.time() - t0, 1) if ok else 'never')
         if not i: shot('picker ' + name)
         if i < n - 1: key('HOME')
     check('picker opens, ' + name, None, took)
 
 
 def picker():
-    adb('install', '-t', 'stubs/spack.apk', timeout=180); time.sleep(5); settle()
-    picker_time('new process, 120 widgets', 4, True); key('BACK'); time.sleep(1); measure('picker open')
+    adb('install', '-t', 'stubs/spack.apk', timeout=180); time.sleep(5); settle(90)
+    picker_time('new process, 120 widgets', 3, True); measure('picker open')
     sh(f'dumpsys gfxinfo {PKG} reset')
-    for i in range(14): swipe(.5, .8, .5, .25, 120); (shot(f'picker scroll {i}') if i % 5 == 4 else None)
+    for i in range(16): swipe(.5, .8, .5, .3, 150); (shot(f'picker scroll {i}') if i % 4 == 3 else None)
     g = sh(f'dumpsys gfxinfo {PKG}'); check('frames picker scroll', None, ' '.join(re.findall(r'(?:Total frames rendered|Janky frames|\d+th percentile): [^\n]*', g)[:7]))
     measure('picker after scrolling')
     for _ in range(3):
-        for i in range(12): swipe(.5, .8, .5, .25, 90)
-        for i in range(12): swipe(.5, .35, .5, .85, 90)
-    shot('picker after long scrolling', dump=True); measure('picker after long scrolling'); key('HOME'); time.sleep(2); measure('picker closed')
-    picker_time('same process', 4, False); key('HOME')
+        for i in range(12): swipe(.5, .8, .5, .3, 90)
+        for i in range(8): swipe(.5, .5, .5, .8, 90)
+    shot('picker after long scrolling'); check('picker still open', bool(find('On Home'))); measure('picker after long scrolling'); key('HOME'); time.sleep(2); measure('picker closed')
+    picker_time('same process', 3, False); key('HOME')
 
 
 def picker_with_apps(): add_apps(); picker_time('right after 250 installs', 2, True); settle(); picker_time('250 apps, settled', 4, True); key('HOME')
@@ -367,7 +365,43 @@ def odd_labels():
     key('HOME')
 
 
-STEPS = {'picker': [setup, picker, picker_with_apps, errors], 'rebuild': [setup, add_apps, shortcuts, widgets, rebuilt, long_list, odd_labels, errors],
+def stacks(name, p):
+    """What the threads of a process are doing now."""
+    sh(f'kill -3 {p}'); time.sleep(2); t = sh('cat /data/anr/$(ls -t /data/anr | head -1)'); (OUT / f'stacks-{name}.txt').write_text(t)
+    return t
+
+
+def spinner(name, dumps=6):
+    """Open the picker once in a new process and ask what it is waiting for."""
+    sh(SETTINGS); sh(f'am force-stop {PKG}'); time.sleep(.5); key('HOME'); time.sleep(2); menu(); tap('Widgets'); time.sleep(.6); at = find('Add widget').centre
+    sh('input tap %d %d' % at); t0 = time.time(); waits = []
+    for i in range(dumps):
+        time.sleep(1.5); t = stacks(f'{name}-{i}', pid()); work = re.search(r'"Parem work".*?(?=\n\n)', t, re.S)
+        if not work: break
+        waits.append(f'{time.time() - t0:.0f} s: ' + ' < '.join(re.findall(r'at ([\w.$]+)\(', work.group(0))[:7]))
+        if i in (0, 3): stacks(f'{name}-{i}-system', sh('pidof system_server')); shot(f'spinner {name} {i}')
+    check(f'{name}: loader', None, waits or 'already finished'); ok = wait('On Home', 60); check(f'{name}: list shown', bool(ok), f'after {time.time() - t0:.0f} s'); shot(f'list {name}'); key('HOME')
+
+
+def pin():
+    spinner('no-installs'); spinner('no-installs-again')
+    few = LEG.get('few', 20)
+    for f in STUBS[:few]: adb('install', f, timeout=120)
+    spinner(f'after-{few}-installs')
+    for i in range(few, 250, 46): adb('install-multi-package', *STUBS[i:i + 46], timeout=300)
+    spinner('after-250-installs'); spinner('after-250-again'); settle(200); spinner('settled')
+    adb('install', '-t', 'stubs/widget.apk', timeout=120); spinner('after-widget-app')
+
+
+def refs():
+    """Are the references that opening the list adds held by other processes, which free them when they collect?"""
+    w, h = size(); x = w // 2; go = f'input swipe {x} {int(h * .8)} {x} {int(h * .3)} 150'; measure('start')
+    loop('open list', 150, f'{go}; sleep 0.4; input keyevent KEYCODE_HOME; sleep 0.2')
+    for _ in range(3): sh('kill -10 $(pidof system_server) $(pidof com.google.android.inputmethod.latin) $(pidof com.android.systemui)'); time.sleep(6)
+    measure('others collected')
+
+
+STEPS = {'pin': [setup, pin, errors], 'picker': [setup, picker, errors], 'refs': [setup, refs, errors], 'rebuild': [setup, add_apps, shortcuts, widgets, rebuilt, long_list, odd_labels, errors],
          'perf': [setup, bench_before, add_apps, shortcuts, bench_after, widgets, bench_icons, first_list, browse, idle, errors],
          'timing': [setup, add_apps, shortcuts, widgets, swipe_after_return, cold_swipe, browse, errors],
          'walker': [setup, add_apps, shortcuts, widgets, walkers, trim, idle, errors],
