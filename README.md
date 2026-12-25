@@ -42,14 +42,14 @@ Swipe up and type. Initials and partial names work. A single app match can open 
 
 | Type | You get |
 |---|---|
-| `gm` | Google Maps, by initials |
+| `ps` | Play Store, by initials |
 | `s ki` | Shaurmas Kitchen, by word prefixes |
-| `2+2` | A live result, with `+ - * / % ^` and parentheses. Tap it or press Enter to copy it |
+| `2+2` | A live result, with `+ - * / % ^`, `×`, `÷` and parentheses. Tap it or press Enter to copy it |
 | `5 km to mi` | A unit conversion |
 | `100 eur in usd` | A currency conversion at European Central Bank rates |
 | `alarm 7:30`, `timer 10m` | The details passed to your Clock app |
 | `event friday 3pm dentist` | The details passed to your Calendar app |
-| `0612 3456` | Enter opens the dialer with that number |
+| `0612 3456` or `555-123-4567` | Enter opens the dialer with that number |
 | A leading space, then your query | Enter searches Google |
 | `!w query` | A DuckDuckGo bang search, also `!yt` and others |
 
