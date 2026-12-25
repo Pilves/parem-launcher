@@ -192,6 +192,20 @@ fn merge_whitelist(
     merged
 }
 
+/// Allowed apps this phone can still open. Leaves out only what is known to be
+/// gone: with a partial app list or another profile, a missing app may return.
+fn present(mut list: Vec<String>, apps: &[App], complete: bool) -> Vec<String> {
+    if complete {
+        list.retain(|p| apps.iter().any(|a| a.package == *p));
+    }
+    list
+}
+
+fn usable(ui: &Ui, list: Vec<String>) -> Vec<String> {
+    let complete = ui.state.apps_ready && crate::home::HomeCandidate::tracking(ui);
+    present(list, &ui.state.apps, complete)
+}
+
 /// Focus allows the default dialer, whitelisted or not: being unable to call is worse.
 pub(super) fn allowed(ui: &mut Ui, package: &str) -> Result<bool> {
     if !active(ui)? {
@@ -206,7 +220,8 @@ pub(super) fn allowed(ui: &mut Ui, package: &str) -> Result<bool> {
     Ok(super::has_package(super::saved_csv(ui, WHITELIST), package))
 }
 
-/// The one "blocked by focus" toast. A schedule block names its end and the override.
+/// The one "blocked by focus" toast. It always names the way out, and for a
+/// schedule block its end.
 pub(super) fn show_blocked(ui: &mut Ui) -> Result {
     let path = {
         let section = ui.s("settings_calm_section");
@@ -215,20 +230,12 @@ pub(super) fn show_blocked(ui: &mut Ui) -> Result {
     let message = match label(ui)? {
         Some(Label::ScheduledUntil(epoch)) => {
             let end = scheduled_end(ui, epoch)?;
-            Some(fill(&ui.s("app_blocked_focus_scheduled"), &[&end, &path]))
+            fill(&ui.s("app_blocked_focus_scheduled"), &[&end, &path])
         }
-        Some(Label::ScheduledNoEnd) => {
-            Some(fill(&ui.s("app_blocked_focus_scheduled_no_end"), &[&path]))
-        }
-        _ => None,
+        Some(Label::ScheduledNoEnd) => fill(&ui.s("app_blocked_focus_scheduled_no_end"), &[&path]),
+        _ => ui.s("app_blocked_focus"),
     };
-    match message {
-        Some(text) => super::toast_long(ui, &text),
-        None => {
-            let text = ui.s("app_blocked_focus");
-            ui.toast(&text)
-        }
-    }
+    super::toast_long(ui, &message)
 }
 
 fn time_format(ui: &mut Ui, epoch: i64) -> Result<String> {
@@ -380,6 +387,11 @@ pub(super) fn quick(ui: &mut Ui) -> Result {
     }
     enable(ui, 25)?;
     grayscale::reconcile(ui)?;
+    let allowed = whitelist(ui);
+    if usable(ui, allowed).is_empty() {
+        let text = ui.s("quick_focus_started_calls_only");
+        return super::toast_long(ui, &text);
+    }
     let text = ui.s("quick_focus_started");
     ui.toast(&text)
 }
@@ -394,6 +406,8 @@ struct Draft {
     entries: Vec<(String, Option<String>)>,
     windows: Vec<[i32; 3]>,
     schedule_on: bool,
+    /// The schedule switch was turned on since the schedule sheet opened.
+    turned_on: bool,
     open: bool,
 }
 type Shared = Rc<RefCell<Draft>>;
@@ -407,6 +421,11 @@ struct Offer {
 }
 
 impl Draft {
+    /// New windows, or turning the schedule on, is a newer choice than ending the
+    /// current run early. An unchanged save keeps that pause.
+    fn lifts_pause(&self, stored: &[[i32; 3]]) -> bool {
+        self.schedule_on && (self.turned_on || self.windows != stored)
+    }
     /// A locked Private Space takes its apps out of the list (Parem also drops them
     /// while it is in the background). Such a package is not offered then: a tick for it
     /// is neither shown nor saved, and a stored entry for it survives the merge as one
@@ -482,6 +501,7 @@ pub(super) fn sheet(ui: &mut Ui) -> Result {
         entries,
         windows: windows(ui),
         schedule_on: ui.boolean(SCHEDULE_ENABLED, false),
+        turned_on: false,
         open: true,
     }));
     inactive_sheet(ui, draft)
@@ -576,6 +596,7 @@ fn inactive_sheet(ui: &mut Ui, d: Shared) -> Result {
                 let mut dr = draft.borrow_mut();
                 dr.windows = windows(ui);
                 dr.schedule_on = ui.boolean(SCHEDULE_ENABLED, false);
+                dr.turned_on = false;
                 drop(dr);
                 schedule_sheet(ui, draft.clone())
             },
@@ -614,8 +635,11 @@ fn schedule_sheet(ui: &mut Ui, d: Shared) -> Result {
         ui.pad(&toggle, 8, 8, 0, 8)?;
         let draft = d.clone();
         ui.on_click(&toggle, move |ui| {
-            let on = !draft.borrow().schedule_on;
-            draft.borrow_mut().schedule_on = on;
+            let mut dr = draft.borrow_mut();
+            let on = !dr.schedule_on;
+            dr.schedule_on = on;
+            dr.turned_on |= on;
+            drop(dr);
             update_schedule_state(ui, &draft)
         })?;
         ui.add(&header, &toggle, crate::WRAP, crate::WRAP)?;
@@ -655,7 +679,8 @@ fn merged(ui: &mut Ui, d: &Shared) -> Vec<String> {
 }
 
 fn update_count(ui: &mut Ui, d: &Shared) -> Result {
-    let count = merged(ui, d).len();
+    let list = merged(ui, d);
+    let count = usable(ui, list).len();
     let label = ui.s("focus_allowed_apps");
     let text = fill(
         &ui.s("picker_selected_count"),
@@ -665,7 +690,8 @@ fn update_count(ui: &mut Ui, d: &Shared) -> Result {
 }
 
 fn update_warning(ui: &mut Ui, d: &Shared) -> Result {
-    let no_apps = merged(ui, d).is_empty();
+    let list = merged(ui, d);
+    let no_apps = usable(ui, list).is_empty();
     let on = d.borrow().schedule_on;
     set_visible(ui, ID_FOCUS_WARNING, on && no_apps)
 }
@@ -675,15 +701,11 @@ fn pick_allowed(ui: &mut Ui, d: Shared) -> Result {
     let max_text = super::number(ui, MAX_WHITELIST as i64);
     let cap = fill(&ui.s("a11y_picker_cap"), &[&max_text]);
     let offer = offer(ui, &d);
-    let hidden = whitelist(ui)
-        .iter()
-        .filter(|p| !offer.offered.contains(*p))
-        .count();
     let list = crate::sheet::Checklist::new(&title, offer.entries)
         .contains_private(offer.contains_private)
         .selected(offer.allowed)
         .save()
-        .max(MAX_WHITELIST.saturating_sub(hidden), &cap);
+        .max(MAX_WHITELIST, &cap);
     ui.app_checklist(list, move |ui, ids| {
         if !d.borrow().open {
             return Ok(());
@@ -824,14 +846,19 @@ fn pick_times(
 }
 
 fn save_schedule(ui: &mut Ui, d: &Shared) -> Result {
-    let (windows, on) = {
+    let stored = windows(ui);
+    let (windows, on, lifts_pause) = {
         let d = d.borrow();
-        (serialize(&d.windows), d.schedule_on)
+        (serialize(&d.windows), d.schedule_on, d.lifts_pause(&stored))
     };
-    ui.set_group([
+    let mut edits = vec![
         (SCHEDULE, Value::String(windows)),
         (SCHEDULE_ENABLED, Value::Boolean(on)),
-    ])
+    ];
+    if lifts_pause {
+        edits.push((SKIP_UNTIL, Value::Long(0)));
+    }
+    ui.set_group(edits)
 }
 
 #[cfg(test)]
@@ -886,6 +913,7 @@ mod tests {
             entries,
             windows: Vec::new(),
             schedule_on: false,
+            turned_on: false,
             open: true,
         };
         let unlocked = d.offer(|_| Some("Bank".into()));
@@ -916,6 +944,50 @@ mod tests {
             &offered,
         );
         assert_eq!(merged, ["a", "b", "c", "d", "x"]);
+    }
+
+    #[test]
+    fn five_fresh_choices_fit_beside_apps_that_are_gone() {
+        let offered = ["a", "b", "c", "d", "e"].map(String::from).into();
+        let merged = merge_whitelist(
+            &strings(&["a", "b", "c", "d", "e"]),
+            &strings(&["gone", "a", "b", "c", "d"]),
+            &offered,
+        );
+        assert_eq!(merged, ["a", "b", "c", "d", "e"]);
+    }
+
+    #[test]
+    fn an_allowed_app_counts_until_it_is_known_to_be_gone() {
+        let apps = [App {
+            package: "mail".into(),
+            ..App::default()
+        }];
+        let list = || strings(&["mail", "gone"]);
+        assert_eq!(present(list(), &apps, true), ["mail"]);
+        assert_eq!(present(list(), &apps, false), ["mail", "gone"]);
+        assert!(present(strings(&["gone"]), &apps, true).is_empty());
+    }
+
+    #[test]
+    fn only_a_newer_schedule_choice_lifts_the_pause() {
+        let stored = [[31, 540, 1020]];
+        let lifts = |windows: &[[i32; 3]], schedule_on, turned_on| {
+            Draft {
+                allowed: Vec::new(),
+                entries: Vec::new(),
+                windows: windows.to_vec(),
+                schedule_on,
+                turned_on,
+                open: true,
+            }
+            .lifts_pause(&stored)
+        };
+        assert!(!lifts(&stored, true, false));
+        assert!(lifts(&[[31, 660, 1080]], true, false));
+        assert!(lifts(&stored, true, true));
+        // Off, whether edited or switched on and off again
+        assert!(!lifts(&[[31, 660, 1080]], false, true));
     }
 
     fn focus(enabled: bool, end: i64, schedule: &str, skip: i64) -> Focus {

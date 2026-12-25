@@ -115,6 +115,13 @@ impl Triggers {
             self.app,
         )
     }
+    /// The user brought colour back in Android. "Now" ends with that. Back off
+    /// only while another trigger still wants grey, or the next one is skipped.
+    fn overridden(&mut self, focus_active: bool) -> bool {
+        self.manual = false;
+        self.suppressed = self.desired(focus_active);
+        self.suppressed
+    }
     fn needs_screen(&self, focus_active: bool) -> bool {
         self.desired(focus_active) || self.applied || self.suppressed
     }
@@ -278,11 +285,11 @@ fn reconcile_locked(
             raw.write(&clear_applied(), true)?;
         }
         USER_OVERRIDE => {
+            let suppressed = t.overridden(active);
             let mut edits = clear_applied().to_vec();
             edits.push((MANUAL, Some(Value::Boolean(false))));
-            edits.push((SUPPRESSED, Some(Value::Boolean(true))));
+            edits.push((SUPPRESSED, Some(Value::Boolean(suppressed))));
             raw.write(&edits, true)?;
-            t.manual = false;
         }
         CLEAR_SUPPRESSION => raw.write(&[(SUPPRESSED, Some(Value::Boolean(false)))], true)?,
         _ => {}
@@ -421,6 +428,8 @@ fn toggle_manual_if_granted(ui: &mut Ui) -> Result<bool> {
 }
 
 pub(super) fn quick(ui: &mut Ui) -> Result {
+    // Opening the shade does not pause Parem: colour may be back without it knowing
+    reconcile(ui)?;
     let key = if !toggle_manual_if_granted(ui)? {
         "quick_grayscale_needs_access"
     } else if bool_raw(ui, MANUAL)? {
@@ -632,15 +641,16 @@ pub(super) fn app_started(ui: &mut Ui, package: &str) -> Result {
 }
 
 pub(super) fn app_label(ui: &mut Ui, package: &str) -> String {
-    let marked = Raw::open(ui.env, ui.activity).and_then(|mut raw| is_marked(&mut raw, package));
-    if super::or_clear(ui.env, marked, false) {
-        return ui.s("on");
-    }
+    // A mark does nothing while a requirement is missing
     let ready = app_mode_ready(ui);
-    let key = if super::or_clear(ui.env, ready, false) {
-        "off"
+    if !super::or_clear(ui.env, ready, false) {
+        return ui.s("grayscale_set_up");
+    }
+    let marked = Raw::open(ui.env, ui.activity).and_then(|mut raw| is_marked(&mut raw, package));
+    let key = if super::or_clear(ui.env, marked, false) {
+        "on"
     } else {
-        "grayscale_set_up"
+        "off"
     };
     ui.s(key)
 }
@@ -650,25 +660,47 @@ pub(super) fn app_label(ui: &mut Ui, package: &str) -> String {
 /// The settings row: the grant sheet while the permission is missing, the toggles once
 /// it is there.
 pub(super) fn sheet(ui: &mut Ui) -> Result {
+    reconcile(ui)?;
     if granted(ui.env, ui.activity)? {
         toggles(ui, false)
     } else if restoration_pending_without_access(ui)? {
         restore_warning(ui, false)
     } else {
         let recovery = has_existing_state(ui.env, ui.activity)?;
-        grant(ui, recovery)
+        grant(ui, recovery, None)
     }
 }
 
-/// The app menu's row. Marking walks through what the feature needs, one step per
-/// tap: the grant, usage access, Parem as home. Unmarking never asks.
+/// The app menu's row. An import or lost access can leave a mark that does nothing.
+/// Offer the missing step then, and let the mark go without finishing setup.
 pub(super) fn toggle_app(ui: &mut Ui, package: &str) -> Result {
-    if is_marked(&mut Raw::open(ui.env, ui.activity)?, package)? {
+    if app_mode_ready(ui)? {
         return toggle_mark(ui, package);
     }
+    if !is_marked(&mut Raw::open(ui.env, ui.activity)?, package)? {
+        return set_up_app(ui, package);
+    }
+    let title = ui.s("grayscale");
+    let message = ui.s("grayscale_app_unfinished");
+    let set_up = ui.s("grayscale_set_up");
+    let off = ui.s("menu_off");
+    ui.sheet(|ui, sheet| {
+        sheet.title(ui, &title)?;
+        sheet.message(ui, &message)?;
+        let p = package.to_owned();
+        sheet.row(ui, Row::new(&set_up), move |ui| set_up_app(ui, &p))?;
+        let p = package.to_owned();
+        sheet.row(ui, Row::new(&off).dimmed(), move |ui| toggle_mark(ui, &p))?;
+        Ok(())
+    })
+}
+
+/// Walks through what the feature needs, one step per tap: the grant, usage access,
+/// Parem as home. Then marks the app. A new grant continues here by itself.
+fn set_up_app(ui: &mut Ui, package: &str) -> Result {
     if !granted(ui.env, ui.activity)? {
         // A repair: the grant is for this app's mark, never a request for full-time grey
-        return grant(ui, true);
+        return grant(ui, true, Some(package.to_owned()));
     }
     if !ui.usage_granted() {
         let message = ui.s("grayscale_app_needs_usage");
@@ -680,7 +712,15 @@ pub(super) fn toggle_app(ui: &mut Ui, package: &str) -> Result {
         let set = ui.s("set_as_default_launcher");
         return needs(ui, message, set, |ui| ui.set_default_home());
     }
-    toggle_mark(ui, package)
+    if !is_marked(&mut Raw::open(ui.env, ui.activity)?, package)? {
+        toggle_mark(ui, package)?;
+    }
+    let name = ui
+        .app(package)
+        .map_or_else(|| package.to_owned(), |app| ui.label(&app));
+    let name = super::bidi(ui, &name)?;
+    let text = super::fill(&ui.s("grayscale_app_ready"), &[&name]);
+    ui.toast(&text)
 }
 
 fn needs(ui: &mut Ui, message: String, action: String, go: fn(&mut Ui) -> Result) -> Result {
@@ -744,7 +784,7 @@ fn restore_warning(ui: &mut Ui, over_parent: bool) -> Result {
     super::open_sheet(ui, over_parent, |ui, sheet| {
         sheet.title(ui, &title)?;
         sheet.message(ui, &message)?;
-        sheet.row(ui, Row::new(&restore), |ui| grant(ui, true))?;
+        sheet.row(ui, Row::new(&restore), |ui| grant(ui, true, None))?;
         sheet.row(ui, Row::new(&settings), |ui| {
             super::open_settings_screen(
                 ui,
@@ -837,7 +877,7 @@ fn computer_page(package: &str, host: String) -> Option<String> {
 
 /// The one-time grant. Polls while shown and resumed: the computer page and the adb
 /// command land with Parem in front, so resume alone would miss them.
-fn grant(ui: &mut Ui, recovery: bool) -> Result {
+fn grant(ui: &mut Ui, recovery: bool, app: Option<String>) -> Result {
     if ui.state.package == "com.parem.launcher.rust.isolated" {
         let message = ui.s("grayscale_isolated");
         return ui.toast(&message);
@@ -929,8 +969,9 @@ fn grant(ui: &mut Ui, recovery: bool) -> Result {
             }
         })?;
         sheet.on_dismiss(move |ui| {
-            if ui.state.calm.grant.is_some_and(|g| g.sheet == serial) {
-                ui.state.calm.grant = None;
+            let grant = &mut ui.state.calm.grant;
+            if grant.as_ref().is_some_and(|g| g.sheet == serial) {
+                *grant = None;
             }
             Ok(())
         });
@@ -940,23 +981,25 @@ fn grant(ui: &mut Ui, recovery: bool) -> Result {
         sheet: serial,
         tick: serial,
         recovery,
+        app,
     });
     poll(ui)
 }
 
 /// Checks the grant now and, while it is missing and Parem is in front, again in 2 s.
 fn poll(ui: &mut Ui) -> Result {
-    let Some(mut g) = ui.state.calm.grant else {
+    let calm = &mut ui.state.calm;
+    let Some(g) = &mut calm.grant else {
         return Ok(());
     };
-    ui.state.calm.serial += 1;
-    g.tick = ui.state.calm.serial;
-    ui.state.calm.grant = Some(g);
+    calm.serial += 1;
+    let tick = calm.serial;
+    g.tick = tick;
     if !granted(ui.env, ui.activity)? {
         if ui.state.resumed {
-            let tick = g.tick;
             ui.after(POLL_MS, move |ui| {
-                if ui.state.calm.grant.is_some_and(|g| g.tick == tick) {
+                let grant = &ui.state.calm.grant;
+                if grant.as_ref().is_some_and(|g| g.tick == tick) {
                     poll(ui)?;
                 }
                 Ok(())
@@ -964,14 +1007,23 @@ fn poll(ui: &mut Ui) -> Result {
         }
         return Ok(());
     }
-    let recovery = g.recovery;
-    ui.state.calm.grant = None;
+    let Some(g) = ui.state.calm.grant.take() else {
+        return Ok(());
+    };
     ui.dismiss()?;
-    if finish_grant(ui, !recovery)? {
+    if finish_grant(ui, !g.recovery)? {
         let text = ui.s("grayscale_ready");
         ui.toast(&text)?;
     }
-    toggles(ui, false)
+    if let Some(package) = g.app {
+        // The computer steps are a second sheet over the grant sheet
+        ui.dismiss()?;
+        return set_up_app(ui, &package);
+    }
+    // The Settings row synced with the sheet just closed, before "Now" was stored
+    crate::settings::resume(ui)?;
+    toggles(ui, false)?;
+    ui.after_dismiss(crate::settings::resume)
 }
 
 #[cfg(test)]
@@ -1084,6 +1136,22 @@ mod tests {
         assert!(needs(&[ON_FOCUS], true));
         assert!(!needs(&[LIMIT_OVERRIDE], false));
         assert!(needs(&[ON_LIMIT, LIMIT_OVERRIDE], false));
+    }
+
+    #[test]
+    fn an_override_backs_off_only_while_another_trigger_wants_grey() {
+        let mut now = triggers(true, true, false);
+        assert!(!now.overridden(false));
+        assert!(!now.manual && !now.suppressed);
+        let mut focus = triggers(true, true, false);
+        focus.on_focus = true;
+        assert!(focus.overridden(true));
+        assert!(!focus.overridden(false));
+        let mut app = triggers(false, true, false);
+        app.app = true;
+        assert!(app.overridden(false));
+        app.app = false;
+        assert!(!app.overridden(false));
     }
 
     #[test]
