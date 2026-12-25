@@ -234,6 +234,16 @@ def bars():
     check('bars', None, [(r['at'], r['visible'], r['first'][1] if r['first'] else None) for r in rows])
 
 
+def holds():
+    """Does holding the background always open the menu?"""
+    miss = []
+    for i in range(10):
+        home(); inj(f's {W * 0.85:.0f} {H * 0.4:.0f} {W * 0.85:.0f} {H * 0.4:.0f} 750'); time.sleep(1)
+        if sheets() < 1: miss.append(i); shot(f'hold {i} without menu')
+        key('BACK')
+    check('holding the background opens the menu 10 times', not miss, miss)
+
+
 def light():
     """Bar icons and page ends in the light theme."""
     settings('Appearance'); shot('light before'); tap('Theme mode'); tap('Light'); time.sleep(1.5); shot('light appearance')
@@ -408,8 +418,9 @@ main({'keyboard': [start, swipes, after_app, odd_starts, quick_home, quick_back]
       'return': [start, returning],
       'barsback': [start, edges, bars, back_lists, back_settings],
       'forms': [begin_long, weather, forms, sheet_ends, long_settings],
-      'weather': [begin_long, weather],
+      'weather': [begin_long, holds, weather],
       'modes': [start, windows_mode],
-      'back': [start, light, back_widgets, back_lists, back_settings],
+      'back': [start, edges, back_widgets, back_lists, back_settings],
+      'light': [start, holds, light],
       'bars': [start, bars, light],
       'long': [long_setup, long_settings, long_lists]})

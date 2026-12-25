@@ -1,6 +1,4 @@
-[{"name": "s29g", "api": 29, "part": "bars", "nav": "gestural"},
- {"name": "b30b", "api": 30, "part": "back", "nav": "threebutton"},
+[{"name": "b30e", "api": 30, "part": "back", "nav": "gestural", "edge": 1},
  {"name": "w29big", "api": 29, "part": "weather", "big": 1},
- {"name": "w36big", "api": 36, "part": "weather", "nav": "threebutton", "big": 1},
- {"name": "k34b", "api": 34, "part": "keyboard", "nav": "threebutton"},
- {"name": "k29g", "api": 29, "part": "keyboard", "nav": "gestural"}]
+ {"name": "l29", "api": 29, "part": "light"},
+ {"name": "l36b", "api": 36, "part": "light", "nav": "threebutton"}]
