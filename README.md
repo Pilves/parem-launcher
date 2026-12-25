@@ -68,7 +68,7 @@ If you open an app out of habit, try adding a pause to just that app. Every Calm
 - **App limits:** a daily allowance per app, then a warning you can override.
 - **Grayscale** can run now, during Focus, after a limit or per app. Grant the one-time permission from a computer. The GitHub APK also offers setup on the phone.
 
-Screen time, app limits and initial pause-only setup need usage access. A configured pause can run without it. Quiet notifications need notification access.
+Screen time and app limits need usage access. Mindful pause works without it. Quiet notifications need notification access.
 
 Limits, pause and focus cover apps opened through Parem. They are speed bumps, not a lock, and you can always get past them.
 

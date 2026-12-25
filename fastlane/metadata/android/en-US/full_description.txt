@@ -25,7 +25,7 @@ The same search field handles small jobs.
 • Hold the Home background and choose Focus for 25 min. You can also set a weekly schedule and choose up to five allowed apps.
 • See your screen time for the week or set a daily limit per app.
 
-These tools are optional. Limits, pauses and Focus only affect launches through Parem. You can override them. Screen time, limits and initial pause setup need usage access.
+These tools are optional. Limits, pauses and Focus only affect launches through Parem. You can override them. Screen time and limits need usage access.
 
 With notification access, Quiet notifications snoozes eligible alerts from apps outside your allowed list. You can check them in a list. A sound or vibration may still get through. Grayscale needs a one-time permission from a computer on this edition.
 

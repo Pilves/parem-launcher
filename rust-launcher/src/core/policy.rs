@@ -82,13 +82,7 @@ pub(crate) const OPEN: u16 = 1 << 8;
 pub(crate) const MANAGE: u16 = 1 << 9;
 pub(crate) const CALM: u16 = 1 << 10;
 
-pub(crate) fn menu(
-    group: Group,
-    personal: bool,
-    hidden: bool,
-    gated: bool,
-    removable: bool,
-) -> u16 {
+pub(crate) fn menu(group: Group, personal: bool, hidden: bool, removable: bool) -> u16 {
     match group {
         Group::Root if hidden => OPEN | SHOW | if personal && removable { MANAGE } else { INFO },
         Group::Root if personal => RENAME | CALM | MANAGE,
@@ -96,7 +90,7 @@ pub(crate) fn menu(
         Group::Manage if personal => {
             INFO | if hidden { 0 } else { HIDE } | if removable { UNINSTALL } else { 0 }
         }
-        Group::Calm if personal && !hidden => LIMIT | GRAYSCALE | if gated { PAUSE } else { 0 },
+        Group::Calm if personal && !hidden => LIMIT | PAUSE | GRAYSCALE,
         _ => 0,
     }
 }
@@ -248,12 +242,11 @@ mod tests {
 
     #[test]
     fn drawer_menus_preserve_profile_boundaries_and_never_exceed_three_actions() {
-        for flags in 0..16 {
+        for flags in 0..8 {
             let personal = flags & 1 != 0;
             let hidden = flags & 2 != 0;
-            let gated = flags & 4 != 0;
-            let removable = flags & 8 != 0;
-            let actions = |group| menu(group, personal, hidden, gated, removable);
+            let removable = flags & 4 != 0;
+            let actions = |group| menu(group, personal, hidden, removable);
             let root = actions(Group::Root);
             let mut all = root;
             for (link, group) in [(MANAGE, Group::Manage), (CALM, Group::Calm)] {
@@ -269,8 +262,7 @@ mod tests {
             assert_eq!(all & UNINSTALL != 0, personal && removable);
             assert_eq!(all & HIDE != 0, !hidden);
             assert_eq!(all & (OPEN | SHOW), if hidden { OPEN | SHOW } else { 0 });
-            assert_eq!(all & PAUSE != 0, personal && !hidden && gated);
-            for flag in [LIMIT, GRAYSCALE, RENAME] {
+            for flag in [LIMIT, PAUSE, GRAYSCALE, RENAME] {
                 assert_eq!(all & flag != 0, personal && !hidden);
             }
         }

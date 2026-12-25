@@ -203,13 +203,7 @@ fn rows<'j>(ui: &mut Ui<'_, 'j>, sheet: &mut Sheet<'j>, app: &App, group: Group)
             let _ = ui.env.exception_clear();
             false
         });
-    let mask = policy::menu(
-        group,
-        personal,
-        in_hidden,
-        personal && ui.gated(app),
-        removable,
-    );
+    let mask = policy::menu(group, personal, in_hidden, removable);
     if mask & policy::OPEN != 0 {
         let target = app.clone();
         let open = ui.s("open_app");
