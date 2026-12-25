@@ -229,6 +229,7 @@ impl<'j> Ui<'_, 'j> {
         } else {
             (0xff1c1b18, 0xff56534c, 0xff1e6b59, 0xfff7f5f0, 0xe6f7f5f0)
         };
+        self.control_theme(dark)?;
         self.state.dark = dark;
         self.state.fg = fg as i32;
         self.state.muted = muted as i32;
@@ -254,6 +255,20 @@ impl<'j> Ui<'_, 'j> {
             self.state.platform_font = Some(choice);
         }
         Ok(())
+    }
+    /// Fields, lists and pickers take their colours from the activity theme.
+    /// Android ignores a theme that is already set.
+    fn control_theme(&mut self, dark: bool) -> Result {
+        let name = if dark {
+            "LauncherTheme"
+        } else {
+            "LauncherThemeLight"
+        };
+        let (_, id) =
+            super::resource_id(self.env, self.activity, &self.state.package, name, "style")?;
+        self.env
+            .call_method(self.activity, "setTheme", "(I)V", &[id.into()])?
+            .v()
     }
     fn typeface(&mut self, family: &str) -> Result<GlobalRef> {
         let family = self.js(family)?;

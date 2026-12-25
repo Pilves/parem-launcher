@@ -19,7 +19,6 @@
     <string name="disabled">Devre Dışı</string>
     <string name="please_turn_on_double_tap_to_unlock">Lütfen kilitlemek için çift dokunmayı açın</string>
     <string name="long_press_to_select_app">Uygulamayı seçmek için uzun basın</string>
-    <string name="unable_to_open_app">Uygulama bilgisi açılamıyor</string>
     <string name="copied">Kopyalandı</string>
     <string name="type_a_new_app_name_first">Önce yeni bir uygulama adı yazın</string>
     <string name="off">Kapalı</string>

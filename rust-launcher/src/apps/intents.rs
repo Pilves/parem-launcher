@@ -1,11 +1,22 @@
 use crate::{App, Obj, Page, Result, Ui, drawer, query};
 use jni::JNIEnv;
 use jni::objects::JValue;
+use std::time::{Duration, Instant};
 
 const MAIN: &str = "android.intent.action.MAIN";
 const HOME: &str = "android.intent.category.HOME";
 const ROLE: &str = "android.app.role.HOME";
 const MATCH_DEFAULT_ONLY: i32 = 0x10000;
+
+/// After "Don't ask again" Android cancels every request without showing its
+/// dialog. Nobody reads and refuses a visible one this fast.
+const UNSEEN: Duration = Duration::from_millis(750);
+
+/// Cancellation is final if the user saw the dialog. A few systems report
+/// success without changing Home, so that also needs the settings page.
+fn needs_home_settings(result: i32, waited: Option<Duration>) -> bool {
+    result == -1 || waited.is_some_and(|time| time < UNSEEN)
+}
 
 fn supported_web_url(url: &str) -> bool {
     let Some((scheme, path)) = url.split_once("://") else {
@@ -156,6 +167,7 @@ impl<'j> Ui<'_, 'j> {
             )?
             .l()?;
         self.start_for_result(&prompt, 101)?;
+        self.state.home_asked = Some(Instant::now());
         Ok(true)
     }
     fn home_fallback(&mut self, retry_role: bool) -> Result {
@@ -183,9 +195,8 @@ impl<'j> Ui<'_, 'j> {
         self.home_fallback(true)
     }
     pub fn home_result(&mut self, result: i32) -> Result {
-        // Cancellation is final. A few systems report success without
-        // changing Home, so expose the settings page only in that case.
-        if result == -1 && !self.is_default_home() {
+        let waited = self.state.home_asked.take().map(|asked| asked.elapsed());
+        if needs_home_settings(result, waited) && !self.is_default_home() {
             self.home_fallback(false)?;
         }
         Ok(())
@@ -493,6 +504,18 @@ impl<'j> Ui<'_, 'j> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_a_refusal_the_user_made_ends_the_home_request() {
+        let after = |ms| Some(Duration::from_millis(ms));
+        assert!(needs_home_settings(0, after(120)));
+        assert!(!needs_home_settings(0, after(2000)));
+        // The activity was recreated behind the dialog.
+        assert!(!needs_home_settings(0, None));
+        for waited in [after(120), after(2000), None] {
+            assert!(needs_home_settings(-1, waited));
+        }
+    }
+
     #[test]
     fn no_implicit_intents_from_website_data() {
         for value in [

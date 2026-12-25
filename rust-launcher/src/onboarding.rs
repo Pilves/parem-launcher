@@ -318,12 +318,20 @@ fn describe_status(ui: &mut Ui, row: &Obj, key: &str, subtitle: &str, state: &st
     }
     ui.describe(row, &speech)
 }
+fn gap(ui: &mut Ui, parent: &Obj) -> Result {
+    let gap = ui.view("android/view/View")?;
+    ui.add(parent, &gap, MATCH, ui.dp(32))
+}
 fn calm(ui: &mut Ui, parent: &Obj) -> Result {
+    label(ui, parent, "onboarding_calm_title", 28.0, 0)?;
+    label(ui, parent, "onboarding_calm_body", 18.0, 16)?;
+    gap(ui, parent)?;
     if ui.state.onboarding.configuring {
         for step in STEPS {
             step.add(ui, parent)?;
         }
-        return Ok(());
+        // Home stays on this page during setup, so it needs its own way out.
+        return button(ui, parent, "onboarding_done", true, finish);
     }
     button(ui, parent, "onboarding_done", true, finish)?;
     button(ui, parent, "menu_setup_calm", false, |ui| {
@@ -372,8 +380,7 @@ pub fn render(ui: &mut Ui) -> Result {
         label(ui, &body, "onboarding_home_screen_title", 28.0, 0)?;
         label(ui, &body, "onboarding_home_screen_body", 18.0, 16)?;
         label(ui, &body, "onboarding_home_screen_reassure", 14.0, 8)?;
-        let gap = ui.view("android/view/View")?;
-        ui.add(&body, &gap, MATCH, ui.dp(32))?;
+        gap(ui, &body)?;
         button(ui, &body, "onboarding_set_home", true, request_home)?;
         button(ui, &body, "not_now", false, next)?;
     }

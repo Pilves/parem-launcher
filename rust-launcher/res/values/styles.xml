@@ -12,6 +12,15 @@
         <item name="android:colorAccent">@color/parem_accent_dark</item>
     </style>
 
+    <!-- Framework controls (field lines, carets, list highlights, scrollbars) while
+         Parem draws its light theme. The parent stays dark so that Android never
+         applies its own dark conversion on top of Parem's colours. -->
+    <style name="LauncherThemeLight" parent="LauncherTheme">
+        <item name="android:colorAccent">@color/parem_accent_light</item>
+        <item name="android:colorControlNormal">@color/parem_secondary_light</item>
+        <item name="android:colorControlHighlight">@color/parem_ripple_light</item>
+    </style>
+
     <style name="WindowAnimationTransition">
         <item name="android:windowEnterAnimation">@android:anim/fade_in</item>
         <item name="android:windowExitAnimation">@android:anim/fade_out</item>

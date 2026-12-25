@@ -39,7 +39,6 @@
     <string name="disabled">Inaktiverad</string>
     <string name="please_turn_on_double_tap_to_unlock">Vänligen sätt på dubbeltryck för att låsa</string>
     <string name="long_press_to_select_app">Långtryck för att välja app</string>
-    <string name="unable_to_open_app">Kunde inte öppna appinfon</string>
     <string name="copied">Kopierad</string>
     <string name="type_a_new_app_name_first">Skriv ett nytt appnamn först</string>
     <string name="app_not_found">Appen hittades inte</string>

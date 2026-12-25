@@ -19,7 +19,6 @@
     <string name="disabled">Deaktiviert</string>
     <string name="please_turn_on_double_tap_to_unlock">Zum Sperren bitte Doppeltippen aktivieren</string>
     <string name="long_press_to_select_app">Lange drücken, um die App auszuwählen</string>
-    <string name="unable_to_open_app">App-Informationen können nicht geöffnet werden</string>
     <string name="copied">Kopiert</string>
     <string name="type_a_new_app_name_first">Geben Sie zuerst einen neuen App-Namen ein</string>
     <string name="off">Aus</string>

@@ -8,8 +8,8 @@
     <string name="privacy">פרטיות</string>
     <string name="apps_on_home_screen">יישומים במסך הבית</string>
     <string name="daily_wallpaper_update">רקע חדש בכל יום</string>
-    <string name="left">ימין</string>
-    <string name="right">שמאל</string>
+    <string name="left">שמאל</string>
+    <string name="right">ימין</string>
     <string name="center">מרכז</string>
     <string name="home_layout_alignment">יישור היישומים</string>
     <string name="_8">8</string>
@@ -38,7 +38,6 @@
     <string name="disabled">מושבת</string>
     <string name="please_turn_on_double_tap_to_unlock">נא להפעיל את מחוות ההקשה הכפולה בשביל לצורך הנעילה</string>
     <string name="long_press_to_select_app">לבחירת יישום יש ללחוץ לחיצה ארוכה</string>
-    <string name="unable_to_open_app">אין אפשרות לפתוח את המידע על היישום</string>
     <string name="copied">הועתק ללוח</string>
     <string name="type_a_new_app_name_first">נא לתת שם חדש ליישום תחילה</string>
     <string name="app_not_found">היישום לא נמצא</string>
