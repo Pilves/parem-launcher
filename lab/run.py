@@ -9,7 +9,7 @@ FILE = 'shared_prefs/com.parem.launcher.xml'
 # name: width px, height px, density
 SHAPES = {
     'small': (720, 1280, 320), 'small360': (720, 1280, 360),
-    'big': (1080, 2400, 540), 'phone': (1080, 2400, 420),
+    'narrow': (640, 1280, 320), 'big': (1080, 2400, 540), 'phone': (1080, 2400, 420),
     'tab600p': (1200, 1920, 320), 'tab600l': (1920, 1200, 320),
     'tab840p': (1680, 2560, 320), 'tab840l': (2560, 1680, 320),
     'foldopen': (1840, 2208, 420), 'foldshut': (1080, 2092, 420),
@@ -438,6 +438,11 @@ def field_pages():
         cap(label)
     hold_home(); look(); go('settings'); look(); go('settings_calm_section'); look(); go('settings_quiet_notifications'); time.sleep(0.8); look()
     ime('field-quiet'); type_text('ca'); time.sleep(0.8); cap('field-quiet-typed'); close_sheets()
+    open_settings(); look(); go('settings_calm_section'); look(); go('focus_mode'); look()
+    n = next(n for n in nodes if T('focus_allowed_apps') in (n.text or n.desc))
+    sh('input tap %d %d' % n.centre); time.sleep(1); look(); ime('field-focus'); type_text('ca'); time.sleep(0.8); cap('field-focus-typed'); close_sheets()
+    open_settings(); look(); go('settings_calm_section'); look(); go('app_limits'); look(); go('menu_add_app'); time.sleep(0.8); look()
+    ime('field-limit'); type_text('ca'); time.sleep(0.8); cap('field-limit-typed'); close_sheets()
     open_settings(); look(); go('home_screen'); look(); go('weather'); time.sleep(0.5); look()
     ime('field-weather'); close_sheets(); home(); look()
     n = pick(APPS[L[0]][0]); hold(n); look(); go('app_menu_rename_home'); time.sleep(1.2); look(); ime('field-rename-home'); close_sheets(); home(); look()

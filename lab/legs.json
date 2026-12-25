@@ -1,119 +1,64 @@
 [
  {
-  "name": "api36-toasts",
-  "api": 36,
-  "part": "toasts+default_home",
+  "name": "api34-narrow-main",
+  "api": 34,
+  "part": "main",
   "runs": [
    {
-    "shape": "phone",
+    "shape": "narrow",
     "font": 1.3,
     "lang": "en",
     "prefs": {}
    },
    {
-    "shape": "small",
+    "shape": "narrow",
     "font": 2.0,
     "lang": "en",
     "prefs": {}
-   },
-   {
-    "shape": "tab600l",
-    "font": 1.0,
-    "lang": "en",
-    "prefs": {}
    }
   ]
  },
  {
-  "name": "api36-arabic",
-  "api": 36,
-  "part": "sums",
-  "runs": [
-   {
-    "shape": "phone",
-    "font": 1.0,
-    "lang": "ar",
-    "prefs": {}
-   }
-  ]
- },
- {
-  "name": "api34-fields",
+  "name": "api34-narrow-settings",
   "api": 34,
-  "part": "field_pages+bar_shift",
+  "part": "settings",
   "runs": [
    {
-    "shape": "small",
+    "shape": "narrow",
     "font": 1.3,
     "lang": "en",
     "prefs": {}
    },
    {
-    "shape": "small",
+    "shape": "narrow",
     "font": 2.0,
-    "lang": "de",
-    "prefs": {
-     "APP_THEME": 1
-    }
-   }
-  ]
- },
- {
-  "name": "api29-fields",
-  "api": 29,
-  "part": "field_pages+bar_shift",
-  "runs": [
-   {
-    "shape": "small",
-    "font": 2.0,
-    "lang": "en",
-    "prefs": {}
-   },
-   {
-    "shape": "tab600p",
-    "font": 1.0,
     "lang": "en",
     "prefs": {}
    }
   ]
  },
  {
-  "name": "api36-widget",
+  "name": "api36-fields",
   "api": 36,
-  "part": "widget_pages",
-  "turns": [
-   "foldopen",
-   "tab840l",
-   "tab840p",
-   "tab600l"
-  ],
+  "part": "field_pages",
   "runs": [
    {
-    "shape": "foldshut",
+    "shape": "phone",
     "font": 1.0,
     "lang": "en",
     "prefs": {}
-   }
-  ]
- },
- {
-  "name": "api34-main-phone",
-  "api": 34,
-  "part": "sums+main",
-  "runs": [
+   },
    {
-    "shape": "phone",
+    "shape": "big",
     "font": 1.0,
-    "lang": "ar",
+    "lang": "en",
     "prefs": {}
    },
    {
-    "shape": "phone",
-    "font": 1.0,
-    "lang": "de",
-    "prefs": {
-     "APP_THEME": 1
-    }
+    "shape": "narrow",
+    "font": 1.3,
+    "lang": "en",
+    "prefs": {}
    }
   ]
  }
