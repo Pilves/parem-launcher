@@ -272,7 +272,89 @@ def basic_setup():
     calm_launcher(); setup()
 
 
-main({'basic': [basic_setup, lists, apps, settings, rotate, reboot, timing],
-      'theme': [start_plain, system_theme, light_theme, timing],
-      'hebrew': [hebrew, start_plain, sums, timing],
-      'arabic': [arabic_phone, start_plain, arabic_keys, sums, timing]})
+def drawn():
+    """Whether the words Add shortcut can be seen, from the raw picture. The wallpaper is dark there."""
+    raw = adb('exec-out', 'screencap', binary=True); w, h = size(); head = len(raw) - w * h * 4
+    n = 0
+    for y in range(int(h * .5), int(h * .68), 3):
+        row = raw[head + (y * w + 40) * 4: head + (y * w + 620) * 4]
+        n += sum(1 for i in range(0, len(row), 4) if row[i] > 110 and row[i + 1] > 110 and row[i + 2] > 95)
+    return n
+
+
+def look_blank(name):
+    n = drawn(); shot(name); return check(name + ': Home is drawn', n > 100, f'{n} light points, {top()}')
+
+
+def state(name):
+    for what in ('window windows', 'window displays', 'SurfaceFlinger', 'activity activities', 'input', f'gfxinfo {PKG}', 'activity processes'):
+        (OUT / f"{name}-{what.replace(' ', '-')}.txt").write_text(sh('dumpsys ' + what, timeout=90))
+
+
+def recover(name):
+    state(name); check(name + ' nodes', None, texts()[:10])
+    time.sleep(20); look_blank(name + '-20s-later')
+    key('HOME'); time.sleep(2); look_blank(name + '-after-home')
+    swipe(0.5, 0.8, 0.5, 0.3); time.sleep(3); shot(name + '-after-swipe'); check(name + ' after the swipe', None, texts()[:8]); key('HOME')
+    sh('am start -W -a android.settings.SETTINGS'); time.sleep(3); shot(name + '-another-app'); key('HOME'); time.sleep(2); look_blank(name + '-back-from-app')
+    sh('svc power stayon false'); key('SLEEP'); time.sleep(3); key('WAKEUP'); sh('wm dismiss-keyguard'); time.sleep(3); look_blank(name + '-screen-off-on'); sh('svc power stayon true')
+
+
+def save_log(name):
+    (OUT / (name + '-logcat.txt')).write_text(adb('logcat', '-d', '-b', 'main,system,crash,events', timeout=120))
+
+
+def boots():
+    for i in range(5):
+        kill = i % 2 == 1; name = f'boot{i}' + ('-systemui-killed' if kill else ''); step(name)
+        adb('reboot'); time.sleep(8); begin = time.time(); note = ''
+        subprocess.run(['adb', 'wait-for-device'], timeout=200)
+        if kill:
+            adb('root'); time.sleep(1); subprocess.run(['adb', 'wait-for-device'], timeout=100)
+            while time.time() - begin < 200 and not sh(f'pidof {PKG}').isdigit(): time.sleep(0.2)
+            note = sh('kill -9 $(pidof com.android.systemui); date')
+        while time.time() - begin < 240 and sh('getprop sys.boot_completed') != '1': time.sleep(1)
+        time.sleep(15); sh('input keyevent KEYCODE_WAKEUP'); sh('wm dismiss-keyguard'); time.sleep(5)
+        log(name, note); ok = look_blank(name); save_log(name)
+        if not ok:
+            time.sleep(15)
+            if not look_blank(name + '-again'): recover(name); save_log(name + '-end')
+        adb('logcat', '-G', '16M')
+
+
+def palette(rgb):
+    sh("settings put secure theme_customization_overlay_packages '" + json.dumps({'android.theme.customization.system_palette': rgb,
+       'android.theme.customization.accent_color': rgb, 'android.theme.customization.color_source': 'preset'}) + "'")
+
+
+def relaunches():
+    check('root', root())
+    for i, wait_s in enumerate([None, None, 0, 0.7, 1.5, 3, 5]):
+        key('HOME'); time.sleep(1)
+        if wait_s is not None:
+            sh('kill -9 $(pidof com.android.systemui)'); time.sleep(wait_s)
+        palette(['FF0000', '00FF00', '0000FF', 'FFAA00'][i % 4]); time.sleep(12)
+        name = f'palette{i}' + ('' if wait_s is None else f'-systemui-killed-{wait_s}'); ok = look_blank(name)
+        check(name + ' relaunches so far', None, adb('logcat', '-d').count('finishDrawing of relaunch: Window{') )
+        if not ok: recover(name)
+    save_log('relaunches')
+
+
+def languages():
+    check('root', root()); out = {}
+    for tag in ('iw-IL', 'he-IL'):
+        sh('setprop persist.sys.locale ' + tag); restart(); boot_ready(); calm_launcher()
+        adb('uninstall', PKG); install(FULL); launch(); shot('setup-' + tag); t = texts(pkg=PKG)
+        check('setup in Hebrew with ' + tag, 'לא כעת' in t, f"{sh('am get-config | head -1')[:120]} {t}")
+        tap('לא כעת' if 'לא כעת' in t else 'Not now', scroll=False); tap('Done'); set_home(); key('HOME'); time.sleep(1)
+        home_menu(); tap('Settings'); time.sleep(0.7); shot('settings-' + tag); t = texts(pkg=PKG); check('settings in Hebrew with ' + tag, any('מראה' in x for x in t), t[:8])
+        root()
+    if int(sh('getprop ro.build.version.sdk')) >= 33:
+        for tag in ('he-IL', 'iw-IL', 'id-ID', 'de-DE'):
+            r = sh(f'cmd locale set-app-locales {PKG} --user 0 --locales {tag}'); key('HOME'); time.sleep(2); home_menu(); tap('Settings', scroll=False); time.sleep(0.7)
+            shot('app-language-' + tag); check('app language ' + tag, None, r + sh(f'cmd locale get-app-locales {PKG} --user 0') + str(texts(pkg=PKG)[:4]))
+
+
+main({'boots': [start_plain, boots, timing],
+      'relaunches': [start_plain, relaunches, timing],
+      'hebrew': [languages, sums, timing]})

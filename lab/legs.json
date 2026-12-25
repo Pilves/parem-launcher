@@ -1,7 +1,6 @@
-[{"name": "c35", "api": 35, "part": "basic"},
- {"name": "c37", "api": "37.2", "part": "basic"},
- {"name": "t29", "api": 29, "part": "theme"},
- {"name": "t30", "api": 30, "part": "theme"},
- {"name": "t35", "api": 35, "part": "theme"},
- {"name": "he33", "api": 33, "part": "hebrew", "skip": "לא כעת"},
- {"name": "ar33", "api": 33, "part": "arabic", "skip": "ليس الآن"}]
+[{"name": "boots35a", "api": 35, "part": "boots"},
+ {"name": "boots35b", "api": 35, "part": "boots"},
+ {"name": "boots36", "api": 36, "part": "boots"},
+ {"name": "relaunch35", "api": 35, "part": "relaunches"},
+ {"name": "he31", "api": 31, "part": "hebrew"},
+ {"name": "he36", "api": 36, "part": "hebrew"}]
