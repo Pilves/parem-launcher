@@ -1,2 +1,3 @@
-[{"name": "api29-settings", "api": 29, "part": "settings"}, {"name": "api34-drawer", "api": 34, "part": "drawer"},
- {"name": "api34-settings", "api": 34, "part": "settings"}, {"name": "api36-settings", "api": 36, "part": "settings"}]
+[{"name": "space34", "api": 34, "part": "space"}, {"name": "home34", "api": 34, "part": "home"},
+ {"name": "bind34", "api": 34, "part": "bind"}, {"name": "tablet34", "api": 34, "part": "tablet", "profile": "pixel_tablet"},
+ {"name": "space30", "api": 30, "part": "space"}, {"name": "space36", "api": 36, "part": "space"}]

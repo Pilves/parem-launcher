@@ -1,24 +1,291 @@
 from lab import *
 
-
-def setup():
-    check('android', None, sh('getprop ro.build.version.release') + ' / ' + sh('getprop ro.product.cpu.abilist'))
-    install(); launch(); shot('setup', dump=True)
-    tap('Not now'); shot('optional'); tap('Done'); shot('home', dump=True)
-    check('set home', None, set_home()); key('HOME'); time.sleep(1); shot('home-default')
-    check('Parem in front', PKG in top(), top())
+ONE, TWO = build('lab-one.apk'), build('lab-two.apk')
 
 
-def drawer():
-    swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1); shot('drawer', dump=True)
-    type_text('2+2'); shot('calc'); check('sum', bool(find('= 4')), texts(pkg=PKG)[:12])
-    key('BACK'); key('BACK'); key('HOME')
+def film(name, action, seconds=9):
+    """Record the screen while action runs. Touches show in the picture."""
+    w, h = size(); k = 540 / min(w, h)
+    sh('settings put system show_touches 1')
+    p = subprocess.Popen(['adb', 'shell', f'screenrecord --time-limit {seconds} --size {int(w*k)//2*2}x{int(h*k)//2*2} /data/local/tmp/film.mp4'])
+    time.sleep(1.5); action()
+    p.wait(seconds + 30); adb('pull', '/data/local/tmp/film.mp4', OUT / (name + '.mp4'))
+    sh('settings put system show_touches 0')
 
 
-def settings():
-    home_menu(); shot('home-menu', dump=True)
-    tap('Settings'); shot('settings', dump=True)
-    check('prefs readable', bool(prefs()), list(prefs()))
+def state(note):
+    """Parem's saved widgets and the ids Android holds for it."""
+    p = '\n'.join(prefs().values())
+    mine = re.findall(r'<string name="((?:RUST_)?WIDGET_[A-Z_]+)">([^<]*)</string>', p)
+    d = sh('dumpsys appwidget'); part = d.split('\nWidgets:')[-1].split('\nHosts:')[0]
+    held = re.findall(r'id=(\d+)\s*\n\s*host=[^\n]*' + re.escape(PKG), part) or re.findall(r'id=(\d+)', part)
+    check('state ' + note, None, f'saved {dict(mine)} | android {held}')
+    return dict(mine), held
 
 
-main({'drawer': [setup, drawer], 'settings': [finish_setup, settings]})
+def ready(home=True):
+    install(ONE); install(TWO); finish_setup(home)
+    check('android', None, sh('getprop ro.build.version.release') + ' ' + str(size()) + ' ' + sh('wm density'))
+
+
+def open_space():
+    if PKG in top() and 'Add shortcut' not in texts():
+        key('BACK')
+    if PKG in sh('cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME'): key('HOME')
+    else: launch()
+    time.sleep(0.7); home_menu(); tap('Widgets', scroll=False); time.sleep(0.8)
+
+
+def scroll(up=False, by=0.45):
+    """Scroll the page at its left edge, outside the widgets."""
+    a, b = (0.3, 0.3 + by) if up else (0.8, 0.8 - by)
+    swipe(0.015, a, 0.015, b, 500)
+
+
+def bottom():
+    for _ in range(5): scroll()
+
+
+def top_():
+    for _ in range(5): scroll(up=True)
+
+
+def rows():
+    return [n for n in tree() if '×' in n.text]
+
+
+def open_picker():
+    n = find('Add widget')
+    if not n:
+        bottom(); n = find('Add widget')
+    if not n: raise AssertionError('no Add widget: ' + ', '.join(texts())[:400])
+    tap(n)
+    if not wait('Search widgets…', 15): raise AssertionError('picker did not open: ' + ', '.join(texts())[:300])
+
+
+def choose(query, label=None):
+    type_text(query); time.sleep(0.8)
+    r = rows(); n = next((x for x in r if label is None or x.text.startswith(label)), None)
+    if not n:
+        shot('no-row-' + query); key('BACK'); key('BACK')
+        raise AssertionError(f'no widget for {query}: {[x.text for x in r]}')
+    tap(n); time.sleep(1.5); return n.text
+
+
+def add(query, label=None, on_home=False):
+    open_picker()
+    if on_home: tap('On Home', scroll=False)
+    return choose(query, label)
+
+
+def handles(nodes=None):
+    return [n for n in (nodes or tree()) if re.fullmatch(r'Widget \d+ options', n.desc)]
+
+
+def options(i):
+    n = find(f'Widget {i} options')
+    if not n:
+        top_()
+        for _ in range(5):
+            n = find(f'Widget {i} options')
+            if n: break
+            scroll(by=0.3)
+    tap(n); return n
+
+
+# --- Widget space
+
+def picker():
+    open_space(); shot('space-empty', dump=True)
+    n = find('Add widget')
+    film('picker-first', lambda: tap(n), 10)
+    shot('picker', dump=True)
+    check('picker keyboard', None, sh('dumpsys input_method | grep -m1 mInputShown'))
+    key('BACK'); shot('picker-after-back')
+    for i in range(4):
+        if not find('Search widgets…'): break
+        shot(f'picker-list-{i}', dump=True); swipe(0.5, 0.8, 0.5, 0.4)
+    for _ in range(3):
+        if find('Search widgets…'): key('BACK')
+    check('back on the empty page', bool(find('Add widget')), texts()[:6])
+
+
+def two_widgets():
+    add('size box', 'Size box'); shot('one-widget', dump=True)
+    t = tree(); a, h = find('Add widget', t), handles(t)
+    check('Add widget is below the widget', bool(a and h and a.box[1] >= h[0].box[3]), f'{a} {h}')
+    add('long list', 'Long list'); time.sleep(2); shot('two-widgets', dump=True)
+    state('two')
+
+
+def list_scroll():
+    top_(); t = tree()
+    r = [n for n in t if re.fullmatch(r'Row \d+', n.text)]
+    check('list rows drawn', len(r) > 1, r[:3])
+    if not r: return
+    x, y = r[1].centre; low = r[-1].centre[1]; before = handles(t)
+    sh(f'input swipe {x} {low} {x} {r[0].centre[1]} 500'); time.sleep(1)
+    t = tree(); s = [n.text for n in t if re.fullmatch(r'Row \d+', n.text)]
+    check('list scrolls inside the widget', bool(s) and s[0] != r[0].text, f'{r[0].text}..{r[-1].text} -> {s}')
+    check('page after a list scroll', None, f'{before} -> {handles(t)}'); shot('list-scrolled')
+    n = find('Row', t, exact=False); adb('logcat', '-c', '-b', 'events'); tap(n)
+    check('row tap reaches the app', 'LabWidget: tap -' in adb('logcat', '-d', '-s', 'LabWidget'), n.text)
+    sh(f'input swipe 900 {y} 200 {y} 250'); time.sleep(1.2)
+    check('sideways swipe on the list leaves the page', bool(find('Add shortcut')), texts()[:6])
+    shot('after-sideways'); open_space()
+
+
+def setup_widget():
+    add('needs setup', 'Needs setup'); shot('setup-screen'); tap('Cancel setup', scroll=False); time.sleep(1.5)
+    shot('setup-cancelled', dump=True); state('setup cancelled')
+    check('cancelled setup adds nothing', not find('Setup missing') and not find('Setup finished'), texts()[:12])
+    add('needs setup', 'Needs setup'); key('HOME'); time.sleep(1.5); shot('home-pressed-in-setup')
+    open_space(); shot('space-after-home-in-setup', dump=True); state('home in setup')
+    if find('interrupted', exact=False): tap(find('interrupted', exact=False)); shot('interrupted'); tap('Cancel')
+    add('needs setup', 'Needs setup'); tap('Finish setup', scroll=False); time.sleep(2)
+    shot('setup-finished', dump=True); check('finished setup adds it', bool(find('Setup finished')), texts()[:14]); state('setup finished')
+
+
+def fill():
+    for q, l in (('tap counter', 'Tap counter'), ('clock', None), ('calendar', None)):
+        try:
+            check('added', None, add(q, l)); time.sleep(1.5); shot('added-' + q, dump=True)
+        except AssertionError as e:
+            check('no ' + q, None, e); add('broken', 'Broken layout'); shot('added-broken', dump=True)
+    saved, held = state('full'); n = len(saved.get('WIDGET_IDS', '').split(','))
+    check('six widgets', n == 6, n); bottom(); time.sleep(0.5); shot('full-bottom', dump=True)
+    check('no Add widget on a full page', not find('Add widget'), texts()[-6:])
+    w, h = size(); hold((w // 2, find('Widget 6 options').box[3] + 60)); shot('full-page-menu', dump=True); key('BACK')
+    top_(); shot('full-top')
+    for i in range(4): scroll(by=0.4); shot(f'full-scroll-{i}')
+
+
+def edit():
+    top_(); options(1); shot('options', dump=True); tap('Edit widget'); shot('edit', dump=True)
+    tap('Widget height'); shot('height', dump=True); key('BACK')
+    options(1); tap('Edit widget'); tap('Widget background'); shot('background', dump=True); tap('Dark'); time.sleep(1); shot('dark')
+    h = options(1); tap('Move'); shot('move', dump=True); tap('Move down'); time.sleep(1.2); shot('moved-down', dump=True)
+    h = wait('Widget 1 options'); x, y = h.centre; before = h.box
+    sh(f'input swipe {x} {y} {x} {y + 300} 800'); time.sleep(1.2); shot('resized', dump=True)
+    n = find('Widget 1 options'); check('drag made it taller', bool(n) and n.box[1] > before[1] + 150, f'{before} -> {n}'); state('resized')
+    top_(); a, b = find('Widget 1 options'), find('Widget 2 options')
+    if a and b:
+        saved = state('before reorder')[0]
+        sh(f'input draganddrop {a.centre[0]} {a.centre[1]} {b.centre[0]} {b.centre[1] - 60} 1800'); time.sleep(1.5)
+        after = state('after reorder')[0]; shot('reordered')
+        check('hold and drag reorders', saved.get('WIDGET_IDS') != after.get('WIDGET_IDS'), (saved.get('WIDGET_IDS'), after.get('WIDGET_IDS')))
+    options(1); tap('Edit widget'); tap('Swap widget'); wait('Search widgets…'); shot('swap', dump=True); choose('size box', 'Size box'); shot('swapped', dump=True); state('swapped')
+    options(1); tap('Remove widget'); shot('remove', dump=True)
+    tap([n for n in tree() if n.text == 'Remove widget'][-1]); time.sleep(1); shot('removed', dump=True); state('removed')
+    bottom(); check('Add widget is back after a removal', bool(find('Add widget')), texts()[-5:]); shot('removed-bottom')
+
+
+# --- Home
+
+def home_add():
+    open_space(); open_picker(); shot('picker-on-home', dump=True); tap('On Home', scroll=False); shot('on-home-ticked')
+    choose('size box', 'Size box'); shot('home-one', dump=True)
+    check('widget on Home', bool(find('Widget 1 options')) and not find('Add widget'), texts()[:10]); state('home one')
+
+
+def home_resize():
+    for dy in (260, 700, -900):
+        n = find('Widget 1 options'); x, y = n.centre
+        sh(f'input swipe {x} {y} {x} {max(40, min(y + dy, size()[1] - 40))} 700'); time.sleep(0.4); shot(f'home-resize-{dy}'); time.sleep(1); shot(f'home-resize-{dy}-later', dump=True)
+    state('home resized')
+
+
+def home_more():
+    for q, l in (('long list', 'Long list'), ('tap counter', 'Tap counter'), ('clock', None), ('broken', 'Broken layout')):
+        open_space(); r = add(q, l, on_home=True); shot('home-add-' + q); time.sleep(1); shot('home-add-' + q + '-later', dump=True)
+        check('in front after adding ' + str(r), None, texts()[:10])
+    state('home more')
+
+
+def home_touch():
+    key('HOME'); t = tree(); r = [n for n in t if re.fullmatch(r'Row \d+', n.text)]
+    if r:
+        x = r[0].centre[0]; sh(f'input swipe {x} {r[-1].centre[1]} {x} {r[0].centre[1]} 500'); time.sleep(1)
+        s = [n.text for n in tree() if re.fullmatch(r'Row \d+', n.text)]
+        check('list scrolls on Home', bool(s) and s[0] != r[0].text, f'{r[0].text} -> {s}'); shot('home-list-scrolled')
+    n = find('Taps', exact=False)
+    if n: tap(n); time.sleep(1); check('tap reaches a widget on Home', bool(find('Taps 1')), texts()[:12])
+
+
+def home_move():
+    options(1); shot('home-options', dump=True); tap('Move'); shot('home-move', dump=True); tap('Move to widget space'); time.sleep(1.2); shot('home-moved-away', dump=True)
+    open_space(); shot('space-with-moved', dump=True); options(1)
+    if find('Move'): tap('Move')
+    tap('Move to Home'); time.sleep(0.4); shot('moved-home-toast'); time.sleep(1); shot('moved-home', dump=True); state('moved')
+
+
+def home_below():
+    key('HOME'); home_menu(); tap('Settings'); tap('Home screen'); tap('Widget placement'); shot('placement', dump=True); tap('Below apps'); key('HOME'); time.sleep(1); shot('home-below')
+
+
+def landscape():
+    sh('settings put system accelerometer_rotation 0'); sh('settings put system user_rotation 1'); time.sleep(3); key('HOME'); shot('home-landscape', dump=True)
+    open_space(); shot('space-landscape', dump=True); bottom(); shot('space-landscape-bottom')
+    sh('settings put system user_rotation 0'); time.sleep(3); shot('space-portrait-again'); key('HOME'); time.sleep(1); shot('home-portrait-again', dump=True)
+
+
+def reboot():
+    adb('reboot'); time.sleep(8); adb('wait-for-device', timeout=180)
+    for _ in range(90):
+        if sh('getprop sys.boot_completed') == '1': break
+        time.sleep(2)
+    time.sleep(6); sh('input keyevent KEYCODE_WAKEUP'); sh('wm dismiss-keyguard'); time.sleep(4); shot('booted', dump=True); time.sleep(10); shot('booted-later', dump=True)
+    check('Parem in front after a restart', PKG in top(), top()); state('after restart')
+    open_space(); time.sleep(1); shot('space-after-restart', dump=True); bottom(); shot('space-after-restart-bottom')
+
+
+# --- Permission
+
+def not_home():
+    ready(home=False); check('Parem is not Home', None, sh('cmd role holders android.app.role.HOME'))
+    open_space(); n = find('Add widget'); film('picker-first', lambda: tap(n), 10); shot('picker'); choose('size box', 'Size box')
+    shot('bind-dialog', dump=True); tap('Cancel', scroll=False); time.sleep(0.3); shot('bind-refused'); time.sleep(1); shot('bind-refused-later', dump=True); state('bind refused')
+    add('size box', 'Size box'); key('BACK'); time.sleep(0.3); shot('bind-back'); state('bind back')
+
+
+def interrupted():
+    add('size box', 'Size box'); key('HOME'); time.sleep(1); launch(); time.sleep(1); shot('back-after-home-in-bind', dump=True); state('home in bind')
+    for _ in range(2):
+        if find('Create', exact=False): key('BACK'); time.sleep(1)
+    open_space(); shot('space-after-interrupted', dump=True)
+    n = find('interrupted', exact=False)
+    if n: tap(n); shot('interrupted-sheet', dump=True); tap('Cancel'); time.sleep(1); shot('interrupted-cancelled')
+
+
+def allowed():
+    add('needs setup', 'Needs setup'); shot('bind-dialog-2', dump=True)
+    n = find('Create', exact=False); check('dialog texts', None, texts())
+    n = next(x for x in tree() if x.cls == 'Button' and x.text.lower().startswith('create')); tap(n); time.sleep(1.5); shot('setup-after-bind')
+    sh(f'run-as {PKG} kill $(pidof {PKG})'); time.sleep(1); state('killed in setup'); tap('Finish setup', scroll=False); time.sleep(2.5); shot('after-kill-in-setup', dump=True); state('after kill in setup')
+
+
+def become_home():
+    set_home(); key('HOME'); time.sleep(1); open_space(); r = add('size box', 'Size box'); time.sleep(1); shot('added-as-home', dump=True); state('added as home')
+    check('default home needs no dialog', not find('Create', exact=False), texts()[:10])
+
+
+# --- Tablet
+
+def tablet_space():
+    open_space(); shot('t-empty'); open_picker(); shot('t-picker', dump=True); choose('size box', 'Size box'); shot('t-one', dump=True)
+    for q, l in (('long list', 'Long list'), ('tap counter', 'Tap counter'), ('clock', None), ('broken', 'Broken layout')):
+        add(q, l)
+    time.sleep(1); shot('t-five', dump=True); bottom(); shot('t-five-bottom', dump=True); check('Add widget at five', bool(find('Add widget')), '')
+    top_(); options(1); shot('t-options'); tap('Move'); shot('t-move', dump=True); key('BACK')
+    if find('Move to Home'): key('BACK')
+    sh('settings put system accelerometer_rotation 0'); r = sh('settings get system user_rotation'); sh('settings put system user_rotation ' + ('1' if r.strip() != '1' else '0')); time.sleep(3)
+    check('turned', None, sh('dumpsys window displays | grep -m1 cur=')); top_(); shot('t-turned', dump=True); bottom(); shot('t-turned-bottom', dump=True)
+    options(1); shot('t-turned-options'); tap('Move'); tap('Move to Home'); time.sleep(1.5); key('HOME'); time.sleep(1); shot('t-turned-home', dump=True)
+    sh('settings put system user_rotation ' + (r.strip() if r.strip() in '0123' else '0')); time.sleep(3); shot('t-home', dump=True)
+    n = find('Widget 1 options'); x, y = n.centre; sh(f'input swipe {x} {y} {x} {y + 200} 700'); time.sleep(1); shot('t-home-resized', dump=True); state('tablet')
+
+
+main({'space': [ready, picker, two_widgets, list_scroll, setup_widget, fill, edit],
+      'home': [ready, home_add, home_resize, home_more, home_touch, home_move, home_below, landscape, reboot],
+      'bind': [not_home, interrupted, allowed, become_home],
+      'tablet': [ready, tablet_space]})
