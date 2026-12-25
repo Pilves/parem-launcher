@@ -307,6 +307,7 @@ impl<'j> Ui<'_, 'j> {
             2 => true,
             _ => self.state.night_mode == 0x20,
         });
+        self.control_theme(dark)?;
         self.set_palette(dark);
         let choice = self.int("FONT_CHOICE", i32::from(self.boolean("BOLD_FONT", false)));
         // Check the file stamp even when we drew the fallback last time.
