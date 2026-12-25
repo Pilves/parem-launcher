@@ -1,7 +1,7 @@
-[{"name": "a29-32bit", "api": 29, "arch": "x86", "part": "basic"},
- {"name": "a29", "api": 29, "part": "basic"},
- {"name": "a30", "api": 30, "part": "basic"},
- {"name": "a31", "api": 31, "part": "basic"},
- {"name": "a33", "api": 33, "part": "basic"},
- {"name": "a35", "api": 35, "part": "basic"},
- {"name": "a36", "api": 36, "part": "basic"}]
+[{"name": "look29", "api": 29, "part": "look"},
+ {"name": "look31", "api": 31, "part": "look"},
+ {"name": "look33", "api": 33, "part": "look"},
+ {"name": "look36", "api": 36, "part": "look"},
+ {"name": "b35", "api": 35, "part": "basic"},
+ {"name": "b36", "api": 36, "part": "basic"},
+ {"name": "b37", "api": "37.0", "part": "basic"}]

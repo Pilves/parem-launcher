@@ -56,9 +56,22 @@ def setup():
     check('library', None, f'{abi} | pid {pid} {exe}')
 
 
+def keyboard_shown():
+    return 'mInputShown=true' in sh('dumpsys input_method | grep mInputShown')
+
+
+def keyboard_opens(name):
+    begin = time.time()
+    while time.time() - begin < 12:
+        if keyboard_shown(): return check(name + ': keyboard opens', True, f'{time.time() - begin:.1f}s')
+        time.sleep(0.4)
+    shot(name + '-no-keyboard')
+    return check(name + ': keyboard opens', False, 'not in 12 s')
+
+
 def lists():
     step('list'); key('HOME')
-    swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1); shot('list', dump=True)
+    swipe(0.5, 0.8, 0.5, 0.3); keyboard_opens('first-list'); time.sleep(1); shot('list', dump=True)
     ns = tree(); check('list shows apps', len([n for n in ns if n.pkg == PKG and n.cls == 'TextView']) > 4, texts(ns, PKG)[:14])
     type_text('12*3+4'); time.sleep(0.5); shot('sum', dump=True)
     check('sum', bool(find('= 40')), texts(pkg=PKG)[:8])
@@ -69,14 +82,19 @@ def lists():
 
 def apps():
     step('apps'); key('HOME'); swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1)
-    n = next((n for n in (find(t) for t in ('Clock', 'Calendar', 'Camera')) if n), None)
-    tap(n or 'Clock'); time.sleep(3); t = top(); shot('app-opened')
+    ns = tree(); n = next((n for n in ns if n.pkg == PKG and n.text.split(' ')[0] == 'Clock'), None)
+    if not n: raise AssertionError('no Clock: ' + ', '.join(texts(ns)))
+    tap(n); time.sleep(3); t = top(); shot('app-opened')
     check('app opened by tap', t and not t.startswith(PKG + '/'), t)
     key('HOME'); time.sleep(1); at_home('home-after-app')
     swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1); type_text('settin'); time.sleep(3); t = top(); shot('app-by-typing')
     check('app opened by typing', 'settings' in t.lower(), t)
     key('BACK'); time.sleep(1); shot('back-from-app'); in_front('Parem after Back from an app')
     key('HOME'); time.sleep(0.5); at_home('home-after-back')
+    if sh('settings get secure navigation_mode') == '2':
+        sh('am start -W -a android.settings.SETTINGS'); time.sleep(1.5)
+        w, h = size(); sh(f'input swipe {w // 2} {h - 4} {w // 2} {h // 2} 120'); time.sleep(0.5); shot('home-gesture-early')
+        time.sleep(2); at_home('home-by-gesture')
     key('APP_SWITCH'); time.sleep(2); shot('recents'); key('HOME'); time.sleep(1); at_home('home-after-recents')
 
 
@@ -107,10 +125,11 @@ def rotate():
 def reboot():
     step('reboot'); found = incidents(); os.replace(OUT / 'logcat.txt', OUT / 'logcat-before-reboot.txt')
     check('no crash or ANR before the reboot', not found, '\n---\n'.join(found))
-    restart(); s = top(); time.sleep(1); shot('after-reboot-untouched', dump=True)
+    restart(); s = top(); shot('after-reboot-untouched')
+    time.sleep(15); shot('after-reboot-untouched-later', dump=True)
     check('in front after the reboot, before Home', None, s)
     key('HOME'); time.sleep(1.5); in_front('Parem after the reboot'); at_home('home-after-reboot')
-    swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1); shot('list-after-reboot')
+    swipe(0.5, 0.8, 0.5, 0.3); keyboard_opens('list-after-reboot'); time.sleep(1); shot('list-after-reboot')
     check('list after the reboot', bool(find('Search apps…')), texts(pkg=PKG)[:10])
 
 
@@ -129,4 +148,57 @@ def restart():
 def timing(): check('seconds', None, int(time.time() - started))
 
 
-main({'basic': [setup, lists, apps, settings, rotate, reboot, timing]})
+AR = dict(not_now='ليس الآن', appearance='المظهر', theme='النمط', light='مضيء', dark='مظلم', system='نظام', home='الشاشة الرئيسية')
+
+
+def language():
+    check('root', root()); sh('setprop persist.sys.locale ar-EG'); restart()
+    check('language', None, sh('getprop persist.sys.locale') + ' ' + sh('settings get system system_locales'))
+    boot_ready()
+
+
+def setup_arabic():
+    install(FULL); launch(); shot('ar-setup', dump=True)
+    tap(AR['not_now'], scroll=False); shot('ar-calm', dump=True); tap('Set up Calm'); shot('ar-calm-steps'); key('BACK')
+    tap('Feature guide (optional)'); shot('ar-guide'); tap('Done'); time.sleep(1); shot('ar-home-first', dump=True)
+    set_home(); key('HOME'); time.sleep(1.5); shot('ar-home', dump=True)
+
+
+def pages(name):
+    key('HOME'); time.sleep(0.8); shot(name + '-home')
+    swipe(0.5, 0.8, 0.5, 0.3); keyboard_opens(name + '-list'); time.sleep(1); shot(name + '-list', dump=True)
+    type_text('12*3+4'); shot(name + '-sum'); check(name + ' sum', None, texts(pkg=PKG)[:6]); key('HOME')
+    home_menu(); shot(name + '-menu'); tap('Settings'); time.sleep(0.5); shot(name + '-settings', dump=True)
+
+
+def arabic():
+    step('arabic pages'); pages('ar-dark')
+    for s in (AR['home'], AR['appearance'], 'App list & search', 'Calm'):
+        tap(s); time.sleep(0.5); shot('ar-section-' + {AR['home']: 'home', AR['appearance']: 'appearance'}.get(s, s), dump=True)
+        key('BACK'); time.sleep(0.4)
+    key('HOME'); hold('Add shortcut') if find('Add shortcut') else None
+    shot('ar-add-shortcut'); key('HOME')
+
+
+def theme(path):
+    key('HOME'); home_menu(); tap('Settings'); tap(AR['appearance']); tap(AR['theme']); time.sleep(0.4); shot('theme-sheet')
+    for p in path: tap(p, scroll=False); time.sleep(0.6)
+    shot('after-theme-' + str(len(path)))
+
+
+def light():
+    step('light'); theme([AR['light']]); pages('light')
+    tap('Calm'); time.sleep(0.5); shot('light-calm'); key('HOME')
+
+
+def follow_system():
+    step('system'); theme(['Automatic', AR['system']]); shot('system-day')
+    sh('cmd uimode night yes'); time.sleep(2); shot('system-night-live'); pages('night')
+    sh('cmd uimode night no'); time.sleep(2); shot('system-day-live'); key('HOME'); time.sleep(1); shot('system-day-home')
+    sh('cmd uimode night yes'); time.sleep(2); shot('system-night-home')
+    swipe(0.5, 0.8, 0.5, 0.3); time.sleep(2); shot('system-night-list'); sh('cmd uimode night no')
+    time.sleep(2); shot('system-day-list')
+
+
+main({'look': [language, setup_arabic, arabic, light, follow_system, timing],
+      'basic': [setup, lists, apps, settings, rotate, reboot, timing]})
