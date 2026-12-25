@@ -239,6 +239,8 @@ mod tests {
             ("", true, None, 0),
             ("1p", false, None, 0),
             ("+372", false, Partial, 0),
+            ("(1", false, Partial, 0),
+            ("555-123-4567", false, Dial, 0),
             ("+372 55", true, Dial, 1),
             ("2 + 3", false, Expression, 0),
             ("1/0", true, Expression, 1),

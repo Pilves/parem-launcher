@@ -78,7 +78,10 @@ pub(crate) fn amount(text: &str) -> Option<Amount> {
 pub(crate) fn classify(text: &str, unicode_spaces: bool) -> NumericQuery {
     use NumericQuery::*;
     let unsigned = text.strip_prefix('+').unwrap_or(text);
-    let mut partial = unsigned.starts_with(|c: char| c.is_ascii_digit());
+    // A sum can also open with a bracket, a minus or a decimal point.
+    let mut partial = unsigned.starts_with(|c: char| {
+        c.is_ascii_digit() || matches!(c, '(' | '-' | '\u{2212}' | '.' | ',')
+    });
     let mut dial = partial && unsigned.ends_with(|c: char| c.is_ascii_digit());
     let mut digits = 0;
     let mut operator = false;
@@ -88,10 +91,12 @@ pub(crate) fn classify(text: &str, unicode_spaces: bool) -> NumericQuery {
             '0'..='9' => digits += 1,
             ' ' => {}
             '+' if i == 0 => {}
-            '+' | '-' | '*' | '/' | '%' | '^' => {
+            '+' | '-' | '*' | '/' | '%' | '^' | '×' | '÷' | '\u{2212}' => {
                 dial = false;
-                operator |= after_char || !matches!(ch, '+' | '-');
+                operator |= after_char || !matches!(ch, '+' | '-' | '\u{2212}');
             }
+            // Many people end a sum the way a pocket calculator needs it.
+            '=' if operator && i + 1 == text.len() => {}
             '(' | ')' | '.' | ',' => dial = false,
             '\t'..='\r' => {
                 dial = false;
@@ -106,15 +111,59 @@ pub(crate) fn classify(text: &str, unicode_spaces: bool) -> NumericQuery {
         // A sign following a line terminator didn't match the Java lookbehind.
         after_char = !matches!(ch, '\n' | '\r' | '\u{85}' | '\u{2028}' | '\u{2029}');
     }
-    if operator && digits > 0 && text.chars().take(3).count() == 3 {
+    if phone(text) {
+        Dial
+    } else if operator && digits > 0 && text.chars().take(3).count() == 3 {
         Expression
     } else if dial && digits >= 4 {
         Dial
-    } else if partial {
+    } else if partial && digits > 0 {
         Partial
     } else {
         None
     }
+}
+
+/// A phone number with its usual punctuation, such as +1 (555) 123-4567.
+/// The same characters write sums, so 100-200-300 and 12.50-3.75 stay sums.
+fn phone(text: &str) -> bool {
+    let body = text.strip_prefix('+').unwrap_or(text);
+    if body.contains('-') && body.contains('.') {
+        return false;
+    }
+    let mut groups: Vec<usize> = Vec::new();
+    let (mut opened, mut closed) = (false, false);
+    let mut last = '+';
+    for ch in body.chars() {
+        let in_group = last.is_ascii_digit();
+        match ch {
+            '0'..='9' => {
+                if !in_group {
+                    groups.push(0);
+                }
+                if let Some(size) = groups.last_mut() {
+                    *size += 1;
+                }
+            }
+            '(' if !opened => opened = true,
+            ')' if opened && !closed && in_group => closed = true,
+            // One separator at a time: a spaced minus belongs to a sum.
+            ' ' | '-' | '.' if opened == closed && (in_group || last == ')') => {}
+            _ => return false,
+        }
+        last = ch;
+    }
+    let digits: usize = groups.iter().sum();
+    if !last.is_ascii_digit() || opened != closed || !(7..=15).contains(&digits) {
+        return false;
+    }
+    // Without a + the shape has to rule out a sum: nobody subtracts from 06,
+    // 555-123-4567 could only come out negative, and the calculator rejects
+    // a digit next to a bracket.
+    text.starts_with('+')
+        || (digits >= 9 && groups[0] > 1 && body.trim_start_matches('(').starts_with('0'))
+        || matches!(groups.as_slice(), [3, 3, 4] | [1, 3, 3, 4])
+        || (closed && evaluate(text).is_none())
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -173,7 +222,7 @@ pub(crate) fn evaluate(input: &str) -> Option<f64> {
     let mut values = Vec::new();
     let mut ops: Vec<Op> = Vec::new();
     let mut need_value = true;
-    let mut rest = input;
+    let mut rest = input.strip_suffix('=').unwrap_or(input);
     while let Some(ch) = rest.chars().next() {
         let token = rest;
         rest = &rest[ch.len_utf8()..];
@@ -184,7 +233,7 @@ pub(crate) fn evaluate(input: &str) -> Option<f64> {
         match (need_value, ch) {
             (true, '(') => ops.push(Open),
             (true, '+') => {}
-            (true, '-') => ops.push(Negate),
+            (true, '-' | '\u{2212}') => ops.push(Negate),
             (true, '0'..='9' | '.' | ',') => {
                 let len = token
                     .bytes()
@@ -205,9 +254,9 @@ pub(crate) fn evaluate(input: &str) -> Option<f64> {
             (false, _) => {
                 let op = match ch {
                     '+' => Add,
-                    '-' => Subtract,
-                    '*' => Multiply,
-                    '/' => Divide,
+                    '-' | '\u{2212}' => Subtract,
+                    '*' | '×' => Multiply,
+                    '/' | '÷' => Divide,
                     '%' => Remainder,
                     '^' => Power,
                     _ => return None,
@@ -370,7 +419,13 @@ mod tests {
         for (text, mode) in [
             ("", None),
             ("1p", None),
-            ("-5", None),
+            ("(", None),
+            ("-", None),
+            ("-5", Partial),
+            ("(1", Partial),
+            (".5", Partial),
+            (",5", Partial),
+            ("(18+6)/3", Expression),
             ("-5-3", Expression),
             ("2+", Partial),
             ("+372", Partial),
@@ -381,10 +436,60 @@ mod tests {
             ("1\t+2", Expression),
             ("1\u{a0}+2", None),
             ("*12", Expression),
+            ("6×7", Expression),
+            ("84÷2", Expression),
+            ("\u{2212}5", Partial),
+            ("9\u{2212}5", Expression),
+            ("2+2=", Expression),
+            ("2+2=4", None),
+            ("5=", None),
+            ("=", None),
         ] {
             assert_eq!(classify(text, false), mode, "{text}");
         }
         assert_eq!(classify("1\u{a0}+2", true), Expression);
+    }
+
+    #[test]
+    fn punctuated_phone_numbers_dial_and_sums_stay_sums() {
+        use NumericQuery::*;
+        for text in [
+            "555-123-4567",
+            "555.123.4567",
+            "(555) 123-4567",
+            "(555)-123-4567",
+            "1-800-555-0199",
+            "+1 (555) 123-4567",
+            "+44 (0)20 7946 0958",
+            "+372 555-1234",
+            "06.12.34.56.78",
+            "06-12-34-56-78",
+            "020-7946-0958",
+            "030-1234567",
+            "(11) 91234-5678",
+            "0612 3456",
+        ] {
+            assert_eq!(classify(text, false), Dial, "{text}");
+        }
+        for text in [
+            "100-200-300",
+            "1000-200-300",
+            "555 - 123 - 4567",
+            "12.50-3.75-1.25",
+            "555-123.4567",
+            "0.5-0.25-0.125",
+            "(1000)-200-300",
+            "2026-12-25",
+            "05-12-2026",
+            "555-123-",
+            "555--123-4567",
+            "555-123-4567*2",
+        ] {
+            assert_eq!(classify(text, false), Expression, "{text}");
+        }
+        for text in ["192.168.100.100", "01.12.2026", "1.234.567", "(555) 123"] {
+            assert_eq!(classify(text, false), Partial, "{text}");
+        }
     }
 
     #[test]
@@ -406,6 +511,10 @@ mod tests {
             ("\u{a0}.5\u{1e}+\t1.\n", 1.5),
             ("1/(1/0)", 0.0),
             ("(0/0)^0", 1.0),
+            ("6×7", 42.0),
+            ("84÷2\u{2212}2", 40.0),
+            ("\u{2212}5+3", -2.0),
+            ("2+2 =", 4.0),
         ] {
             assert_eq!(evaluate(input), Some(expected), "{input}");
         }
@@ -414,8 +523,9 @@ mod tests {
     #[test]
     fn rejects_bad_syntax_and_nonfinite_answers() {
         for input in [
-            "", "()", "(2+3", "2+3)", "2(3)", "(2)3", "1 2", "2++", "*2", "1**2", ".", "1,2.3",
-            "1e2", "2🦀3", "2/0", "0%0", "(-2)^0.5", "1^(1/0)", "1^(0/0)", "9^999",
+            "", "=", "2+2==", "2+=", "()", "(2+3", "2+3)", "2(3)", "(2)3", "1 2", "2++", "*2",
+            "1**2", ".", "1,2.3", "1e2", "2🦀3", "2/0", "0%0", "(-2)^0.5", "1^(1/0)", "1^(0/0)",
+            "9^999",
         ] {
             assert_eq!(evaluate(input), None, "{input}");
         }

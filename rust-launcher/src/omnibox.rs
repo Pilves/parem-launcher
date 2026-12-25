@@ -177,6 +177,17 @@ fn number(value: f64, units: bool) -> String {
     number
 }
 
+/// The digits to dial. In +44 (0)20 the bracketed zero is only for calls
+/// from inside the country.
+fn tel(number: &str) -> String {
+    let mut tel = number.to_owned();
+    if tel.starts_with('+') {
+        tel = tel.replace("(0)", "");
+    }
+    tel.retain(|c| c == '+' || c.is_ascii_digit());
+    tel
+}
+
 #[derive(Debug, PartialEq)]
 enum Numeric {
     Value(String),
@@ -239,7 +250,7 @@ pub(crate) fn resolve(ui: &mut Ui, raw: &str, text: &str) -> Result<Option<(Stri
         Some(Numeric::Dial(n)) => {
             return Ok(Some((
                 format_hint(&ui.s("call_hint"), &[&n]),
-                Mode::Dial(n),
+                Mode::Dial(tel(&n)),
             )));
         }
         Some(Numeric::Currency { amount, from, to }) => {
@@ -379,6 +390,10 @@ mod tests {
             "t",
             "1 +",
             "+372",
+            "(1",
+            "-5",
+            ".5",
+            "2+2=",
             "12 eur to usd",
         ] {
             assert!(!may_launch(text), "{text}");
@@ -387,6 +402,27 @@ mod tests {
         assert!(!may_launch("a"));
         assert!(may_launch("a "));
         assert!(!may_launch("ALARM  8"));
+    }
+
+    #[test]
+    fn keyboard_operators_and_a_trailing_equals_calculate() {
+        for (text, result) in [("6×7", "42"), ("٨÷٢", "4"), ("2+2=", "4")] {
+            assert_eq!(resolve_number(text), Some(Numeric::Value(result.into())));
+        }
+    }
+
+    #[test]
+    fn a_call_uses_the_digits_and_drops_the_domestic_zero() {
+        for (text, number) in [
+            ("555-123-4567", "5551234567"),
+            ("06.12.34.56.78", "0612345678"),
+            ("+1 (555) 123-4567", "+15551234567"),
+            ("+44 (0)20 7946 0958", "+442079460958"),
+            ("(0)20 7946 0958", "02079460958"),
+        ] {
+            assert_eq!(resolve_number(text), Some(Numeric::Dial(text.into())));
+            assert_eq!(tel(text), number);
+        }
     }
 
     #[test]
