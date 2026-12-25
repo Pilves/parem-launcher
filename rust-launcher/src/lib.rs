@@ -153,6 +153,8 @@ struct State {
     resumed: bool,
     initialized: bool,
     default_home: Option<bool>,
+    /// When the open request for the Home role was sent.
+    home_asked: Option<std::time::Instant>,
     choose_clock: bool,
 }
 
