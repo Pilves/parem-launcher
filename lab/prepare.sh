@@ -11,7 +11,7 @@ for n in one two; do
   d=$work/$n; mkdir -p "$d/java" "$d/classes"
   cp AndroidManifest.xml "$d/AndroidManifest.xml"; extra=()
   if [ $n = two ]; then
-    sed -i 's/package="lab.widgets"/package="lab.second"/; s/@string\/app/Lab second/g' "$d/AndroidManifest.xml"
+    sed -i 's/package="lab.widgets"/package="lab.second"/; s/@string\/app/Lab second/g; s/"Size box"/"Removable box"/; s/"Long list"/"Removable rows"/; s/"Needs setup"/"Removable form"/; s/"Tap counter"/"Removable taps"/; s/"Broken layout"/"Removable bad"/' "$d/AndroidManifest.xml"
     extra=(--custom-package lab.widgets)
   fi
   "${bt}aapt2" link -I "$jar" --manifest "$d/AndroidManifest.xml" --java "$d/java" "${extra[@]}" -o "$d/base.apk" "$work/res.zip"
