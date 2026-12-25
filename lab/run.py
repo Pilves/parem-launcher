@@ -355,5 +355,71 @@ def refused_again():
         ask_again(f'settings row, second tap {i}', 'Set as default home')
 
 
-main({'steps': [steps_quiet, steps_access, steps_gray], 'accept': [accept, two_copies, pick_outside],
-      'rotate': [rotation], 'refused': [refused, refused_again]})
+def busy(n):
+    """Keep the processor busy, to see what a slow phone would do."""
+    subprocess.Popen(['adb', 'shell', f'for i in $(seq {n}); do (timeout 75 sh -c "while :; do :; done" &) ; done; sleep 75'])
+    time.sleep(3)
+
+
+def refused_busy():
+    for n in (6, 12):
+        busy(n)
+        for i in range(4):
+            ask_again(f'busy {n} tap {i}', 'Make Parem your home screen')
+        sh('pkill -f "while :"'); time.sleep(5)
+    ask_again('calm again', 'Make Parem your home screen')
+
+
+# --- Back while reading the guide -------------------------------------------
+def guide_back():
+    install(); other_home(); icon(); time.sleep(3); tap('Not now'); time.sleep(.6); tap('Feature guide (optional)'); time.sleep(.8)
+    for _ in range(2): swipe(.5, .8, .5, .3, 500)
+    see('reading the guide'); key('BACK'); time.sleep(1); see('one back while reading'); key('BACK'); time.sleep(1); see('second back')
+    icon(); see('opened again')
+    swipe(.5, .8, .5, .3); time.sleep(1); type_text('guide'); time.sleep(1); see('search for guide', dump=True); key('BACK'); key('BACK')
+    if where() != 'home': icon()
+    swipe(.5, .8, .5, .3); time.sleep(1); type_text('setup'); time.sleep(1); see('search for setup', dump=True); key('BACK'); key('BACK')
+
+
+def first_back():
+    adb('uninstall', PKG); install(); other_home(); icon(); time.sleep(2); see('first page', 'page1')
+    key('BACK'); time.sleep(1); see('first back'); key('BACK'); time.sleep(1); see('second back again'); key('BACK'); time.sleep(1); see('third back')
+
+
+# --- Home given away and taken back --------------------------------------------
+def give_away():
+    fresh(); time.sleep(2); set_home(); icon(); see('home during setup', 'calm'); other_home(); icon(); see('home lost during setup', 'calm')
+    key('HOME'); time.sleep(1); icon(); see('still there', 'calm'); set_home(); key('HOME'); time.sleep(1.5); see('home again', 'calm')
+    tap('Done'); time.sleep(1); see('done', 'home')
+    home_menu(); tap('Settings'); tap('Backup & Android'); time.sleep(.6); see('backup page as home', dump=True)
+    tap('Default home app'); time.sleep(2); see('default home app row', dump=True)
+    p = find('Pixel Launcher')
+    if p: tap(p); time.sleep(2)
+    see('other launcher chosen'); check('holder', None, role().split(chr(10))[0])
+    icon(); see('Parem opened again', dump=True)
+    if where() != 'home': key('BACK'); key('BACK'); see('Parem home without the role')
+    tap('Make Parem your home screen', scroll=False); time.sleep(2); see('prompt after switching back')
+    if dialog() or PKG not in top(): choose(); see('taken back', 'home')
+    key('HOME'); time.sleep(1); check('Parem in front', PKG in top(), top())
+
+
+# --- large text and a small screen -----------------------------------------------
+def large():
+    sh('settings put system font_scale 2.0'); sh('wm size 720x1280; wm density 320'); time.sleep(3)
+    fresh(); time.sleep(3); see('large page1', 'page1', True)
+    for _ in range(2): swipe(.5, .8, .5, .3, 500)
+    see('large page1 end', dump=True); tap('Not now'); time.sleep(.8); see('large calm', dump=True)
+    tap('Set up Calm'); time.sleep(.8); see('large steps', dump=True)
+    for _ in range(2): swipe(.5, .8, .5, .3, 500)
+    see('large steps end', dump=True); tap('Grayscale'); time.sleep(.8); see('large grayscale')
+    tap('Check again'); shot('large check again toast'); key('BACK'); time.sleep(.8)
+    for _ in range(3): swipe(.5, .8, .5, .3, 300)
+    tap('Done'); time.sleep(1); see('large home', dump=True)
+    sh('wm size reset; wm density reset; settings put system font_scale 1.0'); time.sleep(3)
+
+
+def toast():
+    fresh(); time.sleep(2); tap('Not now'); tap('Set up Calm'); tap('Grayscale'); time.sleep(.8); tap('Check again', scroll=False); shot('check again toast')
+
+
+main({'busy': [refused, refused_busy], 'back': [guide_back, first_back, toast], 'switch': [give_away, large]})
