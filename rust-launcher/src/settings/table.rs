@@ -340,19 +340,18 @@ pub(crate) fn stored_switch(row: Row, p: Prefs) -> Option<bool> {
     })
 }
 
-/// What an on/off row shows: contact search also needs the permission.
+/// What an on/off row shows: contact search and sorting also need their access.
 pub(crate) fn switch_on(row: Row, p: Prefs, f: &Facts) -> Option<bool> {
     let on = stored_switch(row, p)?;
-    Some(if row == Row::ContactSearch {
-        on && f.contacts
-    } else {
-        on
+    Some(match row {
+        Row::ContactSearch => on && f.contacts,
+        Row::SortByUsage => on && f.usage,
+        _ => on,
     })
 }
 
 pub(crate) fn visible(row: Row, p: Prefs, f: &Facts) -> bool {
     match row {
-        Row::SortByUsage => f.usage,
         Row::SetDefaultTop => !f.default_home,
         Row::SetDefault => f.default_home,
         Row::LockMethod => lock_method(p, f).is_some(),
@@ -362,6 +361,9 @@ pub(crate) fn visible(row: Row, p: Prefs, f: &Facts) -> bool {
 
 /// The text a row shows on its right, read fresh from the preferences.
 pub(crate) fn value(row: Row, p: Prefs, f: &Facts) -> Option<Shown> {
+    if row == Row::SortByUsage && !f.usage {
+        return accent("quiet_needs_access");
+    }
     if let Some(on) = switch_on(row, p, f) {
         return res(on_off(on));
     }
@@ -1101,18 +1103,43 @@ mod tests {
     }
 
     #[test]
-    fn visibility_follows_access_and_default_home() {
+    fn sort_row_stays_and_asks_for_usage_access() {
+        let on = map(&[("APP_DRAWER_SORT_BY_USAGE", Value::Boolean(true))]);
+        let f = Facts::default();
+        assert!(visible(Row::SortByUsage, Prefs(&on), &f));
+        assert_eq!(
+            value(Row::SortByUsage, Prefs(&on), &f),
+            Some(Shown {
+                text: Text::Res("quiet_needs_access"),
+                accent: true
+            })
+        );
+        assert_eq!(switch_on(Row::SortByUsage, Prefs(&on), &f), Some(false));
+        let granted = Facts {
+            usage: true,
+            ..Facts::default()
+        };
+        assert_eq!(value(Row::SortByUsage, Prefs(&on), &granted), res("on"));
+        assert_eq!(
+            switch_on(Row::SortByUsage, Prefs(&on), &granted),
+            Some(true)
+        );
+        assert_eq!(
+            value(Row::SortByUsage, Prefs(&map(&[])), &granted),
+            res("off")
+        );
+    }
+
+    #[test]
+    fn visibility_follows_default_home() {
         let p = map(&[]);
         let f = Facts::default();
-        assert!(!visible(Row::SortByUsage, Prefs(&p), &f));
         assert!(visible(Row::SetDefaultTop, Prefs(&p), &f));
         assert!(!visible(Row::SetDefault, Prefs(&p), &f));
         let home = Facts {
-            usage: true,
             default_home: true,
             ..Facts::default()
         };
-        assert!(visible(Row::SortByUsage, Prefs(&p), &home));
         assert!(!visible(Row::SetDefaultTop, Prefs(&p), &home));
         assert!(visible(Row::SetDefault, Prefs(&p), &home));
     }

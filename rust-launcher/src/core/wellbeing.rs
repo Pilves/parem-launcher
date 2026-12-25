@@ -240,9 +240,39 @@ pub(crate) fn weekly_days(
     Some(review)
 }
 
+/// The week's daily average over the days since the first one with any use: a new
+/// phone has nothing before it. Today, the last entry, counts as its elapsed part,
+/// as in the review, and less than one day counts as a whole one.
+pub(crate) fn daily_average(days: &[i64], today: f64) -> i64 {
+    let recorded = days.iter().skip_while(|&&millis| millis <= 0).count();
+    let elapsed = (recorded as f64 - 1.0 + today.clamp(0.0, 1.0)).max(1.0);
+    let total = days.iter().copied().fold(0_i64, i64::wrapping_add);
+    (total as f64 / elapsed) as i64
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn daily_average_covers_recorded_days_and_the_elapsed_part_of_today() {
+        let hour = 60 * MINUTE;
+        let mut week = [3 * hour; 7];
+        assert_eq!(daily_average(&week, 1.0), 3 * hour);
+        // Noon after half a usual day, the same divisor as the weekly review.
+        week[6] = 3 * hour / 2;
+        assert_eq!(daily_average(&week, 0.5), 3 * hour);
+        // The first day on a new phone, then its second morning.
+        assert_eq!(daily_average(&[0, 0, 0, 0, 0, 0, 2 * hour], 0.4), 2 * hour);
+        assert_eq!(
+            daily_average(&[0, 0, 0, 0, 0, 2 * hour, hour], 0.5),
+            2 * hour
+        );
+        // An unused day after the first one still counts.
+        assert_eq!(daily_average(&[0, 0, 0, 0, 3 * hour, 0, 0], 1.0), hour);
+        assert_eq!(daily_average(&[0; 7], 0.5), 0);
+        assert_eq!(daily_average(&[], 0.5), 0);
+    }
 
     #[test]
     fn permission_and_manual_overrides_take_priority_in_settings() {

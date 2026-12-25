@@ -355,7 +355,7 @@
     <string name="text_size_large">Large</string>
     <string name="text_size_larger">Larger</string>
     <string name="usage_access">Usage access</string>
-    <string name="usage_access_limits_body">App limits need usage access: Parem counts how long each app is open. Without it a limit can never fire.\n\nCounted on this phone. Parem sends these numbers nowhere and keeps them out of Android cloud backup. A phone-to-phone transfer you start can copy them to your new phone.</string>
+    <string name="usage_access_limits_body">With usage access, Parem counts how long each app is open. The total on the home screen, the weekly graph and review, app limits, sort by usage and per-app grayscale use it. They stay off without it.\n\nCounted on this phone. Parem sends these numbers nowhere and keeps them out of Android cloud backup. A phone-to-phone transfer you start can copy them to your new phone.</string>
     <string name="usage_access_granted_body">Parem counts screen time with it: the total on the home screen, app limits, sort by usage and the weekly graph. Turning it off in Android turns off the total, the sorting and the graph. Parem can then no longer check app limits, so it asks before it opens an app that has one.</string>
     <string name="usage_access_open_settings">Open usage access settings</string>
     <string name="focus_scheduled">Scheduled</string>
