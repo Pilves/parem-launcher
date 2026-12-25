@@ -39,13 +39,14 @@ pub(crate) struct State {
     last_pause: i64,
 }
 
-#[derive(Clone, Copy)]
 struct Grant {
     sheet: u64,
     /// The one pending poll; a resume or "Check again" replaces it.
     tick: u64,
     /// A repair, or a grant for an app mark: never turns "Now" on.
     recovery: bool,
+    /// The package whose menu row asked, so setup carries on for that app.
+    app: Option<String>,
 }
 
 /// The focus-end job: turns grayscale off again when a focus session runs out while the

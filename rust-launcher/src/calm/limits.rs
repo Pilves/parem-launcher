@@ -96,6 +96,15 @@ fn configured(ui: &mut Ui) -> Vec<String> {
     all
 }
 
+/// The stored apps the sheet can list. An uninstalled app keeps its rule for a
+/// reinstall but has no row. Nothing resolves before the first app list lands.
+fn listed(mut stored: Vec<String>, apps: &[App]) -> Vec<String> {
+    if !apps.is_empty() {
+        stored.retain(|p| apps.iter().any(|a| !a.private && a.package == *p));
+    }
+    stored
+}
+
 /// The name of what the app has, for a row or a summary.
 pub(super) fn label(ui: &mut Ui, package: &str) -> Result<String> {
     let minutes = limit(ui, package);
@@ -119,7 +128,8 @@ pub(super) fn row(ui: &mut Ui) -> (String, bool) {
     if !ui.usage_granted() {
         return (ui.s("quiet_needs_access"), true);
     }
-    let count = configured(ui).len();
+    let stored = configured(ui);
+    let count = listed(stored, &ui.state.apps).len();
     (
         fill(
             &ui.s("configured_app_count"),
@@ -197,16 +207,26 @@ pub(super) fn from_menu(ui: &mut Ui, package: &str) -> Result {
 }
 
 fn changed(ui: &mut Ui, over_list: bool) -> Result {
-    if over_list { sheet(ui) } else { Ok(()) }
+    if !over_list {
+        return Ok(());
+    }
+    // Clearing the last limit must not be answered with a request for access
+    let stored = configured(ui);
+    if !ui.usage_granted() && listed(stored, &ui.state.apps).is_empty() {
+        ui.dismiss_all()?;
+        return crate::settings::resume(ui);
+    }
+    sheet(ui)
 }
 
 fn picker(ui: &mut Ui, package: String, over_list: bool) -> Result {
-    if !ui.usage_granted() {
-        return super::usage::usage_access(ui, over_list);
-    }
     let title = ui.s("select_time_limit");
     let current = limit(ui, &package);
     let pause = has_pause(ui, &package);
+    // An app that already has a rule can lose it without usage access
+    if current.is_none() && !pause && !ui.usage_granted() {
+        return super::usage::usage_access(ui, over_list);
+    }
     super::open_sheet(ui, over_list, |ui, sheet| {
         sheet.title(ui, &title)?;
         let p = package.clone();
@@ -215,6 +235,9 @@ fn picker(ui: &mut Ui, package: String, over_list: bool) -> Result {
             row = row.summary(&label(ui, &p)?);
         }
         sheet.row(ui, row, move |ui| {
+            if !ui.usage_granted() {
+                return super::usage::usage_access(ui, over_list);
+            }
             let mut labels = Vec::new();
             for minutes in PRESETS {
                 labels.push(duration(ui, i64::from(minutes) * 60_000)?);
@@ -263,25 +286,30 @@ fn rule(ui: &mut Ui, package: String, name: &str) -> Result {
         let mindful = ui.s("app_menu_mindful_pause");
         sheet.row(ui, Row::new(&mindful).checked(pause), move |ui| {
             set_pause(ui, &package, !pause)?;
-            self::sheet(ui)
+            changed(ui, true)
         })?;
         Ok(())
     })
 }
 
 pub(super) fn sheet(ui: &mut Ui) -> Result {
-    if !ui.usage_granted() {
+    let granted = ui.usage_granted();
+    let stored = configured(ui);
+    let listed = listed(stored, &ui.state.apps);
+    if !granted && listed.is_empty() {
         return ui.usage_access_sheet();
     }
     let usage = super::usage::last_reading(ui);
-    let listed = configured(ui);
     let title = ui.s("app_limits");
     ui.sheet(|ui, sheet| {
         sheet.pane_name(ui, &title)?;
+        if !granted {
+            let message = ui.s("limits_usage_access_missing");
+            sheet.message(ui, &message)?;
+        }
         for p in &listed {
             let Some(app) = ui.app(p) else { continue };
             let name = bidi(ui, &app.label)?;
-            let used = duration(ui, usage.get(p).copied().unwrap_or_default())?;
             let mut value = label(ui, p)?;
             if limit(ui, p).is_some() {
                 value = fill(&ui.s("a11y_app_limit_value"), &[&value]);
@@ -289,11 +317,18 @@ pub(super) fn sheet(ui: &mut Ui) -> Result {
                     value.push_str(&format!(" · {}", ui.s("app_menu_mindful_pause")));
                 }
             }
+            if granted {
+                let used = duration(ui, usage.get(p).copied().unwrap_or_default())?;
+                value = format!("{used} · {value}");
+            }
             let package = p.clone();
-            let item = Row::new(&name)
-                .summary(&format!("{used} · {value}"))
-                .keep_open();
+            let item = Row::new(&name).summary(&value).keep_open();
             sheet.row(ui, item, move |ui| rule(ui, package.clone(), &name))?;
+        }
+        if !granted {
+            let settings = ui.s("usage_access_open_settings");
+            sheet.row(ui, Row::new(&settings), super::open_usage_settings)?;
+            return Ok(());
         }
         let add = ui.s("menu_add_app");
         sheet.row(ui, Row::new(&add).keep_open(), move |ui| {
@@ -352,6 +387,19 @@ mod tests {
         assert_eq!(entries, [("mail".to_owned(), "Mail".to_owned())]);
         shown.push(entries[0].0.clone());
         assert!(remaining_apps(&apps, &shown).is_empty());
+    }
+
+    #[test]
+    fn the_row_counts_the_apps_the_sheet_lists() {
+        let app = |package: &str, private| App {
+            package: package.into(),
+            private,
+            ..Default::default()
+        };
+        let stored = || vec!["mail".to_owned(), "gone".to_owned(), "bank".to_owned()];
+        let apps = [app("mail", false), app("bank", true)];
+        assert_eq!(listed(stored(), &apps), ["mail"]);
+        assert_eq!(listed(stored(), &[]), stored());
     }
 
     struct Stored(i64, &'static str);

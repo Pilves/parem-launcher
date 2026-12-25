@@ -16,10 +16,6 @@ pub(super) fn click(ui: &mut Ui, row: Row) -> Result {
             then_sync(ui)
         }
         Row::AppLimits => {
-            // A limit saved without usage access never fires
-            if !ui.usage_granted() {
-                return ui.usage_access_sheet();
-            }
             ui.limit_settings()?;
             then_sync(ui)
         }

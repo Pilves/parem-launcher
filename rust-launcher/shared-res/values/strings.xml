@@ -188,7 +188,7 @@
     <string name="focus_until_disabled_status">Until manually disabled</string>
     <string name="focus_duration">Duration</string>
     <string name="focus_allowed_apps">Allowed apps (max 5)</string>
-    <string name="app_blocked_focus">Blocked by Focus mode</string>
+    <string name="app_blocked_focus">Blocked by Focus mode. Hold the home screen to end it.</string>
     <string name="app_blocked_focus_scheduled">Focus until %1$s. Pause it in %2$s.</string>
     <string name="app_blocked_focus_scheduled_no_end">Focus is scheduled. Pause it in %1$s.</string>
     <string name="focus_schedule">Schedule</string>
@@ -305,6 +305,7 @@
     <string name="grayscale_android_settings">Open Android accessibility settings</string>
     <string name="grayscale_settings_unavailable">Open Accessibility settings in Android to change color correction.</string>
     <string name="limit_usage_access_missing">Parem cannot access usage data, so it cannot check this app’s daily limit.</string>
+    <string name="limits_usage_access_missing">Parem cannot access usage data, so it cannot check these limits. You can still clear them.</string>
     <string name="limit_usage_unavailable">Parem could not check this app’s daily limit.</string>
     <string name="limit_settings_unavailable">Open Usage access in Android Settings.</string>
     <string name="grayscale_toggles_hint">When grayscale ends, Parem tries to restore your previous color correction. If the screen stays gray: Android Settings › Accessibility › Color correction.</string>
@@ -320,6 +321,8 @@
     <string name="grayscale_ready">Grayscale is on</string>
     <string name="grayscale_app_needs_usage">Per-app grayscale needs usage access to notice when you switch apps. Everything is counted on your phone.</string>
     <string name="grayscale_app_needs_default">Per-app grayscale needs Parem as your default home screen to bring color back.</string>
+    <string name="grayscale_app_unfinished">This app is set to grayscale, but it opens in color until setup is finished.</string>
+    <string name="grayscale_app_ready">Grayscale is on for %1$s</string>
     <!-- Onboarding (6.0): home screen, then optional Calm setup -->
     <string name="onboarding_home_screen_title">Make Parem your home screen</string>
     <string name="onboarding_home_screen_body">Parem only works as your home screen.</string>
@@ -353,7 +356,7 @@
     <string name="text_size_larger">Larger</string>
     <string name="usage_access">Usage access</string>
     <string name="usage_access_limits_body">App limits need usage access: Parem counts how long each app is open. Without it a limit can never fire.\n\nCounted on this phone. Parem sends these numbers nowhere and keeps them out of Android cloud backup. A phone-to-phone transfer you start can copy them to your new phone.</string>
-    <string name="usage_access_granted_body">Parem counts screen time with it: the total on the home screen, app limits, sort by usage and the weekly graph. Turning it off in Android turns all of those off.</string>
+    <string name="usage_access_granted_body">Parem counts screen time with it: the total on the home screen, app limits, sort by usage and the weekly graph. Turning it off in Android turns off the total, the sorting and the graph. Parem can then no longer check app limits, so it asks before it opens an app that has one.</string>
     <string name="usage_access_open_settings">Open usage access settings</string>
     <string name="focus_scheduled">Scheduled</string>
     <string name="grayscale_automatic">Automatic</string>
@@ -466,6 +469,7 @@
     <string name="quick_focus_25">Focus for 25 min</string>
     <string name="quick_focus_already_active">Focus is already on</string>
     <string name="quick_focus_started">Focus started for 25 minutes</string>
+    <string name="quick_focus_started_calls_only">Only calls work for 25 minutes. Hold the home screen to end Focus.</string>
     <string name="quick_grayscale">Manual grayscale on/off</string>
     <string name="quick_grayscale_needs_access">Set up grayscale access in Settings</string>
     <string name="quick_grayscale_manual_on">Manual grayscale on</string>
