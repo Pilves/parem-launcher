@@ -355,6 +355,39 @@ def languages():
             shot('app-language-' + tag); check('app language ' + tag, None, r + sh(f'cmd locale get-app-locales {PKG} --user 0') + str(texts(pkg=PKG)[:4]))
 
 
-main({'boots': [start_plain, boots, timing],
-      'relaunches': [start_plain, relaunches, timing],
-      'hebrew': [languages, sums, timing]})
+PIXEL, TINY = 'com.google.android.apps.nexuslauncher', 't.home'
+
+
+def visible():
+    """Android's own answer: can the front window get touches, or is it hidden."""
+    r = sh("dumpsys input | grep -A2 -E 'FocusedWindows|FocusRequests'")
+    return 'NOT_VISIBLE' not in r and '<none>' not in r, r
+
+
+def compare():
+    """The same reboot, with Android's status bar app restarted at the same moment, for one home app."""
+    who = LEG['home']
+    calm_launcher()
+    if who == PKG: install(FULL); launch(); tap('Not now'); tap('Done'); set_home()
+    if who == TINY: install(build('tiny.apk')); check('role', None, sh('cmd package set-home-activity t.home/.Main'))
+    key('HOME'); time.sleep(2); shot('before')
+    for i, kill in enumerate(LEG['kills']):
+        name = f'boot{i}' + ('-killed' if kill else '-plain'); step(name)
+        adb('reboot'); time.sleep(8); begin = time.time()
+        subprocess.run(['adb', 'wait-for-device'], timeout=200)
+        if kill:
+            adb('root'); time.sleep(1); subprocess.run(['adb', 'wait-for-device'], timeout=100)
+            def home_started(): return who + '/' in sh('dumpsys activity activities | grep -E "ActivityRecord.*(MainActivity|NexusLauncherActivity|\\.Main) " | head -3')
+            while time.time() - begin < 200 and not home_started(): time.sleep(0.2)
+            sh('kill -9 $(pidof com.android.systemui)')
+        while time.time() - begin < 240 and sh('getprop sys.boot_completed') != '1': time.sleep(1)
+        time.sleep(25); sh('input keyevent KEYCODE_WAKEUP'); sh('wm dismiss-keyguard'); time.sleep(5)
+        ok, r = visible(); died = adb('logcat', '-d', '-b', 'main,system').count('com.android.systemui (pid'); shot(name)
+        check(name, None, f'visible={ok} systemui died {died} times, {top()} {r}'); save_log(name)
+        if not ok:
+            key('HOME'); time.sleep(2); check(name + ' after Home', None, f'visible={visible()[0]}'); shot(name + '-after-home')
+            sh('am start -W -a android.settings.SETTINGS'); time.sleep(2); key('HOME'); time.sleep(2); check(name + ' after another app', None, f'visible={visible()[0]}'); shot(name + '-after-app')
+        adb('logcat', '-G', '16M')
+
+
+main({'compare': [compare, timing]})

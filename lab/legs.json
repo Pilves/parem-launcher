@@ -1,6 +1,74 @@
-[{"name": "boots35a", "api": 35, "part": "boots"},
- {"name": "boots35b", "api": 35, "part": "boots"},
- {"name": "boots36", "api": 36, "part": "boots"},
- {"name": "relaunch35", "api": 35, "part": "relaunches"},
- {"name": "he31", "api": 31, "part": "hebrew"},
- {"name": "he36", "api": 36, "part": "hebrew"}]
+[
+ {
+  "name": "parem35",
+  "api": 35,
+  "part": "compare",
+  "home": "com.parem.launcher",
+  "kills": [
+   false,
+   true,
+   true,
+   false
+  ]
+ },
+ {
+  "name": "parem36",
+  "api": 36,
+  "part": "compare",
+  "home": "com.parem.launcher",
+  "kills": [
+   false,
+   true,
+   true,
+   false
+  ]
+ },
+ {
+  "name": "pixel35",
+  "api": 35,
+  "part": "compare",
+  "home": "com.google.android.apps.nexuslauncher",
+  "kills": [
+   false,
+   true,
+   true,
+   false
+  ]
+ },
+ {
+  "name": "pixel36",
+  "api": 36,
+  "part": "compare",
+  "home": "com.google.android.apps.nexuslauncher",
+  "kills": [
+   false,
+   true,
+   true,
+   false
+  ]
+ },
+ {
+  "name": "tiny35",
+  "api": 35,
+  "part": "compare",
+  "home": "t.home",
+  "kills": [
+   false,
+   true,
+   true,
+   false
+  ]
+ },
+ {
+  "name": "tiny36",
+  "api": 36,
+  "part": "compare",
+  "home": "t.home",
+  "kills": [
+   false,
+   true,
+   true,
+   false
+  ]
+ }
+]
