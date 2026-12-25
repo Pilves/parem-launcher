@@ -1,3 +1,3 @@
-[{"name": "api29-photos", "api": 29, "part": "photos"}, {"name": "api31-photos", "api": 31, "part": "photos"},
- {"name": "api36-photos", "api": 36, "part": "photos"}, {"name": "api29-themes", "api": 29, "part": "themes"},
- {"name": "api34-themes", "api": 34, "part": "themes"}]
+[{"name": "api29-themes", "api": 29, "part": "themes"}, {"name": "api31-themes", "api": 31, "part": "themes"},
+ {"name": "api34-themes", "api": 34, "part": "themes"}, {"name": "api36-themes", "api": 36, "part": "themes"},
+ {"name": "api34-photos", "api": 34, "part": "photos"}]

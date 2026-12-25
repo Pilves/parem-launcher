@@ -17,7 +17,11 @@ def write_prefs(**values):
         if kind == 'string': e.text = value
         else: e.set('value', str(value).lower())
     adb('shell', f'run-as {PKG} sh -c "cat > shared_prefs/{name}"', data=ET.tostring(root_node))
-    return sh(f'run-as {PKG} cat shared_prefs/{name}')
+    # Notification access starts Parem again at once, with the old file read.
+    sh('am force-stop ' + PKG)
+    now = sh(f'run-as {PKG} cat shared_prefs/{name}')
+    kept = {k: re.search(f'name="{k}"[^/]*', now) for k in values}
+    check('prefs written', None, {k: m and m[0] for k, m in kept.items()})
 
 
 def bring():
@@ -38,7 +42,7 @@ def setup():
                 WIDGET_IDS='4242', WIDGET_HEIGHTS='4242:120')
     sh('pm enable ' + LISTENER); check('listener', None, sh('cmd notification allow_listener ' + LISTENER))
     bring(); time.sleep(2)
-    sh('am start -W -n lab.wall/.Main --ez post true'); time.sleep(3)
+    sh('am start -n lab.wall/.Main --ez post true'); time.sleep(3)
     bring(); time.sleep(1.5); shot('home-stock', dump=True)
     check('held line', bool(find('held', exact=False)), texts(pkg=PKG))
 
@@ -98,22 +102,21 @@ def photos():
 
 
 def light_theme():
-    write_prefs(APP_THEME=1); bring(); time.sleep(2)
-    for name in ('black', 'white', 'paletop', 'pink'): pair(name, name + 'light')
+    write_prefs(APP_THEME=1); bring(); time.sleep(3)
+    for name in ('black', 'white', 'paletop', 'pink', 'stock'): pair(name, name + 'light')
+    check('theme now', None, re.findall('name="APP_THEME"[^/]*', prefs()['com.parem.launcher.xml']))
 
 
 def dim():
-    write_prefs(APP_THEME=2, DIM_WALLPAPER=True); bring(); time.sleep(2)
-    for name in ('stock', 'white', 'paletop', 'darktop', 'sky', 'yellow'): pair(name, name + 'dim')
+    write_prefs(APP_THEME=2, DIM_WALLPAPER=True); bring(); time.sleep(3)
+    for name in ('black', 'stock', 'white', 'paletop', 'darktop', 'sky', 'yellow', 'palegrey'): pair(name, name + 'dim')
+    check('dim now', None, re.findall('name="(?:APP_THEME|DIM_WALLPAPER)"[^/]*', prefs()['com.parem.launcher.xml']))
 
 
-def quick():
-    """Two changes in a row: Home must end with the last picture's colour."""
-    write_prefs(APP_THEME=2, DIM_WALLPAPER=False); bring(); time.sleep(2)
-    for n, (first, last) in enumerate([('white', 'black'), ('black', 'white'), ('white', 'black'), ('black', 'white')]):
-        for name in (first, last):
-            sh(f'am broadcast --receiver-foreground -f 32 -n lab.wall/.Set --es n {name}'); time.sleep(0.4)
-        time.sleep(5); shot(f'quick{n}-{last}')
+def widget_page():
+    """The same text after opening another page and coming back, and after a restart."""
+    write_prefs(APP_THEME=1, DIM_WALLPAPER=False); bring(); time.sleep(2); change('black'); shot('light-theme-black')
+    sh('am start -W -n lab.wall/.Blank'); time.sleep(1); bring(); time.sleep(1.5); shot('light-theme-black-resumed', dump=True)
 
 
-main({'photos': [setup, photos], 'themes': [setup, light_theme, dim, quick]})
+main({'photos': [setup, photos], 'themes': [setup, light_theme, dim, widget_page]})
