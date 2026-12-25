@@ -1,3 +1,3 @@
-[{"name": "paused36", "api": 36, "part": "paused"}, {"name": "clone35", "api": 35, "part": "clone"},
- {"name": "private36", "api": 36, "part": "private"}, {"name": "bare33", "api": 33, "part": "bare"},
- {"name": "archive36", "api": 36, "part": "archive"}, {"name": "work35", "api": 35, "part": "work"}]
+[{"name": "clone36", "api": 36, "part": "clone"}, {"name": "private35", "api": 35, "part": "private"},
+ {"name": "bare36", "api": 36, "part": "bare"}, {"name": "life36", "api": 36, "part": "life"},
+ {"name": "boot35", "api": 35, "part": "boot"}, {"name": "bare34", "api": 34, "part": "bare"}]

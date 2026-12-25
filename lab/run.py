@@ -246,29 +246,52 @@ def paused_remove():
 
 # ================================================================ clone
 def clone_make():
-    ready(); [put(a) for a in ('note', 'memo')]; go_home(); u = create('clone'); also('note', u); also('memo', u); time.sleep(2)
+    ready(); [put(a) for a in ('note', 'memo')]; go_home(); u = create('clone'); time.sleep(2)
+    drawer('cal'); seen('new profile without installs'); also('note', u); also('memo', u); time.sleep(2)
     check('users', None, sh('pm list users'))
     drawer('lab'); r = seen('drawer with clone', True)
     check('clone listed', len([t for t in r if 'Lab' in t]) == 4, r)
     check('clone is not called a work app', not any(W in t for t in r), r)
-    other = next(n for t, n in rows() if 'Lab Note' in t and (W in t or 'lone' in t or '·' in t))
-    menu(other, 'clone menu'); tap('App info'); time.sleep(1.5); shot('clone app info'); check('clone app info', None, opened())
-    drawer('lab'); tap(next(n for t, n in rows() if 'Lab Note' in t and '·' in t)); check('clone opens', None, opened())
-    go_home(); tap('Add shortcut', scroll=False); time.sleep(0.5); tap('App'); time.sleep(1); type_text('lab'); time.sleep(0.9); seen('clone picker')
-    tap(next(n for t, n in rows() if 'Lab Note' in t and '·' in t)); time.sleep(1); go_home(); check('home', None, home_rows()); shot('home clone shortcut')
-    tap('Lab Note', scroll=False); check('clone shortcut opens', None, opened())
-    go_home(); hold('Lab Note'); tap('Replace…'); time.sleep(0.5); tap('App'); time.sleep(1); shot('current clone'); check('current', None, texts(pkg=PKG)[:12])
+    add_shortcut('lab', 'Lab Note', W); go_home(); check('home', None, home_rows())
+    tap('Lab Note', scroll=False); check('clone shortcut opens', f'user {u}' in opened(), opened())
+    go_home(); hold('Lab Note'); tap('Replace…'); time.sleep(0.5); tap('App'); time.sleep(1); shot('current clone'); t = texts(pkg=PKG)[:3]
+    check('current line does not say work', not any(W in x for x in t), t)
+    drawer('lab'); hold(pick('Lab Memo', W)); tap('Hide from app list'); time.sleep(1); drawer('lab'); seen('clone memo hidden')
+    seed({**slot(2, 'memo')}); go_home(); sh('pm uninstall --user 0 lab.memo'); time.sleep(4); go_home(); time.sleep(1)
+    r = home_rows(); shot('home after uninstall with clone'); check('uninstalled app leaves Home with a clone', 'Lab Memo' not in r, r)
+
+
+def clone_widgets():
+    go_home(); home_menu(); time.sleep(0.5); t = texts(pkg=PKG); check('home menu', None, t)
+    tap(next(x for x in t if 'idget' in x)); time.sleep(1.5); shot('widgets'); check('widgets', None, texts(pkg=PKG)[:14])
+    n = next((n for n in tree() if n.pkg == PKG and 'dd' in n.text and 'idget' in n.text), None)
+    if n: tap(n); time.sleep(2); shot('widget picker'); check('widget picker', None, [t for t in texts(pkg=PKG) if '·' in t or 'idget' in t][:20])
 
 
 def clone_and_work():
-    u = create('work'); also('note', u); also('memo', u); time.sleep(2)
+    u = create('work'); also('note', u); time.sleep(2)
     check('users', None, sh('pm list users'))
-    seed({'SHOW_ICONS': True}); drawer('lab'); time.sleep(1); r = seen('clone and work', True)
+    seed({'SHOW_ICONS': True}); drawer('note'); time.sleep(1); r = seen('clone and work', True)
     check('clone and work are told apart', len(set(r)) == len(r), r)
-    drawer(); time.sleep(0.6); seen('all apps clone and work', True)
-    hold(pick('Lab Memo', no=('·',))); tap('Calm'); tap('Mindful pause'); time.sleep(0.5)
-    drawer('lab'); tap(next(n for t, n in rows() if 'Lab Memo' in t and '·' in t)); time.sleep(1); shot('clone pause'); check('clone pause', None, opened())
-    go_home(); check('remove clone', None, sh(f"pm remove-user {USERS['clone']}")); time.sleep(4); drawer('lab'); seen('after clone removed')
+    go_home(); check('remove clone', None, sh(f"pm remove-user {USERS['clone']}")); time.sleep(4); drawer('note'); r = seen('after clone removed'); check('clone row gone', len(r) == 2, r)
+
+
+# ================================================================ restart with paused work apps
+def boot_walk():
+    ready(); put('note'); go_home(); u = create('work'); drawer('cal'); seen('new work profile without installs'); also('note', u); time.sleep(2)
+    seed({**slot(1, 'note', u), **slot(2, 'note'), 'SHOW_ICONS': True, **swipe_to('LEFT', 'note', u)}); quiet('work', True)
+    adb('reboot'); time.sleep(15); adb('wait-for-device', timeout=180)
+    end = time.time() + 150
+    while time.time() < end and sh('getprop sys.boot_completed') != '1': time.sleep(2)
+    time.sleep(6); sh('svc power stayon true'); key('WAKEUP'); sh('wm dismiss-keyguard'); time.sleep(3)
+    for _ in range(3):
+        if not find("isn't responding", exact=False): break
+        tap('Close app'); time.sleep(3)
+    check('after restart', None, opened()); shot('after restart'); check('users', None, sh('pm list users'))
+    tap('Lab Note', scroll=False); time.sleep(1.5); shot('paused shortcut after restart'); check('paused shortcut after restart', None, opened())
+    n = find('Unpause') or find('Turn on')
+    if n: tap(n); time.sleep(8); shot('unpaused after restart'); check('unpaused after restart', None, opened())
+    go_home(); time.sleep(1); shot('home unpaused'); drawer('lab'); seen('drawer after restart')
 
 
 # ================================================================ private space
@@ -398,10 +421,10 @@ def tap_toast(name, target):
 
 def bare_make():
     ready(); check('launchable', None, sh('cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER | grep / | tr "\\n" " "'))
-    p = pref_all(); check('clock saved by itself', None, {k: v for k, v in p.items() if 'CLOCK' in k or 'CALENDAR' in k})
+    p = pref_all(); check('clock saved by itself', None, {k: v for k, v in p.items() if 'CLOCK' in k or 'CALENDAR' in k}); check('prefs', None, sorted(p))
     put('clock'); go_home(); clock = next(n for n in tree() if re.match(r'^\d+:\d+', n.text or n.desc)); tap(clock); time.sleep(1); check('clock with Clock', None, opened())
     go_home(); check('disable clock', None, sh('pm disable-user --user 0 com.google.android.deskclock')); time.sleep(2); go_home()
-    tap(next(n for n in tree() if re.match(r'^\d+:\d+', n.text or n.desc))); shot('time, own clock gone, other clock there'); check('time finds the other clock app', 'lab.clock' in opened(), opened())
+    tap(next(n for n in tree() if re.match(r'^\d+:\d+', n.text or n.desc))); shot('time, own clock gone, other clock there'); check('time finds the other clock app', 'lab.clock' in opened(), opened()); check('clock pref after', None, {k: v for k, v in pref_all().items() if 'CLOCK' in k})
 
 
 def bare_all():
@@ -422,7 +445,7 @@ def bare_all():
 
 main({'work': [work_make, work_list, work_menus, work_rules, work_hide],
       'paused': [paused_make, paused_use, paused_remove],
-      'clone': [clone_make, clone_and_work],
+      'clone': [clone_make, clone_widgets, clone_and_work], 'boot': [boot_walk],
       'private': [private_make, private_use, private_unlock, private_hidden, private_uninstall],
       'archive': [archive_make, archive_use, archive_end],
       'life': [life_make, life_change],
