@@ -224,6 +224,13 @@ impl<'j> Ui<'_, 'j> {
             )?
             .v()
     }
+    /// The system file picker can be disabled or missing.
+    pub fn open_document(&mut self, intent: &Obj, code: i32) -> Result {
+        if self.start_for_result(intent, code).is_err() {
+            return self.missing();
+        }
+        Ok(())
+    }
     pub fn start_action(&mut self, action: &str, data: Option<&str>) -> Result {
         let intent = self.with_data(action, data)?;
         self.start_intent(&intent)

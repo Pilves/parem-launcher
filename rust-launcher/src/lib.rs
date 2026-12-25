@@ -193,6 +193,19 @@ impl Ui<'_, '_> {
         self.reload_apps()
     }
 
+    /// The app icon and Home can each have their own MainActivity. Take over
+    /// what the other one saved before this one reads or writes a setting.
+    fn sync_settings(&mut self) -> Result {
+        if self.sync_prefs()? {
+            // Open sheets and a pending app scan still hold the old settings.
+            self.dismiss_all()?;
+            self.state.home_candidates.clear();
+            self.state.network.recheck_weather();
+            self.state.refresh_pending = true;
+        }
+        Ok(())
+    }
+
     fn configuration_changed(&mut self) -> Result {
         self.state.strings.clear();
         self.state.drawer_search = drawer::SearchCache::default();
@@ -214,6 +227,7 @@ impl Ui<'_, '_> {
     }
     fn resume(&mut self) -> Result {
         self.state.resumed = true;
+        self.sync_settings()?;
         widgets::resume(self)?;
         self.check_screen_time_access()?;
         // A cold Home render has just checked the role for its prompt. Use
@@ -238,7 +252,8 @@ impl Ui<'_, '_> {
             self.state.stale = true;
             self.hide_private_apps()?;
         }
-        let refresh = theme_changed
+        let refresh = self.state.refresh_pending
+            || theme_changed
             || cleared
             || (role_changed && widgets::Surface::for_page(self.state.page).is_some());
         let redraw = refresh && self.state.dialogs.is_empty();
@@ -279,6 +294,7 @@ impl Ui<'_, '_> {
     }
 
     fn new_intent(&mut self) -> Result {
+        self.sync_settings()?;
         if self.state.page == Page::Onboarding {
             return onboarding::resume(self);
         }

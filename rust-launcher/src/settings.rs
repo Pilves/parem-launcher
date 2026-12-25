@@ -28,6 +28,8 @@ pub(crate) struct State {
     restore_focus: Option<usize>,
     /// The scroll offset when a row opened another page, restored on return.
     scroll: Option<i32>,
+    /// The level on screen, or behind the page a row opened.
+    shown: Option<usize>,
     /// An omnibox destination, consumed by the next render.
     anchor: Option<Target>,
     /// removeActiveAdmin finishes later, so isAdminActive can still say true.
@@ -46,6 +48,10 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
     ui.state.picker_include_hidden = false;
     ui.state.settings.admin_removed = false;
     // A restyle keeps the place; a return from a picker restores it
+    let level = ui.state.settings.level;
+    if ui.state.settings.shown.replace(level) == Some(level) {
+        save_scroll(ui)?;
+    }
     let scroll = ui.state.settings.scroll.take().unwrap_or_default();
     let layout = Layout::read(ui)?;
     let page = page(ui, &layout)?;

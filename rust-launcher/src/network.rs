@@ -20,6 +20,13 @@ pub(crate) struct State {
     search: u64,
 }
 
+impl State {
+    /// The stored fetch time still limits how often a request goes out.
+    pub(crate) fn recheck_weather(&mut self) {
+        self.weather_checked = 0;
+    }
+}
+
 /// Work that runs without the activity. The number is its JobScheduler id.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Job {
@@ -170,16 +177,12 @@ impl Ui<'_, '_> {
             return Ok(false);
         }
         let daily = self.boolean("DAILY_WALLPAPER", false);
-        let bottom = self.boolean("HOME_BOTTOM_ALIGNMENT", false);
         if daily {
             wallpaper::invalidate();
             self.clear_daily_wallpaper()?;
             RECONCILED.store(false, Ordering::Relaxed);
         }
-        if bottom {
-            self.set_boolean("HOME_BOTTOM_ALIGNMENT", false)?;
-        }
-        Ok(daily || bottom)
+        Ok(daily)
     }
 
     pub(crate) fn resume_network(&mut self) -> Result {

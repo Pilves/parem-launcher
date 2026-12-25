@@ -5,7 +5,10 @@ use jni::{
     JNIEnv,
     objects::{JObjectArray, JString, JValue},
 };
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    collections::{BTreeMap, BTreeSet},
+    sync::atomic::{AtomicU64, Ordering},
+};
 
 pub(crate) const NAME: &str = "com.parem.launcher";
 const HISTORY_NAME: &str = "com.parem.launcher.omnibox_history";
@@ -40,6 +43,16 @@ const DEVICE_KEYS: &[&str] = &[
     "DAILY_WALLPAPER_URL",
 ];
 
+/// Counts the writes that make another activity's Store out of date. Launch
+/// counts, grayscale, the lock service flags and the jobs' theme and wallpaper
+/// stay out: their readers open the file, and every launch would cost a reload.
+static WRITES: AtomicU64 = AtomicU64::new(0);
+
+/// Call after the write itself. Returns the count before it.
+pub(crate) fn count_write() -> u64 {
+    WRITES.fetch_add(1, Ordering::Release)
+}
+
 pub(crate) fn device_key(key: &str) -> bool {
     DEVICE_KEYS.contains(&key)
 }
@@ -56,6 +69,8 @@ pub(crate) enum Value {
 pub(crate) struct Store {
     pub values: BTreeMap<String, Value>,
     history: String,
+    /// The WRITES count this copy includes.
+    seen: u64,
 }
 impl Store {
     // Make all first-run decisions from the original snapshot. In particular
@@ -88,6 +103,27 @@ impl Store {
 
     fn value(&self, key: &str) -> Option<&Value> {
         self.values.get(key)
+    }
+
+    /// Our own write keeps a current copy current. A copy that already missed
+    /// one has to stay behind.
+    fn wrote(&mut self, before: u64) {
+        if self.seen == before {
+            self.seen = before + 1;
+        }
+    }
+
+    /// Take over a newer copy of the file. True if a value changed.
+    fn update(&mut self, mut new: Self) -> bool {
+        // The result of a widget setup goes to the activity that started it.
+        // Here it would only block adding a widget.
+        if !self.values.contains_key("RUST_WIDGET_PENDING") {
+            new.values.remove("RUST_WIDGET_PENDING");
+            new.values.remove("RUST_WIDGET_RESULT");
+        }
+        let changed = self.values != new.values || self.history != new.history;
+        *self = new;
+        changed
     }
 }
 
@@ -263,7 +299,9 @@ macro_rules! typed {
     };
 }
 impl Ui<'_, '_> {
-    pub fn read_prefs(&mut self) -> Result {
+    fn load_prefs(&mut self) -> Result<Store> {
+        // Read the count first, so a write during this read is not missed.
+        let seen = WRITES.load(Ordering::Acquire);
         // The application already started loading the main file. Let Android
         // load history while we decode the main preferences.
         let prefs = open(self.env, self.activity, HISTORY_NAME)?;
@@ -279,10 +317,34 @@ impl Ui<'_, '_> {
             )?
             .l()?;
         let history = java_string(self.env, raw)?;
-        self.state.prefs = Store { values, history };
+        Ok(Store {
+            values,
+            history,
+            seen,
+        })
+    }
+
+    pub fn read_prefs(&mut self) -> Result {
+        self.state.prefs = self.load_prefs()?;
         if !self.boolean("OMNIBOX_HISTORY_ENABLED", false) && !self.state.prefs.history.is_empty() {
             self.remove(HISTORY)?;
         }
+        Ok(())
+    }
+
+    /// Read the file again if another activity or a worker wrote to it since.
+    /// True if that changed a value here.
+    pub(crate) fn sync_prefs(&mut self) -> Result<bool> {
+        if self.state.prefs.seen == WRITES.load(Ordering::Acquire) {
+            return Ok(false);
+        }
+        let new = self.load_prefs()?;
+        Ok(self.state.prefs.update(new))
+    }
+
+    fn apply(&mut self, ed: &Obj) -> Result {
+        apply(self.env, ed)?;
+        self.state.prefs.wrote(count_write());
         Ok(())
     }
 
@@ -309,7 +371,7 @@ impl Ui<'_, '_> {
             debug_assert_ne!(key.as_ref(), HISTORY);
             put(self.env, &ed, key.as_ref(), Some(value))?;
         }
-        apply(self.env, &ed)?;
+        self.apply(&ed)?;
         for (key, value) in fields {
             self.state.prefs.values.insert(key.into(), value);
         }
@@ -331,7 +393,7 @@ impl Ui<'_, '_> {
         for key in &keys {
             put(self.env, &ed, key, None)?;
         }
-        apply(self.env, &ed)?;
+        self.apply(&ed)?;
         for key in keys {
             self.state.prefs.values.remove(&key);
         }
@@ -351,7 +413,7 @@ impl Ui<'_, '_> {
             self.env
                 .with_local_frame(16, |env| put(env, &ed, key, Some(value)))?;
         }
-        apply(self.env, &ed)?;
+        self.apply(&ed)?;
         self.state.prefs.values = values;
         // A pending app scan belongs to the layout before this import, even
         // if a restored shortcut happens to have exactly the same fields.
@@ -399,7 +461,7 @@ impl Ui<'_, '_> {
         for key in &keys {
             put(self.env, &ed, key, Some(&empty))?;
         }
-        apply(self.env, &ed)?;
+        self.apply(&ed)?;
         for key in keys {
             self.state.prefs.values.insert(key, empty.clone());
         }
@@ -410,7 +472,7 @@ impl Ui<'_, '_> {
         let file = if key == HISTORY { HISTORY_NAME } else { NAME };
         let ed = editor(self.env, self.activity, file)?;
         put(self.env, &ed, key, value.as_ref())?;
-        apply(self.env, &ed)?;
+        self.apply(&ed)?;
         if key == HISTORY {
             self.state.prefs.history = if let Some(Value::String(s)) = value {
                 s
@@ -527,6 +589,52 @@ mod tests {
                 .iter()
                 .all(|(k, _)| *k != "TEXT_SIZE_SCALE")
         );
+    }
+
+    #[test]
+    fn only_a_copy_that_missed_a_write_is_out_of_date() {
+        let (mut home, mut icon) = (Store::default(), Store::default());
+        let mut writes = 0;
+        let mut write = |store: Option<&mut Store>| {
+            if let Some(store) = store {
+                store.wrote(writes);
+            }
+            writes += 1;
+            writes
+        };
+        assert_eq!(write(Some(&mut home)), home.seen);
+        // The other activity cannot catch up by writing something itself.
+        assert_ne!(write(Some(&mut icon)), icon.seen);
+        assert_ne!(write(Some(&mut home)), home.seen);
+        icon.seen = 3;
+        assert_eq!(write(Some(&mut icon)), icon.seen);
+        // A worker has no copy to keep current.
+        assert_ne!(write(None), icon.seen);
+    }
+
+    #[test]
+    fn a_newer_copy_replaces_settings_but_not_the_owner_of_a_widget_setup() {
+        let store = |seen, fields: &[(&str, &str)]| Store {
+            values: fields
+                .iter()
+                .map(|(key, value)| (key.to_string(), Value::String(value.to_string())))
+                .collect(),
+            history: String::new(),
+            seen,
+        };
+        let pending = ("RUST_WIDGET_PENDING", "1,8,-1");
+        let mut home = store(1, &[("WIDGET_IDS", "1")]);
+        assert!(home.update(store(2, &[("WIDGET_IDS", "1,2"), pending])));
+        assert_eq!(home.value("WIDGET_IDS"), Some(&Value::String("1,2".into())));
+        assert_eq!(home.value(pending.0), None);
+        // Nothing to redraw, but the count still moves on.
+        assert!(!home.update(store(5, &[("WIDGET_IDS", "1,2"), pending])));
+        assert_eq!(home.seen, 5);
+        let mut owner = store(1, &[pending]);
+        assert!(!owner.update(store(2, &[pending])));
+        assert!(owner.value(pending.0).is_some());
+        assert!(owner.update(store(3, &[])));
+        assert_eq!(owner.value(pending.0), None);
     }
 
     #[test]

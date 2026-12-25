@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 
 const VERSION: &str = "__parem_export_version";
 const TEXT_SIZE: &str = "TEXT_SIZE_SCALE";
+const PLACE: &[&str] = &["WEATHER_LAT", "WEATHER_LNG", "WEATHER_CITY_NAME"];
 // 2 MiB exceeds a ~1.18 MB stress export with 2,000 renamed or hidden apps and large folders.
 pub(crate) const MAX_BYTES: usize = 2 * 1024 * 1024;
 
@@ -217,13 +218,18 @@ pub(crate) fn parse(bytes: &[u8]) -> Option<BTreeMap<String, Value>> {
 
 /// The replacement file contents: the file's values, except that this
 /// phone keeps its own device keys (and, during Focus, the session's keys),
-/// and an older file without a text size keeps the current one.
+/// and an older file without a text size keeps the current one. Weather that
+/// is on here keeps its place when the file has none.
 pub(crate) fn merge(
     current: BTreeMap<String, Value>,
     mut imported: BTreeMap<String, Value>,
     focus: bool,
 ) -> BTreeMap<String, Value> {
-    let kept = |key: &str| excluded(key) || (focus && FOCUS_SESSION.contains(&key));
+    let place = current.get("WEATHER_ENABLED") == Some(&Value::Boolean(true))
+        && !imported.contains_key("WEATHER_LAT");
+    let kept = |key: &str| {
+        excluded(key) || (focus && FOCUS_SESSION.contains(&key)) || (place && PLACE.contains(&key))
+    };
     imported.retain(|key, _| !kept(key));
     if !imported.contains_key(TEXT_SIZE) {
         let scale = match current.get(TEXT_SIZE) {
@@ -467,6 +473,32 @@ mod tests {
         for key in ["WEATHER_ENABLED", "DAILY_WALLPAPER", "DAILY_WALLPAPER_URL"] {
             assert_eq!(merged[key], phone[key], "{key}");
         }
+    }
+
+    #[test]
+    fn weather_that_is_on_keeps_a_place() {
+        let place = |lat: &str, city: &str| {
+            BTreeMap::from([
+                ("WEATHER_LAT".to_string(), Value::String(lat.into())),
+                ("WEATHER_LNG".to_string(), Value::String("24.7".into())),
+                ("WEATHER_CITY_NAME".to_string(), Value::String(city.into())),
+            ])
+        };
+        let phone = |on| {
+            let mut values = place("59.4", "Tallinn");
+            values.insert("WEATHER_ENABLED".into(), Value::Boolean(on));
+            values
+        };
+        // A file from before the city was chosen has none.
+        let merged = merge(phone(true), BTreeMap::new(), false);
+        for key in PLACE {
+            assert_eq!(merged[*key], phone(true)[*key], "{key}");
+        }
+        // Another place, or a phone with weather off, takes what the file says.
+        let merged = merge(phone(true), place("56.9", "Riga"), false);
+        assert_eq!(merged["WEATHER_CITY_NAME"], Value::String("Riga".into()));
+        let merged = merge(phone(false), BTreeMap::new(), false);
+        assert!(PLACE.iter().all(|key| !merged.contains_key(*key)));
     }
 
     #[test]
