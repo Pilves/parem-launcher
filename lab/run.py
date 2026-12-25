@@ -380,7 +380,7 @@ def default_home():
 
 @part('sums')
 def sums():
-    for i, text in enumerate(['100-30', '10/4', '2.5+1', '+1 555 0100', '5 km in mi', 'alarm 7:30']):
+    for i, text in enumerate(['100 - 30', '12*3', '10 / 4', '+1 555 0100']):
         drawer(); type_text(text); time.sleep(0.8); cap(f'search-{i}'); back(3)
     home()
 
@@ -395,7 +395,10 @@ def widget_pages():
     for text in ('Create', 'Allow', 'CREATE', 'ALLOW'):
         n = find(text, nodes)
         if n:
-            sh('input tap %d %d' % n.centre); time.sleep(2); break
+            sh('input tap %d %d' % n.centre); time.sleep(2.5); break
+    look(); n = find('Scallop', nodes)
+    if n:
+        l, t, r, b = n.box; sh(f'input tap {(l + r) // 2} {t - 120}'); time.sleep(2.5)
     cap('widget-home')
     for name in LEG.get('turns', []):
         w, h, d = SHAPES[name]; sh(f'wm size {w}x{h}; wm density {d}'); time.sleep(3); cap('widget-home-' + name)
@@ -425,8 +428,34 @@ def fold_pages():
     hold_home(); look(); go('menu_widgets'); look(); go('add_widget'); time.sleep(2.5); both('turn-widgets'); close_sheets(); home()
 
 
+@part('fields')
+def field_pages():
+    """Sheets with a text field, with the keyboard up."""
+    def ime(label):
+        n = next((n for n in nodes if n.cls == 'EditText'), None)
+        if n:
+            sh('input tap %d %d' % n.centre); time.sleep(1.5)
+        cap(label)
+    hold_home(); look(); go('settings'); look(); go('settings_calm_section'); look(); go('settings_quiet_notifications'); time.sleep(0.8); look()
+    ime('field-quiet'); type_text('ca'); time.sleep(0.8); cap('field-quiet-typed'); close_sheets()
+    open_settings(); look(); go('home_screen'); look(); go('weather'); time.sleep(0.5); look()
+    ime('field-weather'); close_sheets(); home(); look()
+    n = pick(APPS[L[0]][0]); hold(n); look(); go('app_menu_rename_home'); time.sleep(1.2); look(); ime('field-rename-home'); close_sheets(); home(); look()
+    hold(pick(APPS[L[0]][0])); look(); go('menu_replace'); look(); go('create_folder'); time.sleep(0.8); look(); ime('field-folder'); close_sheets(); home(); look()
+    hold(pick(APPS[L[0]][0])); look(); go('menu_replace'); look(); go('add_website'); time.sleep(0.8); look(); ime('field-website'); close_sheets()
+    drawer(); back(); look(); hold(listed()[1]); look(); go('rename'); time.sleep(1.2); look(); ime('field-rename'); close_sheets()
+    hold_home(); look(); go('menu_widgets'); look(); go('add_widget'); time.sleep(2.5); type_text('systemui'); time.sleep(1); cap('field-widget-system'); close_sheets(); home()
+
+
+@part('bar')
+def bar_shift():
+    """Does a sheet move the page behind it when the status bar is off?"""
+    seed(shortcuts(4) | EXTRA | {'STATUS_BAR': False}); open_settings(); look(); go('appearance'); cap('bar-page')
+    go('theme_mode'); cap('bar-sheet'); close_sheets(); home(); cap('bar-home'); hold_home(); cap('bar-home-menu'); close_sheets()
+
+
 EXTRA = {}
-EXTRA_PARTS = ('toasts', 'default_home', 'sums', 'widget_pages', 'fold_pages')
+EXTRA_PARTS = ('toasts', 'default_home', 'sums', 'widget_pages', 'fold_pages', 'field_pages', 'bar_shift')
 
 
 def walk():
