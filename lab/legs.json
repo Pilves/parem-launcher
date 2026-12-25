@@ -1,2 +1,7 @@
-[{"name": "api29-settings", "api": 29, "part": "settings"}, {"name": "api34-drawer", "api": 34, "part": "drawer"},
- {"name": "api34-settings", "api": 34, "part": "settings"}, {"name": "api36-settings", "api": 36, "part": "settings"}]
+[{"name": "a29-32bit", "api": 29, "arch": "x86", "part": "basic"},
+ {"name": "a29", "api": 29, "part": "basic"},
+ {"name": "a30", "api": 30, "part": "basic"},
+ {"name": "a31", "api": 31, "part": "basic"},
+ {"name": "a33", "api": 33, "part": "basic"},
+ {"name": "a35", "api": 35, "part": "basic"},
+ {"name": "a36", "api": 36, "part": "basic"}]
