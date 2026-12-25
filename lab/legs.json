@@ -1,2 +1,3 @@
-[{"name": "api29-settings", "api": 29, "part": "settings"}, {"name": "api34-drawer", "api": 34, "part": "drawer"},
- {"name": "api34-settings", "api": 34, "part": "settings"}, {"name": "api36-settings", "api": 36, "part": "settings"}]
+[{"name": "s36-home", "api": 36, "part": "home"}, {"name": "s36-look", "api": 36, "part": "look"},
+ {"name": "s36-rest", "api": 36, "part": "rest"}, {"name": "s36-more", "api": 36, "part": "more"},
+ {"name": "s29-home", "api": 29, "part": "home"}, {"name": "s29-look", "api": 29, "part": "look"}]

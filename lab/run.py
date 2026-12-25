@@ -1,24 +1,239 @@
-from lab import *
+from kit import *
+
+HS, AP, GE, AL, CA, BA, AB = 'Home screen', 'Appearance', 'Gestures', 'App list & search', 'Calm', 'Backup & Android', 'About Parem Launcher'
 
 
-def setup():
-    check('android', None, sh('getprop ro.build.version.release') + ' / ' + sh('getprop ro.product.cpu.abilist'))
-    install(); launch(); shot('setup', dump=True)
-    tap('Not now'); shot('optional'); tap('Done'); shot('home', dump=True)
-    check('set home', None, set_home()); key('HOME'); time.sleep(1); shot('home-default')
-    check('Parem in front', PKG in top(), top())
+# ------------------------------------------------------------ Home screen
+def number():
+    topic(HS); shot('topic Home screen', dump=True); value('Apps on home screen', '4', 'default apps')
+    tap('Apps on home screen'); shot('apps wheel', dump=True); step(-4); shot('apps wheel zero'); tap('Save')
+    value('Apps on home screen', '0'); on_home('zero apps', True)
+    topic(HS); tap('Apps on home screen'); step(8); shot('apps wheel eight'); tap('Save')
+    value('Apps on home screen', '8'); on_home('eight apps', True)
+    topic(HS); tap('Apps on home screen'); step(-2); shot('apps wheel six'); key('BACK'); value('Apps on home screen', '8', 'Back leaves the number')
 
 
-def drawer():
-    swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1); shot('drawer', dump=True)
-    type_text('2+2'); shot('calc'); check('sum', bool(find('= 4')), texts(pkg=PKG)[:12])
-    key('BACK'); key('BACK'); key('HOME')
+def alignment():
+    for side in ('Center', 'Right'):
+        topic(HS); tap('App alignment'); shot('alignment ' + side, dump=True); tap('Horizontal position'); shot('horizontal ' + side); tap(side)
+        value('App alignment', side); on_home('aligned ' + side)
+    topic(HS); tap('App alignment'); tap('Apply to app list'); shot('applied to list'); home()
+    swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1); shot('app list right')
+    topic(HS); tap('App alignment'); tap('Align at bottom'); value('App alignment', 'Right · bottom'); on_home('right bottom')
+    topic(HS); tap('App alignment'); shot('alignment ticked'); tap('Horizontal position'); tap('Left'); value('App alignment', 'Left · bottom'); on_home('left bottom')
 
 
-def settings():
-    home_menu(); shot('home-menu', dump=True)
-    tap('Settings'); shot('settings', dump=True)
-    check('prefs readable', bool(prefs()), list(prefs()))
+def lock_layout():
+    topic(HS); tap('Lock home layout'); value('Lock home layout', 'On'); home()
+    n = find('Clock'); hold(n if n else (200, 1300)); shot('hold on a locked Home', dump=True); key('BACK')
 
 
-main({'drawer': [setup, drawer], 'settings': [finish_setup, settings]})
+def clock_date():
+    for opt, shown in (('Off', 'Off'), ('Date only', 'Date'), ('On', 'On'), ('Date only', 'Date')):
+        topic(HS); tap('Clock and date'); shot('clock options ' + opt); tap(opt); value('Clock and date', shown, f'clock {opt}'); on_home('clock ' + opt)
+
+
+def status_bar():
+    topic(HS); v = value('Status bar').get('Status bar')
+    tap('Status bar'); value('Status bar', 'Off' if v == 'On' else 'On'); shot('status bar changed in Settings'); on_home('status bar changed')
+
+
+def placement():
+    topic(HS); tap('Widget placement'); shot('placement options'); tap('Below apps'); value('Widget placement', 'Below apps'); on_home('widgets below')
+
+
+def weather():
+    topic(HS); tap('Weather'); shot('weather sheet', dump=True); tap('Search city', exact=False); type_text('Tartu'); time.sleep(4); shot('weather results', dump=True)
+    n = [x for x in tree() if x.pkg == PKG and x.text == 'Tartu' and x.cls == 'TextView']
+    check('Tartu found', bool(n), texts(pkg=PKG)); tap(n[0]); value('Weather', name='weather value'); shot('weather chosen')
+    home(); time.sleep(5); shot('home weather', dump=True); check('temperature on Home', any('°' in t for t in texts(pkg=PKG)), texts(pkg=PKG))
+    topic(HS); tap('Weather'); shot('weather on sheet'); tap('Change city…'); shot('change city'); tap('Search city', exact=False); type_text('zzqqxx'); time.sleep(4); shot('no city')
+    key('BACK'); key('BACK')
+
+
+def weather_off():
+    topic(HS); tap('Weather'); tap('Turn off'); value('Weather', 'Off'); on_home('weather off')
+
+
+def home_survives(): survive(HS, 'home topic')
+
+
+# ------------------------------------------------------------ Appearance
+def themes():
+    topic(AP); shot('topic Appearance', dump=True); value('Theme mode', name='theme default')
+    tap('Theme mode'); shot('theme sheet dark', dump=True); tap('Light'); time.sleep(1); value('Theme mode', 'Light'); shot('light Appearance')
+    key('BACK'); shot('light topics'); tap('Theme mode' if find('Theme mode') else AP); shot('light theme sheet'); key('BACK'); on_home('light theme')
+    swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1); shot('light app list')
+    topic(AP); tap('Theme mode'); tap('Automatic'); shot('automatic sheet', dump=True); tap('System'); time.sleep(1); value('Theme mode', 'System')
+    sh('cmd uimode night yes'); time.sleep(2.5); shot('system night yes'); sh('cmd uimode night no'); time.sleep(2.5); shot('system night no')
+
+
+def schedule():
+    topic(AP); tap('Theme mode'); tap('Automatic'); tap('Scheduled'); time.sleep(0.5); shot('light from', dump=True); tap('OK'); time.sleep(0.5); shot('dark from', dump=True); tap('OK'); time.sleep(1)
+    value('Theme mode', 'Scheduled'); shot('scheduled set'); check('scheduled theme', None, f'{sh("date")} APP_THEME={pref("APP_THEME")}')
+    tap('Theme mode'); shot('scheduled sheet'); tap('Automatic'); shot('scheduled ticked'); tap('Sunrise/Sunset'); time.sleep(1); value('Theme mode', 'Sunrise/Sunset'); shot('sunrise set')
+    tap('Theme mode'); tap('Dark'); time.sleep(1); value('Theme mode', 'Dark')
+
+
+def text_sizes():
+    for n, name in ((2, 'Larger'), (-3, 'Smaller')):
+        topic(AP); tap('Text size'); shot('text wheel ' + name); step(n); shot('text wheel set ' + name); tap('Save'); time.sleep(1); shot('text ' + name); value('Text size', name)
+        key('BACK'); shot('topics ' + name); on_home('text ' + name); swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1); shot('app list ' + name)
+    topic(AP); tap('Text size'); step(1); tap('Save'); time.sleep(1); value('Text size', 'Medium')
+
+
+def fonts():
+    topic(AP); tap('Font'); shot('font sheet', dump=True); key('BACK')
+    for f in ('Light', 'Regular', 'Condensed', 'Serif', 'Monospace'):
+        if not find('Font'): topic(AP)
+        tap('Font'); tap(f); time.sleep(1); value('Font', f); shot('font ' + f)
+    on_home('monospace')
+
+
+def font_file():
+    sh('mkdir -p /sdcard/Download; cp /system/fonts/DancingScript*.ttf /sdcard/Download/Dancing.ttf; echo not a font > /sdcard/Download/Broken.ttf')
+    for f in ('Dancing', 'Broken'): sh(f'am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/{f}.ttf')
+    sh('content call --uri content://media --method scan_volume --arg external_primary'); time.sleep(1); check('font files', None, sh('ls -l /sdcard/Download'))
+    topic(AP); tap('Font'); tap('Choose a font file…')
+    if pick_file('Broken', 'bad font'): shot('bad font chosen'); value('Font', 'Monospace', 'a bad font file changes nothing')
+    topic(AP); tap('Font'); tap('Choose a font file…')
+    if pick_file('Dancing', 'font'): time.sleep(1.5); shot('font file chosen'); value('Font', name='font file value'); on_home('font file'); swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1); shot('app list font file')
+    topic(AP); tap('Font'); shot('font sheet with a file', dump=True); tap('Serif'); time.sleep(1); value('Font', 'Serif'); tap('Font'); tap('Custom'); time.sleep(1); value('Font', 'Custom', 'custom chosen again')
+
+
+def icons():
+    topic(AP); tap('Show icons'); time.sleep(0.8); shot('icons sheet', dump=True); tap('System icons'); time.sleep(1); value('Show icons', 'On'); on_home('icons'); swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1.5); shot('app list icons')
+
+
+def wallpapers():
+    topic(AP); tap('Choose wallpaper…'); shot('wallpaper sheet', dump=True); tap('System picker…'); time.sleep(2); shot('system wallpaper picker'); check('picker opened', None, top())
+    topic(AP); tap('Dim wallpaper'); value('Dim wallpaper', 'On'); on_home('dimmed')
+    topic(AP); tap('Daily new wallpaper'); shot('daily sheet', dump=True); tap('Turn on'); shot('daily toast'); value('Daily new wallpaper', 'On'); home()
+    for i in range(6): time.sleep(4); shot(f'home daily {i}')
+    topic(AP); tap('Daily new wallpaper'); shot('daily on sheet', dump=True); src = find('Photo source')
+    if src: tap(src); time.sleep(2.5); shot('photo source'); check('photo source opened', None, top()); topic(AP); tap('Daily new wallpaper')
+    tap('Turn off'); time.sleep(0.5); value('Daily new wallpaper', 'Off'); on_home('daily off')
+    topic(AP); tap('Choose wallpaper…'); tap('Use black wallpaper'); time.sleep(3); shot('black toast'); on_home('black')
+
+
+def look_survives(): survive(AP, 'look topic')
+
+
+# ------------------------------------------------------------ Gestures, App list, Calm, Backup, About
+def swipe_rows():
+    topic(GE); shot('topic Gestures', dump=True); value('Swipe left action', name='swipe defaults')
+    tap('Swipe left action'); shot('swipe left sheet', dump=True); tap('Open app'); time.sleep(0.8); shot('swipe left picker', dump=True); type_text('cont'); time.sleep(0.8); shot('swipe left typed')
+    n = [x for x in tree() if x.pkg == PKG and x.text.startswith('Contacts')]
+    if n: tap(n[-1])
+    time.sleep(0.8); shot('swipe left picked'); value('Swipe left action', 'Contacts')
+    home(); swipe(0.8, 0.6, 0.2, 0.6, 180); time.sleep(1.5); shot('swiped left'); check('swipe left opens Contacts', 'ontacts' in top(), top())
+    topic(GE); tap('Swipe right action'); tap('Choose action'); shot('actions', dump=True)
+    for g in ('Phone', 'Navigate', 'Device', 'Calm'):
+        n = find(g)
+        if n: tap(n); shot('actions ' + g, dump=True); key('BACK')
+    back_to(GE); tap('Swipe right action'); tap('None'); value('Swipe right action', 'None'); home(); swipe(0.2, 0.6, 0.8, 0.6, 180); time.sleep(1); check('swipe right does nothing', PKG in top(), top())
+    topic(GE); tap('Swipe down for'); shot('swipe down sheet'); tap('Search'); value('Swipe down for', 'Search'); home(); swipe(0.5, 0.45, 0.5, 0.8, 180); time.sleep(1.5); shot('swiped down for search'); check('swipe down search', None, top())
+
+
+def tap_rows():
+    topic(GE); value('Double tap action', name='double tap default'); tap('Double tap action'); shot('double tap sheet', dump=True); tap('Choose action'); shot('double tap actions', dump=True)
+    n = find('Lock screen')
+    if not n and find('Device'): tap('Device'); shot('double tap device'); n = find('Lock screen')
+    if n: tap(n); time.sleep(0.8); shot('lock consent'); back_to(GE); value('Double tap action', name='after lock and Back'); shot('gestures after lock')
+    topic(GE); shot('gestures with lock row', dump=True); r = find('Lock without accessibility', exact=False)
+    if r: tap(r); time.sleep(1.5); shot('device admin page'); check('admin page', None, top())
+    topic(GE); tap('Double tap action'); tap('Open app'); time.sleep(0.6); type_text('cloc'); time.sleep(0.8); n = [x for x in tree() if x.pkg == PKG and x.text.startswith('Clock')]
+    if n: tap(n[-1])
+    time.sleep(0.8); value('Double tap action', 'Clock'); shot('double tap picked')
+    topic(GE); tap('Gesture letters'); value('Gesture letters', 'On'); shot('letters on'); tap('Gesture letters'); shot('letters sheet', dump=True)
+    n = find('C  —')
+    if n: tap(n); time.sleep(0.6); type_text('cale'); time.sleep(0.8); m = [x for x in tree() if x.pkg == PKG and x.text.startswith('Calendar')]; tap(m[-1]) if m else None
+    time.sleep(0.8); tap('Gesture letters'); time.sleep(0.5); shot('letters assigned', dump=True); check('letter C stored', bool(pref('GESTURE_LETTER_MAPPINGS')), pref('GESTURE_LETTER_MAPPINGS'))
+
+
+def gestures_survive(): survive(GE, 'gesture topic')
+
+
+def list_rows():
+    topic(AL); shot('topic App list', dump=True); tap('Hidden apps'); shot('no hidden apps')
+    tap('Sort apps by usage'); shot('sort needs access', dump=True); tap('Open usage access settings'); time.sleep(1.5); shot('usage access page'); check('usage page', None, top())
+    sh(f'appops set {PKG} GET_USAGE_STATS allow'); topic(AL); value('Sort apps by usage', 'Off', 'sort after access'); tap('Sort apps by usage'); value('Sort apps by usage', 'On')
+    tap('Open single match automatically'); value('Open single match automatically', 'Off'); tap('Auto show keyboard'); value('Auto show keyboard', 'Off'); shot('app list rows changed')
+    home(); swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1.2); shot('list without keyboard'); f = [x for x in tree() if x.pkg == PKG and x.cls == 'EditText']
+    if f: tap(f[0]); time.sleep(0.6)
+    type_text('calend'); time.sleep(1.2); shot('single match stays'); check('single match stays', PKG in top(), top())
+
+
+def contacts():
+    sh('content insert --uri content://com.android.contacts/raw_contacts --bind account_type:n: --bind account_name:n:'); rid = re.search(r'_id=(\d+)', sh('content query --uri content://com.android.contacts/raw_contacts --projection _id'))
+    if rid:
+        for m, v in (('name', 'Zelda Labtest'), ('phone_v2', '5550100')): sh(f"content insert --uri content://com.android.contacts/data --bind raw_contact_id:i:{rid.group(1)} --bind mimetype:s:vnd.android.cursor.item/{m} --bind \"data1:s:{v}\"")
+    topic(AL); tap('Contact search'); shot('contact disclosure', dump=True); tap('Agree'); time.sleep(1.2); shot('contact permission')
+    n = find('Allow') or find('ALLOW') or find('While using the app'); tap(n) if n else None; time.sleep(1); value('Contact search', 'On'); shot('contact on')
+    home(); swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1.2); f = [x for x in tree() if x.pkg == PKG and x.cls == 'EditText']; tap(f[0]) if f else None
+    type_text('zelda'); time.sleep(1.5); shot('contact found', dump=True); check('contact found', any('Zelda' in t for t in texts(pkg=PKG)), texts(pkg=PKG)[:6])
+
+
+def history():
+    topic(AL); tap('Search history'); value('Search history', 'On'); home(); swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1.2)
+    f = [x for x in tree() if x.pkg == PKG and x.cls == 'EditText']; tap(f[0]) if f else None
+    type_text('quiet meadow songs'); time.sleep(0.8); shot('web search hint'); key('ENTER'); time.sleep(2.5); check('web search opened', None, top()); shot('web search')
+    home(); swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1.2); shot('history in the list'); check('recent search listed', find('quiet meadow songs', exact=False) is not None, texts(pkg=PKG)[:8])
+    topic(AL); tap('Search history'); shot('history sheet', dump=True)
+    if find('Clear history'): tap('Clear history'); shot('history cleared'); tap('Search history'); shot('history sheet after clear', dump=True)
+    tap('Turn off & clear'); value('Search history', 'Off')
+
+
+def hidden():
+    home(); swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1.2); n = find('Calendar'); hold(n) if n else None; shot('app menu', dump=True)
+    for t in ('Manage app', 'Hide from app list'):
+        n = find(t)
+        if n: tap(n)
+    shot('app hidden'); topic(AL); value('Hidden apps', '1'); tap('Hidden apps'); time.sleep(0.8); shot('hidden page', dump=True); key('BACK'); time.sleep(0.5); value('Hidden apps', '1', 'Back from hidden apps')
+
+
+def list_survives(): survive(AL, 'app list topic')
+
+
+def calm():
+    topic(CA); shot('topic Calm', dump=True); check('calm values', None, vals())
+    for r in ('Focus mode', 'This week', 'App limits', 'Screen time access', 'Quiet notifications', 'Grayscale'):
+        n = find(r)
+        if not n: check(r + ' row', False, vals()); continue
+        tap(n); time.sleep(1.2); shot('calm ' + r, dump=True); ok = back_to(CA); check(f'Back from {r}', ok, texts(pkg=PKG)[:4])
+        if not ok: topic(CA)
+    tap('App limits'); tap('Add app…'); time.sleep(0.8); shot('limit picker'); n = [x for x in tree() if x.pkg == PKG and x.text.startswith('Contacts')]
+    if n: tap(n[-1]); shot('limit for contacts', dump=True); s = find('Save'); tap(s) if s else None; tap('Pause only'); time.sleep(0.5); shot('limits list', dump=True); back_to(CA); value('App limits', '1 configured')
+    tap('Focus mode'); tap('Start…'); shot('focus wheel'); tap('Enable'); time.sleep(0.8); shot('focus on'); check('focus row', None, vals()); tap('Focus mode'); shot('focus active sheet')
+
+
+def calm_survives(): survive(CA, 'calm topic')
+
+
+def backup():
+    topic(BA); shot('topic Backup', dump=True); check('backup rows', None, vals())
+    tap('Export settings'); time.sleep(0.6); shot('exported'); check('export file', 'parem_settings' in sh('ls /sdcard/Download'), sh('ls -l /sdcard/Download'))
+    topic(HS); tap('Status bar'); s = vals().get('Status bar'); topic(BA); tap('Import settings'); shot('import sheet', dump=True); tap('Confirm')
+    if pick_file('parem_settings', 'import'): time.sleep(1); shot('imported'); topic(HS); v = vals().get('Status bar'); check('import brings the old value back', v != s, f'{s} then {v}')
+    topic(BA); tap('Default home app'); time.sleep(1.5); shot('default home app'); check('default home page', None, top())
+    topic(BA); tap('App info'); time.sleep(1.5); shot('app info'); check('app info page', None, top())
+
+
+def about():
+    topic(AB); shot('topic About', dump=True); check('about rows', None, vals())
+    tap('Crash reports'); value('Crash reports', 'On'); tap('Licences'); time.sleep(0.8); shot('licences', dump=True)
+    for _ in range(3): swipe(0.5, 0.8, 0.5, 0.2)
+    shot('licences scrolled'); back_to(AB)
+    for r in ('Send feedback', 'Privacy', 'GitHub'):
+        tap(r); time.sleep(3.5); shot('link ' + r); check('link ' + r, PKG not in top(), top() + ' ' + ' / '.join(texts()[:14])); topic(AB)
+
+
+def about_survives(): survive(AB, 'about topic')
+
+
+main({
+    'home': [ready, number, alignment, lock_layout, clock_date, status_bar, placement, weather, home_survives, weather_off],
+    'look': [ready, themes, schedule, text_sizes, fonts, font_file, icons, wallpapers, look_survives],
+    'rest': [ready, swipe_rows, tap_rows, gestures_survive, list_rows, contacts, history, hidden, list_survives],
+    'more': [ready, calm, calm_survives, backup, about, about_survives],
+})
