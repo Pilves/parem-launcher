@@ -32,13 +32,16 @@ slow_tree = lab.tree
 
 def helper_up():
     install(str(next(pathlib.Path('apk').rglob('lab-helper.apk'))))
-    sh(f'ime enable {HELPER}/.Keys; ime set {HELPER}/.Keys')
+    for _ in range(30):
+        if HELPER in sh('ime list -a -s'): break
+        time.sleep(1)
+    check('keyboard', None, sh(f'ime enable {HELPER}/.Keys; ime set {HELPER}/.Keys'))
     sh(f'settings put secure enabled_accessibility_services {HELPER}/{HELPER}.Reader; settings put secure accessibility_enabled 1')
     for _ in range(20):
         up = cast('lab.PING')
-        if up: break
+        if up and up.startswith('up true'): break
         time.sleep(1)
-    check('helper ready', None if up else False, up)
+    check('helper ready', None if up and 'true' in up else False, up)
     lab.tree = fast_tree; globals()['tree'] = fast_tree
 
 
@@ -150,8 +153,29 @@ def readme():
     ])
 
 
+def fetch(url): return base64.b64decode(cast('lab.GET', u=b64(url)) or '').decode()
+
+
+def network():
+    for u in ('https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml', 'https://api.open-meteo.com/v1/forecast', 'https://pilves.github.io/parem-launcher/', 'https://images.unsplash.com/'):
+        check('request ' + u, None, fetch(u))
+
+
+def seed_rates():
+    """Rates as Parem stores them, for images that cannot download any."""
+    name, text = next((k, v) for k, v in prefs().items() if 'HOME_APPS_NUM' in v or 'FIRST' in v.upper())
+    sh(f'am force-stop {PKG}'); path = f'/data/data/{PKG}/shared_prefs/{name}'
+    extra = f'<string name="CURRENCY_RATES">2027-01-05|AUD=1.75;CHF=0.93;GBP=0.87;JPY=183.5;SEK=10.9;USD=1.17</string><long name="CURRENCY_LAST_SUCCESS_MS" value="{int(sh("date +%s")) * 1000}" />'
+    text = re.sub(r'\s*<(string|long) name="CURRENCY_[^>]*?(/>|>[^<]*</string>)', '', text)
+    pathlib.Path('p.xml').write_text(text.replace('</map>', extra + '</map>')); adb('push', 'p.xml', '/data/local/tmp/p.xml')
+    check('seed rates', None, name + ' ' + sh(f'cat /data/local/tmp/p.xml > {path}; grep -c CURRENCY_RATES {path}')); key('HOME'); time.sleep(2)
+
+
 def currency():
+    network()
     cases('currency', [('100 eur in usd', '', None)]); time.sleep(4)
+    r = batch(['100 eur in usd'])[0]; check('live rates', bool(re.search('ECB 20', brief(r))), brief(r)); shot('currency-live')
+    if 'ECB 20' not in brief(r): seed_rates()
     cases('currency', [
         ('100 eur in usd', 'tip', {'tip': r'^≈ \d+\.\d\d USD · ECB \d{4}-\d\d-\d\d$'}), ('100 USD to EUR', '', {'tip': r'≈ \d+\.\d\d EUR'}), ('1,5 eur in usd', '', {'tip': r'≈ 1\.\d\d USD'}),
         ('1,500 eur in jpy', '', {'tip': r'≈ \d{6} JPY'}), ('100 rub in eur', '', None), ('100 euros in dollars', '', None), ('€100 in usd', '', None), ('100€ in usd', '', None), ('100 eur', '', None), ('100 eur in eur', '', {'tip': r'100\.00 EUR'}),
@@ -256,7 +280,10 @@ def real_keyboard():
     type_text('6*7'); time.sleep(1); keys = [n for n in tree() if 'inputmethod' in n.pkg and n.desc]
     enter = next((n for n in keys if n.desc.lower() in ('search', 'enter', 'done', 'go')), None)
     check('enter key', None, f'{enter} of {[n.desc for n in keys][:60]}')
-    if enter: tap(enter); shot('keyboard-search-key'); time.sleep(1.5); shot('keyboard-search-key-later'); check('after search key', None, texts()[:20])
+    if enter:
+        lab.sh('input tap %d %d' % enter.centre)
+        for i in range(6): shot(f'keyboard-search-key-{i}'); time.sleep(0.3)
+    check('after search key', None, texts()[:20])
     sh(f'ime set {HELPER}/.Keys')
 
 
@@ -270,6 +297,7 @@ def person(i, name, number):
 
 
 def offline():
+    network()
     sh('svc wifi disable; svc data disable'); time.sleep(4); check('network off', None, sh('ping -c1 -W2 8.8.8.8; dumpsys connectivity | grep -m1 "Active default network"'))
     cases('offline', [('100 eur in usd', '', None)]); shot('offline-first'); time.sleep(4)
     cases('offline', [('100 eur in usd', 'tip', None), ('5 km to mi', '', {'tip': r'= 3\.1'})]); shot('offline-later')
@@ -285,6 +313,7 @@ def offline():
         if 'ECB 20' in ' '.join(x.get('tip', [])): break
         time.sleep(3)
     check('rates back after seconds', None, f'{time.time() - t:.0f} {brief(x)}')
+    if 'ECB 20' not in brief(x): seed_rates()
     sh('svc wifi disable; svc data disable'); time.sleep(4)
     cases('offline with saved rates', [('100 eur in usd', '', {'tip': r'≈ \d+\.\d\d USD · ECB'}), (' weather', '', None)]); shot('offline-saved')
     sh('svc wifi enable; svc data enable')

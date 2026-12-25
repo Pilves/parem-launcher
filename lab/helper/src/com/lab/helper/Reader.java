@@ -45,6 +45,10 @@ public class Reader extends AccessibilityService {
                         setResultData("ok");
                     } else if ("lab.PING".equals(intent.getAction())) {
                         setResultData("up " + (Keys.self != null) + " " + Keys.client());
+                    } else if ("lab.GET".equals(intent.getAction())) {
+                        PendingResult later = goAsync();
+                        String url = decode(intent.getStringExtra("u"));
+                        new Thread(() -> { later.setResultData(encode(get(url))); later.finish(); }).start();
                     } else if ("lab.LAST".equals(intent.getAction())) {
                         setResultData(encode(String.valueOf(Catch.last)));
                         Catch.last = null;
@@ -59,7 +63,7 @@ public class Reader extends AccessibilityService {
             }
         };
         IntentFilter filter = new IntentFilter("lab.DUMP");
-        filter.addAction("lab.TEXT"); filter.addAction("lab.PING"); filter.addAction("lab.RUN"); filter.addAction("lab.LAST");
+        filter.addAction("lab.TEXT"); filter.addAction("lab.PING"); filter.addAction("lab.RUN"); filter.addAction("lab.LAST"); filter.addAction("lab.GET");
         registerReceiver(commands, filter);
     }
     @Override public void onDestroy() { if (commands != null) unregisterReceiver(commands); super.onDestroy(); }
@@ -67,6 +71,28 @@ public class Reader extends AccessibilityService {
     static String encode(String s) { return Base64.encodeToString(s.getBytes(java.nio.charset.StandardCharsets.UTF_8), Base64.NO_WRAP); }
     static String decode(String s) { return new String(Base64.decode(s, Base64.DEFAULT), java.nio.charset.StandardCharsets.UTF_8); }
     static void nap(long ms) { try { Thread.sleep(ms); } catch (InterruptedException ignored) { } }
+
+    /** The same plain platform request as any app, with the reason when it fails. */
+    private static String get(String url) {
+        StringBuilder out = new StringBuilder();
+        try {
+            java.net.HttpURLConnection c = (java.net.HttpURLConnection) new java.net.URL(url).openConnection();
+            c.setConnectTimeout(8000); c.setReadTimeout(8000);
+            out.append(c.getResponseCode()).append(" from ").append(c.getURL());
+            c.disconnect();
+        } catch (Throwable t) { for (Throwable e = t; e != null; e = e.getCause()) out.append(e).append(" <- "); }
+        try {
+            java.security.KeyStore store = java.security.KeyStore.getInstance("AndroidCAStore"); store.load(null);
+            int all = 0; StringBuilder found = new StringBuilder();
+            for (String a : java.util.Collections.list(store.aliases())) {
+                all++;
+                String name = ((java.security.cert.X509Certificate) store.getCertificate(a)).getSubjectX500Principal().getName();
+                if (name.contains("Sectigo")) found.append(" [").append(name).append("]");
+            }
+            out.append(" | trusted roots ").append(all).append(", Sectigo:").append(found);
+        } catch (Throwable t) { out.append(t); }
+        return out.toString();
+    }
 
     private AccessibilityNodeInfo root(String pkg) {
         for (AccessibilityWindowInfo w : getWindows()) {
@@ -202,13 +228,15 @@ public class Reader extends AccessibilityService {
     }
 
     private void batch(String id, JSONArray items) {
-        for (int i = 0; i < items.length(); i++) {
+        int lost = 0;
+        for (int i = 0; i < items.length() && lost < 3; i++) {
             JSONObject out = new JSONObject();
             try {
                 JSONObject item = items.getJSONObject(i);
                 String q = item.getString("q"), act = item.optString("act");
                 out.put("i", i); out.put("q", q);
-                if (!open()) { out.put("error", "no search field, front is " + front()); say(id, out); continue; }
+                if (!open()) { lost++; out.put("error", "no search field, front is " + front()); say(id, out); continue; }
+                lost = 0;
                 Catch.last = null; toast = "";
                 int typed = item.optBoolean("paste") ? paste(q) : type(q, true);
                 nap(item.optInt("wait", 330));
