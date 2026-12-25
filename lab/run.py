@@ -1,7 +1,7 @@
 import json, os
 os.environ['LAB_PKG'] = json.loads(os.environ['LEG_JSON']).get('pkg', 'com.parem.launcher.debug')
 from lab import *
-import statistics, threading
+import random, statistics, threading
 
 REL = PKG == 'com.parem.launcher'
 COMP = f'{PKG}/{ACTIVITY}'
@@ -28,7 +28,7 @@ def measure(name):
              graphics=num(r'Graphics:\s+(\d+)', m), views=num(r'Views:\s+(\d+)', m), roots=num(r'ViewRootImpl:\s+(\d+)', m),
              contexts=num(r'AppContexts:\s+(\d+)', m), activities=num(r'Activities:\s+(\d+)', m), binders=num(r'Local Binders:\s+(\d+)', m),
              proxies=num(r'Proxy Binders:\s+(\d+)', m), globals=num(r'globals=(\d+)', jni), weak=num(r'plus (\d+) weak', jni),
-             threads=num(r'(\d+)', sh(f'ls /proc/{p}/task | wc -l')), fds=num(r'(\d+)', sh(f'ls /proc/{p}/fd | wc -l')), tasks=windows())
+             names=sh(f'cat /proc/{p}/task/*/comm | sort | uniq -c | sort -rn | head -14').replace('\n', ','), threads=num(r'(\d+)', sh(f'ls /proc/{p}/task | wc -l')), fds=num(r'(\d+)', sh(f'ls /proc/{p}/fd | wc -l')), tasks=windows())
     check('measure ' + name, None, json.dumps(r)); return r
 
 
@@ -61,7 +61,7 @@ def bench(name):
     def openclose(i): up(); time.sleep(.7); key('HOME')
     frames('open list ' + name, lambda: None, openclose, 8)
     up(); time.sleep(1.2); shot('list ' + name)
-    frames('scroll ' + name, lambda: None, lambda i: swipe(.5, .45 if i < 8 else .25, .5, .15 if i < 8 else .5, 100), 14)
+    frames('scroll ' + name, lambda: None, lambda i: swipe(.5, .45, .5, .15, 100), 10)
     shot('scrolled ' + name); key('HOME'); up(); time.sleep(1)
     def letter(i): sh('input text ' + 'meadow'[i % 6]) if i < 6 else sh('input keyevent KEYCODE_DEL'); time.sleep(.25)
     frames('typing ' + name, lambda: None, letter, 12)
@@ -112,8 +112,9 @@ def menu(): w, h = size(); hold((int(w * .92), int(h * .14)))
 
 
 def add_widget(name, home):
-    key('HOME'); time.sleep(.6); menu(); tap('Widgets'); time.sleep(.8); tap('Add widget'); time.sleep(1.5)
-    if home: tap('On Home')
+    key('HOME'); time.sleep(.6); menu(); tap('Widgets'); time.sleep(.8); tap('Add widget'); t0 = time.time(); ok = wait('On Home', 40)
+    check(f'widget picker opens for {name}', bool(ok), f'{time.time() - t0:.1f} s, including about 1 s of looking')
+    if home: tap('On Home', scroll=False)
     type_text(name); time.sleep(1); shot('picker ' + name); tap(name + ' ', exact=False, scroll=False); time.sleep(2); shot('added ' + name)
 
 
@@ -139,7 +140,7 @@ def first_list():
 def browse():
     """Look at odd labels."""
     key('HOME'); up(); time.sleep(1)
-    for i in range(22): shot(f'browse {i}'); swipe(.5, .8, .5, .2, 700)
+    for i in range(30): shot(f'browse {i}'); swipe(.5, .6, .5, .15, 700)
     shot('end of list'); key('HOME')
 
 
@@ -160,7 +161,9 @@ def healthy(name):
     """Home, the app list and the shortcuts still work without a restart."""
     key('WAKEUP'); sh('wm dismiss-keyguard'); key('HOME'); time.sleep(1); key('HOME'); time.sleep(1.5); shot(name + ' home', dump=True)
     check(name + ': Parem in front', PKG in top(), top()); check(name + ': one activity', windows() == 1, windows())
-    up(); time.sleep(1.2); shot(name + ' list'); check(name + ': list opens', any(n.cls == 'EditText' for n in tree()), texts(pkg=PKG)[:12]); key('HOME'); time.sleep(.5)
+    opened = []
+    for i in range(3): up(); time.sleep(1.2); shot(f'{name} list {i}'); opened.append(any(n.cls == 'EditText' for n in tree())); key('HOME'); time.sleep(1)
+    check(name + ': list opens', all(opened), opened)
 
 
 def upright():
@@ -218,11 +221,77 @@ def cycles():
     loop('settings', 30, f'{hold_}; sleep 0.5; input tap %d %d; sleep 0.6; input tap {x} {int(h * .4)}; sleep 0.5; {back}; sleep 0.4' % at['Settings'])
     loop('widget space', 30, f'{hold_}; sleep 0.5; input tap %d %d; sleep 0.8; {back}; sleep 0.4' % at['Widgets'])
     loop('widget updates', 200, 'am broadcast -a lab.TICK -p lab.widget; sleep 0.1')
+    turn = ('settings put secure font_weight_adjustment 300', 'settings put secure font_weight_adjustment 0') if int(sh('getprop ro.build.version.sdk')) > 30 else \
+           ('cmd overlay enable com.android.theme.color.ocean', 'cmd overlay disable com.android.theme.color.ocean')
+    c0 = sh(f'logcat -d -b events | grep -c "relaunch.*{PKG}/"'); loop('activity rebuilt', 12, f'{turn[0]}; sleep 1.2; {turn[1]}; sleep 1.2')
+    check('relaunches seen', None, f'{c0} -> ' + sh(f'logcat -d -b events | grep -c "relaunch.*{PKG}/"'))
     loop('icon and Home', 20, f'am start -n {COMP} -a android.intent.action.MAIN -c android.intent.category.LAUNCHER; sleep 0.6; {back}; sleep 0.5')
     check('activities after icon starts', windows() == 1, sh('dumpsys activity activities | grep "Hist.*parem"'))
     p = pid()
     for f in STUBS[100:120]: adb('install', '-r', f, timeout=120)
     check('20 updates: same process', p == pid()); measure('20 app updates')
+
+
+def swipe_after_return():
+    """How soon after pressing Home a swipe up is taken, for Parem and for the stock launcher."""
+    w, h = size(); go = f'input swipe {w // 2} {int(h * .8)} {w // 2} {int(h * .3)} 120'
+    stock = sh("cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME | grep -m1 nexuslauncher").strip()
+    for who in (COMP, stock):
+        sh(f'cmd package set-home-activity {who}'); time.sleep(1); key('HOME'); time.sleep(3); got = {}
+        for delay in (0, .2, .4, .7, 1.2):
+            for i in range(4):
+                sh(SETTINGS); time.sleep(1.5); sh(f'input keyevent KEYCODE_HOME; sleep {delay}; {go}'); time.sleep(1.5)
+                got.setdefault(delay, []).append(any(n.cls == 'EditText' or n['resource-id'].endswith(('search_container_all_apps', 'apps_list_view')) for n in tree())); key('HOME'); time.sleep(.5)
+        shot('stock' if who == stock else 'parem'); check('swipe after Home, ' + who, None, got)
+    set_home(); key('HOME')
+
+
+def cold_swipe():
+    """The same after a cold start."""
+    w, h = size(); go = f'input swipe {w // 2} {int(h * .8)} {w // 2} {int(h * .3)} 120'; got = {}
+    for delay in (0, .3, .6, 1, 1.5):
+        for i in range(4):
+            sh(SETTINGS); sh(f'am force-stop {PKG}'); time.sleep(1); sh(f'{HOME} -n {COMP}; sleep {delay}; {go}'); time.sleep(1.2)
+            if not i: shot(f'cold swipe {delay}')
+            got.setdefault(delay, []).append(any(n.cls == 'EditText' for n in tree())); key('HOME')
+    check('swipe after a cold start', None, got)
+
+
+AVOID = ('Set as default home', 'Set as home screen', 'Import settings', 'Uninstall', 'Default home app', 'Make Parem your home screen')
+
+
+def walker(seed_, steps):
+    """Tap what is on screen at random, so menus and settings get as much use as the app list."""
+    rnd = random.Random(seed_); p = pid(); key('HOME'); seen, trail, logged, away, blank = {}, [], 0, 0, 0; w, h = size()
+    for i in range(steps):
+        nodes = tree(); mine = [n for n in nodes if n.pkg == PKG]
+        if not mine:
+            away += 1; trail.append('away: ' + top()); key('BACK'); key('HOME'); continue
+        words = [n.text or n.desc for n in mine if n.text or n.desc]
+        if not words: blank += 1; shot(f'blank {seed_} {i}', dump=True); trail.append('blank')
+        for t in words: seen[t.split('\n')[0][:60]] = seen.get(t.split('\n')[0][:60], 0) + 1
+        errors_ = [l for l in adb('logcat', '-d', '-s', 'ParemRust', timeout=120).split('\n') if 'ParemRust' in l]
+        if len(errors_) > logged: check(f'walker {seed_}: Parem logged an error', None, f'{errors_[logged:][:3]} after {trail[-5:]}'); shot(f'error {seed_} {i}'); logged = len(errors_)
+        if pid() != p: check(f'walker {seed_}: process replaced', False, f'after {trail[-6:]}'); shot(f'replaced {seed_} {i}'); p = pid()
+        r = rnd.random(); can = [n for n in mine if n.clickable and not any(a in (n.text + n.desc) for a in AVOID)]
+        rows = [n for n in mine if n.cls in ('TextView', 'Button', 'EditText') and n.clickable]
+        if r < .66 and can: n = rnd.choice(can); trail.append('tap ' + (n.text or n.desc)[:40]); tap(n)
+        elif r < .74 and rows: n = rnd.choice(rows); trail.append('hold ' + (n.text or n.desc)[:40]); hold(n)
+        elif r < .79: trail.append('hold background'); menu()
+        elif r < .89: d = rnd.choice([(.5, .8, .5, .3), (.9, .5, .1, .5), (.1, .5, .9, .5), (.5, .6, .5, .2)]); trail.append(f'swipe {d}'); swipe(*d, 200)
+        elif r < .96: trail.append('back'); key('BACK')
+        elif r < .98: trail.append('home'); key('HOME')
+        else: trail.append('turn'); sh(f'settings put system accelerometer_rotation 0; settings put system user_rotation {rnd.randint(0, 1)}'); time.sleep(1)
+        if i % 12 == 0: shot(f'walker {seed_} {i}')
+    (OUT / f'walker-{seed_}.txt').write_text('\n'.join(trail) + '\n\n' + '\n'.join(f'{v} {k}' for k, v in sorted(seen.items(), key=lambda x: -x[1])))
+    check(f'walker {seed_}: no blank page', not blank, f'{steps} steps, {away} outside Parem, {len(seen)} different texts, {blank} blank')
+    upright(); healthy(f'walker {seed_}'); measure(f'after walker {seed_}')
+    (OUT / f'prefs-walker-{seed_}.xml').write_text(sh(f'cat {PREFS}'))
+
+
+def walkers():
+    measure('start')
+    for s in LEG['seeds']: walker(s, LEG.get('steps', 150))
 
 
 def trim():
@@ -233,6 +302,8 @@ def trim():
 
 
 STEPS = {'perf': [setup, bench_before, add_apps, shortcuts, bench_after, widgets, bench_icons, first_list, browse, idle, errors],
+         'timing': [setup, add_apps, shortcuts, widgets, swipe_after_return, cold_swipe, browse, errors],
+         'walker': [setup, add_apps, shortcuts, widgets, walkers, trim, idle, errors],
          'monkey': [setup, add_apps, shortcuts, widgets, monkeys, trim, idle, errors],
          'cycles': [setup, add_apps, shortcuts, widgets, cycles, trim, idle, errors]}
 main(STEPS)
