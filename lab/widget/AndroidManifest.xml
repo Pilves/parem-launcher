@@ -1,0 +1,13 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="lab.widget" android:versionCode="1" android:versionName="1">
+  <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34"/>
+  <application android:label="Labwidgets">
+    <receiver android:name="lab.widget.Text" android:label="Labtext" android:exported="true">
+      <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/><action android:name="lab.TICK"/></intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/text"/>
+    </receiver>
+    <receiver android:name="lab.widget.Image" android:label="Labimage" android:exported="true">
+      <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/><action android:name="lab.TICK"/></intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/image"/>
+    </receiver>
+  </application>
+</manifest>

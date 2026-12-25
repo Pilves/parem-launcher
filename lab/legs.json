@@ -1,2 +1,6 @@
-[{"name": "api29-settings", "api": 29, "part": "settings"}, {"name": "api34-drawer", "api": 34, "part": "drawer"},
- {"name": "api34-settings", "api": 34, "part": "settings"}, {"name": "api36-settings", "api": 36, "part": "settings"}]
+[{"name": "perf30", "api": 30, "part": "perf", "ram": "2048M", "pkg": "com.parem.launcher"},
+ {"name": "perf36", "api": 36, "part": "perf", "pkg": "com.parem.launcher"},
+ {"name": "monkey30", "api": 30, "part": "monkey", "ram": "2048M", "seeds": [11, 12, 13]},
+ {"name": "monkey36", "api": 36, "part": "monkey", "pkg": "com.parem.launcher", "seeds": [21, 22, 23]},
+ {"name": "cycles30", "api": 30, "part": "cycles", "ram": "2048M"},
+ {"name": "cycles36", "api": 36, "part": "cycles", "pkg": "com.parem.launcher"}]
