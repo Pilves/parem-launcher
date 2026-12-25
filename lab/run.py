@@ -244,6 +244,20 @@ def holds():
     check('holding the background opens the menu 10 times', not miss, miss)
 
 
+def raised_menu():
+    """Hold an app while the keyboard is up. Where does its menu sit, and for how long?"""
+    rests = []
+    for i in range(4):
+        home(); inj(up()); expect('drawer', True); time.sleep(1)
+        n = find('Calendar', exact=False); x, y = n.centre
+        ups, sent = burst(f'menu{i}', f's {x} {y} {x} {y} 700')
+        shot(f'menu {i} after the burst'); time.sleep(3); shot(f'menu {i} at rest', dump=True)
+        box = next((v.box for v in mine(tree()) if v.cls == 'ScrollView'), None)
+        rests.append(box); log(i, 'frames', ups, 'gesture', sent, 'sheet', box)
+    check('app menu rests at the bottom of the screen', all(b and b[3] > H * 0.9 for b in rests), rests)
+    home()
+
+
 def light():
     """Bar icons and page ends in the light theme."""
     settings('Appearance'); shot('light before'); tap('Theme mode'); tap('Light'); time.sleep(1.5); shot('light appearance')
@@ -422,5 +436,6 @@ main({'keyboard': [start, swipes, after_app, odd_starts, quick_home, quick_back]
       'modes': [start, windows_mode],
       'back': [start, edges, back_widgets, back_lists, back_settings],
       'light': [start, holds, light],
+      'menu': [start, raised_menu],
       'bars': [start, bars, light],
       'long': [long_setup, long_settings, long_lists]})

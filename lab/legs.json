@@ -1,4 +1,4 @@
-[{"name": "b30e", "api": 30, "part": "back", "nav": "gestural", "edge": 1},
- {"name": "w29big", "api": 29, "part": "weather", "big": 1},
- {"name": "l29", "api": 29, "part": "light"},
- {"name": "l36b", "api": 36, "part": "light", "nav": "threebutton"}]
+[{"name": "u30", "api": 30, "part": "menu"},
+ {"name": "u34", "api": 34, "part": "menu"},
+ {"name": "u36b", "api": 36, "part": "menu", "nav": "threebutton"},
+ {"name": "u36g", "api": 36, "part": "menu", "nav": "gestural"}]

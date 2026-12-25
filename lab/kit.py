@@ -143,3 +143,29 @@ def lowest():
 
 def bar_top():
     return H - round((24 if 'gestural' in NAV else 48) * int(sh('wm density').split(':')[-1]) / 160)
+
+
+def png(path, w, h, p, step=3):
+    """Write every third pixel of a raw screen as a small PNG."""
+    import zlib
+    rows = []
+    for y in range(0, h - step + 1, step):
+        line = p[y * w * 4:(y + 1) * w * 4]
+        row = bytearray(3 * len(range(0, w, step)))
+        for c in range(3): row[c::3] = line[c::4 * step]
+        rows.append(b'\0' + bytes(row))
+    def chunk(k, d): return struct.pack('>I', len(d)) + k + d + struct.pack('>I', zlib.crc32(k + d))
+    path.write_bytes(b'\x89PNG\r\n\x1a\n' + chunk(b'IHDR', struct.pack('>IIBBBBB', len(range(0, w, step)), len(rows), 8, 2, 0, 0, 0))
+                     + chunk(b'IDAT', zlib.compress(b''.join(rows), 6)) + chunk(b'IEND', b''))
+
+
+def burst(name, command, n=14):
+    """Screens taken one after another on the device while the gesture runs."""
+    out = sh('cd /data/local/tmp; rm -f b*.raw; (CLASSPATH=/data/local/tmp/inj.jar app_process /system/bin Inj ' + command + ') & '
+             f'for i in $(seq 10 {n + 9}); do screencap b$i.raw; echo at $i $(cut -d" " -f1 /proc/uptime); done; wait', timeout=120)
+    ups = {int(i): float(t) for i, t in re.findall(r'at (\d+) ([\d.]+)', out)}
+    sent = [int(t) / 1000 for t in re.findall(r'^[a-z] (\d+)$', out, re.M)]
+    for i, t in ups.items():
+        b = adb('exec-out', 'cat', f'/data/local/tmp/b{i}.raw', binary=True); w, h = struct.unpack('<II', b[:8])
+        png(OUT / f'{name}-{i}-{(t - sent[-1]) * 1000:.0f}ms.png', w, h, b[len(b) - w * h * 4:])
+    return ups, sent
