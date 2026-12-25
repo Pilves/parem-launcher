@@ -491,6 +491,38 @@ def large():
     open_space(); open_picker(); shot('large-picker', dump=True); key('BACK')
 
 
+# --- Limit across both pages, the end of a list, and later picker opens
+
+def six_plain():
+    open_space()
+    for q, l in (('size box', 'Size box'), ('long list', 'Long list'), ('tap counter', 'Tap counter'), ('broken', 'Broken layout'), ('removable box', 'Removable box'), ('removable rows', 'Removable rows')): add(q, l)
+    state('six')
+
+
+def list_handoff():
+    top_(); r = list_rows(); h = find('Widget 2 options').box[1]; x = r[0].centre[0]; lo, hi = r[2].centre[1], r[0].centre[1]; seen = []
+    for i in range(16):
+        sh(f'input swipe {x} {lo} {x} {hi} 90'); time.sleep(1.3); t = tree()
+        rows_now = [n.text for n in t if re.fullmatch(r'Row \d+', n.text)]; w = find('Widget 2 options', t); seen.append((rows_now[:1] + rows_now[-1:], w.box[1] if w else None))
+        if not w or abs(w.box[1] - h) > 12: break
+    shot('handoff', dump=True); check('flings run through the list before the page moves', bool(seen) and len(seen) > 2 and 'Row 40' in str(seen[-2:]), f'handle was {h}: {seen}')
+
+
+def limit():
+    for _ in range(2):
+        top_(); options(1); tap('Move'); tap('Move to Home'); time.sleep(1.5)
+    bottom(); time.sleep(0.5); shot('four-here-two-on-home', dump=True); state('four and two'); check('Add widget with four on this page', bool(find('Add widget')), texts()[-5:])
+    h = handles()[-1]; hold((size()[0] // 2, min(h.box[3] + 60, size()[1] - 180))); shot('menu-with-four', dump=True); check('page menu', None, texts()); key('BACK')
+    options(4); tap('Remove widget'); tap([n for n in tree() if n.text == 'Remove widget'][-1]); time.sleep(1); bottom(); shot('three-here', dump=True)
+
+
+def picker_again():
+    open_space()
+    for i in (2, 3):
+        bottom(); n = find('Add widget'); film(f'picker-{i}', lambda: tap(n), 8); key('BACK')
+        if find('Search widgets…'): key('BACK')
+
+
 main({'space': [ready, picker, two_widgets, list_scroll, setup_widget, fill, edit],
       'home': [ready, home_add, home_resize, home_more, home_touch, home_move, gone_app, home_below, reboot],
       'bind': [not_home, interrupted, allowed, become_home],
@@ -498,4 +530,5 @@ main({'space': [ready, picker, two_widgets, list_scroll, setup_widget, fill, edi
       'setup': [ready, picker_lists, setup_dialog_each_time, setup_always],
       'home2': [ready, two_on_home, no_room, touch_home, lock, crowded, big_text],
       'tall': [ready, six, tall_list, restart_app, light],
-      'large': [ready, large]})
+      'large': [ready, large],
+      'last': [ready, picker, six_plain, list_handoff, limit, no_room, picker_again]})
