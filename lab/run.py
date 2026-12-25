@@ -199,7 +199,7 @@ def basic_rules():
 def basic_burst():
     post('shop', 20, 'Burst', many=6); time.sleep(3)
     a, h = state('burst')
-    check('a burst of six leaves nothing in the shade', not [k for k in a if 'lab.shop' in k and '|2|' not in k], [k for k in a if 'lab.shop' in k])
+    check('a burst of six leaves nothing in the shade', not [k for k in lab(a) if k.startswith('shop') and k not in ('shop:2', 'shop:0', 'shop:2147483647')], lab(a))
     go_home(); check('count after burst', held_line() == 7, held_line())
     shade('burst')
     # Two chats with a summary (known: the summary stays) and one with a single child.
@@ -211,6 +211,17 @@ def basic_burst():
     time.sleep(2); a, h = state('groups')
     check('groups', None, dict(shade=lab(a), held=lab(h))); shade('groups')
     go_home(); check('count after groups', held_line() == 10, held_line())
+    # The summary arrives when its two children have already left the shade.
+    post('mail', 61, 'Late one', group='z', when=t); post('mail', 62, 'Late two', group='z', when=t); time.sleep(3)
+    post('mail', 60, 'Late summary', group='z', summary=True, when=t); time.sleep(2); a, h = state('late-summary')
+    check('summary posted after its children left', None, 'shade' if 'mail:60' in lab(a) else 'held'); shade('late-summary')
+
+
+def basic_revoked():
+    n = held_line(); sh('cmd notification disallow_listener ' + LISTENER); time.sleep(2); go_home()
+    check('access taken away: count', None, f'{n} -> {held_line()}'); quiet_settings(); time.sleep(0.5); shot('no-access', dump=True)
+    sh('cmd notification allow_listener ' + LISTENER); time.sleep(2); go_home(); time.sleep(2); go_home()
+    check('access given back: count is right again', held_line() == n, f'{n} -> {held_line()}')
 
 
 def basic_off():
@@ -257,11 +268,12 @@ def bring_back_at_six():
     quiet_settings(); tap('Rules'); tap('Bring back'); time.sleep(0.5); shot('bring-back', dump=True)
     tap('At a set time…'); time.sleep(0.8); shot('time-picker', dump=True)
     tap('OK', scroll=False); time.sleep(1); shot('time-chosen', dump=True)
-    go_home()
+    quiet_settings(); tap('Rules'); time.sleep(0.4); shot('rules-with-time')
+    check('Rules shows the time', bool(find('Every day at 18:00', exact=False)), texts(pkg=PKG)[-8:]); go_home()
 
 
 def ret_start():
-    start(); zone(420)
+    start(); zone(230)
     t = ms(); globals()['T'] = t
     post('chat', 1, 'Ann', style='chat', when=t); post('chat', 2, 'Bob', style='chat', when=t)
     post('mail', 1, 'To be opened', when=t); post('mail', 2, 'Letter', when=t); post('mail', 3, 'No when')
@@ -269,7 +281,7 @@ def ret_start():
     time.sleep(1.5); a, h = state('held'); check('held', None, dict(shade=lab(a), held=lab(h)))
     go_home(); shot('home'); check('count', None, held_line())
     bring_back_at_six()
-    post('mail', 4, 'Posted after choosing', when=t); time.sleep(1)
+    post('mail', 4, 'Posted after choosing', when=t); post('shop', 43, 'Grouped after choosing', group='k', when=t, sum=True); time.sleep(1)
     quiet_list('before'); tap('Lab Mail: To be opened'); time.sleep(1); go_home()
     check('rescheduled', None, sh("dumpsys alarm | grep -i -A4 'snooze' | head -60"))
     state('rescheduled'); check('before return, count', None, held_line())
@@ -279,7 +291,7 @@ def ret_return():
     left = until(17, 59, 40); check('seconds before 18:00 when ready', None, left + 20)
     a, h = state('before-return'); check('nothing back before 18:00', not [k for k in lab(a) if k != 'shop:40'], lab(a))
     until(18, 0, 6); a, h = state('returned'); shot('home-at-six', dump=True)
-    want = ['chat:1', 'chat:2', 'mail:2', 'mail:3', 'mail:4', 'shop:41']
+    want = ['chat:1', 'chat:2', 'mail:2', 'mail:3', 'mail:4', 'shop:41', 'shop:43']
     check('everything unopened is back at 18:00', all(k in lab(a) for k in want), dict(shade=lab(a), held=lab(h)))
     check('once each', len(a) == len(set(a)), lab(a)); check('the opened one is not', 'mail:1' not in lab(a), lab(a))
     shade('returned', dump=True); go_home(); check('count gone', held_line() == 0, held_line())
@@ -417,13 +429,13 @@ def early_off():
 
 
 def early_summary():
-    """Would releasing the summary have freed the group?"""
+    """Would releasing the summary and then its children have freed the group?"""
     a, h = state()
-    for k in h:
-        if k.split('|')[2] == '100': check('snooze summary', None, sh(f"cmd notification snooze --for 1 '{k}'"))
-    time.sleep(4); a, h = state(); check('after releasing the summaries', None, dict(shade=lab(a), held=lab(h)))
+    for k in sorted(h, key=lambda k: k.split('|')[2] not in ('100', '30', '40', '60')):
+        sh(f"cmd notification snooze --for 1 '{k}'")
+    time.sleep(4); a, h = state(); check('after releasing each summary and then its children', None, dict(shade=lab(a), held=lab(h)))
 
 
 main({'eight': [eight_start, eight_kill, eight_dead, eight_reboot], 'early': [early_allow, early_dismissed, early_off, early_summary],
-      'basic': [basic_on, basic_posts, basic_list, basic_rules, basic_burst, basic_off],
+      'basic': [basic_on, basic_posts, basic_list, basic_rules, basic_burst, basic_revoked, basic_off, early_summary],
       'ret': [ret_start, ret_return, ret_repost, ret_kill, ret_off]})
