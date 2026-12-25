@@ -26,7 +26,10 @@ def page(t=None):
 
 def seen(wait=1.1):
     time.sleep(wait)
-    f = focus()
+    for _ in range(12):
+        f = focus()
+        if f and 'null' not in f and 'nexuslauncher' not in f: break
+        time.sleep(0.3)
     if PKG in f:
         return page()
     return f
@@ -65,11 +68,14 @@ def nav():
 def ready():
     global W, H, D
     check('android', None, sh('getprop ro.build.version.release'))
-    nav()
-    finish_setup()
-    W, H = size()
+    nav(); W, H = size()
     D = int(re.findall(r'\d+', sh('wm density'))[-1]) / 160
-    check('screen', None, f'{W}x{H} at {D}, insets ' + sh("dumpsys window displays | grep -m3 -iE 'gesture|navigationBars'")[:500])
+    rooted()
+    if LEG.get('search'): sh('pm enable com.google.android.googlequicksearchbox')
+    finish_setup(home=not LEG.get('undecided'))
+    warm()
+    if LEG.get('undecided'): launch()
+    check('screen', None, f'{W}x{H} at {D}')
     shot('ready', dump=True)
 
 
@@ -187,31 +193,78 @@ def touch_device():
     return 'dev' in TOUCH
 
 
-def finger(points, ms, hz=120, name='f'):
-    """Write the touch frames straight to the kernel device."""
+def play(samples):
+    """samples: (ms, x, y), or (ms, None, None) to lift. Written to the kernel
+    touch device at those times. Returns how long it really took."""
     ev = lambda t, c, v: struct.pack('<qqHHi', 0, 0, t, c, v)
-    n = max(4, int(ms * hz / 1000))
-    pts = path(points, n)
     d = pathlib.Path('frames'); d.mkdir(exist_ok=True)
     for f in d.iterdir(): f.unlink()
-    for i, (x, y) in enumerate(pts):
-        b = b''
-        if i == 0:
-            b += ev(3, 0x2f, 0) + ev(3, 0x39, int(time.time()) % 60000 + 1)
-            if TOUCH['btn']: b += ev(1, 0x14a, 1)
-        b += ev(3, 0x35, int(x * TOUCH['mx'] / W)) + ev(3, 0x36, int(y * TOUCH['my'] / H))
-        if TOUCH['pressure']: b += ev(3, 0x3a, 100 + i % 3)
-        if TOUCH['major']: b += ev(3, 0x30, 60)
+    down, n = TOUCH.get('held', False), 0
+    for i, (_, x, y) in enumerate(samples):
+        b = ev(3, 0x2f, 0)
+        if x is None:
+            b += ev(3, 0x39, -1) + (ev(1, 0x14a, 0) if TOUCH['btn'] else b''); down = False
+        else:
+            if not down:
+                n += 1
+                b += ev(3, 0x39, int(time.time() * 10) % 50000 + n) + (ev(1, 0x14a, 1) if TOUCH['btn'] else b''); down = True
+            b += ev(3, 0x35, round(x * TOUCH['mx'] / W)) + ev(3, 0x36, round(y * TOUCH['my'] / H))
+            if TOUCH['pressure']: b += ev(3, 0x3a, 100 + i % 3)
+            if TOUCH['major']: b += ev(3, 0x30, 60)
         (d / f'{i:03d}').write_bytes(b + ev(0, 0, 0))
-    b = ev(3, 0x2f, 0) + ev(3, 0x39, -1) + (ev(1, 0x14a, 0) if TOUCH['btn'] else b'')
-    (d / f'{n:03d}').write_bytes(b + ev(0, 0, 0))
+    TOUCH['held'] = down
     sh('rm -rf /data/local/tmp/frames'); adb('push', 'frames', '/data/local/tmp/frames')
-    gap = int(1e6 / hz)
-    r = sh(f'cd /data/local/tmp/frames; exec 3>{TOUCH["dev"]}; a=$(date +%s%N); i=0; for f in *; do cat $f >&3; '
-           f'i=$((i+1)); now=$(( ($(date +%s%N)-a)/1000 )); want=$((i*{gap})); [ $want -gt $now ] && usleep $((want-now)); done; '
-           f'echo took $(( ($(date +%s%N)-a)/1000000 ))')
-    m = re.search(r'took (\d+)', r)
-    return (int(m.group(1)) if m else r[:200]), n
+    steps = []
+    for i, (ms, _, _) in enumerate(samples):
+        if ms: steps.append(f'w {int(ms * 1000)}')
+        steps.append(f'cat {i:03d} >&3')
+    script = ('cd /data/local/tmp/frames; n() { now=$(( ($(date +%s%N)-a)/1000 )); }; '
+              'w() { n; [ $1 -gt $now ] && usleep $(($1-now)); }; ' + f'exec 3>{TOUCH["dev"]}; a=$(date +%s%N); '
+              + '; '.join(steps) + '; n; echo took $((now/1000))')
+    r = sh(script); m = re.search(r'took (\d+)', r)
+    if not m: check('finger output', None, r[:300])
+    return int(m.group(1)) if m else -1
+
+
+def finger(points, ms, hz=120, lift=True, start=0):
+    n = max(3, int(ms * hz / 1000))
+    out = [(start + ms * i / (n - 1), *p) for i, p in enumerate(path(points, n))]
+    if lift: out.append((start + ms + 4, None, None))
+    return play(out), n
+
+
+def taps(*spots, gap=120, press=60):
+    """Quick taps; gap is from one lift to the next touch."""
+    t, out = 0, []
+    for x, y in spots:
+        out += [(t, x, y), (t + press, None, None)]; t += press + gap
+    return play(out)
+
+
+def fsw(x1, y1, x2, y2, ms=180):
+    return lambda: finger([(x1, y1), (x2, y2)], ms)
+
+
+def rooted():
+    ok = touch_device()
+    check('raw finger ready', ok, TOUCH)
+    global sw, dbl, LEFT, RIGHT, DOWN, UP
+    sw = fsw
+    dbl = lambda: taps((W * 0.8, H * 0.4), (W * 0.8 + 6, H * 0.4 + 5))
+    LEFT = lambda: finger([(W * 0.8, H * 0.4), (W * 0.25, H * 0.42)], 160)
+    RIGHT = lambda: finger([(W * 0.25, H * 0.4), (W * 0.8, H * 0.41)], 160)
+    DOWN = lambda: finger([(W * 0.7, H * 0.3), (W * 0.68, H * 0.65)], 180)
+    UP = lambda: finger([(W * 0.7, H * 0.75), (W * 0.72, H * 0.4)], 180)
+
+
+def warm():
+    """Open the apps once, so later starts are quick and past their first screens."""
+    for i in ('-a android.intent.action.DIAL', '-a android.media.action.STILL_IMAGE_CAMERA',
+              '-n com.google.android.contacts/com.android.contacts.activities.PeopleActivity',
+              '-n com.google.android.deskclock/com.android.deskclock.DeskClock',
+              '-n com.google.android.calendar/com.android.calendar.AllInOneActivity'):
+        sh('am start -W ' + i, timeout=90); time.sleep(1.2)
+    home(); time.sleep(1)
 
 
 # ---- parts ----
@@ -238,6 +291,7 @@ def edges_bottom():
         act(f'up from bottom edge {d}dp', sw(W * 0.5, H - 1 - dp(d), W * 0.5, H - 1 - dp(d) - H * 0.35), 'drawer' if d >= 60 else None)
         if d == 0:
             act('slow up from bottom edge 0dp', sw(W * 0.5, H - 1, W * 0.5, H * 0.5, 700), None)
+    act('up from bottom edge 32dp', sw(W * 0.5, H - 1 - dp(32), W * 0.5, H * 0.6), None)
     act('up from bottom left corner 40dp', sw(dp(20), H - dp(60), dp(20), H * 0.5), 'drawer')
     act('down from the very top', sw(W * 0.5, 2, W * 0.5, H * 0.4), None)
     act('down from 60dp below the top', sw(W * 0.8, dp(90), W * 0.8, H * 0.45), 'NotificationShade|StatusBar')
@@ -328,14 +382,93 @@ def labels_undo():
 
 def background_taps():
     x, y = int(W * 0.8), int(H * 0.45)
-    act('tap background', lambda: tap((x, y)), 'home')
+    act('tap background', lambda: taps((x, y)), 'home')
     act('hold background', lambda: hold((x, y)), 'Widgets.*Settings')
-    act('hold beside date', lambda: hold((int(W * 0.8), int(H * 0.2))), 'Widgets.*Settings')
-    dbl = lambda a, b: lambda: sh(f'input tap {a} {b}; input tap {a} {b}')
-    act('double tap background, default lock', dbl(x, y), 'Not now|Double tap')
-    act('double tap beside shortcut', dbl(x, int(H * 0.59)), 'Not now|Double tap')
-    act('double tap clock', dbl(230, 330), 'clock')
-    act('two finger widths apart taps', lambda: sh(f'input tap {x} {y}; input tap {x - 300} {y}'), 'home')
+    act('hold then drag on background', lambda: stroke_hold(x, y, x, y + 500), 'Widgets.*Settings')
+    lock = 'Not now|Double tap'
+    for gap in (60, 120, 200, 260):
+        act(f'double tap background, {gap} ms apart', lambda: check('took', None, taps((x, y), (x + 8, y - 6), gap=gap)), lock, pic=gap == 120)
+    act('two slow taps, 450 ms apart', lambda: taps((x, y), (x, y), gap=450), 'home', pic=False)
+    act('double tap 25 dp apart', lambda: taps((x, y), (x - dp(25), y)), None, pic=False)
+    act('two taps far apart', lambda: taps((x, y), (x - 300, y)), 'home', pic=False)
+    act('double tap beside shortcut', lambda: taps((x, H * 0.59), (x, H * 0.59)), lock)
+    act('double tap beside date', lambda: taps((x, H * 0.2), (x, H * 0.2)), lock)
+    act('double tap beside clock', lambda: taps((x, H * 0.135), (x, H * 0.135)), lock)
+    act('double tap clock', lambda: taps((230, H * 0.135), (230, H * 0.135)), 'clock')
+    act('double tap low', lambda: taps((x, H * 0.85), (x, H * 0.85)), lock)
+    act('tap then swipe up at once', lambda: play([(0, x, y), (60, None, None)] + [(180 + i * 9, x, y - i * 40) for i in range(16)] + [(330, None, None)]), 'drawer')
+
+
+def quick_repeats():
+    """A person who does not wait for the animations."""
+    x = W * 0.7
+    for i in range(3):
+        UP(); time.sleep(0.8); sh('input keyevent KEYCODE_HOME'); time.sleep(0.15)
+    got = act('swipe up 0.15 s after pressing Home from the drawer', UP, 'drawer')
+    sh('am start -n com.google.android.deskclock/com.android.deskclock.DeskClock'); time.sleep(1.5)
+    sh('input keyevent KEYCODE_HOME'); time.sleep(0.3)
+    act('swipe up 0.3 s after pressing Home from an app', UP, 'drawer')
+    sh('am start -n com.google.android.deskclock/com.android.deskclock.DeskClock'); time.sleep(1.5)
+    sh('input keyevent KEYCODE_HOME'); time.sleep(0.8)
+    act('swipe up 0.8 s after pressing Home from an app', UP, 'drawer')
+    act('flick up 30 dp in 60 ms', fsw(x, H * 0.6, x, H * 0.6 - dp(30), 60), 'drawer')
+    act('slow swipe up 150 dp in 900 ms', fsw(x, H * 0.6, x, H * 0.6 - dp(150), 900), 'drawer')
+    act('tiny move 12 dp in 80 ms', fsw(x, H * 0.6, x, H * 0.6 - dp(12), 80), None)
+
+
+def back_gestures():
+    """System back from both edges on every kind of page."""
+    y = H * 0.35
+    back = {'left': lambda: finger([(2, y), (W * 0.5, y + 10)], 180), 'right': lambda: finger([(W - 3, y), (W * 0.5, y + 10)], 180)}
+    for side in back:
+        UP(); time.sleep(1.2); back[side](); time.sleep(1); shot(f'drawer-back-{side}-1'); a = page()
+        if a == 'drawer': back[side](); time.sleep(1); a += ', then ' + page()
+        check(f'drawer, back from the {side} edge', 'home' in a, a); home()
+    home_menu(); act('menu, back from the left edge', back['left'], 'home')
+    gestures_page()
+    act('Gestures page, back from the left edge', back['left'], 'Appearance|Calm', back=False)
+    act('Settings, back from the right edge', back['right'], 'home')
+    UP(); time.sleep(1.2); key('BACK'); time.sleep(0.6)
+    play([(i * 12, 2 + i * 22, y) for i in range(20)] + [(300 + i * 12, 2 + (20 - i) * 22, y) for i in range(20)] + [(560, None, None)])
+    time.sleep(0.8); shot('half-back-and-return'); check('half a back swipe, then returned', None, page()); home()
+
+
+def swipe_during_page_follow():
+    """Widget space on swipe left follows the finger. Stop, turn back, or let Android take it."""
+    gestures_page(); assign('Swipe left action', 'Open widget space'); home()
+    y = H * 0.4
+    finger([(W * 0.85, y), (W * 0.4, y)], 200, lift=False); shot('following'); 
+    play([(0, W * 0.6, y), (30, W * 0.85, y), (60, None, None)]); time.sleep(0.8)
+    act('turned back while following', lambda: None, 'home')
+    finger([(W * 0.85, y), (W * 0.45, y + 30)], 200, lift=False); time.sleep(1.2)
+    play([(0, W * 0.44, y + 30), (20, None, None)])
+    act('widgets after a pause in the swipe', lambda: None, 'other', back=False)
+    act('swipe back from widgets', RIGHT, 'home')
+    act('left from the right edge 0dp with widgets', fsw(W - 1, y, W * 0.4, y), None); shot('after-edge-left')
+    act('left from the right edge 30dp with widgets', fsw(W - dp(30), y, W * 0.4, y), None)
+    act('left from the right edge 45dp with widgets', fsw(W - dp(45), y, W * 0.4, y), 'other')
+
+
+def labels_more():
+    """Labels that are not always there: the home offer and screen time."""
+    n = find('Make Parem your home screen')
+    if n:
+        x, y = n.centre
+        act('up from the home offer', fsw(x - 200, y, x - 200, y - dp(80), 120), 'drawer', back=False)
+        key('BACK'); key('BACK'); launch()
+        act('left from the home offer', fsw(x + 300, y, 60, y), 'camera|permission', back=False); launch()
+        act('tap the home offer', lambda: tap((200, y)), None, back=False); key('BACK'); launch()
+        set_home(); home()
+    sh(f'appops set {PKG} GET_USAGE_STATS allow'); home(); time.sleep(1)
+    sh('am start -n com.google.android.deskclock/com.android.deskclock.DeskClock'); time.sleep(3); home(); time.sleep(2)
+    t = tree(); shot('with-screen-time', dump=True)
+    n = next((n for n in t if n.pkg == PKG and re.fullmatch(r'(\d+h ?)?\d+m', n.text)), None)
+    if not check('screen time shown', bool(n), texts(t, PKG)): return
+    x, y = n.centre
+    act('up from screen time', fsw(x, y, x, y - dp(60), 100), 'drawer')
+    act('right from screen time', fsw(x, y, W * 0.95, y, 120), 'dial|contacts')
+    act('hold screen time', lambda: hold(n), None)
+    act('tap screen time', lambda: taps((x, y)), 'other')
 
 
 # ---- all actions ----
@@ -403,17 +536,20 @@ def lock_decline():
 
 def lock_service():
     svc = f'{PKG}/com.parem.launcher.helper.MyAccessibilityService'
-    sh(f'settings put secure enabled_accessibility_services {svc}; settings put secure accessibility_enabled 1'); time.sleep(3)
     gestures_page()
     for which in ('Swipe left action', 'Swipe right action', 'Double tap action'):
         assign(which, 'Lock screen')
+        if find('Agree and open settings'): tap('Agree and open settings'); time.sleep(1); shot('agreed'); sh(
+            f'settings put secure enabled_accessibility_services {svc}; settings put secure accessibility_enabled 1'); time.sleep(2); home(); gestures_page()
+        if find('Gestures') is None: home(); gestures_page()
     shot('all-lock', dump=True); check('all lock', None, [t.replace('\n', ' ') for t in texts(tree(), PKG)])
     home(); time.sleep(3)
     for name, do in (('left', LEFT), ('right', RIGHT), ('double tap', dbl)):
-        do(); time.sleep(1.5)
+        do(); time.sleep(2)
         w = sh('dumpsys power | grep mWakefulness=')
-        check(f'{name} locks', 'Awake' not in w, w)
-        sh('input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard'); time.sleep(1.5)
+        s = shot(f'lock-{name}')
+        check(f'{name} locks', 'Awake' not in w, w + s)
+        sh('input keyevent KEYCODE_WAKEUP'); time.sleep(0.6); sh('wm dismiss-keyguard'); time.sleep(1.5)
         shot(f'after-lock-{name}'); home()
 
 
@@ -437,8 +573,7 @@ def letters_setup():
 
 
 def letters_replay():
-    draw = finger if LEG.get('raw') and touch_device() else stroke
-    if draw is stroke: stroke(letter('Z', 500, 600), 400); time.sleep(1); home()
+    draw = finger
     for ms in (400, 150):
         for w, h, size_name in ((520, 640, 'big'), (280, 520, 'narrow'), (230, 290, 'small')):
             for ch, app in MAP.items():
@@ -449,7 +584,7 @@ def letters_replay():
 
 
 def letters_places():
-    draw = finger if 'dev' in TOUCH else stroke
+    draw = finger
     act('O starting on the shortcut row', lambda: draw(letter('O', 420, 500, 0.3, 0.69), 350), 'calendar')
     act('L starting on the clock', lambda: draw(letter('L', 420, 700, 0.42, 0.27), 350), 'clock')
     act('N starting on the date', lambda: draw(letter('N', 420, 330, 0.36, 0.13), 350), 'camera|permission')
@@ -457,7 +592,7 @@ def letters_places():
     draw(letter('Z', 480, 560), 300); time.sleep(0.4); shot('unmapped-Z')
     check('unmapped Z', None, page()); time.sleep(1.5)
     zig = [(200, 900), (800, 1000), (250, 1150), (820, 1250), (300, 1400), (800, 1500)]
-    draw(zig, 400); shot('scribble-just-after'); time.sleep(1); shot('scribble-later'); check('after scribble', None, page()); home()
+    draw(zig[:4], 300, lift=False); shot('scribble-ink'); draw(zig[4:], 100); shot('scribble-just-after'); time.sleep(1); shot('scribble-later'); check('after scribble', None, page()); home()
 
 
 def letters_others():
@@ -465,7 +600,7 @@ def letters_others():
     act('left with letters on', LEFT, 'camera|permission'); act('right with letters on', RIGHT, 'dial|contacts')
     act('up with letters on', UP, 'drawer'); act('down with letters on', DOWN, 'NotificationShade|StatusBar')
     arc = [(W * 0.75, H * 0.8), (W * 0.72, H * 0.65), (W * 0.62, H * 0.5), (W * 0.5, H * 0.42)]
-    act('curved thumb swipe up', lambda: stroke(arc, 250), None)
+    act('curved thumb swipe up', lambda: finger(arc, 250), None)
     act('up from the tip place', sw(W * 0.5, H * 0.94, W * 0.5, H * 0.6), 'drawer')
     act('double tap with letters on', dbl, 'Not now|Double tap')
     act('hold with letters on', lambda: hold((int(W * 0.8), int(H * 0.4))), 'Widgets.*Settings')
@@ -478,10 +613,10 @@ def letters_others():
 
 
 main({
-    'edges': [ready, edges_side, edges_side_low, edges_bottom],
-    'labels': [ready, labels_tip, labels_clock, background_taps],
-    'shortcut': [ready, labels_shortcut, labels_undo],
-    'actions1': [ready, actions_one, actions_two, actions_widget_right, actions_apps],
-    'actions2': [ready, actions_search, lock_decline, focus_actions, lock_service],
+    'edges': [ready, edges_side, edges_side_low, edges_bottom, swipe_during_page_follow],
+    'back': [ready, back_gestures, quick_repeats, background_taps],
+    'labels': [ready, labels_more, labels_clock, labels_shortcut, labels_undo],
+    'shortcut': [ready, labels_tip, labels_shortcut, labels_undo],
+    'actions2': [ready, actions_one, actions_search, lock_decline, lock_service, focus_actions],
     'letters': [ready, letters_setup, letters_replay, letters_places, letters_others],
 })
