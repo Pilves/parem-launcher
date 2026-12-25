@@ -65,7 +65,23 @@ def themes():
     key('BACK'); shot('light topics'); tap('Theme mode' if find('Theme mode') else AP); shot('light theme sheet'); key('BACK'); on_home('light theme')
     swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1); shot('light app list')
     topic(AP); tap('Theme mode'); tap('Automatic'); shot('automatic sheet', dump=True); tap('System'); time.sleep(1); value('Theme mode', 'System')
-    sh('cmd uimode night yes'); time.sleep(2.5); shot('system night yes'); sh('cmd uimode night no'); time.sleep(2.5); shot('system night no')
+    night()
+
+
+def night():
+    for v in ('yes', 'no'):
+        r = sh(f'cmd uimode night {v}'); time.sleep(2.5); shot('system night ' + v); check('night ' + v, None, r + ' | ' + sh('dumpsys window displays | grep -m1 -o "[a-z]*night"') + ' | ' + sh('settings get secure ui_night_mode')); on_home('night ' + v); topic(AP); shot('Appearance night ' + v)
+
+
+def system_theme():
+    topic(AP); tap('Theme mode'); tap('Automatic'); tap('System'); time.sleep(1); value('Theme mode', 'System'); night()
+
+
+def icons_after_kill():
+    topic(AP); tap('Show icons'); time.sleep(0.8); tap('System icons'); time.sleep(1); on_home('icons before'); kill()
+    for i in range(6): shot(f'icons after kill {i}'); time.sleep(1.5)
+    away(); home(); time.sleep(1); shot('icons after coming back')
+    kill(); drawer(); time.sleep(1.5); shot('app list icons after kill')
 
 
 def schedule():
@@ -91,14 +107,15 @@ def fonts():
 
 
 def font_file():
-    sh('mkdir -p /sdcard/Download; cp /system/fonts/DancingScript*.ttf /sdcard/Download/Dancing.ttf; echo not a font > /sdcard/Download/Broken.ttf')
+    f = sh('ls /system/fonts | grep -i -E "dancing|comingsoon|cutive"').split(); check('system fonts', None, f)
+    adb('pull', '/system/fonts/' + f[-1], 'Dancing.ttf'); sh('mkdir -p /sdcard/Download'); adb('push', 'Dancing.ttf', '/sdcard/Download/Dancing.ttf'); sh('echo not a font > /sdcard/Download/Broken.ttf')
     for f in ('Dancing', 'Broken'): sh(f'am broadcast -a android.intent.action.MEDIA_SCANNER_SCAN_FILE -d file:///sdcard/Download/{f}.ttf')
     sh('content call --uri content://media --method scan_volume --arg external_primary'); time.sleep(1); check('font files', None, sh('ls -l /sdcard/Download'))
-    topic(AP); tap('Font'); tap('Choose a font file…')
-    if pick_file('Broken', 'bad font'): shot('bad font chosen'); value('Font', 'Monospace', 'a bad font file changes nothing')
+    topic(AP); old = vals().get('Font'); tap('Font'); tap('Choose a font file…')
+    if pick_file('Broken', 'bad font'): shot('bad font chosen'); value('Font', old, 'a bad font file changes nothing')
     topic(AP); tap('Font'); tap('Choose a font file…')
     if pick_file('Dancing', 'font'): time.sleep(1.5); shot('font file chosen'); value('Font', name='font file value'); on_home('font file'); swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1); shot('app list font file')
-    topic(AP); tap('Font'); shot('font sheet with a file', dump=True); tap('Serif'); time.sleep(1); value('Font', 'Serif'); tap('Font'); tap('Custom'); time.sleep(1); value('Font', 'Custom', 'custom chosen again')
+    topic(AP); tap('Font'); shot('font sheet with a file', dump=True); tap('Serif'); time.sleep(1); value('Font', 'Serif'); tap('Font'); tap('Custom'); time.sleep(1); value('Font', 'Custom', 'custom chosen again'); kill(); shot('home font file after kill'); topic(AP); value('Font', 'Custom', 'custom after a kill'); shot('Appearance font file after kill')
 
 
 def icons():
@@ -185,7 +202,7 @@ def history():
 
 
 def hidden():
-    home(); swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1.2); n = find('Calendar'); hold(n) if n else None; shot('app menu', dump=True)
+    home(); swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1.2); n = next((x for x in tree() if x.pkg == PKG and x.text.startswith('Calendar')), None); hold(n) if n else None; shot('app menu', dump=True)
     for t in ('Manage app', 'Hide from app list'):
         n = find(t)
         if n: tap(n)
@@ -202,7 +219,8 @@ def calm():
         if not n: check(r + ' row', False, vals()); continue
         tap(n); time.sleep(1.2); shot('calm ' + r, dump=True); ok = back_to(CA); check(f'Back from {r}', ok, texts(pkg=PKG)[:4])
         if not ok: topic(CA)
-    tap('App limits'); tap('Add app…'); time.sleep(0.8); shot('limit picker'); n = [x for x in tree() if x.pkg == PKG and x.text.startswith('Contacts')]
+    sh(f'appops set {PKG} GET_USAGE_STATS allow'); topic(CA); check('calm values with access', None, vals()); tap('This week'); time.sleep(2); shot('week'); back_to(CA); tap('Screen time access'); shot('access granted sheet'); back_to(CA)
+    tap('App limits'); shot('limits empty'); tap('Add app…'); time.sleep(0.8); shot('limit picker'); n = [x for x in tree() if x.pkg == PKG and x.text.startswith('Contacts')]
     if n: tap(n[-1]); shot('limit for contacts', dump=True); s = find('Save'); tap(s) if s else None; tap('Pause only'); time.sleep(0.5); shot('limits list', dump=True); back_to(CA); value('App limits', '1 configured')
     tap('Focus mode'); tap('Start…'); shot('focus wheel'); tap('Enable'); time.sleep(0.8); shot('focus on'); check('focus row', None, vals()); tap('Focus mode'); shot('focus active sheet')
 
@@ -231,9 +249,95 @@ def about():
 def about_survives(): survive(AB, 'about topic')
 
 
+# ------------------------------------------------------------ Search
+# title typed, topic it lives in, text that shows it opened (None: the row itself is enough)
+SEARCH = [
+    ('Hidden apps', AL, None), ('Default home app', BA, None), ('Set as default home', BA, None), ('Change default launcher', BA, None),
+    ('About Parem', AB, None), ('Export settings', BA, None), ('Import settings', BA, None), ('Send feedback', AB, None), ('Crash reports', AB, None),
+    ('Apps on home', HS, 'Save'), ('Clock and date', HS, 'Date only'), ('Show date time', HS, 'Date only'), ('App alignment', HS, 'Horizontal position'),
+    ('Lock home layout', HS, None), ('Show icons', AP, None), ('Sort apps by', AL, None), ('Contact search', AL, None), ('Search history', AL, None),
+    ('Open single match', AL, None), ('Widget placement', HS, 'Below apps'), ('Theme mode', AP, 'Automatic'), ('Text size', AP, 'Save'), ('Font', AP, 'Monospace'),
+    ('Daily new', AP, None), ('Dim wall', AP, None), ('Status bar', HS, None), ('Notification bar', HS, None), ('Weather', HS, None),
+    ('Swipe left', GE, 'Open app'), ('Swipe right', GE, 'Open app'), ('Swipe down', GE, 'Notifications'), ('Double tap', GE, 'Open app'), ('Auto show', AL, None),
+    ('Gesture letters', GE, None), ('Calm', CA, None), ('Digital wellbeing', CA, None), ('Screen time', CA, 'Not now'), ('Usage access', CA, 'Not now'),
+    ('App limits', CA, 'Not now'), ('Mindful', CA, 'Not now'), ('Focus mode', CA, 'Start…'), ('Grayscale', CA, None), ('Quiet notif', CA, None),
+    ('Allowed apps', CA, None), ('Make silent', CA, None), ('GitHub', AB, None), ('Privacy', AB, None), ('Licences', AB, None)]
+# what people may type instead of the exact name
+OTHER = ['dark mode', 'wallpaper', 'icons', 'clock', 'alignment', 'letters', 'backup', 'feedback', 'launcher', 'temperature', 'city', 'keyboard', 'limits',
+         'export', 'gestures', 'widgets', 'swipe up', 'black', 'photo', 'uninstall', 'settings', 'appearance', 'license', 'greyscale', 'notifications', 'lock']
+
+
+def field():
+    home(); swipe(0.5, 0.8, 0.5, 0.3); time.sleep(0.9)
+
+
+def jumps(items):
+    for q, where, inside in items:
+        field(); type_text(q); time.sleep(0.4); n = next((x for x in tree() if x.pkg == PKG and 'Settings ›' in x.text), None); shot('typed ' + q)
+        if not n: check(f'{q}: offered', False, texts(pkg=PKG)[:6] or top()); continue
+        hint = n.text; tap(n); time.sleep(0.5); nodes = mine(); shot('went ' + q); t = texts(nodes)
+        ok = (any(inside == x.split('\n')[0] for x in t) if inside else where in t)
+        key('BACK'); a = mine(); steps_ = 1
+        while not any(x.cls == 'EditText' for x in a) and steps_ < 4: key('BACK'); steps_ += 1; a = mine()
+        kept = next((x.text for x in a if x.cls == 'EditText'), None)
+        check(f'{q}: jumps', ok and kept is not None, f'{hint} | {t[:7]} | Back x{steps_} to {kept!r}')
+
+
+def search_a(): jumps(SEARCH[:24])
+def search_b(): jumps(SEARCH[24:])
+
+
+def other_words():
+    for q in OTHER:
+        field(); type_text(q); time.sleep(0.6); t = texts(pkg=PKG); check(f'word {q}', None, t[:6] if t else top())
+
+
+# ------------------------------------------------------------ Links and network
+def bare():
+    """No browser and no store."""
+    for p in ('com.android.chrome', 'com.android.vending', 'org.chromium.webview_shell', 'com.android.browser'): sh(f'pm disable-user --user 0 {p}')
+    check('web handlers left', None, sh('cmd package query-activities --brief -a android.intent.action.VIEW -c android.intent.category.BROWSABLE -d https://github.com/x'))
+
+
+def links():
+    topic(AB)
+    for r in ('Send feedback', 'Privacy', 'GitHub'):
+        tap(r); shot('link ' + r); time.sleep(3); shot('link later ' + r); check('link ' + r, None, top() + ' | ' + ' / '.join(texts()[:14]))
+        if PKG not in top() or not find('Licences'): topic(AB)
+
+
+def store():
+    check('store there', 'vending' in sh('pm list packages com.android.vending'), sh('pm list packages com.android.vending')); links()
+
+
+def rates():
+    field(); type_text('100 eur in usd'); shot('rates first'); time.sleep(4); shot('rates later'); check('rates', any('ECB' in t for t in texts(pkg=PKG)), texts(pkg=PKG)[:4])
+
+
+def web():
+    """Typed web search and the Search gesture, with and without the Google app."""
+    google = 'com.google.android.googlequicksearchbox'
+    setprefs(SWIPE_DOWN_ACTION=1)
+    for state in ('enable', 'disable-user --user 0'):
+        check('google app', None, sh(f'pm {state} {google}')); time.sleep(3); name = state.split('-')[0]
+        check(name + ' handlers', None, sh('cmd package query-activities --brief -a android.intent.action.WEB_SEARCH'))
+        drawer(); type_text('quiet meadow songs'); key('ENTER'); shot(name + ' search sent'); time.sleep(3); shot(name + ' search later'); check(name + ' typed search', PKG not in top(), top())
+        home(); swipe(0.5, 0.45, 0.5, 0.8, 180); shot(name + ' swipe down'); time.sleep(3); shot(name + ' swipe down later'); check(name + ' swipe down', PKG not in top(), top())
+        drawer(); type_text(' quiet meadow'); key('ENTER'); shot(name + ' space search sent'); time.sleep(3); shot(name + ' space search later'); check(name + ' space search', PKG not in top(), top())
+
+
+def offline():
+    if API >= 30: sh('cmd connectivity airplane-mode enable')
+    sh('svc wifi disable; svc data disable'); time.sleep(3); sh(f'pm clear {PKG}'); launch(); tap('Not now'); tap('Done'); home()
+    field(); type_text('100 eur in usd'); time.sleep(1); shot('rates offline'); check('rates offline', None, texts(pkg=PKG)[:4])
+    topic(HS); tap('Weather'); tap('Search city', exact=False); type_text('Tartu'); time.sleep(3); shot('weather offline'); check('weather offline', None, texts(pkg=PKG))
+
+
 main({
     'home': [ready, number, alignment, lock_layout, clock_date, status_bar, placement, weather, home_survives, weather_off],
     'look': [ready, themes, schedule, text_sizes, fonts, font_file, icons, wallpapers, look_survives],
     'rest': [ready, swipe_rows, tap_rows, gestures_survive, list_rows, contacts, history, hidden, list_survives],
+    'find-a': [ready, search_a], 'find-b': [ready, search_b, other_words],
+    'bare': [ready, rates, web, bare, links, offline], 'look2': [ready, system_theme, font_file, icons_after_kill], 'store': [ready, store],
     'more': [ready, calm, calm_survives, backup, about, about_survives],
 })

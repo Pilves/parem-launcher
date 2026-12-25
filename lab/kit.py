@@ -40,10 +40,23 @@ def home():
     key('HOME'); time.sleep(0.8)
 
 
+SPOTS = [(0.85, 0.4), (0.12, 0.4), (0.5, 0.36), (0.85, 0.8), (0.12, 0.8)]
+
+
+def home_menu():
+    """Hold an empty part of Home, whatever the alignment."""
+    w, h = size()
+    for i, (x, y) in enumerate(list(SPOTS)):
+        hold((int(w * x), int(h * y)))
+        if find('Settings') or i == len(SPOTS) - 1:
+            SPOTS.insert(0, SPOTS.pop(i)); return
+        key('BACK'); home()
+
+
 def kill():
     """End the process as low memory does, then come back to Home."""
     away(); time.sleep(0.5); old = sh(f'pidof {PKG}')
-    sh(f'run-as {PKG} kill -9 {old}'); time.sleep(1)
+    sh(f'su 0 kill -9 {old}'); time.sleep(1)
     home(); time.sleep(0.8); new = sh(f'pidof {PKG}')
     if old == new or not new: check('process was replaced', False, f'{old} {new}')
 
@@ -121,9 +134,16 @@ def ready(*parts):
     finish_setup(); shortcuts(*FOUR); time.sleep(1); shot('ready', dump=True)
 
 
+def listed(name): return next((x for x in tree() if x.text.startswith(name)), None)
+
+
+def drawer():
+    home(); swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1.2)
+
+
 def pick_file(name, label):
     """Choose a file in Android's document picker."""
-    time.sleep(1.5); n = wait(name, 4, exact=False); shot(label + ' picker', dump=True)
+    time.sleep(2.5); n = listed(name); shot(label + ' picker', dump=True)
     if not n:
         for t in ('Show roots', 'Show Roots'):
             r = find(t)
@@ -131,7 +151,7 @@ def pick_file(name, label):
         shot(label + ' roots', dump=True)
         d = [x for x in tree() if x.text in ('Downloads', 'Download')]
         if d: tap(d[-1]); time.sleep(1.5)
-        n = wait(name, 6, exact=False); shot(label + ' downloads', dump=True)
+        time.sleep(1.5); n = listed(name); shot(label + ' downloads', dump=True)
     if not n: check(label + ' file listed', False, texts()[:30]); return False
     tap(n); time.sleep(1.5); return True
 
