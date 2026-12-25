@@ -25,7 +25,6 @@ def state(note):
 
 def ready(home=True):
     install(ONE); install(TWO); finish_setup(home)
-    if home: sh(f'cmd appwidget grantbind --package {PKG} --user 0')
     check('android', None, sh('getprop ro.build.version.release') + ' ' + str(size()) + ' ' + sh('wm density').replace('\n', ' '))
 
 
@@ -71,7 +70,13 @@ def open_picker():
     if not wait('Search widgets…', 15): raise AssertionError('picker did not open: ' + ', '.join(texts())[:300])
 
 
-def choose(query, label=None):
+def tap_create(always=False):
+    t = tree()
+    if always: tap(next(n for n in t if n.cls == 'CheckBox'))
+    tap(next(n for n in t if n.cls == 'Button' and n.text.lower().startswith('create')))
+
+
+def choose(query, label=None, dialog=True):
     time.sleep(1)
     for _ in range(3):
         type_text(query[0]); time.sleep(0.7); type_text(query[1:]); time.sleep(0.8)
@@ -83,13 +88,16 @@ def choose(query, label=None):
     if not n:
         shot('no-row-' + query); key('BACK'); key('BACK')
         raise AssertionError(f'no widget for {query}: {[x.text for x in r]}')
-    tap(n); time.sleep(1.5); return n.text
+    tap(n); time.sleep(1.8); t = tree()
+    if dialog and any(x.cls == 'CheckBox' and x.text.startswith('Always allow') for x in t):
+        shot('allow-dialog'); tap_create(always=True); time.sleep(1.8)
+    return n.text
 
 
-def add(query, label=None, on_home=False):
+def add(query, label=None, on_home=False, dialog=True):
     open_picker()
     if on_home: tap('On Home', scroll=False)
-    return choose(query, label)
+    return choose(query, label, dialog)
 
 
 def handles(nodes=None):
@@ -97,6 +105,9 @@ def handles(nodes=None):
 
 
 def options(i):
+    for _ in range(3):
+        if handles() or find('Add widget'): break
+        key('BACK')
     n = find(f'Widget {i} options')
     if not n:
         top_()
@@ -245,7 +256,9 @@ def gone_app():
 
 
 def home_move():
-    options(1); shot('home-options', dump=True); tap('Move'); shot('home-move', dump=True); tap('Move to widget space'); time.sleep(1.2); shot('home-moved-away', dump=True)
+    options(1); shot('home-options', dump=True)
+    if find('Move'): tap('Move')
+    shot('home-move', dump=True); tap('Move to widget space'); time.sleep(1.2); shot('home-moved-away', dump=True)
     open_space(); shot('space-with-moved', dump=True); options(1)
     if find('Move'): tap('Move')
     tap('Move to Home'); time.sleep(0.4); shot('moved-home-toast'); time.sleep(1); shot('moved-home', dump=True); state('moved')
@@ -269,19 +282,13 @@ def reboot():
 
 def not_home():
     ready(home=False); check('Parem is not Home', None, sh('cmd role holders android.app.role.HOME'))
-    open_space(); n = find('Add widget'); film('picker-first', lambda: tap(n), 10); shot('picker'); choose('size box', 'Size box')
+    open_space(); n = find('Add widget'); film('picker-first', lambda: tap(n), 10); shot('picker'); choose('size box', 'Size box', dialog=False)
     shot('bind-dialog', dump=True); tap('Cancel', scroll=False); time.sleep(0.3); shot('bind-refused'); time.sleep(1); shot('bind-refused-later', dump=True); state('bind refused')
-    add('size box', 'Size box'); key('BACK'); time.sleep(0.3); shot('bind-back'); state('bind back')
-
-
-def tap_create(always=False):
-    t = tree()
-    if always: tap(next(n for n in t if n.cls == 'CheckBox'))
-    tap(next(n for n in t if n.cls == 'Button' and n.text.lower().startswith('create')))
+    add('size box', 'Size box', dialog=False); key('BACK'); time.sleep(0.3); shot('bind-back'); state('bind back')
 
 
 def interrupted():
-    add('size box', 'Size box'); key('HOME'); time.sleep(1); launch(); time.sleep(1); shot('back-after-home-in-bind', dump=True); state('home in bind')
+    add('size box', 'Size box', dialog=False); key('HOME'); time.sleep(1); launch(); time.sleep(1); shot('back-after-home-in-bind', dump=True); state('home in bind')
     for _ in range(2):
         if find('Create', exact=False): key('BACK'); time.sleep(1)
     open_space(); shot('space-after-interrupted', dump=True)
@@ -290,15 +297,15 @@ def interrupted():
 
 
 def allowed():
-    add('needs setup', 'Needs setup'); shot('bind-dialog-2', dump=True)
+    add('needs setup', 'Needs setup', dialog=False); shot('bind-dialog-2', dump=True)
     n = find('Create', exact=False); check('dialog texts', None, texts())
     tap_create(); time.sleep(1.5); shot('setup-after-bind')
     sh(f'run-as {PKG} kill $(pidof {PKG})'); time.sleep(1); state('killed in setup'); tap('Finish setup', scroll=False); time.sleep(2.5); shot('after-kill-in-setup', dump=True); state('after kill in setup')
 
 
 def become_home():
-    set_home(); key('HOME'); time.sleep(1); open_space(); add('size box', 'Size box'); shot('dialog-as-home'); tap_create(always=True); time.sleep(1.5); shot('added-as-home', dump=True); state('added as home')
-    add('tap counter', 'Tap counter'); shot('added-without-dialog', dump=True); check('no dialog after Always allow', not find('Create', exact=False), texts()[:10])
+    set_home(); key('HOME'); time.sleep(1); open_space(); add('size box', 'Size box', dialog=False); shot('dialog-as-home'); tap_create(always=True); time.sleep(1.5); shot('added-as-home', dump=True); state('added as home')
+    add('tap counter', 'Tap counter', dialog=False); shot('added-without-dialog', dump=True); check('no dialog after Always allow', not find('Create', exact=False), texts()[:10])
 
 
 # --- Tablet
