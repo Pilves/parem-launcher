@@ -166,9 +166,13 @@ def drawer():
     home(); w, h = size(); sh(f'input swipe {w//2} {int(h*0.8)} {w//2} {int(h*0.35)} 200'); time.sleep(1.5)
 
 
+def from_list(pkg):
+    drawer(); tap(NAME[pkg], exact=False, scroll=False); front(pkg, 6)
+
+
 def app_menu(pkg):
     """All apps, hold the app, Calm."""
-    drawer(); n = wait(NAME[pkg], 6)
+    drawer(); n = wait(NAME[pkg], 6, exact=False)
     if not n: shot('drawer-without-' + NAME[pkg], dump=True)
     hold(n); time.sleep(0.5); tap('Calm', scroll=False); time.sleep(0.5)
 
@@ -221,7 +225,7 @@ def screen():
     check('screen off and on', None, f'off {off}, on the lock screen {locked}, after {st()} {top()}')
     if front(MARK, 2): stays('still gray after screen off and on', 'gray', 3)
     start(PLAIN); expect('unmarked app after screen off and on', BACK, 8); home()
-    go(MARK); key('SLEEP'); time.sleep(2); start(PLAIN); key('WAKEUP'); sh('wm dismiss-keyguard'); expect('app changed while the screen was off', BACK, 8); home()
+    go(MARK); key('SLEEP'); time.sleep(2); sh(f'am start -n {PLAIN}/lab.Main'); time.sleep(1); key('WAKEUP'); sh('wm dismiss-keyguard'); front(PLAIN); expect('app changed while the screen was off', BACK, 8); home()
 
 
 def killed():
@@ -257,8 +261,8 @@ def revoke_usage():
 def uninstall():
     go(MARK); expect('gray before uninstall', 'gray'); sh(f'pm uninstall {MARK}'); expect('marked app uninstalled in front', BACK, 8); shot('after-uninstall')
     home(); check('mark after uninstall', None, g()); install(build('lab-mark.apk')); time.sleep(2)
-    home(); go(MARK); expect('installed again', 'gray', 6); home(); expect('and Home again', BACK)
-    go(MARK); start(PLAIN); sh(f'pm uninstall {MARK}'); expect('uninstalled from another app', BACK, 6); home(); expect('at the end', BACK)
+    from_list(MARK); expect('installed again', 'gray', 6); home(); expect('and Home again', BACK)
+    from_list(MARK); start(PLAIN); sh(f'pm uninstall {MARK}'); expect('uninstalled from another app', BACK, 6); home(); expect('at the end', BACK)
 
 
 # ---- pages for someone without the grant ----
@@ -285,12 +289,8 @@ def looks():
     sh('settings put system font_scale 1.5'); time.sleep(2); gray_sheet(); shot('large'); tap('With a computer'); time.sleep(0.8); shot('large-computer', dump=True)
     swipe(0.5, 0.8, 0.5, 0.4); shot('large-computer-end'); home(); sh('settings put system font_scale 1.0'); time.sleep(2)
     if API >= 33:
-        for l, comp in (('de', 'computer'), ('et', 'arvuti')):
-            gray_sheet_first = None
-            sh(f'cmd locale set-app-locales {PKG} --user 0 --locales en'); home(); gray_sheet()
-            sh(f'cmd locale set-app-locales {PKG} --user 0 --locales {l}'); time.sleep(2); shot('lang-' + l, dump=True)
-            n = find(comp, exact=False)
-            if n and n.clickable: tap(n); time.sleep(0.8); shot('lang-computer-' + l)
+        sh(f'cmd locale set-app-locales {PKG} --user 0 --locales et'); time.sleep(2); home(); home_menu(); tap('Seaded', scroll=False); time.sleep(0.6); tap('Calm', exact=False) if find('Calm', exact=False) else shot('et-settings', dump=True)
+        shot('et-calm', dump=True); tap('Seadista', exact=False); time.sleep(0.8); shot('et-sheet', dump=True)
         sh(f'cmd locale set-app-locales {PKG} --user 0 --locales en'); time.sleep(1)
     home()
 
@@ -309,7 +309,7 @@ def grant_from_app():
     other = sh("cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME").split()
     other = next((o for o in other if '/' in o and PKG not in o and 'settings' not in o.lower()), None); check('other home', None, other)
     sh(f'cmd package set-home-activity {other}'); time.sleep(1); launch(); time.sleep(1)
-    w, h = size(); sh(f'input swipe {w//2} {int(h*0.8)} {w//2} {int(h*0.35)} 200'); time.sleep(1.5); hold(NAME[MARK]); tap('Calm', scroll=False); time.sleep(0.5)
+    w, h = size(); sh(f'input swipe {w//2} {int(h*0.8)} {w//2} {int(h*0.35)} 200'); time.sleep(1.5); hold(wait(NAME[MARK], 6, exact=False)); tap('Calm', scroll=False); time.sleep(0.5)
     check('menu when Parem is not home', None, gray_value()); tap('Grayscale', scroll=False); time.sleep(0.8); shot('needs-home', dump=True); key('BACK'); set_home(); home()
 
 
@@ -328,7 +328,217 @@ def revoke_gray():
     home(); sh(f'pm grant {PKG} {WSS}'); home(); gray_sheet(); shot('toggles', dump=True); n = find('Now'); check('Now', None, repr(n) + n['checked']); tap(n); expect('Now off', BACK, 6); shot('now-off'); home()
 
 
-main({
+# ---- the sheet's switches ----
+NOW, FOC, LIM = 'Now', 'During focus', 'After a limit (until you come back to Parem)'
+
+
+def switches(**on):
+    """now=, focus=, limit= through the Settings sheet."""
+    gray_sheet()
+    for k, label in (('now', NOW), ('focus', FOC), ('limit', LIM)):
+        if k in on:
+            n = wait(label, 5)
+            if n.checked != on[k]: tap(n)
+    time.sleep(0.6); t = tree(); got = {l.split(' (')[0]: find(l, t).checked for l in (NOW, FOC, LIM)}
+    check('switches', None, f'{got} {st()}'); home()
+
+
+def now_switch():
+    switches(now=True); expect('Now on', 'gray', pic=True); go(PLAIN); stays('Now holds in another app', 'gray', 3)
+    sh('settings put secure accessibility_display_daltonizer_enabled 0'); home(); stays('color turned back on in Android', '0/0', 3); check('stored', None, g()); own_again()
+    switches(now=True); expect('Now on again', 'gray'); switches(now=False); expect('Now off', BACK, pic=True)
+    switches(now=True); sh('settings put secure accessibility_display_daltonizer 13'); home(); stays('the user picks another correction while gray', '1/13', 3); check('stored after the pick', None, g()); own_again()
+
+
+def own_gray():
+    """Android's own grayscale is on: Parem must leave it alone."""
+    sh('settings put secure accessibility_display_daltonizer 0; settings put secure accessibility_display_daltonizer_enabled 1')
+    go(MARK); time.sleep(1); home(); stays('own grayscale survives a marked app', '1/0', 3)
+    switches(now=True); switches(now=False); stays('own grayscale survives Now', '1/0', 3); check('stored', None, g()); own_again(); home()
+
+
+ALLOW = 'lab.mark,lab.plain,lab.glass'
+def ms(sec): return int(sh('date +%s%3N')) + int(sec * 1000)
+
+
+def focus_for(sec, **more):
+    """A timed session that ends in sec seconds."""
+    end = ms(sec); seed(FOCUS_MODE_ENABLED=True, FOCUS_MODE_END_TIME=(end,), FOCUS_MODE_WHITELIST=ALLOW, GRAYSCALE_ON_FOCUS=True, **more); home(); return end
+
+
+def left(end): return (end - ms(0)) / 1000
+
+
+def focus_ui():
+    seed(FOCUS_MODE_WHITELIST=ALLOW, GRAYSCALE_APPS=MARK); switches(focus=True); check('no gray before Focus', st() == BACK, st())
+    home_menu(); tap('Focus for 25 min', scroll=False); expect('Focus started from Home', 'gray', 4, pic=True)
+    go(PLAIN); stays('Focus holds in an allowed app', 'gray', 3); check('focus job', None, sh(f'dumpsys jobscheduler | grep -A12 "{PKG}/com.parem.launcher.rust.Jobs" | head -30'))
+    home(); home_menu(); tap('Focus mode', scroll=False); time.sleep(0.5); tap('Disable', scroll=False); time.sleep(6); tap('End focus', scroll=False)
+    expect('Focus ended by hand', BACK, 5, pic=True); check('focus job gone', None, sh(f'dumpsys jobscheduler | grep -c "{PKG}/com.parem.launcher.rust.Jobs"'))
+
+
+def end_in(name, end, want, slack=20):
+    """Wait for the end and report how late the change came."""
+    while left(end) > 0.3: time.sleep(min(1, max(0.1, left(end))))
+    ok, t, s = until(want, slack); check(name, ok, f'want {want}, is {s}, {-left(end):.1f}s after the end, front {top()}')
+    if not ok: shot(name)
+    return ok
+
+
+def focus_then_app():
+    end = focus_for(35); expect('Focus session is gray', 'gray'); go(MARK)
+    while left(end) > -4: time.sleep(1)
+    stays('Focus ended in a marked app: still gray', 'gray', 3); start(PLAIN); expect('then the marked app is left', BACK, 8); home(); expect('Home', BACK)
+
+
+def app_then_focus():
+    end = focus_for(40); go(MARK); expect('marked app in Focus', 'gray'); start(PLAIN); stays('marked app left, Focus still on', 'gray', 4)
+    end_in('Focus ends while an unmarked app is open', end, BACK); home(); expect('Home', BACK)
+
+
+def focus_home():
+    end = focus_for(25); expect('gray at Home', 'gray'); end_in('Focus ends while Home is open', end, BACK); shot('focus-over-at-home')
+
+
+def focus_dark():
+    end = focus_for(30); go(PLAIN); key('SLEEP')
+    while left(end) > -6: time.sleep(1)
+    check('Focus ended with the screen off', None, st()); key('WAKEUP'); sh('wm dismiss-keyguard'); expect('screen on after Focus ended', BACK, 6); home()
+
+
+def focus_kill():
+    end = focus_for(35); go(PLAIN); expect('gray before the kill', 'gray'); check('kill in Focus', None, kill())
+    end_in('Focus ends after Parem was killed', end, BACK, 30); home(); expect('Home', BACK)
+    end = focus_for(25); go(PLAIN); sh(f'am force-stop {PKG}'); home(); expect('force stopped in Focus, then Home', 'gray', 4); go(PLAIN)
+    end_in('Focus ends after a force stop', end, BACK, 30); home(); expect('Home after that', BACK)
+
+
+def use(pkg, sec=63):
+    start(pkg); time.sleep(sec)
+
+
+def over(pkg):
+    """Open an app past its limit."""
+    home(); slot(pkg); n = wait('Open anyway', 6)
+    if not n: check('walk: no limit warning', False, f'{top()} {texts()[:8]}'); shot('no-warning'); return False
+    shot('limit-warning'); tap(n); return front(pkg, 6)
+
+
+def limits():
+    seed(FOCUS_MODE_ENABLED=False, GRAYSCALE_ON_FOCUS=False, GRAYSCALE_APPS=None, BAD_HABIT_APPS='lab.mark=1'); switches(limit=True); use(MARK)
+    over(MARK); expect('past a limit is gray', 'gray', pic=True); start(PLAIN); stays('another app after a limit', 'gray', 3); home(); expect('back at Parem after a limit', BACK)
+    over(MARK); expect('past the limit again', 'gray'); check('kill', None, kill()); start(PLAIN); check('killed past a limit, unmarked app', None, st()); home(); expect('killed past a limit, then Home', BACK, 8)
+    over(MARK); key('SLEEP'); time.sleep(2); key('WAKEUP'); sh('wm dismiss-keyguard'); home(); expect('screen off past a limit, then Home', BACK, 8)
+
+
+def limit_and_app():
+    seed(GRAYSCALE_APPS=MARK); over(MARK); expect('past a limit in a marked app', 'gray'); recents(PLAIN); stays('marked app left, limit still on', 'gray', 4); home(); expect('Home ends both', BACK)
+
+
+def limit_and_focus():
+    end = focus_for(35, GRAYSCALE_APPS=None); over(MARK); expect('limit in Focus', 'gray')
+    while left(end) > -4: time.sleep(1)
+    stays('Focus ended, limit still on', 'gray', 3); home(); expect('Home ends the limit too', BACK)
+    end = focus_for(40); over(MARK); expect('limit in Focus again', 'gray'); home(); stays('limit over, Focus still on', 'gray', 3); go(PLAIN); end_in('then Focus ends', end, BACK); home(); expect('Home last', BACK)
+
+
+# ---- another Home app ----
+def other_home():
+    names = sh('cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME').split()
+    o = next((o for o in names if '/' in o and PKG not in o and 'settings' not in o.lower()), None)
+    r = sh(f'cmd package set-home-activity {o}'); time.sleep(0.5); return f'{o} {r}'
+
+
+def proc():
+    p = pid()
+    return f'pid {p or "gone"} adj ' + sh(f'cat /proc/{p}/oom_score_adj') + ' ' + ' '.join(sh(f'dumpsys activity processes {PKG} | grep -i -E "isFrozen|isPendingFreeze" | head -3').split()) if p else 'gone'
+
+
+def watch(name, secs, want='color'):
+    """Follow the setting until it is as wanted, for at most secs."""
+    t0 = time.time(); log_ = []
+    while time.time() - t0 < secs:
+        s = st(); ok = is_gray(s) if want == 'gray' else (not is_gray(s)) if want == 'color' else s == want
+        if ok: check(name, True, f'{s} after {time.time()-t0:.0f}s; {log_[-1:]}'); return True
+        if not log_ or time.time() - log_[-1][0] > 15: log_.append((time.time(), f'{time.time()-t0:.0f}s {s} {proc()}'))
+        time.sleep(1)
+    check(name, False, f'{st()} after {secs}s; {[l for _, l in log_]}; front {top()}'); shot(name); return False
+
+
+def home_in_marked():
+    seed(GRAYSCALE_APPS=MARK); go(MARK); expect('gray before another Home', 'gray'); check('other home', None, other_home())
+    start(PLAIN); watch('Home changed in a marked app, then an unmarked app', 75, BACK); sh('input keyevent KEYCODE_HOME'); time.sleep(2); shot('other-home'); check('front', None, top())
+
+
+def home_then_marked():
+    """Leave Parem for another Home app and open the marked app from there."""
+    set_home(); home(); expect('own setting at Parem', BACK); sh('am start -a android.settings.SETTINGS'); time.sleep(3); check('other home', None, other_home())
+    sh('input keyevent KEYCODE_HOME'); time.sleep(2); start(MARK); time.sleep(2.5); check('marked app from the other Home', None, st() + ' ' + proc()); shot('marked-from-other-home')
+    for p in ('com.android.settings/.Settings', 'com.google.android.deskclock/com.android.deskclock.DeskClock'): sh('am start -n ' + p); time.sleep(1.5); start(MARK)
+    time.sleep(22); check('22 s in the marked app', None, st() + ' ' + proc())
+    start(PLAIN); watch('unmarked app after the other Home', 100, BACK); check('stored', None, g())
+    sh('input keyevent KEYCODE_HOME'); time.sleep(2); check('at the other Home', None, f'{st()} {top()} {proc()}'); shot('at-other-home')
+    launch(); expect('Parem opened from its icon', BACK, 6); set_home(); home()
+
+
+def home_after_limit():
+    seed(GRAYSCALE_APPS=None, BAD_HABIT_APPS='lab.mark=1,lab.glass=1', GRAYSCALE_ON_LIMIT=True); use(MARK); use(GLASS); home()
+    over(GLASS); expect('translucent app past a limit', 'gray'); key('BACK'); time.sleep(1.5); check('front after Back', None, top()); a = expect('Back from it to Parem', BACK, 5, pic=True)
+    if not a: key('HOME'); time.sleep(1); check('after another Home press', None, st()); drawer(); check('in the app list', None, st()); home(); go(PLAIN); check('in the next app', None, st()); home(); expect('back from the next app', BACK)
+    over(MARK); expect('limit before another Home', 'gray'); check('other home', None, other_home()); sh('input keyevent KEYCODE_HOME'); time.sleep(2); check('limit after another Home', None, f'{st()} {top()} {g()}'); shot('limit-other-home')
+    start(PLAIN); time.sleep(20); check('limit 20 s later', None, st()); launch(); expect('Parem opened again', BACK, 6); set_home(); home()
+
+
+def android_page():
+    """Follow Parem's own advice: turn color correction off in Android."""
+    seed(GRAYSCALE_ON_LIMIT=False, BAD_HABIT_APPS=None); switches(now=True); expect('Now on', 'gray')
+    sh('am start -a com.android.settings.ACCESSIBILITY_COLOR_SPACE_SETTINGS'); time.sleep(3); shot('android-page', dump=True)
+    n = find('Use color correction'); 
+    if n: tap(n); time.sleep(1); shot('android-page-off')
+    check('turned off in Android', None, st()); home(); time.sleep(1); check('back at Parem', None, f'{st()} {g()}')
+    sh('am start -a com.android.settings.ACCESSIBILITY_COLOR_SPACE_SETTINGS'); time.sleep(3); n = find('Use color correction')
+    if n: tap(n); time.sleep(1); shot('android-page-on-again')
+    check('own correction after turning it on again', st() == '1/' + BACK.split('/')[1] if OWN else None, f'{st()} own {BACK}'); own_again()
+
+
+# ---- reboot ----
+def reboot():
+    adb('reboot', timeout=60); time.sleep(8); adb('wait-for-device', timeout=240); t0 = time.time()
+    while time.time() - t0 < 240 and sh('getprop sys.boot_completed') != '1': time.sleep(2)
+    time.sleep(4); early = st(); key('WAKEUP'); sh('wm dismiss-keyguard'); ok = front(PKG, 60)
+    if not ok: key('HOME'); front(PKG, 20)
+    check('rebooted', None, f'{time.time()-t0:.0f}s, first read {early}, front {top()}'); time.sleep(3)
+
+
+def boot_app():
+    seed(GRAYSCALE_APPS=MARK, BAD_HABIT_APPS='lab.mark=1', GRAYSCALE_ON_LIMIT=False); go(MARK)
+    n = find('Open anyway')
+    if n: tap(n); front(MARK)
+    expect('gray before the reboot', 'gray'); reboot(); expect('reboot in a marked app', BACK, 8, pic=True); check('stored', None, g()); go(PLAIN); stays('color afterwards', BACK, 3)
+
+
+def boot_limit():
+    seed(GRAYSCALE_APPS=MARK, BAD_HABIT_APPS='lab.mark=1', GRAYSCALE_ON_LIMIT=True); use(MARK); over(MARK); expect('gray past the limit before the reboot', 'gray'); reboot(); expect('reboot past a limit', BACK, 8, pic=True); check('stored', None, g())
+
+
+def boot_focus():
+    end = focus_for(170, GRAYSCALE_ON_LIMIT=False, BAD_HABIT_APPS=None); go(PLAIN); expect('gray in Focus before the reboot', 'gray'); reboot()
+    if left(end) > 12: expect('Focus goes on after the reboot', 'gray', 6); go(PLAIN); end_in('Focus ends after the reboot in another app', end, BACK, 40)
+    else: check('walk: boot took too long', None, left(end))
+    home(); expect('Home at the end', BACK, 6)
+    end = focus_for(14); expect('gray in a short Focus', 'gray'); reboot(); check('Focus over during the reboot', None, left(end)); expect('own setting after the reboot', BACK, 8)
+
+
+def boot_now():
+    switches(now=True); reboot(); expect('Now survives a reboot', 'gray', 6); switches(now=False); expect('Now off after the reboot', BACK, 6)
+
+
+PARTS = {
     'app': [base, mark_ui, per_app, by_recents, by_notification, screen, killed, override, revoke_usage, uninstall],
     'pages': [lambda: base(False), pages, looks, grant_from_app, fresh_grant, revoke_gray],
-}) if LEG.get('part') in ('app', 'pages') else None
+    'now': [base, now_switch, own_gray, focus_ui, focus_home, focus_dark, focus_kill],
+    'mix': [base, focus_then_app, app_then_focus, limits, limit_and_app, limit_and_focus],
+    'other': [base, home_in_marked, home_then_marked, home_after_limit, android_page],
+    'boot': [base, boot_app, boot_limit, boot_focus, boot_now],
+}
+main(PARTS)
