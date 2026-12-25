@@ -329,7 +329,7 @@ impl<'j> Ui<'_, 'j> {
                     "(Ljava/lang/String;)Landroid/content/Intent;",
                     &[(&json).into()],
                 )?;
-                ui.start_for_result(&intent, IMPORT_REQUEST)
+                ui.open_document(&intent, IMPORT_REQUEST)
             })?;
             sheet.row(ui, Row::new(&cancel).dimmed(), |_| Ok(()))?;
             Ok(())
@@ -448,7 +448,7 @@ impl<'j> Ui<'_, 'j> {
                     "(Ljava/lang/String;[Ljava/lang/String;)Landroid/content/Intent;",
                     &[(&key).into(), (&types).into()],
                 )?;
-                ui.start_for_result(&intent, FONT_REQUEST)
+                ui.open_document(&intent, FONT_REQUEST)
             })?;
             Ok(())
         })
