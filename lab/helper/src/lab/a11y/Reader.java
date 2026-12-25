@@ -133,7 +133,9 @@ public class Reader extends AccessibilityService {
         String text = q.optString("text"), how = q.optString("how", "first"), pkg = q.optString("pkg"), cls = q.optString("cls");
         for (AccessibilityWindowInfo w : getWindows()) {
             AccessibilityNodeInfo r = w.getRoot();
-            if (r != null && (pkg.isEmpty() || pkg.contentEquals(s(r.getPackageName())))) collect(r, text, how, cls, hits);
+            if (r == null || !pkg.isEmpty() && !pkg.contentEquals(s(r.getPackageName()))) continue;
+            collect(r, text, "first", cls, hits);
+            if (hits.isEmpty() && how.equals("in")) collect(r, text, how, cls, hits);
             if (!hits.isEmpty()) break;
         }
         JSONObject out = new JSONObject();
@@ -146,6 +148,14 @@ public class Reader extends AccessibilityService {
         int id = act.equals("click") ? 0x10 : act.equals("long") ? 0x20 : act.equals("fwd") ? 0x1000 : act.equals("back") ? 0x2000
                 : act.equals("a11yfocus") ? 0x40 : act.equals("focus") ? 1 : act.equals("settext") ? 0x200000 : 0;
         if (act.equals("find")) return out.put("ok", true);
+        if (id == 0x40) {
+            // A screen reader stops at the control around a label, or at the label itself.
+            AccessibilityNodeInfo stop = n;
+            for (AccessibilityNodeInfo on = n; on != null; on = on.getParent())
+                if (on.isClickable() || on.isLongClickable() || on.isScreenReaderFocusable()) { stop = on; break; }
+            out.put("on", line(stop));
+            return out.put("ok", stop.isAccessibilityFocused() || stop.performAction(id));
+        }
         for (AccessibilityNodeInfo on = n; on != null; on = on.getParent()) {
             for (AccessibilityAction a : on.getActionList()) {
                 if (id != 0 ? a.getId() != id : !label.equals(s(a.getLabel()))) continue;

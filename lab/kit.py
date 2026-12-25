@@ -21,7 +21,7 @@ def ask(cmd, q=None, who=None):
 
 def services(*names):
     """Turn exactly these accessibility services on."""
-    full = {'Reader': f'{HELPER}/.Reader', 'Speaker': f'{HELPER}/.Speaker', 'TalkBack': f'{TB}/{TB}.TalkBackService',
+    full = {'Reader': f'{HELPER}/.Reader', 'Speaker': f'{HELPER}/.Speaker', 'TalkBack': STATE.get('tb', f'{TB}/{TB}.TalkBackService'),
             'Lock': f'{PKG}/com.parem.launcher.helper.MyAccessibilityService'}
     sh("settings put secure enabled_accessibility_services '" + ':'.join(full[n] for n in names) + "'")
     sh(f'settings put secure accessibility_enabled {1 if names else 0}')
@@ -105,6 +105,11 @@ def focused(kind='focused', d=None):
 def say(n):
     if n is None: return 'nothing'
     return f"{n['class'].split('.')[-1]} {(n['desc'] or n['text'])[:60].strip()!r} {n['b']}".replace('\n', ' / ')
+
+
+def step(name, n=1, long=False):
+    for _ in range(n): sh('input keyevent ' + ('--longpress ' if long else '') + 'KEYCODE_' + name)
+    time.sleep(0.45)
 
 
 def go_home():

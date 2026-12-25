@@ -22,60 +22,117 @@ def tb_on():
     global F
     about(); helper()
     sh('settings put secure tts_default_synth lab.a11y')
-    v = re.search(r'versionName=(\S+)', sh(f'dumpsys package {TB} | grep versionName'))
-    if not check('TalkBack is there', bool(v), v and v.group(1)): os._exit(0 if (OUT / 'results.json').exists() else 1)
-    sh(f'pm grant {TB} android.permission.POST_NOTIFICATIONS'); install()
-    services('Reader', 'TalkBack'); time.sleep(6)
+    pkg = TB
+    if 'versionName' not in sh(f'dumpsys package {TB}'):
+        pkg = 'com.android.talkback'; r = adb('install', '-g', 'apk/talkback.apk', timeout=240); check('install the open source TalkBack', 'Success' in r, r[-300:])
+        STATE['tb'] = f'{pkg}/{TB}.TalkBackService'
+    v = re.search(r'versionName=(\S+)', sh(f'dumpsys package {pkg}'))
+    check('TalkBack version', bool(v), f"{pkg} {v and v.group(1)}")
+    sh(f'pm grant {pkg} android.permission.POST_NOTIFICATIONS'); install(); sh(f'appops set {PKG} GET_USAGE_STATS allow'); sh(f'appwidget grantbind --package {PKG} --user 0')
+    services('Reader', 'TalkBack'); time.sleep(7)
     shot('talkback-first'); check('front after enabling', None, top())
-    key('HOME'); time.sleep(1.5); F = Finger(); check('console', None, F.do('event mouse 5 5 0 0'))
-    ev = events(); check('voice works', bool(spoken(ev)), spoken(ev)[:12] or short(ev)[-8:])
+    key('HOME'); time.sleep(1.5); F = Finger()
+    launch(); time.sleep(2); ev = events(); check('voice works', bool(spoken(ev)), spoken(ev)[:12] or short(ev)[-8:])
     F.right(); time.sleep(1); ev = events()
-    check('swipe moves TalkBack', any('VIEW_ACCESSIBILITY_FOCUSED' in e for e in ev), short(ev)[:8])
+    if not check('swipe moves TalkBack', any('VIEW_ACCESSIBILITY_FOCUSED' in e for e in ev), short(ev)[:8]): shot('swipe-failed')
+
+
+def tb_home_ready():
+    tb_on(); act('Not now'); act('Done'); set_home(); go_home(); time.sleep(1)
+
+
+def landed(ev): return ([re.sub(r'^.*? node=', '', e) for e in ev if ' VIEW_ACCESSIBILITY_FOCUSED ' in e] or [None])[-1]
 
 
 def heard(name, do, wait=1.6):
     """Run something and write down what TalkBack said and where it landed."""
     events(); do(); time.sleep(wait); ev = events()
-    at = [re.sub(r'^.*? node=', '', e) for e in ev if ' VIEW_ACCESSIBILITY_FOCUSED ' in e]
-    check('heard: ' + name, None, f'said {spoken(ev)} | landed on {at[-1:] or "nothing new"}')
-    (OUT / f'heard-{re.sub("[^A-Za-z0-9]+", "-", name)}.txt').write_text('\n'.join(ev))
+    check('heard: ' + name, None, f"said {spoken(ev)} | landed on {landed(ev) or 'nothing new'}")
+    with (OUT / 'heard.txt').open('a') as f: f.write(f'=== {name}\n' + '\n'.join(ev) + '\n')
     return ev
 
 
-def tour(name, n=12):
-    """Swipe right through a screen, noting each stop and what was said."""
-    events(); rows, still = [], 0
+def tour(name, n=12, until_=None):
+    """Swipe right through a screen, noting each stop and what was said. Stops after one round."""
+    events(); rows, first = [], None
     for _ in range(n):
-        F.right(); time.sleep(0.8); ev = events()
-        at = [re.sub(r'^.*? node=', '', e) for e in ev if ' VIEW_ACCESSIBILITY_FOCUSED ' in e]
-        rows.append(f"{(at or ['(did not move)'])[-1]}  ->  {' | '.join(spoken(ev))}")
-        still = 0 if at else still + 1
-        if still == 2: break
-    (OUT / f'tour-{name}.txt').write_text('\n'.join(rows)); check('tour ' + name, None, '\n' + '\n'.join(rows))
+        F.right(); time.sleep(0.75); ev = events(); at = landed(ev)
+        rows.append(f"{at or '(did not move)'}  ->  {' | '.join(spoken(ev))}")
+        if until_ and at and until_ in at: break
+        if at and at == first: break
+        first = first or at
+    (OUT / f'tour-{name}.txt').write_text('\n'.join(rows)); check('tour ' + name, None, '\n' + '\n'.join(rows)); return rows
 
 
 def press(text, hold=0, **q):
     """Put TalkBack on something and double tap."""
-    act(text, 'a11yfocus', wait=0.9, **q); F.double(hold); time.sleep(0.9)
+    act(text, 'a11yfocus', wait=0.9, **q); F.double(hold); time.sleep(0.5)
+
+
+def hear(name, text, hold=0, wait=1.6, **q):
+    act(text, 'a11yfocus', wait=0.9, **q); return heard(name, lambda: F.double(hold), wait)
 
 
 def tb_setup():
-    heard('setup opens', launch, 2.5); snap('tb-setup'); tour('setup', 8)
-    heard('Not now', lambda: press('Not now'), 1.5); snap('tb-setup-2'); tour('setup-2', 9)
-    heard('Done', lambda: press('Done'), 1.5); set_home(); go_home()
+    tour('setup', 6); hear('Not now', 'Not now'); snap('tb-setup-2'); tour('setup-2', 6)
+    hear('open the guide', 'Feature guide (optional)', how='in'); tour('guide', 4); hear('Set up Calm', 'Set up Calm'); snap('tb-setup-calm'); tour('setup-calm', 8)
+    hear('Screen time access', 'Screen time', how='in'); tour('usage access', 6); heard('Back', lambda: key('BACK'))
+    hear('Done', 'Done'); set_home(); go_home()
 
 
 def tb_home():
-    heard('Home', lambda: key('HOME'), 1.5); snap('tb-home'); tour('home', 9)
-    heard('hold on All apps', lambda: press('All apps', hold=1.2), 1.2); snap('tb-home-menu'); tour('home-menu', 5)
-    heard('Back from menu', lambda: key('BACK'), 1.5)
+    heard('Home', lambda: key('HOME'), 1.5); snap('tb-home'); tour('home', 7)
+    hear('hold on All apps', 'All apps', hold=1.2); snap('tb-home-menu'); tour('home-menu', 5); heard('Back from menu', lambda: key('BACK'))
+    hear('hold on the clock', sh('date +%H:%M'), hold=1.2, how='in'); snap('tb-clock-menu'); heard('Back from clock menu', lambda: key('BACK'))
 
 
 def tb_drawer():
-    heard('All apps', lambda: press('All apps'), 1.5); snap('tb-drawer'); tour('drawer', 6)
-    heard('typing', lambda: type_text('cal'), 2); snap('tb-typed'); tour('results', 5)
-    heard('hold on Calendar', lambda: press('Calendar', hold=1.2), 1.2); snap('tb-app-menu'); tour('app-menu', 7)
-    heard('Back from app menu', lambda: key('BACK'), 1.5); go_home()
+    go_home(); hear('All apps', 'All apps', wait=2); snap('tb-drawer'); tour('drawer', 7)
+    for q in ('cal', 'zzqx', '12*4', 'c'): heard('typed ' + q, lambda: act('', 'settext', cls='EditText', value=q), 2); snap('tb-typed-' + q)
+    hear('Clear', 'Clear query'); hear('hold on Calendar', 'Calendar', hold=1.2); snap('tb-app-menu'); tour('app-menu', 7)
+    hear('Calm submenu', 'Calm'); tour('app-calm', 5); heard('Back to app menu', lambda: key('BACK')); heard('Back to drawer', lambda: key('BACK')); heard('Back to Home', lambda: key('BACK')); go_home()
+
+
+def tb_shortcuts():
+    hear('Add shortcut', 'Add shortcut'); tour('slot choices', 5); hear('App', 'App', wait=2.2); snap('tb-picker'); tour('picker', 5); heard('typed clo in the picker', lambda: act('', 'settext', cls='EditText', value='clo'), 2); hear('Clock', 'Clock', wait=2.2); snap('tb-one'); check('focus after adding', None, say(focused('a11yfocused')))
+    hear('hold on Clock', 'Clock', hold=1.2); tour('slot menu', 6)
+
+
+def tb_undo():
+    go_home(); hear('hold on Clock again', 'Clock', hold=1.2); t = time.time(); hear('Remove from home', 'Remove from home', wait=1.2); snap('tb-undo'); rows = tour('to Undo', 7, 'Undo'); check('Undo reached', any('Undo' in r for r in rows), f'{time.time() - t:.1f} s after the first swipe towards Remove')
+    heard('Undo', lambda: F.double()); check('Clock is back', has('Clock'), words()); 
+    act('Clock', 'long'); hear('Remove again', 'Remove from home', wait=0.8); act('Calm', 'find', need=False, scroll=False); heard('the strip goes away', lambda: None, 8); snap('tb-undo-gone'); check('focus after the strip', None, say(focused('a11yfocused')))
+
+
+def tb_settings():
+    go_home(); heard('Settings action', lambda: act('Add shortcut', 'label', label='Settings'), 1.5); tour('settings', 9)
+    hear('Home screen', 'Home screen', how='in'); tour('settings home', 9); hear('Status bar switch', 'Status bar'); hear('Status bar switch again', 'Status bar'); hear('Clock and date', 'Clock and date'); tour('choice', 5); hear('Date only', 'Date only'); check('focus after the choice', None, say(focused('a11yfocused')))
+    hear('Apps on home screen', 'Apps on home screen'); snap('tb-steps'); tour('steps', 6); hear('step up', '5'); hear('Save', 'Save'); heard('Back to settings', lambda: key('BACK')); check('focus after Back', None, say(focused('a11yfocused')))
+
+
+def calm(): go_home(); act(sh('date +%H:%M'), 'label', label='Settings', need=False, scroll=False); act('Add shortcut', 'label', label='Settings', need=False, scroll=False, wait=1); act('Calm', how='in', wait=1.2)
+
+
+def tb_focus():
+    calm(); hear('Focus mode', 'Focus mode'); tour('focus', 5); hear('Start', 'Start…'); tour('start', 5); heard('Back', lambda: key('BACK')); hear('Schedule', 'Schedule', how='in'); snap('tb-schedule'); tour('schedule', 5)
+    hear('schedule toggle', 'Off'); snap('tb-schedule-on'); hear('Add window', 'Add window'); tour('days', 5); hear('untick Mon', 'Mon'); hear('OK days', 'OK', wait=2); snap('tb-time'); tour('time', 7); hear('OK start', 'OK', wait=2, pkg=''); hear('OK end', 'OK', wait=2, pkg=''); tour('schedule filled', 6)
+
+
+def tb_limits():
+    calm(); hear('App limits', 'App limits'); hear('Add app', 'Add app…', wait=2); tour('add app', 5); hear('Calendar', 'Calendar', wait=2); tour('limit', 5); hear('Pause only', 'Pause only', wait=2); tour('limits', 4)
+
+
+def tb_pause():
+    go_home(); act('All apps', wait=1.5); hear('open a paused app', 'Calendar', wait=9); snap('tb-pause'); tour('pause', 5); hear('Go back', 'Go back')
+
+
+def tb_graph():
+    calm(); hear('This week', 'This week', wait=3.5); snap('tb-graph'); tour('graph', 16); hear('pick today', 'today,', how='in'); tour('graph day', 6)
+
+
+def tb_widgets():
+    go_home(); heard('widget space', lambda: act('Add shortcut', 'label', label='Open widget space'), 1.6); snap('tb-widgets'); tour('widget space', 4); hear('Add widget', 'Add widget', wait=3.5); tour('widget picker', 8)
+    heard('typed clock', lambda: act('', 'settext', cls='EditText', value='clock'), 2); hear('Digital', 'Digital', how='in', wait=3.5); snap('tb-widget'); tour('widget added', 7); hear('Widget options', 'Widget 1 options'); tour('widget options', 9); hear('Widget height', 'Widget height', how='in'); tour('widget height', 5); heard('Back', lambda: key('BACK')); hear('Move to Home', 'Move to Home', how='in'); snap('tb-widget-moved')
 
 
 # ======== The same screens by node actions only, with a stand-in screen reader ========
@@ -120,7 +177,8 @@ def n_drawer():
     act('Clear', how='in'); snap('drawer-cleared'); act('', 'fwd', cls='ListView'); snap('drawer-scrolled')
     go_home(); act('All apps', wait=1.5); act('Calendar', 'long'); snap('app-menu'); act('Calm'); snap('app-menu-calm')
     act('Time limit', how='in'); snap('limit-needs-access'); key('BACK'); go_home()
-    act('All apps', wait=1.5); act('Calendar', 'long'); act('Manage app'); snap('app-menu-manage'); act('Rename'); snap('app-rename'); key('BACK'); key('BACK'); go_home()
+    act('All apps', wait=1.5); act('Calendar', 'long'); act('Rename'); snap('app-rename'); key('BACK'); key('BACK'); go_home()
+    act('All apps', wait=1.5); act('Calendar', 'long'); act('Manage app'); snap('app-menu-manage'); go_home()
 
 
 def open_settings(group=None):
@@ -174,20 +232,15 @@ def n_graph():
 
 def n_widgets():
     act('Add shortcut', 'label', label='Open widget space', wait=1); snap('widgets-empty'); act('Add widget'); time.sleep(3); snap('widget-picker')
-    act('', 'settext', cls='EditText', value='clock', wait=1.5); snap('widget-search'); act('Digital clock', how='in'); time.sleep(2.5); snap('widget-added')
+    act('', 'settext', cls='EditText', value='clock', wait=1.5); snap('widget-search'); act('Digital', how='in'); time.sleep(2.5); snap('widget-added')
     act('Widget 1 options'); snap('widget-options'); act('Widget height', how='in'); snap('widget-height'); key('BACK'); key('BACK')
     act('Widget 1 options', wait=1); act('Move to Home'); time.sleep(1); snap('widget-moved'); go_home(); snap('home-widget'); act('Widget 1 options'); snap('widget-options-home'); key('BACK')
 
 
 # ======== Keyboard only ========
-def press_key(name, n=1, long=False):
-    for _ in range(n): sh('input keyevent ' + ('--longpress ' if long else '') + 'KEYCODE_' + name)
-    time.sleep(0.45)
-
-
 def trail(name, code='TAB', n=8):
     rows = []
-    for _ in range(n): press_key(code); rows.append(say(focused()))
+    for _ in range(n): step(code); rows.append(say(focused()))
     check(f'{name}: {code}', None, '\n' + '\n'.join(rows)); return rows
 
 
@@ -197,46 +250,164 @@ def reach(text, code='TAB', limit=24):
     for i in range(limit + 1):
         f = focused(); seen.append(say(f))
         if f and text.lower() in (f['desc'] + '\n' + f['text']).lower(): return i
-        press_key(code)
+        step(code)
     raise AssertionError(f'{text!r} not reached with {code}: {seen}')
 
 
 def after(name, code, **k):
-    press_key(code, **k); time.sleep(0.6); check(name, None, f'focus on {say(focused())}; screen: {words()[:7]}')
+    step(code, **k); time.sleep(0.6); check(name, None, f'focus on {say(focused())}; screen: {words()[:7]}')
+
+
+def esc(name, still):
+    """Escape should close this. Notes how many presses it takes, then falls back to Back."""
+    for i in range(3):
+        step('ESCAPE'); time.sleep(0.5)
+        if not has(still): check(f'Escape closes {name}', i == 0, f'press {i + 1}; focus on {say(focused())}'); return
+    check(f'Escape closes {name}', False, f'still open after 3; focus on {say(focused())}'); key('BACK'); time.sleep(0.4); check(f'Back closes {name}', not has(still), f'focus on {say(focused())}')
 
 
 def k_setup():
-    ready('Reader', setup=False); launch(); trail('setup', n=5); snap('k-setup'); reach('Not now'); after('setup: Enter on Not now', 'ENTER')
-    trail('setup 2', n=5); reach('Done'); snap('k-setup-2'); after('Enter on Done', 'ENTER'); set_home(); go_home(); check('focus on a fresh Home', None, say(focused()))
+    ready('Reader', setup=False, usage=True); launch(); trail('setup', n=5); reach('Not now'); after('setup: Enter on Not now', 'ENTER')
+    reach('Feature guide'); after('Enter on the guide', 'ENTER'); snap('k-guide'); trail('guide', 'DPAD_DOWN', 5); snap('k-guide-down'); reach('Done', 'DPAD_UP', 30); after('Enter on Done', 'ENTER'); set_home(); go_home(); check('focus on a fresh Home', None, say(focused()))
 
 
 def k_home():
-    trail('home', n=8); reach('Add shortcut'); snap('k-home-focus'); after('Enter on Add shortcut', 'ENTER'); trail('slot choices', 'DOWN', 4); snap('k-choices'); after('Escape', 'ESCAPE')
-    reach('Add shortcut'); press_key('ENTER'); reach('App', 'DOWN'); after('Enter on App', 'ENTER'); time.sleep(1); type_text('clock'); after('Down from the picker search', 'DOWN'); snap('k-picker'); after('Enter in the picker', 'ENTER'); time.sleep(0.8)
-    check('Clock on Home', has('Clock'), words()); reach('Clock'); after('long Enter on Clock', 'ENTER', long=True); snap('k-slot-menu'); reach('Remove from home', 'DOWN', 8); after('Enter on Remove', 'ENTER'); snap('k-undo'); reach('Undo', limit=8); after('Enter on Undo', 'ENTER')
-    check('undone', has('Clock'), words())
+    trail('home', n=5); reach('Add shortcut'); snap('k-home-focus'); after('Enter on Add shortcut', 'ENTER'); trail('slot choices', 'DPAD_DOWN', 4); snap('k-choices'); esc('the slot sheet', 'Create folder'); check('focus after the sheet', None, say(focused()))
+    reach('Add shortcut'); step('ENTER'); reach('App', 'DPAD_DOWN'); after('Enter on App', 'ENTER'); time.sleep(1); type_text('clock'); after('Down from the picker search', 'DPAD_DOWN'); snap('k-picker'); after('Enter in the picker', 'ENTER'); time.sleep(0.8)
+    check('Clock on Home', has('Clock'), words()); reach('Clock'); after('long Enter on Clock', 'ENTER', long=True); snap('k-slot-menu'); reach('Remove from home', 'DPAD_DOWN', 8); after('Enter on Remove', 'ENTER'); snap('k-undo'); reach('Undo', limit=8); after('Enter on Undo', 'ENTER'); check('undone', has('Clock'), words())
 
 
 def k_drawer():
-    go_home(); after('letter C on Home', 'C'); snap('k-letter'); after('Down into the list', 'DOWN'); snap('k-list'); trail('list', 'DOWN', 3); after('Up to the field', 'DPAD_UP', n=5)
-    after('Down', 'DOWN'); after('long Enter on an app', 'ENTER', long=True); snap('k-app-menu'); trail('app menu', 'DOWN', 6); after('Escape from app menu', 'ESCAPE'); after('Escape from drawer', 'ESCAPE'); after('Menu key', 'MENU')
+    go_home(); after('letter C on Home', 'C'); snap('k-letter'); after('Down into the list', 'DPAD_DOWN'); snap('k-list'); trail('list', 'DPAD_DOWN', 4); snap('k-list-3'); after('Up to the field', 'DPAD_UP', n=6)
+    after('Down twice', 'DPAD_DOWN', n=2); after('long Enter on an app', 'ENTER', long=True); snap('k-app-menu'); trail('app menu', 'DPAD_DOWN', 6); reach('Calm', 'DPAD_UP', 6); after('Enter on Calm', 'ENTER'); esc('the Calm submenu', 'Mindful pause'); esc('the app menu', 'Manage app'); check('focus back in the drawer', None, say(focused()))
+    esc('the drawer', 'Search apps…'); go_home(); after('Menu key', 'MENU'); go_home(); step('C'); type_text('hrome'); time.sleep(0.8); check('one match', None, top()); go_home()
+
+
+def k_search_settings():
+    go_home(); step('T'); type_text('heme mode'); time.sleep(0.6); snap('k-search-theme'); check('hint', None, words()[:6]); after('Enter on Settings › Theme mode', 'ENTER'); time.sleep(0.8); snap('k-theme'); trail('where', 'DPAD_DOWN', 3)
+    esc('the theme sheet', 'Automatic'); step('ESCAPE'); time.sleep(0.6); check('after Escape from the settings page', None, words()[:6]); go_home()
 
 
 def k_settings():
-    go_home(); home_menu(); trail('home menu', 'DOWN', 4); snap('k-home-menu'); reach('Settings', 'DPAD_UP', 5); after('Enter on Settings', 'ENTER'); trail('settings', 'DOWN', 8); snap('k-settings'); reach('Home screen', 'DPAD_UP', 9); after('Enter on Home screen', 'ENTER')
-    trail('home screen page', 'DOWN', 11); snap('k-settings-home'); reach('Status bar', 'DPAD_UP', 12); after('Enter on Status bar', 'ENTER'); reach('Clock and date', 'DPAD_UP', 12); after('Enter on Clock and date', 'ENTER'); snap('k-choice'); trail('choice', 'DOWN', 3); after('Escape from choice', 'ESCAPE'); after('Escape from page', 'ESCAPE'); after('Escape from settings', 'ESCAPE')
+    go_home(); home_menu(); trail('home menu', 'DPAD_DOWN', 4); snap('k-home-menu'); reach('Settings', 'DPAD_DOWN', 5); after('Enter on Settings', 'ENTER'); trail('settings', 'DPAD_DOWN', 8); snap('k-settings'); reach('Home screen', 'DPAD_UP', 9); after('Enter on Home screen', 'ENTER')
+    trail('home screen page', 'DPAD_DOWN', 9); snap('k-settings-home'); reach('Status bar', 'DPAD_UP', 12); after('Enter on Status bar', 'ENTER'); reach('Clock and date', 'DPAD_UP', 12); after('Enter on Clock and date', 'ENTER'); snap('k-choice'); trail('choice', 'DPAD_DOWN', 4); esc('the choice sheet', 'Date only'); check('focus after the choice sheet', None, say(focused())); esc('the Home screen page', 'Widget placement'); check('focus after the page', None, say(focused())); go_home()
 
 
-def k_forms():
-    go_home(); home_menu(); reach('Settings', 'DOWN', 6); press_key('ENTER'); reach('Appearance', 'DOWN', 9); press_key('ENTER'); reach('Text size', 'DOWN', 12); after('Enter on Text size', 'ENTER'); snap('k-steps')
-    trail('steps', 'TAB', 4); before = words(); press_key('DPAD_UP'); snap('k-steps-up'); check('Up changes the value', None, f'{before} -> {words()}'); reach('Save', limit=6); after('Enter on Save', 'ENTER')
-    after('Escape', 'ESCAPE'); reach('Calm', 'DOWN', 9); press_key('ENTER'); reach('This week', 'DOWN', 12); press_key('ENTER'); time.sleep(2.5); trail('graph', 'TAB', 8); snap('k-graph'); after('Enter on a day', 'ENTER'); snap('k-graph-day'); press_key('ESCAPE')
-    reach('Focus mode', 'DPAD_UP', 12); press_key('ENTER'); trail('focus sheet', 'DOWN', 4); reach('Allowed apps', 'DPAD_UP', 5); press_key('ENTER'); time.sleep(0.8); trail('checklist', 'TAB', 6); snap('k-checklist'); trail('checklist', 'DOWN', 5); snap('k-checklist-2'); after('Space', 'SPACE'); after('Enter', 'ENTER'); snap('k-checklist-3'); press_key('ESCAPE')
+def to_settings(group):
+    go_home(); home_menu(); reach('Settings', 'DPAD_DOWN', 6); step('ENTER'); time.sleep(0.6); reach(group, 'DPAD_DOWN', 9); step('ENTER'); time.sleep(0.6)
+
+
+def k_steps():
+    to_settings('Appearance'); reach('Text size', 'DPAD_DOWN', 12); after('Enter on Text size', 'ENTER'); snap('k-steps'); trail('steps', 'TAB', 4); before = words()
+    step('DPAD_UP'); a = words(); step('DPAD_UP'); snap('k-steps-up'); check('arrows change the value', words() != before, f'{before} -> {a} -> {words()}'); trail('steps', 'DPAD_DOWN', 3); go_home()
+
+
+def k_calm():
+    to_settings('Calm'); reach('This week', 'DPAD_DOWN', 12); step('ENTER'); time.sleep(2.5); trail('graph', 'TAB', 9); snap('k-graph'); after('Enter on a day', 'ENTER'); snap('k-graph-day'); esc('the graph', 'This week vs last week'); reach('Focus mode', 'DPAD_UP', 12); step('ENTER'); trail('focus sheet', 'DPAD_DOWN', 4)
+    reach('Allowed apps', 'DPAD_UP', 5); step('ENTER'); time.sleep(1); trail('checklist', 'TAB', 6); snap('k-checklist'); trail('checklist', 'DPAD_DOWN', 4); snap('k-checklist-2'); after('Space', 'SPACE'); snap('k-checklist-3'); trail('to Save', 'TAB', 6); go_home()
+
+
+def k_other():
+    """How Android's own Settings treats the same keys."""
+    sh('am start -W -a android.settings.SETTINGS'); time.sleep(2); trail_top = top(); step('DPAD_DOWN', 3); step('ENTER'); time.sleep(1.5); a = top(); step('ESCAPE'); time.sleep(0.8); b = top(); step('ESCAPE'); time.sleep(0.8)
+    check('Escape in Android Settings', None, f'{trail_top} > {a} > Escape {b} > Escape {top()}')
+
+
+# ======== Parem's lock service ========
+def awake(): return 'Awake' in sh('dumpsys power | grep mWakefulness=')
+def wake(): sh('input keyevent KEYCODE_WAKEUP'); time.sleep(0.8); sh('wm dismiss-keyguard'); time.sleep(1.2)
+def twice(): w, h = size(); p = f'{int(w * 0.8)} {int(h * 0.42)}'; sh(f'input tap {p}; input tap {p}'); time.sleep(2)
+
+
+def lock_try(name, want=True):
+    go_home(); time.sleep(0.8); twice(); locked = not awake(); shot('lock ' + name); check('locks: ' + name, locked == want, sh('dumpsys power | grep mWakefulness=') + ' | ' + str([] if locked else texts(pkg=PKG)[:6]))
+    if locked: wake()
+
+
+def l_consent():
+    about(); finish_setup(); time.sleep(1); twice(); shot('consent', dump=True); t = texts(pkg=PKG); check('double tap asks first', 'Agree and open settings' in t, t)
+    tap('Not now'); check('after Not now', None, re.findall(r'name="DOUBLE_TAP_ACTION"[^/]*', prefs().get('com.parem.launcher.xml', ''))); go_home(); twice(); shot('after-decline'); check('second double tap does nothing', None, texts(pkg=PKG)[:6])
+
+
+def l_choose():
+    home_menu(); tap('Settings'); tap('Gestures'); tap('Double tap action'); tap('Choose action'); tap('Device'); tap('Lock screen'); time.sleep(0.5); shot('consent-setting', dump=True); check('consent from Settings', None, texts(pkg=PKG)[-6:])
+    tap('Agree and open settings'); time.sleep(2.5); shot('android-list', dump=True); check('Android settings', None, top() + ' ' + str(texts()[:25]))
+
+
+def l_android():
+    """Turn the service on the way a person does."""
+    n = next((x for x in tree() if 'Parem' in x.text), None)
+    if not n: swipe(0.5, 0.8, 0.5, 0.3); n = next((x for x in tree() if 'Parem' in x.text), None)
+    tap(n); time.sleep(1.5); shot('android-service', dump=True); check('service page', None, texts()[:20])
+    n = next((x for x in tree() if x.cls == 'Switch'), None); tap(n); time.sleep(1.5); shot('android-allow', dump=True); check('Android asks', None, texts()[:20])
+    n = find('Allow', exact=True) or find('ALLOW'); tap(n); time.sleep(1.5); shot('android-on', dump=True)
+    check('service on', 'MyAccessibilityService' in sh('settings get secure enabled_accessibility_services'), sh('settings get secure enabled_accessibility_services'))
+    for _ in range(4):
+        key('BACK'); time.sleep(0.5)
+        if PKG in top(): break
+    shot('back-in-parem'); check('Back leads to Parem', PKG in top(), top() + ' ' + str(texts(pkg=PKG)[:12]))
+
+
+def l_works():
+    lock_try('after enabling'); lock_try('a second time')
+    r = adb('install', '-r', '-t', APK, timeout=180); time.sleep(3); check('update', 'Success' in r, r[-80:]); lock_try('after an app update')
+    sh(f'am force-stop {PKG}'); time.sleep(1); check('services after force stop', None, sh('settings get secure enabled_accessibility_services')); lock_try('after a force stop', None)
+
+
+def l_off():
+    sh("settings put secure enabled_accessibility_services ''; settings put secure accessibility_enabled 0"); time.sleep(1); go_home(); twice(); shot('service-off', dump=True); check('service off: first', None, texts(pkg=PKG)); key('BACK'); go_home(); twice(); shot('service-off-2'); check('service off: second', None, texts(pkg=PKG)[:6])
+    home_menu(); tap('Settings'); shot('settings-off'); tap('Gestures'); shot('gestures-off', dump=True); check('Gestures page', None, [t.replace('\n', ' / ') for t in texts(pkg=PKG)])
+
+
+def l_admin():
+    tap('Lock without accessibility (PIN after every lock)'); time.sleep(1.5); shot('admin', dump=True); check('device admin page', None, texts()[:14])
+    n = next((x for x in tree() if 'ctivate' in x.text and 'device admin' in x.text.lower() and x.clickable), None); tap(n); time.sleep(1.2); shot('admin-on'); check('admin row', None, [t for t in texts(pkg=PKG) if 'admin' in t or 'PIN' in t]); lock_try('with device admin')
+    home_menu(); tap('Settings'); tap('Gestures'); tap('Lock uses device admin (PIN after each lock): turn off'); time.sleep(1); shot('admin-off'); check('admin removed', PKG not in sh('dumpsys device_policy | grep -A3 "Enabled Device Admins"'), sh('dumpsys device_policy | grep -A3 "Enabled Device Admins"'))
+
+
+# ======== Colours of sheets in every look, and no animations ========
+def seen(name, wait=0.5): time.sleep(wait); snap(f"{STATE.get('look', '')}-{name}")
+
+
+def show_all():
+    """Open every kind of sheet and keep a picture and the nodes."""
+    go_home(); seen('home'); home_menu(); seen('home-menu'); act('Settings'); seen('settings'); act('Home screen', how='in'); seen('settings-home'); act('Clock and date'); seen('choice'); key('BACK'); act('Apps on home screen'); seen('steps'); key('BACK'); key('BACK')
+    act('Appearance', how='in'); act('Font'); seen('font'); key('BACK'); key('BACK'); act('Gestures', how='in'); act('Double tap action'); act('Choose action', how='in'); act('Device'); act('Lock screen'); seen('consent'); key('BACK'); go_home()
+    home_menu(); act('Settings'); act('Calm', how='in'); seen('settings-calm'); act('This week'); seen('graph', 2.5); key('BACK'); act('Focus mode'); act('Allowed apps', how='in'); seen('checklist', 1); act('Clock'); act('Calendar'); seen('checklist-ticked'); key('BACK'); act('Schedule', how='in'); act('Add window'); seen('days'); act('OK'); seen('time', 1); go_home()
+    act('Clock', 'long'); seen('slot-menu'); act('Rename on home'); seen('rename', 1); key('BACK'); key('BACK'); go_home(); swipe(0.5, 0.8, 0.5, 0.3); seen('drawer', 1); act('', 'settext', cls='EditText', value='c'); seen('typed'); act('Calendar', 'long'); act('Calm'); seen('app-menu-calm'); go_home()
+    act('Clock', 'long'); act('Remove from home'); seen('undo'); act('Undo', how='in'); go_home()
+
+
+def v_start():
+    ready('Reader', usage=True); act('Add shortcut'); act('App'); act('Clock', wait=1); STATE['look'] = 'dark'; show_all()
+
+
+def v_light(): put_pref(APP_THEME=1); time.sleep(1); STATE['look'] = 'light'; show_all()
+
+
+def ink(theme):
+    put_pref(APP_THEME=theme); time.sleep(1); set_static('Landroid/os/Build;', 'BRAND', 'onyx'); night = 'yes' if 'night: no' in sh('cmd uimode night').lower() or 'no' in sh('cmd uimode night').lower() else 'no'
+    sh('cmd uimode night ' + night); time.sleep(1.5); go_home()
+
+
+def v_ink(): ready('Reader', usage=True); act('Add shortcut'); act('App'); act('Clock', wait=1); ink(1); STATE['look'] = 'ink'; show_all()
+def v_ink_dark(): ink(2); STATE['look'] = 'inkdark'; show_all()
+
+
+def v_still():
+    for k in ('window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'): sh(f'settings put global {k} 0')
+    put_pref(APP_THEME=2); STATE['look'] = 'still'; show_all()
+    go_home(); home_menu(); w, h = size(); swipe(0.5, 0.8, 0.5, 0.97, 250); seen('dragged'); check('a drag closes the sheet', not has('Focus for 25 min'), words()[:6]); act('Add shortcut', 'label', label='Open widget space', wait=1); seen('widgets'); swipe(0.8, 0.4, 0.2, 0.4, 200); seen('swiped back'); check('a swipe leaves Widget space', has('Clock'), words()[:6])
 
 
 main({
     'tb1': [tb_on, tb_setup, tb_home, tb_drawer],
+    'tb2': [tb_home_ready, tb_shortcuts, tb_undo, tb_settings],
+    'tb3': [tb_home_ready, tb_focus, tb_limits, tb_pause, tb_graph, tb_widgets],
     'nodesA': [n_setup, n_menu, n_shortcuts, n_folder, n_drawer],
     'nodesB': [n_settings, n_choices, n_gestures, n_focus, n_limits, n_pause, n_graph, n_widgets],
-    'keys': [k_setup, k_home, k_drawer, k_settings, k_forms],
+    'keys': [k_setup, k_home, k_drawer, k_search_settings, k_settings, k_steps, k_calm, k_other],
+    'lock': [l_consent, l_choose, l_android, l_works, l_off, l_admin],
+    'look': [v_start, v_light, v_still],
+    'ink': [v_ink, v_ink_dark],
 })

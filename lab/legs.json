@@ -1,6 +1,6 @@
-[{"name": "api30-tb1", "api": 30, "part": "tb1", "target": "google_apis_playstore"},
- {"name": "api34-tb1", "api": 34, "part": "tb1", "target": "google_apis_playstore"},
- {"name": "api36-tb1", "api": 36, "part": "tb1", "target": "google_apis_playstore"},
- {"name": "api34-nodesA", "api": 34, "part": "nodesA"},
- {"name": "api34-nodesB", "api": 34, "part": "nodesB"},
- {"name": "api36-keys", "api": 36, "part": "keys"}]
+[{"name": "api36-tb2", "api": 36, "part": "tb2", "target": "google_apis_playstore"},
+ {"name": "api36-tb3", "api": 36, "part": "tb3", "target": "google_apis_playstore"},
+ {"name": "api30-tb1", "api": 30, "part": "tb1"},
+ {"name": "api34-keys", "api": 34, "part": "keys"},
+ {"name": "api34-lock", "api": 34, "part": "lock"},
+ {"name": "api34-ink", "api": 34, "part": "ink"}]

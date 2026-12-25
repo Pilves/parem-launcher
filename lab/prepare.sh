@@ -14,3 +14,8 @@ javac -nowarn --release 11 -cp "$jar" -d "$work/classes" src/lab/a11y/*.java
 "${bt}zipalign" -f 4 "$work/base.apk" "$work/aligned.apk"
 "${bt}apksigner" sign --ks "$key" --ks-pass pass:android --out "$out/lab-a11y.apk" "$work/aligned.apk"
 ls -la "$out/lab-a11y.apk"
+# A public build of the open source TalkBack, for images without one.
+case "${LEG:-}" in *tb*)
+  curl -sSfL --max-time 120 https://raw.githubusercontent.com/GrapheneOS/platform_external_talkback/17-qpr2/prebuilt/TalkBack.apk -o "$out/talkback.apk"
+  "${bt}aapt2" dump badging "$out/talkback.apk" | grep -E "^package|dkVersion|native-code";;
+esac
