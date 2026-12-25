@@ -49,7 +49,7 @@
         <item>100 eur in usd</item>
     </string-array>
     <string name="currency_downloading">Downloading ECB rates…</string>
-    <string name="currency_unavailable">ECB rates unavailable offline</string>
+    <string name="currency_unavailable">Couldn\'t get ECB rates. Try again soon.</string>
     <string name="contact_search">Contact search</string>
     <string name="search_history">Search history</string>
     <string name="search_history_clear">Clear</string>
@@ -174,6 +174,7 @@
     <!-- Theme Schedule -->
     <string name="scheduled">Scheduled</string>
     <string name="sunrise_sunset">Sunrise/Sunset</string>
+    <string name="sunrise_sunset_no_place">Uses %1$s and %2$s until you set a place in Settings › Home screen › Weather</string>
 
     <!-- Focus Mode -->
     <string name="focus_mode">Focus mode</string>
@@ -416,7 +417,7 @@
     <string name="onboarding_guide_data">Backup, privacy and switching back</string>
     <string name="onboarding_guide_data_body">Backup: Android cloud backup leaves Parem out. Under Settings › Backup &amp; Android, use Export settings before you move phones, then Import settings. Import replaces your settings. Widgets, access grants and search history do not transfer.\n\nCrash reports: off by default, in Settings › About Parem Launcher. If on, a report stays on this phone until you send or discard it.\n\nPrivacy: app usage, contact matching and notification filtering happen on this phone. Weather, currency rates and daily wallpaper make network requests. Web searches open your browser.\n\nSwitching back: your apps stay installed. Pick another home app in Android Settings › Apps › Default apps › Home app. Names vary by phone.</string>
     <string name="weather_disclosure">Your search and the chosen place\'s rounded coordinates are sent to Open-Meteo.</string>
-    <string name="daily_wallpaper_disclosure">Your phone regularly downloads a list of photos from GitHub Pages and the day\'s photo from Unsplash or Pexels. These sites see your IP address.</string>
+    <string name="daily_wallpaper_disclosure">The day\'s photo replaces the wallpaper on your home and lock screens. Turning this off leaves the last photo in place.\n\nYour phone regularly downloads a list of photos from GitHub Pages and the day\'s photo from Unsplash or Pexels. These sites see your IP address.</string>
     <string name="turn_on">Turn on</string>
     <string name="weather_credit">Weather data by Open-Meteo.com. Location data by GeoNames via Open-Meteo.</string>
     <string name="agree">Agree</string>
@@ -499,6 +500,7 @@
     <string name="menu_apply_list">Apply to app list</string>
     <string name="menu_automatic">Automatic</string>
     <string name="menu_black">Use black wallpaper</string>
+    <string name="menu_black_screens">On the home and lock screens</string>
     <string name="menu_change_city">Change city…</string>
     <string name="menu_choose_wall">Choose wallpaper…</string>
     <string name="menu_clear_history">Clear history</string>
@@ -525,7 +527,7 @@
     <string name="menu_setup_calm">Set up Calm</string>
     <string name="menu_source">Photo source</string>
     <string name="menu_start">Start…</string>
-    <string name="menu_stops_daily">Also turns off daily wallpaper</string>
+    <string name="menu_stops_daily">On the home and lock screens. Also turns off daily wallpaper.</string>
     <string name="menu_system_picker">System picker…</string>
     <string name="menu_week">This week</string>
     <string name="menu_widgets">Widgets</string>

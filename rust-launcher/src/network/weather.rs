@@ -16,6 +16,11 @@ const SUCCESS: &str = "WEATHER_LAST_SUCCESS_MS";
 const HOUR_MS: i64 = 60 * 60 * 1000;
 const THROTTLE_MS: i64 = 30 * 60 * 1000;
 const RETRY_AFTER_MS: i64 = 10 * 60 * 1000;
+// The United States with its territories and associated states, and the
+// other countries that give the weather in Fahrenheit.
+const FAHRENHEIT: &[&str] = &[
+    "AS", "BS", "BZ", "FM", "GU", "KY", "LR", "MH", "MP", "PR", "PW", "US", "VI",
+];
 // A forecast is under 1 KB, ten places with postcodes tens of KB.
 const MAX_BYTES: usize = 256 * 1024;
 
@@ -51,15 +56,74 @@ fn due(now: i64, last: i64, interval: i64) -> bool {
     !(0..interval).contains(&now.wrapping_sub(last))
 }
 
+/// LocaleList.toLanguageTags: the phone's languages in the user's order, with
+/// a language chosen only for Parem in front. The list in the resources would
+/// move the first translated language up instead. Empty on any failure.
+fn language_tags(env: &mut jni::JNIEnv) -> String {
+    let tags = env.with_local_frame(4, |env| -> Result<String> {
+        let list = env
+            .call_static_method(
+                "android/os/LocaleList",
+                "getDefault",
+                "()Landroid/os/LocaleList;",
+                &[],
+            )?
+            .l()?;
+        let tags = env
+            .call_method(&list, "toLanguageTags", "()Ljava/lang/String;", &[])?
+            .l()?;
+        crate::bridge::to_string(env, &tags)
+    });
+    http::clear(env);
+    tags.unwrap_or_default()
+}
+
+/// The first language, or English. Tags already have he where Java says iw.
+fn language(tags: &str) -> &str {
+    match tags.split(['-', ',']).next() {
+        None | Some("" | "und") => "en",
+        Some(code) => code,
+    }
+}
+
+/// The region of a tag such as en-US, zh-Hans-CN or es-419.
+fn region(tag: &str) -> Option<&str> {
+    tag.split('-').skip(1).find(|part| {
+        (part.len() == 2 && part.bytes().all(|b| b.is_ascii_uppercase()))
+            || (part.len() == 3 && part.bytes().all(|b| b.is_ascii_digit()))
+    })
+}
+
+fn uses_fahrenheit(tags: &str) -> bool {
+    // The unit picked in Android 14's regional preferences wins over the region.
+    if let Some((_, unit)) = tags.split(',').find_map(|tag| tag.split_once("-mu-")) {
+        return unit.starts_with("fahrenhe");
+    }
+    tags.split(',')
+        .find_map(region)
+        .is_some_and(|region| FAHRENHEIT.contains(&region))
+}
+
+/// The saved reading in Celsius. Versions before 7.2.0 saved it rounded, as "3°".
+fn saved_temperature(text: &str) -> Option<f64> {
+    let celsius: f64 = text.trim_end_matches('\u{00B0}').parse().ok()?;
+    celsius.is_finite().then_some(celsius)
+}
+
 /// Kotlin roundToInt: half up, saturating.
-fn format_temperature(celsius: f64) -> String {
-    let floor = celsius.floor();
-    let rounded = if celsius - floor >= 0.5 {
+fn format_temperature(celsius: f64, fahrenheit: bool) -> String {
+    let (degrees, unit) = if fahrenheit {
+        (celsius * 1.8 + 32.0, "F")
+    } else {
+        (celsius, "")
+    };
+    let floor = degrees.floor();
+    let rounded = if degrees - floor >= 0.5 {
         floor + 1.0
     } else {
         floor
     };
-    format!("{}\u{00B0}", rounded as i32)
+    format!("{}\u{00B0}{unit}", rounded as i32)
 }
 
 /// BigDecimal.valueOf(x).toPlainString() for the shared 0.05° rounding.
@@ -84,11 +148,23 @@ fn trim(text: &str) -> &str {
     text.trim_matches(white)
 }
 
-fn search_url(query: &str) -> String {
+/// Open-Meteo matches names in the given language and the local one.
+fn search_url(query: &str, language: &str) -> String {
     format!(
-        "https://geocoding-api.open-meteo.com/v1/search?name={}&count=10&language=en&format=json",
+        "https://geocoding-api.open-meteo.com/v1/search?name={}&count=10&language={language}&format=json",
         crate::omnibox::encode(trim(query))
     )
+}
+
+/// Open-Meteo matches two characters only against a complete name, and in
+/// Japanese it lists most cities with their suffix: 大阪市 but not 大阪.
+fn japanese_city(query: &str, language: &str) -> Option<String> {
+    let query = trim(query);
+    if language != "ja" || query.chars().count() != 2 {
+        return None;
+    }
+    let suffix = if query == "東京" { '都' } else { '市' };
+    Some(format!("{query}{suffix}"))
 }
 
 /// JSONObject.getDouble also reads a numeric string.
@@ -100,12 +176,10 @@ fn number(value: Option<&Value>) -> Option<f64> {
     }
 }
 
-fn parse_forecast(body: &str) -> Option<String> {
+fn parse_forecast(body: &str) -> Option<f64> {
     let json: Value = serde_json::from_str(body).ok()?;
     let temperature = number(json.get("current_weather")?.as_object()?.get("temperature"))?;
-    temperature
-        .is_finite()
-        .then(|| format_temperature(temperature))
+    temperature.is_finite().then_some(temperature)
 }
 
 /// None when the reply is not a search result; an empty list when it found nothing.
@@ -146,8 +220,8 @@ fn java_double(value: f64) -> String {
     format!("{mantissa}{dot}E{exponent}")
 }
 
-/// The fetch, on a worker. Some(temperature) on success, None on failure.
-fn fetch(env: &mut jni::JNIEnv, lat: f64, lng: f64) -> Option<String> {
+/// The fetch, on a worker. Some(Celsius) on success, None on failure.
+fn fetch(env: &mut jni::JNIEnv, lat: f64, lng: f64) -> Option<f64> {
     let url = forecast_url(lat, lng)?;
     parse_forecast(&http::text(env, &url, MAX_BYTES, 15_000)?)
 }
@@ -156,22 +230,38 @@ fn search(env: &mut jni::JNIEnv, query: &str) -> Option<Vec<City>> {
     if trim(query).is_empty() {
         return Some(Vec::new());
     }
-    parse_cities(&http::text(env, &search_url(query), MAX_BYTES, 10_000)?)
+    let tags = language_tags(env);
+    let language = language(&tags);
+    let mut ask = |name: &str| {
+        let url = search_url(name, language);
+        parse_cities(&http::text(env, &url, MAX_BYTES, 10_000)?)
+    };
+    if let Some(name) = japanese_city(query, language) {
+        let cities = ask(&name)?;
+        if !cities.is_empty() {
+            return Some(cities);
+        }
+    }
+    ask(query)
 }
 
 /// What home shows: the reading, and whether it is dimmed as stale. None when
 /// there is none or it is older than a day.
-pub(crate) fn reading(ui: &Ui) -> Option<(String, bool)> {
+pub(crate) fn reading(ui: &mut Ui) -> Option<(String, bool)> {
     if !ui.boolean(ENABLED, false) {
         return None;
     }
-    let temp = ui.string(CACHED);
+    let celsius = saved_temperature(&ui.string(CACHED))?;
     let level = if ui.has(SUCCESS) {
         wellbeing::weather_level(now_ms().wrapping_sub(ui.long(SUCCESS, 0)))
     } else {
         1
     };
-    (!temp.is_empty() && level != 2).then_some((temp, level == 1))
+    if level == 2 {
+        return None;
+    }
+    let fahrenheit = uses_fahrenheit(&language_tags(ui.env));
+    Some((format_temperature(celsius, fahrenheit), level == 1))
 }
 
 fn accepts_reply(
@@ -224,17 +314,16 @@ impl Ui<'_, '_> {
             return Ok(());
         }
         let now = now_ms();
-        if !due(now, self.state.network.weather_checked, THROTTLE_MS) {
-            return Ok(());
-        }
-        self.state.network.weather_checked = now;
-        if !due(now, self.long(FETCHED, 0), HOUR_MS) {
+        if !due(now, self.state.network.weather_checked, THROTTLE_MS)
+            || !due(now, self.long(FETCHED, 0), HOUR_MS)
+        {
             return Ok(());
         }
         // A missing or unreadable place is no attempt, so no retry stamp either.
         let Some((lat, lng)) = self.forecast_place() else {
             return Ok(());
         };
+        self.state.network.weather_checked = now;
         // Activity scope: Kotlin stored the reading even when home had gone.
         self.persistent(|ui| {
             ui.background_work(
@@ -249,16 +338,20 @@ impl Ui<'_, '_> {
                         return Ok(());
                     }
                     match reading {
-                        Some(temp) => {
+                        Some(celsius) => {
                             use crate::prefs::Value as Pref;
                             ui.set_group([
-                                (CACHED, Pref::String(temp)),
+                                (CACHED, Pref::String(celsius.to_string())),
                                 (FETCHED, Pref::Long(now)),
                                 (SUCCESS, Pref::Long(now)),
                             ])?;
                         }
-                        // Retry in ten minutes, not an hour.
-                        None => ui.set_long(FETCHED, now - HOUR_MS + RETRY_AFTER_MS)?,
+                        // Retry in ten minutes, not an hour. The request is
+                        // over, so only that stamp may hold the next one back.
+                        None => {
+                            ui.set_long(FETCHED, now - HOUR_MS + RETRY_AFTER_MS)?;
+                            ui.state.network.weather_checked = 0;
+                        }
                     }
                     if ui.state.page == crate::Page::Home {
                         crate::home::update_weather(ui)?;
@@ -489,26 +582,21 @@ mod tests {
 
     #[test]
     fn forecast_replies_and_rounding() {
-        assert_eq!(
-            parse_forecast(r#"{"current_weather":{"temperature":2.9}}"#).as_deref(),
-            Some("3°")
-        );
-        assert_eq!(
-            parse_forecast(r#"{"current_weather":{"temperature":-1.9}}"#).as_deref(),
-            Some("-2°")
-        );
-        assert_eq!(
-            parse_forecast(r#"{"current_weather":{"temperature":-2.5}}"#).as_deref(),
-            Some("-2°")
-        );
-        assert_eq!(
-            parse_forecast(r#"{"current_weather":{"temperature":0.49999999999999994}}"#).as_deref(),
-            Some("0°")
-        );
-        assert_eq!(
-            parse_forecast(r#"{"current_weather":{"temperature":"4.5"}}"#).as_deref(),
-            Some("5°")
-        );
+        // From the reply through the saved text to Home, as the app does it.
+        let shown = |temperature: &str| {
+            let body = format!(r#"{{"current_weather":{{"temperature":{temperature}}}}}"#);
+            let saved = parse_forecast(&body).unwrap().to_string();
+            format_temperature(saved_temperature(&saved).unwrap(), false)
+        };
+        for (temperature, text) in [
+            ("2.9", "3°"),
+            ("-1.9", "-2°"),
+            ("-2.5", "-2°"),
+            ("0.49999999999999994", "0°"),
+            (r#""4.5""#, "5°"),
+        ] {
+            assert_eq!(shown(temperature), text);
+        }
         for bad in [
             "",
             "[]",
@@ -517,6 +605,45 @@ mod tests {
             r#"{"current_weather":{"temperature":null}}"#,
         ] {
             assert_eq!(parse_forecast(bad), None, "{bad}");
+        }
+    }
+
+    #[test]
+    fn regions_that_use_fahrenheit_see_it_with_its_letter() {
+        assert_eq!(format_temperature(3.0, true), "37°F");
+        assert_eq!(format_temperature(22.2, true), "72°F");
+        assert_eq!(format_temperature(-40.0, true), "-40°F");
+        for tags in [
+            "en-US",
+            "es-US,en-US",
+            "de,en-US",
+            "en-PR",
+            "en-GB-u-mu-fahrenhe",
+        ] {
+            assert!(uses_fahrenheit(tags), "{tags}");
+        }
+        for tags in [
+            "",
+            "und",
+            "en",
+            "en-GB,en-US",
+            "fi-FI,en-US",
+            "es-419,en-US",
+            "zh-Hans-CN,en-US",
+            "en-MU,en-US",
+            "en-US-u-fw-mon-mu-celsius",
+            "de,en-US-u-mu-celsius",
+        ] {
+            assert!(!uses_fahrenheit(tags), "{tags}");
+        }
+    }
+
+    #[test]
+    fn a_reading_saved_by_an_older_version_still_shows() {
+        assert_eq!(saved_temperature("3°"), Some(3.0));
+        assert_eq!(saved_temperature("-2°"), Some(-2.0));
+        for bad in ["", "°", "NaN", "inf", "3°F"] {
+            assert_eq!(saved_temperature(bad), None, "{bad}");
         }
     }
 
@@ -538,10 +665,29 @@ mod tests {
     #[test]
     fn search_text_is_trimmed_and_form_encoded() {
         assert_eq!(
-            search_url("  São Paulo\u{3000}"),
-            "https://geocoding-api.open-meteo.com/v1/search?name=S%C3%A3o+Paulo&count=10&language=en&format=json"
+            search_url("  São Paulo\u{3000}", "pt"),
+            "https://geocoding-api.open-meteo.com/v1/search?name=S%C3%A3o+Paulo&count=10&language=pt&format=json"
         );
         assert_eq!(crate::omnibox::encode("a.b-c*d_e~f&g"), "a.b-c*d_e%7Ef%26g");
+    }
+
+    #[test]
+    fn place_names_are_searched_in_the_first_language() {
+        assert_eq!(language("pl-PL,en-US"), "pl");
+        assert_eq!(language("he"), "he");
+        assert_eq!(language("zh-Hans-CN"), "zh");
+        assert_eq!(language("de,en-US-u-mu-celsius"), "de");
+        for unknown in ["", "und", "und-US"] {
+            assert_eq!(language(unknown), "en", "{unknown}");
+        }
+    }
+
+    #[test]
+    fn short_japanese_names_are_tried_as_cities_first() {
+        assert_eq!(japanese_city("東京", "ja").as_deref(), Some("東京都"));
+        assert_eq!(japanese_city(" 大阪 ", "ja").as_deref(), Some("大阪市"));
+        assert_eq!(japanese_city("名古屋", "ja"), None);
+        assert_eq!(japanese_city("北京", "zh"), None);
     }
 
     #[test]

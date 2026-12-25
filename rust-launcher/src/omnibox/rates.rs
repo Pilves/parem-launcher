@@ -64,20 +64,26 @@ impl Rates {
     }
 }
 
-fn due(now: i64, success: i64, attempt: i64) -> bool {
+/// Saved rates can wait ten minutes for the next try. Without any, a
+/// conversion shows nothing until a download works, so try again sooner.
+fn due(now: i64, success: i64, attempt: i64, saved: bool) -> bool {
+    let retry = if saved { 600_000 } else { 30_000 };
     !(0..86_400_000).contains(&now.wrapping_sub(success))
-        && !(0..600_000).contains(&now.wrapping_sub(attempt))
+        && !(0..retry).contains(&now.wrapping_sub(attempt))
 }
 
 pub(super) fn ensure(ui: &mut Ui) -> Result {
-    if ui.state.drawer.rates.tried {
+    let rates = &ui.state.drawer.rates;
+    if rates.busy || (rates.tried && !rates.date.is_empty()) {
         return Ok(());
     }
     // Load only on the first conversion in this drawer. A fresh cache or
     // a throttled retry still needs to show the saved quote immediately.
-    ui.state.drawer.rates = Rates::cached(&ui.string(CACHE));
+    let rates = Rates::cached(&ui.string(CACHE));
+    let saved = !rates.date.is_empty();
+    ui.state.drawer.rates = rates;
     let now = now_ms();
-    if !due(now, ui.long(SUCCESS, 0), ui.long(ATTEMPT, 0)) {
+    if !due(now, ui.long(SUCCESS, 0), ui.long(ATTEMPT, 0), saved) {
         return Ok(());
     }
     ui.set_long(ATTEMPT, now)?;
@@ -107,6 +113,10 @@ pub(super) fn ensure(ui: &mut Ui) -> Result {
                         updated.tried = true;
                         ui.state.drawer.rates = updated;
                     }
+                } else {
+                    // Count from the failure, or a slow one would be due
+                    // again as soon as the result is redrawn below.
+                    ui.set_long(ATTEMPT, now_ms())?;
                 }
                 if ui.state.page == Page::Drawer {
                     ui.state.drawer.rates.busy = false;
@@ -141,9 +151,13 @@ mod tests {
         assert_eq!(loaded.rate("USD"), Some(1.20));
         assert_eq!(loaded.rate("JPY"), None);
         assert!(Rates::parse("<Cube time='2026-01-02'/>", true).is_none());
-        assert!(!due(100_000_000, 20_000_000, 0));
-        assert!(!due(100_000_000, 0, 99_999_999));
-        assert!(due(100_000_000, 0, 99_400_000));
-        assert!(due(100, 300, 200));
+        assert!(!due(100_000_000, 20_000_000, 0, true));
+        assert!(!due(100_000_000, 0, 99_999_999, true));
+        assert!(due(100_000_000, 0, 99_400_000, true));
+        assert!(due(100, 300, 200, true));
+        // Without saved rates only the last half minute holds a retry back.
+        assert!(!due(100_000_000, 0, 99_970_001, false));
+        assert!(due(100_000_000, 0, 99_970_000, false));
+        assert!(!due(100_000_000, 0, 99_970_000, true));
     }
 }
