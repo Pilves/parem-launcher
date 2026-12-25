@@ -1,6 +1,6 @@
-[{"name": "k30g", "api": 30, "part": "keyboard", "nav": "gestural"},
- {"name": "r34g", "api": 34, "part": "return"},
- {"name": "f29big", "api": 29, "part": "forms", "big": 1},
- {"name": "sb36e", "api": 36, "part": "barsback", "nav": "gestural", "edge": 1},
- {"name": "m34", "api": 34, "part": "modes"},
- {"name": "m29", "api": 29, "part": "modes"}]
+[{"name": "sb36e", "api": 36, "part": "barsback", "nav": "gestural", "edge": 1},
+ {"name": "sb29", "api": 29, "part": "barsback"},
+ {"name": "f36g", "api": 36, "part": "forms", "nav": "gestural"},
+ {"name": "w34big", "api": 34, "part": "weather", "nav": "threebutton", "big": 1},
+ {"name": "k36g", "api": 36, "part": "keyboard", "nav": "gestural"},
+ {"name": "m34", "api": 34, "part": "modes"}]

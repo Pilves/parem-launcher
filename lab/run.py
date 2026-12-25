@@ -166,10 +166,10 @@ def T(text): return lambda: tap(text)
 
 
 def back_lists():
-    ladder('app list', lambda: inj(up()) or time.sleep(1.5))
-    ladder('app menu', lambda: inj(up()) or time.sleep(1.5), lambda: hold('Calendar'), T('Calm'))
-    ladder('app menu manage', lambda: inj(up()) or time.sleep(1.5), lambda: hold('Calendar'), T('Manage app'))
-    ladder('search text', lambda: inj(up()) or time.sleep(1.5) or type_text('ca'))
+    ladder('app list', lambda: (inj(up()), time.sleep(1.5)))
+    ladder('app menu', lambda: (inj(up()), time.sleep(1.5)), lambda: hold(find('Calendar', exact=False)), T('Calm'))
+    ladder('app menu manage', lambda: (inj(up()), time.sleep(1.5)), lambda: hold(find('Calendar', exact=False)), T('Manage app'))
+    ladder('search text', lambda: (inj(up()), time.sleep(1.5), type_text('ca')))
     inj(up()); time.sleep(1.5); type_text('dim wall'); time.sleep(1); shot('search-setting', dump=True)
     key('ENTER'); time.sleep(1.5); a = sig(); shot('search-setting-opened')
     back(); b = sig(); k = ime(); shot('search-setting-back')
@@ -215,10 +215,11 @@ def bars():
     def tour(tag):
         home(); rows.append(look(tag + ' home'))
         home_menu(); rows.append(look(tag + ' home menu')); back(); rows.append(look(tag + ' home after menu'))
-        inj(up()); time.sleep(2); rows.append(look(tag + ' app list')); hold('Calendar'); rows.append(look(tag + ' app menu'))
+        inj(up()); time.sleep(2); rows.append(look(tag + ' app list')); hold(find('Calendar', exact=False)); rows.append(look(tag + ' app menu'))
         back(); rows.append(look(tag + ' app list after menu')); home()
         sh('cmd statusbar expand-notifications'); time.sleep(1.5); shot(tag + ' shade'); sh('cmd statusbar collapse'); time.sleep(1.5)
         rows.append(look(tag + ' home after shade'))
+        inj(f's {W // 2} 3 {W // 2} {H * 0.25:.0f} 200'); time.sleep(1); shot(tag + ' pull from the top edge'); sh('cmd statusbar collapse'); time.sleep(5); rows.append(look(tag + ' home after pull'))
         inj(f's {W // 2} {H * 0.4:.0f} {W // 2} {H * 0.8:.0f} 120'); time.sleep(1.5); shot(tag + ' swipe down'); key('BACK'); time.sleep(1.2)
         rows.append(look(tag + ' home after own swipe down'))
         sh('am start -a android.settings.SETTINGS'); time.sleep(2); key('HOME'); time.sleep(1.5); rows.append(look(tag + ' home after app'))
@@ -237,6 +238,7 @@ def bars():
 
 def end(name, times=30):
     """Fling to the end and compare the last thing on the page with the bars."""
+    if ime(): key('BACK'); time.sleep(0.8)
     last = still()
     for i in range(times):
         inj(f's {W // 2} {H * 0.72:.0f} {W // 2} {H * 0.22:.0f} 90'); now = still()
@@ -244,7 +246,7 @@ def end(name, times=30):
         last = now
     density = int(sh('wm density').split(':')[-1]) / 160
     limit = H - round((24 if 'gestural' in kit.NAV else 48) * density)
-    if ime(): limit = int(H * 0.63)
+    if ime(): limit = ime_top()
     n = [x for x in mine(tree()) if (x.text or x.desc)]
     low = max(n, key=lambda x: x.box[3])
     check('end of ' + name, low.box[3] <= limit, f'{i} flings, lowest {low!r}, bar starts at {limit}, height {low.box[3] - low.box[1]}')
@@ -296,6 +298,38 @@ def field(name, *opens):
         check(name + ' not walked', None, e)
 
 
+def weather():
+    for city in ('Tallinn', 'San'):
+        home(); menu('Settings')(); tap('Home screen'); tap('Weather'); time.sleep(1.2)
+        shot('weather sheet', dump=True)
+        tap(next(x for x in mine(tree()) if x.cls == 'EditText')); time.sleep(1.5); shot('weather field')
+        type_text(city)
+        for _ in range(8):
+            time.sleep(1); n = mine(tree())
+            if not find('Searching', n, exact=False): break
+        shot(f'weather {city} with keyboard', dump=True)
+        names = [x for x in n if x.cls == 'TextView' and x.box[1] > next(e for e in n if e.cls == 'EditText').box[3] - 2]
+        check(f'weather: results for {city} visible with the keyboard up', bool(names), f'keyboard from {ime_top()}; under the field {names}')
+        for i in range(3): inj(f's {W // 2} {H * 0.55:.0f} {W // 2} {H * 0.2:.0f} 250'); time.sleep(0.6)
+        shot(f'weather {city} after scrolling', dump=True); key('BACK'); time.sleep(1); shot(f'weather {city} keyboard closed', dump=True)
+        for i in range(4): inj(f's {W // 2} {H * 0.85:.0f} {W // 2} {H * 0.4:.0f} 250'); time.sleep(0.5)
+        shot(f'weather {city} end of list', dump=True); log(texts(mine(tree())))
+    home()
+
+
+def sheet_ends():
+    sh(f'appops set {PKG} GET_USAGE_STATS allow')
+    for topic, row in [('Home screen', 'Apps on home screen'), ('Appearance', 'Font'), ('Appearance', 'Daily new wallpaper'), ('Gestures', 'Double tap action'),
+                       ('App list & search', 'Contact search'), ('Calm', 'Screen time access'), ('Calm', 'App limits'), ('Calm', 'Quiet notifications'), ('Calm', 'Grayscale'), ('Calm', 'This week')]:
+        try:
+            settings(topic); tap(row); time.sleep(1.5); shot(f'{row} sheet'); end(f'{row} sheet', 8)
+            if row == 'App limits' and find('Add another app…'):
+                tap('Add another app…'); time.sleep(1.2); shot('add another app'); end('add another app', 12)
+        except AssertionError as e:
+            check(row + ' not walked', None, e)
+    home()
+
+
 def menu(text): return lambda: (home_menu(), tap(text))
 
 
@@ -303,11 +337,11 @@ def forms():
     field('website', T('Add shortcut'), T('Add website…'))
     field('folder', T('Add shortcut'), T('Create folder'))
     field('app for home', T('Add shortcut'), T('App'))
-    field('rename', lambda: inj(up()) or time.sleep(1.5), lambda: hold('Calendar'), T('Rename'))
+    field('rename', lambda: (inj(up()), time.sleep(1.5)), lambda: hold(find('Calendar', exact=False)), T('Rename'))
     field('widget search', menu('Widgets'), T('Add widget'), lambda: time.sleep(2))
     field('allowed apps', menu('Settings'), T('Calm'), T('Focus mode'), lambda: tap('Allowed apps', exact=False))
     field('weather', menu('Settings'), T('Home screen'), T('Weather'), lambda: find('Agree') and tap('Agree'))
-    field('silent search', lambda: inj(up()) or time.sleep(1.5))
+    field('silent search', lambda: (inj(up()), time.sleep(1.5)))
 
 
 def begin_long():
@@ -322,36 +356,35 @@ def tasks():
 
 
 def windows_mode():
+    """Parem opened from its icon while another app is Home, in a window and in a split."""
     sh('settings put global enable_freeform_support 1; settings put global force_resizable_activities 1; settings put global development_settings_enabled 1')
     api = int(sh('getprop ro.build.version.sdk'))
+    adb('install', '-t', 'apk/ctl.apk'); log(sh('cmd package set-home-activity lab.home/.Home')); key('HOME'); time.sleep(1); sh(f'am force-stop {PKG}')
     app = f'-a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n {PKG}/{ACTIVITY}'
-    log(sh(f'am start --windowingMode 5 {app}')); time.sleep(3); shot('freeform default home', dump=True); log(tasks())
-    key('HOME'); time.sleep(1)
+    log(sh(f'am start --windowingMode 5 {app}')); time.sleep(3); shot('window', dump=True)
+    t = sh('dumpsys activity activities'); (OUT / 'activities-window.txt').write_text(t)
+    n = mine(tree())
+    if n:
+        l, tp, r, b = n[0].box; x = (l + r) // 2; log('window box', n[0].box)
+        inj(f's {x} {tp + (b - tp) * 0.8:.0f} {x} {tp + (b - tp) * 0.35:.0f} 120'); time.sleep(3); shot('window swipe up', dump=True); key('BACK'); key('BACK'); time.sleep(1); shot('window back')
+        hold((l + int((r - l) * 0.85), tp + int((b - tp) * 0.45))); time.sleep(1); shot('window menu', dump=True); tap('Settings', scroll=False); time.sleep(1); shot('window settings', dump=True)
+        tap('Appearance'); time.sleep(0.7); tap('Text size'); time.sleep(1); shot('window sheet', dump=True); key('BACK'); key('BACK'); key('BACK')
+    sh(f'am force-stop {PKG}'); key('HOME'); time.sleep(1)
     if api <= 30:
-        log(sh('am start --windowingMode 3 -a android.settings.SETTINGS')); time.sleep(3); shot('split settings, home below', dump=True); log(tasks())
-        inj(f's {W // 2} {H * 0.85:.0f} {W // 2} {H * 0.6:.0f} 150'); time.sleep(3); shot('split after swipe up', dump=True)
-        key('BACK'); time.sleep(1); shot('split back'); key('HOME'); time.sleep(1.5); shot('split home')
-        log(sh(f'am start --windowingMode 4 {app}')); time.sleep(3); shot('split parem as app', dump=True); log(tasks())
-        inj(f's {W // 2} {H * 0.85:.0f} {W // 2} {H * 0.6:.0f} 150'); time.sleep(3); shot('split parem as app, swipe up', dump=True)
-        key('BACK'); key('BACK'); key('HOME'); time.sleep(1); shot('after split')
-        return
-    # A second copy of Parem opened from its icon is an ordinary app and can be split.
-    sh('am start -a android.settings.SETTINGS'); time.sleep(2); sh(f'am start {app}'); time.sleep(2); log(tasks())
-    t = sh('dumpsys activity activities')
-    ids = {}
-    for m in re.finditer(r'Task\{\S+ #(\d+) .*?\}', t):
-        block = t[m.end():m.end() + 1500]
-        if 'standard' in m.group(0):
-            for k in (PKG, 'com.android.settings'):
-                if k in m.group(0) or k in block.split('* Task{')[0]: ids.setdefault(k, m.group(1))
-    log('ids', ids); (OUT / 'activities.txt').write_text(t)
-    if len(ids) < 2: check('split: tasks not found', None, ids); return
-    shell = 'dumpsys activity service SystemUIService WMShell splitscreen '
-    log(sh(shell + f"moveToSideStage {ids[PKG]} 1")); time.sleep(1); log(sh(f'am start -a android.settings.SETTINGS')); time.sleep(3); shot('split', dump=True)
-    log(sh('dumpsys activity service SystemUIService WMShell help | head -60'))
-    inj(f's {W // 2} {H * 0.85:.0f} {W // 2} {H * 0.6:.0f} 150'); time.sleep(3); shot('split swipe up', dump=True)
-    key('BACK'); time.sleep(1); shot('split back'); key('HOME'); time.sleep(1.5); shot('home after split')
-    check('Home after split', page() == 'home', page())
+        log(sh('am start --windowingMode 3 -a android.settings.SETTINGS')); time.sleep(2); log(sh(f'am start --windowingMode 4 {app}')); time.sleep(3)
+    else:
+        sh(f'am start {app}'); time.sleep(2)
+        t = sh('dumpsys activity activities'); (OUT / 'activities-split.txt').write_text(t)
+        ids = [(m.group(1), m.group(2)) for m in re.finditer(r'\* Task\{\S+ #(\d+) (.*?)\}', t)]; log(ids)
+        mine_id = next((i for i, d in ids if PKG in d), None)
+        log(sh(f'dumpsys activity service SystemUIService WMShell splitscreen moveToSideStage {mine_id} 1')); time.sleep(2); shot('split start'); log(sh('am start -a android.settings.SETTINGS'))
+    time.sleep(3); shot('split', dump=True)
+    n = mine(tree())
+    if n:
+        l, tp, r, b = n[0].box; x = (l + r) // 2; log('split box', n[0].box)
+        inj(f's {x} {tp + (b - tp) * 0.8:.0f} {x} {tp + (b - tp) * 0.35:.0f} 120'); time.sleep(3); shot('split swipe up', dump=True); key('BACK'); key('BACK'); time.sleep(1); shot('split back')
+        hold((l + int((r - l) * 0.85), tp + int((b - tp) * 0.45))); time.sleep(1); shot('split menu', dump=True)
+    key('HOME'); check('Parem seen in a window or split', None, bool(n))
 
 
 def edges():
@@ -365,7 +398,8 @@ def start():
 main({'keyboard': [start, swipes, after_app, odd_starts, quick_home, quick_back],
       'return': [start, returning],
       'barsback': [start, edges, bars, back_lists, back_settings],
-      'forms': [begin_long, forms, long_settings, long_lists],
+      'forms': [begin_long, weather, forms, sheet_ends, long_settings],
+      'weather': [begin_long, weather, sheet_ends],
       'modes': [start, windows_mode],
       'back': [start, back_lists, back_settings, back_widgets],
       'bars': [start, bars],
