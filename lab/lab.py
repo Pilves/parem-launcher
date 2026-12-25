@@ -2,9 +2,16 @@
 import json, os, pathlib, re, subprocess, time
 import xml.etree.ElementTree as ET
 
+
 PKG = os.environ.get('LAB_PKG', 'com.parem.launcher.debug')
 ACTIVITY = 'com.parem.launcher.MainActivity'
-APK = 'apk/app-debug/rust-launcher-play-debug.apk'
+def build(name):
+    """rust-launcher-play-debug.apk, rust-launcher-full-debug.apk, or the
+    release-like full.apk and play.aab (package com.parem.launcher)."""
+    return str(next(pathlib.Path('apk').rglob(name)))
+
+
+APK = build('rust-launcher-play-debug.apk')
 OUT = pathlib.Path('lab-out'); OUT.mkdir(exist_ok=True)
 LEG = json.loads(os.environ.get('LEG_JSON', '{}'))
 _results, _n = [], [0]
