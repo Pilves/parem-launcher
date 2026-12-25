@@ -1,0 +1,65 @@
+# Temporary: runs lab/run.py against a finished Parem test build on emulators.
+name: Device lab
+on:
+  push:
+    branches: ['lab/**']
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: lab-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      legs: ${{ steps.legs.outputs.legs }}
+    steps:
+      - uses: actions/checkout@v4
+      - id: legs
+        run: echo "legs=$(jq -c . lab/legs.json)" >> "$GITHUB_OUTPUT"
+  walk:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        leg: ${{ fromJSON(needs.plan.outputs.legs) }}
+    name: ${{ matrix.leg.name }}
+    env:
+      LEG: ${{ matrix.leg.name }}
+      LEG_JSON: ${{ toJSON(matrix.leg) }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - name: Fetch the finished builds
+        run: |
+          gh run download 51824022981 --repo "$GITHUB_REPOSITORY" --dir apk
+          find apk -type f
+          if [ -x lab/prepare.sh ]; then lab/prepare.sh; fi
+      - name: Enable KVM
+        run: |
+          echo 'KERNEL=="kvm", GROUP="kvm", MODE="0666", OPTIONS+="static_node=kvm"' | sudo tee /etc/udev/rules.d/99-kvm4all.rules
+          sudo udevadm control --reload-rules
+          sudo udevadm trigger --name-match=kvm
+      - name: Walk
+        uses: reactivecircus/android-emulator-runner@a421e43855164a8197daf9d8d40fe71c6996bb0d # v2.38.0
+        with:
+          api-level: ${{ matrix.leg.api }}
+          profile: ${{ matrix.leg.profile || 'pixel_6' }}
+          target: ${{ matrix.leg.target || 'google_apis' }}
+          arch: ${{ matrix.leg.arch || 'x86_64' }}
+          ram-size: ${{ matrix.leg.ram || '4096M' }}
+          disable-animations: false
+          emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
+          script: python3 lab/run.py
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: out-${{ matrix.leg.name }}
+          path: lab-out
+          retention-days: 3
