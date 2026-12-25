@@ -191,44 +191,50 @@ def fill(wallpaper=False):
 
 def add_shortcut():
     home(); hold('Long press to select app' if KOTLIN else find('Long press', exact=False) or 'Add shortcut')
-    shot('old-slot-menu', dump=True); tap('Select app' if KOTLIN else 'Add app', scroll=False); time.sleep(1.5); shot('old-picker')
-    tap('Lab Notes'); time.sleep(1); home()
+    shot('old-slot-menu', dump=True); tap('Select app' if KOTLIN else 'App', scroll=False); time.sleep(1.5)
+    type_text('lab'); time.sleep(1); shot('old-picker')
+    tap(next(n for n in tree() if n.text.startswith('Lab Notes'))); time.sleep(1); home()
     check('shortcut added on screen', any(v[1] == 'lab.notes' for k, v in load().items() if k.startswith('APP_PACKAGE_')), '')
 
 
 def hide_app():
     home(); swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1); type_text('mess'); time.sleep(1); shot('old-drawer-mess', dump=True)
     n = next(n for n in tree() if n.text.startswith('Messag') and n.pkg == PKG and n.cls != 'EditText')
-    hold(n); tap('Hide from app list', scroll=False); time.sleep(1); key('BACK'); key('BACK'); home()
+    hold(n)
+    if not KOTLIN: tap('Manage app', scroll=False)
+    tap('Hide from app list', scroll=False); time.sleep(1); key('BACK'); key('BACK'); home()
     check('hidden app stored', len(load()['HIDDEN_APPS'][1]) == 2, load()['HIDDEN_APPS'])
 
 
 def add_widget():
-    sh(f'cmd appwidget grantbind --package {PKG} --user 0')
     home(); menu()
     if KOTLIN: tap('Add widget', scroll=False)
-    else: tap('Widgets', scroll=False); time.sleep(1); shot('old-widgets'); tap(find('Add widget', exact=False) or 'Add widget')
-    time.sleep(1.5); shot('old-widget-picker', dump=True); type_text('lab'); time.sleep(1.2)
-    n = find('Lab board', exact=False) or find('Lab Notes', exact=False); tap(n or 'Lab board'); time.sleep(1)
-    if 'WIDGET_IDS' not in load() or not load()['WIDGET_IDS'][1]:
-        shot('old-widget-expanded', dump=True); tap(find('Lab board', exact=False) or 'Lab board', scroll=False)
-    time.sleep(2); home(); shot('old-widget-home', dump=True)
+    else: tap('Widgets', scroll=False); time.sleep(1); shot('old-widgets'); tap('Add widget', scroll=False)
+    time.sleep(1.5)
+    if KOTLIN: tap('Search widgets', exact=False, scroll=False)
+    type_text('lab'); time.sleep(1.5); shot('old-widget-picker', dump=True)
+    tap(next(n for n in tree() if n.text.startswith('Lab board'))); time.sleep(1.5)
+    n = find('Create') or find('CREATE')
+    if n: tap(n)
+    time.sleep(2); shot('old-widget-added'); home(); shot('old-widget-home', dump=True)
     check('widget stored', bool(load().get('WIDGET_IDS', ('', ''))[1]), {k: v for k, v in load().items() if 'WIDGET' in k})
 
 
 def quiet_on():
-    settings(*([] if KOTLIN else ['Calm'])); tap('Quiet notifications'); time.sleep(1); shot('old-quiet-consent')
+    settings(*([] if KOTLIN else ['Calm'])); tap('Quiet notifications'); time.sleep(1); tap('Continue', scroll=False); time.sleep(1); shot('old-quiet-consent')
     tap(find('Agree', exact=False) or 'Agree', scroll=False); time.sleep(1.5); shot('old-quiet-access')
     check('allow listener', None, sh(f'cmd notification allow_listener {LISTENER}')); time.sleep(1); home(); time.sleep(3)
     post('Dentist at nine', 1); post('Call the bank', 2); time.sleep(2)
     check('old version holds the notifications', 'snoozed:' in raw(QUIET), raw(QUIET)[-500:]); notes('old')
+    home(); swipe(0.15, 0.75, 0.9, 0.75, 250); time.sleep(1.5); shot('old-quiet-list'); key('BACK'); home()
 
 
 def focus_on():
-    settings(*([] if KOTLIN else ['Calm'])); tap('Focus mode' if KOTLIN else 'Focus'); time.sleep(1); shot('old-focus-sheet', dump=True)
-    tap('1 hour', scroll=False); shot('old-focus-hour'); 
-    n = find('Enable') or find('Start', exact=False)
-    tap(n or 'Enable'); time.sleep(1); home(); time.sleep(1); shot('old-final-home', dump=True)
+    settings(*([] if KOTLIN else ['Calm'])); tap('Focus mode'); time.sleep(1); shot('old-focus-sheet', dump=True)
+    if not KOTLIN: tap('Start…', scroll=False); time.sleep(0.6)
+    tap('1 hour', scroll=False); shot('old-focus-hour')
+    if KOTLIN: tap('Enable')
+    elif find('Enable'): tap('Enable'); time.sleep(1); home(); time.sleep(1); shot('old-final-home', dump=True)
     p = load(); check('focus stored', p.get('FOCUS_MODE_ENABLED') == ('boolean', 'true'), {k: v for k, v in p.items() if 'FOCUS' in k})
 
 
@@ -238,11 +244,28 @@ def look(tag, full=True):
     bar = sh('dumpsys window | grep -iE "StatusBar.*(visible|shown)|mTopFullscreen|statusBars" | head -12')
     check(f'{tag} status bar', None, bar[:900])
     if not full: return
-    for fn in (folder, drawer, quiet_list, calm, letters, appearance): attempt(fn, tag)
+    for fn in (bar_probe, folder, widgets, blocked, drawer, quiet_list, calm, letters, appearance): attempt(fn, tag)
 
 
 def folder(tag):
     home(); tap(find('Tööd', exact=False) or 'Tööd', scroll=False); time.sleep(0.8); shot(f'{tag}-folder', dump=True); home()
+
+
+def bar_probe(tag):
+    """The hidden status bar must hide again after a sheet and after the shade."""
+    home(); tap(find('Tööd', exact=False), scroll=False); time.sleep(0.8); key('BACK'); time.sleep(2.5); shot(f'{tag}-bar-after-sheet')
+    home(); sh('cmd statusbar expand-notifications'); time.sleep(1.5); shot(f'{tag}-shade'); sh('cmd statusbar collapse'); time.sleep(3); shot(f'{tag}-bar-after-shade')
+    home(); time.sleep(2); shot(f'{tag}-bar-after-home')
+
+
+def widgets(tag):
+    home(); menu(); shot(f'{tag}-home-menu', dump=True); tap('Widgets', scroll=False); time.sleep(1.5); shot(f'{tag}-widgets', dump=True); home()
+
+
+def blocked(tag):
+    """Focus allows Settings and Lab Notes. The clock app is not on its list."""
+    home(); tap('Tick', scroll=False); time.sleep(0.6); shot(f'{tag}-blocked'); check(f'{tag} Focus blocks the clock app', PKG in top(), top())
+    home(); n = find('Lab Notes'); tap(n or 'Lab Notes', scroll=False); time.sleep(1.5); check(f'{tag} Focus allows Lab Notes', 'lab.notes' in top(), top()); home()
 
 
 def drawer(tag):
@@ -275,7 +298,7 @@ def appearance(tag):
 
 # ---- parts ----
 def upgrade():
-    attempt(setup); attempt(fill, LEG.get('wallpaper', False))
+    attempt(setup); attempt(fill, LEG.get('wallpaper', False)); attempt(bar_probe, 'old')
     for fn in (add_shortcut, hide_app, add_widget, quiet_on, focus_on): attempt(fn)
     # Leave what an upgrade meets: history and a quiet list in use.
     jobs('old'); before = save_state('old'); hist, keys = raw(HIST), raw(QUIET)
@@ -293,4 +316,66 @@ def upgrade():
     post('Third note', 3); time.sleep(2); notes('after a new post'); attempt(quiet_list, 'late'); home(); shot('end-home')
 
 
-main({'upgrade': [begin, upgrade]})
+# ---- settings files ----
+def clear_exports():
+    sh("content delete --uri content://media/external/downloads --where \"_display_name like 'parem%'\"; rm -f /sdcard/Download/parem*")
+
+
+def export(tag, *path):
+    clear_exports(); settings(*path); tap('Export settings'); time.sleep(1.2); shot(f'{tag}-export'); home()
+    text = sh('cat /sdcard/Download/parem_settings.json'); (OUT / f'{tag}.json').write_text(text)
+    check(f'{tag} written', text.startswith('{'), text[:80]); return json.loads(text)
+
+
+def import_(tag, *path):
+    settings(*path); tap('Import settings'); time.sleep(0.8); shot(f'{tag}-import-question', dump=True); tap('Confirm', scroll=False); time.sleep(3)
+    n = wait('parem_settings.json', 8, exact=False); shot(f'{tag}-picker', dump=True)
+    if not n:
+        tap(find('Show roots') or 'Show roots', scroll=False); time.sleep(1); tap('Downloads', scroll=False); time.sleep(2)
+    tap(find('parem_settings.json', exact=False) or 'parem_settings.json', scroll=False)
+    for i in range(3): time.sleep(0.7); shot(f'{tag}-imported-{i}')
+    time.sleep(2)
+
+
+def flat(values):
+    f = lambda t, v: v if t == 'string' else v == 'true' if t == 'boolean' else sorted(v) if t == 'set' else round(float(v), 4) if t == 'float' else int(v)
+    return {k: f(*v) for k, v in values.items()}
+
+
+def against(name, file, got, unused=()):
+    """Every value in the file must be in the preferences afterwards."""
+    norm = lambda v: sorted(v) if isinstance(v, list) else round(v, 4) if isinstance(v, float) else v
+    got = flat(got); bad = {k: (v, got.get(k)) for k, v in file.items() if k != '__parem_export_version' and norm(v) != got.get(k)}
+    extra = {k: v for k, v in got.items() if k not in file}
+    check(name, set(bad) <= set(unused), json.dumps(dict(different=bad, only_on_phone=extra), ensure_ascii=False))
+
+
+def fresh(apk, tag):
+    log(adb('uninstall', PKG)); install(apk); sh(f'appops set {PKG} GET_USAGE_STATS allow'); launch(); shot(f'{tag}-setup')
+    tap('Not now', scroll=False)
+    if find('Done'): tap('Done')
+    set_home(); home(); shot(f'{tag}-fresh', dump=True)
+
+
+def group():
+    """The Settings topic that holds Export: its name comes from the screen."""
+    settings(); n = find('Backup', exact=False); name = (n.text or n.desc).split('\n')[0]; home(); return [name]
+
+
+def files():
+    attempt(setup); attempt(fill, LEG.get('wallpaper', False)); attempt(add_shortcut)
+    before = save_state('old'); f = export('from-old', *([] if KOTLIN else group()))
+    fresh(NEW, 'new'); check('fresh new settings', None, json.dumps(flat(load()))); g = group()
+    import_('new', *g); home(); time.sleep(2); shot('new-after-import', dump=True)
+    against('old file in the new version', f, save_state('new'), {'WEATHER_ENABLED', 'DAILY_WALLPAPER', 'DAILY_WALLPAPER_URL', 'SCHEDULED_JOBS_STALE', 'APP_THEME'})
+    jobs('new', ['2'])
+    for fn in (folder, drawer, letters, appearance): attempt(fn, 'new')
+    settings('Home screen'); tap('Status bar'); time.sleep(1); shot('new-bar-on')
+    f = export('from-new', *g); fresh(NEW, 'again'); import_('again', *g); home(); time.sleep(2); shot('again-after-import', dump=True)
+    against('new file in the new version', f, save_state('again'), {'SCHEDULED_JOBS_STALE'}); jobs('again', ['2'])
+    fresh(OLD, 'back'); old_group = [] if KOTLIN else group()
+    import_('back', *old_group); home(); time.sleep(2); shot('back-after-import', dump=True)
+    against('new file in the old version', f, save_state('back'), {'SCHEDULED_JOBS_STALE'}); jobs('back')
+
+
+main({'upgrade': [begin, upgrade], 'files': [begin, files]})

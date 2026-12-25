@@ -1,3 +1,5 @@
-[{"name": "up631-34", "api": 34, "part": "upgrade", "old": "v631"},
- {"name": "up631-29", "api": 29, "part": "upgrade", "old": "v631", "wallpaper": true},
- {"name": "up713-34", "api": 34, "part": "upgrade", "old": "v713"}]
+[{"name": "up631-29", "api": 29, "part": "upgrade", "old": "v631"},
+ {"name": "up631-36", "api": 36, "part": "upgrade", "old": "v631"},
+ {"name": "up713-34", "api": 34, "part": "upgrade", "old": "v713", "wallpaper": true},
+ {"name": "io631-34", "api": 34, "part": "files", "old": "v631"},
+ {"name": "io713-36", "api": 36, "part": "files", "old": "v713"}]
