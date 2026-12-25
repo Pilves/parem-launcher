@@ -246,12 +246,22 @@ fn project(
             })
         });
     }
+    if let Some(hits) = &hits {
+        // Enter opens the first row, so a name that starts with the text
+        // comes before one that only contains it. Ties keep their order.
+        apps.sort_by_key(|&i| hits[i]);
+    }
     let automatic = match (apps.as_slice(), hits) {
         ([i], Some(hits))
             if launch
                 && header.is_none()
                 && omnibox::may_launch(text)
-                && (hits[*i] <= 1 || !drawer.settings.protects(term)) =>
+                && match hits[*i] {
+                    0 | 1 => true,
+                    // One or two letters inside a name are more likely the
+                    // start of something else, such as a web search.
+                    rank => (rank == 2 || term.length() >= 3) && !drawer.settings.protects(term),
+                } =>
         {
             Some(*i)
         }
@@ -364,10 +374,12 @@ pub(super) fn hint(ui: &mut Ui, text: &str, term: &Term, empty: bool) -> Result<
         && providers::contains_letter(ui.env, &normalized)?
         && providers::active(ui)?
     {
-        return Ok((
-            format_hint(&ui.s("contact_hint"), &[&name, &number]),
-            Mode::Contact(number),
-        ));
+        let mut hint = format_hint(&ui.s("contact_hint"), &[&name, &number]);
+        if !empty {
+            // Enter opens the first row, and only a tap on this line calls.
+            hint = hint.trim_start_matches(['↵', ' ']).to_owned();
+        }
+        return Ok((hint, Mode::Contact(number)));
     }
     if let Some((key, title)) = ui.state.drawer.settings.best(suggestion) {
         return Ok((
@@ -514,6 +526,54 @@ mod tests {
         assert!(drawer.dirty);
         project(&mut drawer, "Cale", &Term::plain("Cale"), true, None);
         assert!(drawer.dirty);
+    }
+
+    fn listed(names: &[&str]) -> super::super::State {
+        super::super::State {
+            labels: Index::plain(names).into(),
+            apps: names
+                .iter()
+                .map(|&name| Item {
+                    app: app(0, false),
+                    title: name.into(),
+                    detail: None,
+                    weight: 0,
+                    opens: 0,
+                    recent_install: false,
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn better_matches_come_first_and_ties_keep_the_list_or_usage_order() {
+        let mut drawer = listed(&["Gmail", "Google Maps", "Magnifier", "Maps"]);
+        let ordered = [2, 3, 1, 0].map(Row::App);
+        project(&mut drawer, "ma", &Term::plain("ma"), true, None);
+        assert_eq!(drawer.rows, ordered);
+        drawer.by_usage = true;
+        drawer.apps[0].opens = 9;
+        drawer.apps[3].opens = 5;
+        project(&mut drawer, "ma", &Term::plain("ma"), true, None);
+        assert_eq!(drawer.rows, [3, 2, 1, 0].map(Row::App));
+    }
+
+    #[test]
+    fn one_or_two_letters_inside_a_name_never_open_it() {
+        let mut drawer = listed(&["Amazon", "Play Store"]);
+        for (query, row, automatic) in [
+            ("z", 0, false),
+            ("zo", 0, false),
+            ("zon", 0, true),
+            ("am", 0, true),
+            ("st", 1, true),
+            ("ps", 1, true),
+        ] {
+            let result = project(&mut drawer, query, &Term::plain(query), true, None);
+            assert_eq!(drawer.rows, [Row::App(row)], "{query}");
+            assert_eq!(result.automatic, automatic.then_some(row), "{query}");
+        }
     }
 
     #[test]

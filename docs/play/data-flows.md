@@ -39,7 +39,7 @@ The user initiates each hand-off. Another app may transmit the data after receiv
 | H3 | Typed query | Enter with no matching app | Whichever app handles `ACTION_WEB_SEARCH` | `drawer/results.rs`, `apps/intents.rs` |
 | H4 | Website shortcut URL | Tap on a home slot or folder item | Browser | `home/slots.rs`, `home/edit.rs`, `apps/intents.rs` |
 | H5 | About and GitHub project, privacy policy, wallpaper source URL | Tap on the settings row | Browser | `settings/table.rs`, `settings/actions.rs`, `apps/intents.rs` |
-| H6 | Phone number, from the query or a contact match | Enter | Dialer (`ACTION_DIAL`, no call placed) | `omnibox.rs`, `drawer/providers.rs` |
+| H6 | Phone number, from the query or a contact match | Enter or a tap on the line. While an app is listed, a contact match needs the tap | Dialer (`ACTION_DIAL`, no call placed) | `omnibox.rs`, `drawer/providers.rs` |
 | H7 | Alarm, timer or event details | Enter on a quick action | Clock or Calendar app | `omnibox/quick.rs` |
 | H8 | Crash report text | Send on the crash sheet | User-selected app and recipient | `crash.rs` |
 | H9 | Crash report text | Copy on the crash sheet | Clipboard | `crash.rs` |
