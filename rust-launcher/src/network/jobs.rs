@@ -134,7 +134,7 @@ pub(crate) fn cancel(env: &mut JNIEnv, context: &Obj, job: Job) -> Result {
 }
 
 /// Every 8 hours on any network with the battery not low, linear one-hour
-/// backoff. Called only when no persisted wallpaper request is waiting.
+/// backoff. Starts a new period at once, also in place of a waiting request.
 fn schedule_wallpaper(env: &mut JNIEnv, context: &Obj, prefs: &Prefs) -> Result {
     // Starting a new period after disabling the feature gets a fresh budget.
     if prefs.int(env, RETRIES, 0)? != 0 {
@@ -310,13 +310,18 @@ fn action(pending: Option<bool>, enabled: bool, replace: bool) -> Action {
 
 /// Serialize the periodic jobs and read their policy here. A worker
 /// started before an import may run after the worker started by the import.
-pub(super) fn reconcile(env: &mut JNIEnv, context: &Obj, replace_theme: bool) -> Result {
+pub(super) fn reconcile(
+    env: &mut JNIEnv,
+    context: &Obj,
+    replace_theme: bool,
+    replace_wallpaper: bool,
+) -> Result {
     static SCHEDULING: Mutex<()> = Mutex::new(());
     let _guard = SCHEDULING.lock().unwrap_or_else(|e| e.into_inner());
     let pending = pending(env, context)?;
     let prefs = Prefs::open(env, context)?;
     let daily = prefs.boolean(env, "DAILY_WALLPAPER", false)?;
-    let wallpaper = match action(pending.wallpaper, daily, false) {
+    let wallpaper = match action(pending.wallpaper, daily, replace_wallpaper) {
         Action::Keep => Ok(()),
         Action::Cancel => cancel(env, context, Job::Wallpaper),
         Action::Schedule => schedule_wallpaper(env, context, &prefs),
@@ -390,7 +395,11 @@ fn work(env: &mut JNIEnv, service: &Obj, job: Job, token: u64) -> Result<bool> {
         }
         Job::Theme => {
             let prefs = Prefs::open(env, service)?;
-            theme::run(env, &prefs, token).map(|_| false)
+            // The daily photo on screen was chosen for the other theme.
+            if theme::run(env, &prefs, token)? && prefs.boolean(env, "DAILY_WALLPAPER", false)? {
+                reconcile(env, service, false, true)?;
+            }
+            Ok(false)
         }
         Job::FocusEnd => crate::calm::focus_ended(env, service).map(|_| false),
     }

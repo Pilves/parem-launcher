@@ -154,7 +154,7 @@ pub(super) fn click(ui: &mut Ui, row: Row) -> Result {
         Row::TextSize => text_size(ui),
         Row::Font => ui.pick_font(),
         Row::DailyWallpaper if ui.boolean("DAILY_WALLPAPER", false) => ui.sheet(|ui, sheet| {
-            if !ui.string("DAILY_WALLPAPER_URL").is_empty() {
+            if !crate::network::wallpaper_url(ui)?.is_empty() {
                 crate::home::option(ui, sheet, "menu_source", wallpaper_source)?;
             }
             crate::home::option(ui, sheet, "menu_off", |ui| ui.daily_wallpaper())
@@ -181,10 +181,13 @@ pub(super) fn wallpaper(ui: &mut Ui) -> Result {
     ui.sheet(|ui, sheet| {
         crate::home::option(ui, sheet, "menu_system_picker", |ui| ui.wallpaper())?;
         let label = ui.s("menu_black");
-        let mut item = Item::new(&label);
-        if ui.boolean("DAILY_WALLPAPER", false) {
-            item = item.summary(&ui.s("menu_stops_daily"));
-        }
+        let daily = ui.boolean("DAILY_WALLPAPER", false);
+        let summary = ui.s(if daily {
+            "menu_stops_daily"
+        } else {
+            "menu_black_screens"
+        });
+        let item = Item::new(&label).summary(&summary);
         sheet.row(ui, item, |ui| ui.remove_wallpaper())?;
         Ok(())
     })

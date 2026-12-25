@@ -29,7 +29,6 @@
     <string name="quick_action_sent">Saadetud kellarakendusele</string>
     <string name="quick_action_no_app">Selles telefonis pole rakendust, mis seda teha oskaks</string>
     <string name="currency_downloading">EKP vahetuskursside allalaadimine…</string>
-    <string name="currency_unavailable">EKP vahetuskursid pole võrguühenduseta saadaval</string>
     <string name="contact_search">Kontaktiotsing</string>
     <string name="search_history">Otsinguajalugu</string>
     <string name="search_history_clear">Tühjenda</string>
