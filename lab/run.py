@@ -18,7 +18,7 @@ def also(name, user):
 
 
 def prof(*args):
-    return sh('CLASSPATH=/data/local/tmp/prof.jar app_process / lab.Prof ' + ' '.join(map(str, args)))
+    return sh('su 1000 env CLASSPATH=/data/local/tmp/prof.jar app_process / lab.Prof ' + ' '.join(map(str, args)))
 
 
 def quiet(kind, on):
@@ -30,7 +30,10 @@ def ready():
     """Root for user commands, more users than the image allows, marker apps."""
     if not root(): check('root', False, sh('id'))
     sh('setprop fw.max_users 10; setprop persist.sys.max_profiles 10')
-    adb('push', str(next(pathlib.Path('apk').rglob('prof.jar'))), '/data/local/tmp/prof.jar')
+    adb('push', str(next(pathlib.Path('apk').rglob('prof.jar'))), '/data/local/tmp/prof.jar'); sh('chmod 644 /data/local/tmp/prof.jar')
+    for _ in range(4):
+        if not find("isn't responding", exact=False): break
+        tap('Close app'); time.sleep(3)
     check('android', None, sh('getprop ro.build.version.release') + ' ' + sh('getprop ro.build.fingerprint'))
     finish_setup()
 
@@ -113,8 +116,10 @@ def seen(name, dump=False):
 
 def pick(*words, no=()):
     """The row whose text holds all words and none of no."""
-    for t, n in rows():
-        if all(w in t for w in words) and not any(w in t for w in no): return n
+    for _ in range(5):
+        for t, n in rows():
+            if all(w in t for w in words) and not any(w in t for w in no): return n
+        time.sleep(1)
     shot('no row ' + '-'.join(words)); raise AssertionError(f'no row {words}: {[t for t, _ in rows()]}')
 
 
@@ -183,7 +188,7 @@ def work_hide():
     drawer('lab'); hold(pick('Lab Note', W)); tap('Hide from app list'); shot('work hidden toast'); time.sleep(1)
     drawer('lab'); r = seen('work note hidden')
     check('only the work copy is hidden', not any('Note' in t and W in t for t in r), r)
-    go_home(); home_menu(); tap('Settings'); time.sleep(0.6); check('settings rows', None, texts(pkg=PKG)); shot('settings')
+    go_home(); home_menu(); tap('Settings'); time.sleep(0.6); tap('App list & search'); time.sleep(0.6); shot('list settings'); check('list settings', None, texts(pkg=PKG))
     tap('Hidden apps'); time.sleep(0.8); seen('hidden apps', True)
     try:
         hold(pick('Lab Note')); time.sleep(0.5); shot('hidden menu'); check('hidden menu', None, texts(pkg=PKG)); tap('Show in app list'); time.sleep(0.8); seen('hidden apps after show')
@@ -229,9 +234,14 @@ def paused_remove():
     go_home(); check('remove work', None, sh(f"pm remove-user {USERS['work']}")); time.sleep(4)
     check('home after removing work', None, home_rows()); shot('home after removing work')
     drawer('lab'); r = seen('drawer after removing work'); check('work rows gone', not any(W in t for t in r), r)
+    if any(W in t for t in r):
+        tap(pick('Lab Extra', W)); shot('stale row tapped'); check('stale row tapped', None, opened()); time.sleep(12); drawer('lab'); seen('drawer 15 s later')
+        sh('am start -W -a android.settings.SETTINGS'); time.sleep(3); drawer('lab'); r = seen('drawer after Settings and Home'); check('work rows gone later', not any(W in t for t in r), r)
+        hold(pick('Lab Extra', W)); time.sleep(0.6); shot('stale menu'); tap('App info'); shot('stale app info'); check('stale app info', None, opened())
+        sh('am start -W -a android.settings.SETTINGS'); sh(f'am force-stop {PKG}'); time.sleep(1); drawer('lab'); seen('drawer after a restart')
     go_home()
     if find('Lab Extra'): tap('Lab Extra', scroll=False); shot('removed work shortcut'); check('removed work shortcut', None, opened())
-    go_home(); swipe(0.8, 0.45, 0.2, 0.45); shot('removed work swipe'); check('removed work swipe', None, opened())
+    go_home(); swipe(0.8, 0.45, 0.2, 0.45); shot('removed work swipe'); check('removed work swipe', None, opened()); check('counts', None, pref_all().get('OPEN_COUNTS'))
 
 
 # ================================================================ clone
@@ -273,9 +283,12 @@ def private_make():
     drawer('lab'); seen('private unlocked search lab', True); drawer('private'); time.sleep(0.6); seen('search private unlocked', True)
 
 
-def pin():
-    """Answer Android's own PIN question."""
-    time.sleep(1.5); shot('pin question'); check('pin question', None, opened()); type_text('1234'); key('ENTER'); time.sleep(3)
+def pin(cancel=False):
+    """Answer or leave Android's own PIN question."""
+    time.sleep(2.5); shot('pin question'); check('pin question', None, opened())
+    if PKG in top(): return check('PIN asked', False, top())
+    if cancel: key('BACK'); key('BACK') if PKG not in top() else None; time.sleep(1.5); return
+    type_text('1234'); key('ENTER'); time.sleep(4)
 
 
 def scroll_end():
@@ -296,8 +309,15 @@ def private_use():
 
 def private_unlock():
     u = USERS['private']; drawer('private'); r = seen('locked search private', True)
-    tap(pick(P)); pin(); check('unlocked by PIN', 'false' in prof('state', u), prof('state', u)); shot('after unlock'); seen('list after unlock', True)
+    tap(pick(P)); pin(True); shot('PIN refused'); check('PIN refused', None, opened())
+    drawer('private'); tap(pick(P)); pin(); check('unlocked by PIN', 'false' in prof('state', u), prof('state', u)); shot('after unlock'); seen('list after unlock', True)
     drawer('lab'); seen('unlocked again')
+
+
+def private_uninstall():
+    """An app leaves the phone while a private space exists."""
+    seed({**slot(1, 'memo')}); check('home with memo', None, home_rows()); go_home(); sh('pm uninstall lab.memo'); time.sleep(4); go_home(); time.sleep(1)
+    r = home_rows(); shot('home after uninstall with private space'); check('uninstalled app leaves Home with a private space', 'Lab Memo' not in r, r)
 
 
 def private_hidden():
@@ -403,7 +423,7 @@ def bare_all():
 main({'work': [work_make, work_list, work_menus, work_rules, work_hide],
       'paused': [paused_make, paused_use, paused_remove],
       'clone': [clone_make, clone_and_work],
-      'private': [private_make, private_use, private_unlock, private_hidden],
+      'private': [private_make, private_use, private_unlock, private_hidden, private_uninstall],
       'archive': [archive_make, archive_use, archive_end],
       'life': [life_make, life_change],
       'bare': [bare_make, bare_all]})
