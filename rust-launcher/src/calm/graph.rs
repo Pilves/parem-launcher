@@ -58,7 +58,7 @@ struct Week {
     days: Vec<(String, i64)>,
     top: Vec<Top>,
     per_day: Vec<Vec<Top>>,
-    total: i64,
+    average: i64,
     review: Option<Review>,
     riser: Option<(String, i64)>,
     faller: Option<(String, i64)>,
@@ -151,7 +151,7 @@ fn ranked(usage: &Usage) -> Vec<(&String, i64)> {
     entries
 }
 
-fn sum(usage: &Usage) -> i64 {
+pub(super) fn sum(usage: &Usage) -> i64 {
     usage.values().fold(0, |total, &ms| total.wrapping_add(ms))
 }
 
@@ -284,10 +284,9 @@ fn load_week(env: &mut JNIEnv, context: &Obj, packages: i64) -> Result<Option<We
     };
     let riser = first_named(env, review.as_ref().map(|r| &r.risers));
     let faller = first_named(env, review.as_ref().map(|r| &r.fallers));
+    let totals: Vec<_> = days.iter().map(|day| day.1).collect();
     Ok(Some(Week {
-        total: days
-            .iter()
-            .fold(0, |total: i64, day| total.wrapping_add(day.1)),
+        average: wellbeing::daily_average(&totals, today_fraction),
         days,
         top: week_top,
         per_day,
@@ -393,6 +392,9 @@ impl<'j> Ui<'_, 'j> {
             let columns = ui.row()?;
             ui.set_id(&columns, COLUMNS)?;
             ui.pad(&columns, 12, 0, 12, 0)?;
+            // The picture always runs left to right, so its tap targets must too.
+            ui.env
+                .call_method(&columns, "setLayoutDirection", "(I)V", &[0.into()])?;
             ui.add(&frame, &columns, MATCH, MATCH)?;
             let height = ui.dp(200);
             ui.add(&graph, &frame, MATCH, height)?;
@@ -455,7 +457,7 @@ fn show_week(ui: &mut Ui, generation: u64, week: Option<Week>) -> Result {
     };
     resize(ui)?;
 
-    let average = ui.time_spent(week.total / DAYS as i64)?;
+    let average = ui.time_spent(week.average)?;
     let average = ui.format("daily_average", &[Arg::Text(&average)])?;
     let view = ui.find(AVERAGE)?;
     ui.set_text(&view, &average)?;
