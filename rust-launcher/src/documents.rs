@@ -309,10 +309,12 @@ impl<'j> Ui<'_, 'j> {
 
     pub(crate) fn import_settings(&mut self) -> Result {
         let message = self.s("import_settings_confirm");
+        let note = self.s("import_settings_note");
         let confirm = self.s("confirm");
         let cancel = self.s("cancel");
         self.sheet(|ui, sheet| {
             sheet.message(ui, &message)?;
+            sheet.message(ui, &note)?;
             sheet.row(ui, Row::new(&confirm), |ui| {
                 let intent = ui.intent("android.intent.action.OPEN_DOCUMENT")?;
                 let openable = ui.js("android.intent.category.OPENABLE")?;

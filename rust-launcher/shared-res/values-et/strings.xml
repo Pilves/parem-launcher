@@ -36,7 +36,6 @@
     <string name="search_history_cleared">Otsinguajalugu on tühjendatud</string>
     <string name="search_history_recent">Hiljutised</string>
     <string name="crash_reports">Krahhiaruanded</string>
-    <string name="crash_report_title">Parem sulgus eelmisel korral vea tõttu</string>
     <string name="crash_report_send">Saada aruanne</string>
     <string name="crash_report_copy">Kopeeri aruanne</string>
     <string name="crash_report_discard">Loobu</string>
@@ -287,8 +286,8 @@
     <string name="app_menu_unlock">Ava lukk</string>
     <string name="app_menu_layout_locked">Avakuva paigutus on lukus</string>
     <string name="onboarding_feature_guide">Tutvu kõigi võimalustega (valikuline)</string>
-    <string name="onboarding_guide_expanded">Avatud. Teemade peitmiseks puuduta</string>
-    <string name="onboarding_guide_collapsed">Suletud. Teemade kuvamiseks puuduta</string>
+    <string name="onboarding_guide_expanded">Avatud</string>
+    <string name="onboarding_guide_collapsed">Suletud</string>
     <string name="onboarding_guide_read">Loe</string>
     <string name="onboarding_screen_time_caption">Vaata telefoni ja rakenduste kasutusaega ning nädala ülevaadet</string>
     <string name="onboarding_lock_caption">Telefoni lukustamiseks puuduta tühja avakuva kaks korda</string>
@@ -308,7 +307,6 @@
     <string name="edit_folder">Muuda kausta</string>
     <string name="duck_search_hint">↵  DuckDuckGo: %1$s</string>
     <string name="web_search_hint">↵  Otsi veebist: %1$s</string>
-    <string name="contact_search_denied">Android ei küsi enam uuesti. Kontaktiotsingu kasutamiseks luba Paremi rakenduse seadetes juurdepääs kontaktidele.</string>
     <string name="open_app_settings">Ava rakenduse seaded</string>
     <string name="app_limits_empty">Täna pole veel rakenduste kasutust registreeritud.</string>
     <string name="settings_export_failed_plain">Seadete faili ei saanud salvestada</string>
@@ -329,7 +327,6 @@
     <string name="lock_needs_access">Lukusta ekraan · vajab juurdepääsu</string>
     <string name="configured_app_count">%1$d seadistatud</string>
     <string name="accessibility_service_description">Võimaldab ekraani lukustada topeltpuudutuse või viipega. Teenus näeb puudutusi ainult Paremis, eirab neid kõiki peale enda nähtamatu lukustusala puudutuse ega saa ekraani lugeda. Nähtut ei salvestata ega saadeta kuhugi.</string>
-    <string name="lock_consent_body">Topeltpuudutusega lukustamine kasutab Androidi hõlbustusteenust. Android teavitab Paremi teenust, kui puudutad Paremi sees ekraani. Teenus eirab kõiki puudutusi peale enda nähtamatu lukustusala puudutuse ning palub selle korral Androidil ekraani lukustada. See ei saa teiste rakenduste sündmusi ega saa ekraani lugeda. Nähtut ei salvestata ega saadeta kuhugi. Saad teenuse igal ajal hõlbustusseadetes välja lülitada.</string>
     <string name="grayscale_grant_body">Android lubab rakendusel ekraani halltoonidesse lülitada ainult pärast arendajatööriistade kaudu antud ühekordset luba. Parem kasutab seda üksnes halltoonide jaoks.\n\nVärvide taastamiseks igal ajal ilma Paremita ava Androidi seadetes Hõlbustus › Värviparandus.</string>
     <string name="grayscale_app_needs_usage">Rakendusepõhised halltoonid vajavad kasutusandmete juurdepääsu, et märgata rakenduste vahetamist. Kõike arvestatakse sinu telefonis.</string>
     <string name="grayscale_app_needs_default">Rakendusepõhised halltoonid vajavad värvide taastamiseks Paremist vaikimisi avakuva.</string>

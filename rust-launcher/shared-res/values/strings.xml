@@ -57,8 +57,8 @@
     <string name="search_history_recent">Recent</string>
     <string name="search_history_query" translatable="false">“%1$s”</string>
     <string name="crash_reports">Crash reports</string>
-    <string name="crash_report_title">Parem crashed last time</string>
-    <string name="crash_report_body">Parem saved a crash report on this phone and has sent nothing.\n\nSend report opens an app you choose with the full report, so you can read it before it goes anywhere.\n\nIt includes technical details about the crash, the Parem version and the time. Reports from older versions may also include the Android version, the phone model and an error message that names an app or a web address. It includes no app list, contacts or settings.</string>
+    <string name="crash_report_title">Parem hit an internal error</string>
+    <string name="crash_report_body">Parem saves a report when its own code hits an internal error. It can keep running afterwards, so you may not have noticed. The report is on this phone and nothing has been sent.\n\nSend report opens an app you choose with the full report, so you can read it before it goes anywhere.\n\nIt includes technical details about the error, the Parem version and the time. Reports from older versions may also include the Android version, the phone model and an error message that names an app or a web address. It includes no app list, contacts or settings.</string>
     <string name="crash_report_send">Send report</string>
     <string name="crash_report_copy">Copy report</string>
     <string name="crash_report_discard">Discard</string>
@@ -148,6 +148,7 @@
     <string name="settings_exported">Settings exported to Downloads</string>
     <string name="settings_imported">Settings imported</string>
     <string name="import_settings_confirm">Overwrite your current settings?</string>
+    <string name="import_settings_note">Exports leave out weather, daily wallpaper, widgets and a custom font file. After a new install, set them up again.</string>
     <string name="confirm">Confirm</string>
     <string name="cancel">Cancel</string>
     <string name="checking_hidden_apps">Checking hidden apps…</string>
@@ -267,7 +268,7 @@
     <string name="website_label_hint">Label (optional)</string>
     <string name="invalid_url">Enter a web address (http or https)</string>
     <string name="folder_full">A folder holds up to 4 items</string>
-    <string name="lock_consent_body">Double tap to lock uses Android\'s accessibility service. Android tells Parem\'s service when you tap inside Parem. The service ignores every tap except the one on its own invisible lock area, and when that tap comes it asks Android to lock the screen. It gets no events from other apps and cannot read your screen. Nothing it sees is stored or sent anywhere. You can turn it off any time in Accessibility settings.</string>
+    <string name="lock_consent_body">Double tap to lock uses Android\'s accessibility service. Android tells Parem\'s service when you tap inside Parem. The service ignores every tap except the one on its own invisible lock area, and when that tap comes it asks Android to lock the screen. It gets no events from other apps and cannot read your screen. Nothing it sees is stored or sent anywhere. You can turn it off any time in Accessibility settings.\n\nAfter you agree, find Parem Launcher in the list and turn it on. Android then warns about full control of your phone. It shows that warning for every accessibility service, and it names abilities Parem does not request, such as reading your screen.</string>
     <string name="lock_consent_accept">Agree and open settings</string>
     <string name="lock_consent_decline">Not now</string>
     <string name="lock_service_off_title">Lock gesture is off</string>
@@ -414,7 +415,7 @@
     <string name="onboarding_guide_appearance">Appearance and accessibility</string>
     <string name="onboarding_guide_appearance_body">Open Settings › Appearance to change the theme, wallpaper, text or icons. Automatic themes can follow Android, a schedule or sunrise and sunset.\n\nUse Home screen to change the layout, clock, weather, status bar or widget placement.\n\nText follows the Android font size. Parem reduces motion when Android animations are off.</string>
     <string name="onboarding_guide_data">Backup, privacy and switching back</string>
-    <string name="onboarding_guide_data_body">Backup: Android cloud backup leaves Parem out. Under Settings › Backup &amp; Android, use Export settings before you move phones, then Import settings. Import replaces your settings. Widgets, access grants and search history do not transfer.\n\nCrash reports: off by default, in Settings › About Parem Launcher. If on, a report stays on this phone until you send or discard it.\n\nPrivacy: app usage, contact matching and notification filtering happen on this phone. Weather, currency rates and daily wallpaper make network requests. Web searches open your browser.\n\nSwitching back: your apps stay installed. Pick another home app in Android Settings › Apps › Default apps › Home app. Names vary by phone.</string>
+    <string name="onboarding_guide_data_body">Backup: Android cloud backup leaves Parem out. Under Settings › Backup &amp; Android, use Export settings before you move phones, then Import settings. Import replaces your settings. Weather, daily wallpaper, widgets, a custom font file, access grants and search history do not transfer.\n\nCrash reports: off by default, in Settings › About Parem Launcher. If on, Parem saves a report when its own code hits an internal error. It stays on this phone until you send or discard it.\n\nPrivacy: app usage, contact matching and notification filtering happen on this phone. Weather, currency rates and daily wallpaper make network requests. Web searches open your browser.\n\nSwitching back: your apps stay installed. Pick another home app in Android Settings › Apps › Default apps › Home app. Names vary by phone.</string>
     <string name="weather_disclosure">Your search and the chosen place\'s rounded coordinates are sent to Open-Meteo.</string>
     <string name="daily_wallpaper_disclosure">Your phone regularly downloads a list of photos from GitHub Pages and the day\'s photo from Unsplash or Pexels. These sites see your IP address.</string>
     <string name="turn_on">Turn on</string>
@@ -433,7 +434,7 @@
     <string name="widget_label_with_size" translatable="false">%1$s · %2$d×%3$d</string>
     <string name="duck_search_hint">↵  DuckDuckGo: %1$s</string>
     <string name="web_search_hint">↵  Search the web: %1$s</string>
-    <string name="contact_search_denied">Android won\'t ask again. To use contact search, allow Contacts for Parem in its app settings.</string>
+    <string name="contact_search_denied">Contact search needs the Contacts permission. If Android no longer asks, allow it in Parem\'s app settings.</string>
     <string name="open_app_settings">Open app settings</string>
     <string name="app_limits_empty">No app use recorded today yet.</string>
     <string name="settings_export_failed_plain">Couldn\'t save the settings file</string>
