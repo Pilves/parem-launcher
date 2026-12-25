@@ -83,6 +83,13 @@ app on `release/6.3`.
   "Dismiss all" no longer cancels or forgets the key: Parem records the item's
   `Notification.when`, hides it until the app posts a newer one under that key,
   and attempts to cancel the unchanged item when it comes back at expiry.
+- **Held notifications come back once (2026-12-25, owner).** Overrides the
+  re-hiding part of the entry above, for GitHub issue #162. An unopened item
+  used to return with sound every 8 h and be snoozed again. A post on a tracked
+  key as its hold ends is now left in the shade and its key forgotten. The hold
+  is 8 h or until a daily time, and Home shows the count under the date. A
+  permanent notification for the count was rejected: it would fill the shade
+  that Quiet clears.
 - **Languages (2026-12-09, owner).** English is the only language kept complete.
   Every other locale, Estonian and German included, is a community translation:
   it is welcome, it needs a native speaker's review, and no change waits for it.

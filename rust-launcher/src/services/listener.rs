@@ -13,6 +13,8 @@ use std::{
 };
 
 pub(super) const ALLOWED: &str = "QUIET_NOTIF_ALLOWED";
+/// Minute of the day when held items return, or -1 for the fixed hold.
+pub(super) const RETURN: &str = "QUIET_RETURN_MINUTE";
 const PASS_MS: i64 = 60_000;
 const DEFAULTS_MS: i64 = 5_000;
 const LAUNCHABLE_MS: i64 = 10 * 60_000;
@@ -26,6 +28,8 @@ struct Connection {
     check_ranking: bool,
     apps: AppFacts,
     passes: HashMap<String, i64>,
+    // Home shows how many items wait. It asks again only after a change.
+    changed: bool,
 }
 thread_local! {
     static CONNECTION: RefCell<Connection> = RefCell::default();
@@ -63,6 +67,31 @@ pub(crate) fn apps_changed() {
 
 pub(super) fn connected() -> Option<GlobalRef> {
     CONNECTION.with_borrow(|c| c.listener.clone())
+}
+
+pub(super) fn take_changed() -> bool {
+    CONNECTION.with_borrow_mut(|c| std::mem::take(&mut c.changed))
+}
+
+fn hold(env: &mut JNIEnv, context: &Obj) -> Result<i64> {
+    let store = prefs::open(env, context, prefs::NAME)?;
+    let name = env.new_string(RETURN)?;
+    let minute = env
+        .call_method(
+            store,
+            "getInt",
+            "(Ljava/lang/String;I)I",
+            &[(&name).into(), (-1).into()],
+        )?
+        .i()?;
+    if minute < 0 {
+        return Ok(policy::HOLD_MS);
+    }
+    let now = env
+        .call_static_method("java/time/LocalTime", "now", "()Ljava/time/LocalTime;", &[])?
+        .l()?;
+    let second = env.call_method(now, "toSecondOfDay", "()I", &[])?.i()?;
+    Ok(policy::hold_ms(minute, second))
 }
 
 fn elapsed(env: &mut JNIEnv) -> Result<i64> {
@@ -277,7 +306,8 @@ pub extern "system" fn posted<'j>(
             .l()?;
         let pass = CONNECTION.with_borrow_mut(|c| c.passes.remove(&key));
         let now = elapsed(env)?;
-        let mark = keys::take_mark(env, &listener, &key)?;
+        let stored = keys::take(env, &listener, &key)?;
+        let mark = stored.mark;
         // Only a live dismissal mark can match a version of this post.
         let when = if mark.is_some() {
             env.get_field(&notification, "when", "J")?.j()?
@@ -291,6 +321,7 @@ pub extern "system" fn posted<'j>(
             mark.is_some(),
             mark.unwrap_or_default(),
             when,
+            stored.hold_ended,
         ) {
             0 => return Ok(()),
             1 => {
@@ -305,6 +336,10 @@ pub extern "system" fn posted<'j>(
                 }
                 return keys::forget(env, &listener, std::iter::once(key.as_str()));
             }
+            3 => {
+                CONNECTION.with_borrow_mut(|c| c.changed = true);
+                return keys::forget(env, &listener, std::iter::once(key.as_str()));
+            }
             _ => {}
         }
         if silent_channel(env, &ranking, &id)?
@@ -312,13 +347,15 @@ pub extern "system" fn posted<'j>(
         {
             return Ok(());
         }
+        let hold = hold(env, &listener)?;
         env.call_method(
             &listener,
             "snoozeNotification",
             "(Ljava/lang/String;J)V",
-            &[(&id).into(), keys::SNOOZE_MS.into()],
+            &[(&id).into(), hold.into()],
         )?;
-        keys::snoozed(env, &listener, &key)
+        CONNECTION.with_borrow_mut(|c| c.changed = true);
+        keys::snoozed(env, &listener, &key, hold)
     });
 }
 
@@ -340,6 +377,7 @@ pub extern "system" fn connect<'j>(env: JNIEnv<'j>, listener: Obj<'j>) {
             c.own_package = own_package;
             c.check_ranking = check_ranking;
             c.listener = Some(active);
+            c.changed = true;
         });
         // Reconcile restored records and release apps allowed while disconnected.
         let apps = allowed(env, &listener)?;
@@ -476,6 +514,26 @@ pub(super) fn release(env: &mut JNIEnv, listener: &Obj, apps: Option<&HashSet<St
         }
     }
     keys::forget(env, listener, released.iter().map(String::as_str))
+}
+
+/// Held items follow a new return time. Snoozing a snoozed key again only moves
+/// the end of its hold.
+pub(super) fn reschedule(env: &mut JNIEnv, listener: &Obj) -> Result {
+    let hold = hold(env, listener)?;
+    let (_, items) = ours(env, listener)?;
+    for item in items {
+        env.with_local_frame(8, |env| -> Result {
+            let key = env.new_string(&item.key)?;
+            env.call_method(
+                listener,
+                "snoozeNotification",
+                "(Ljava/lang/String;J)V",
+                &[(&key).into(), hold.into()],
+            )?;
+            keys::snoozed(env, listener, &item.key, hold)
+        })?;
+    }
+    Ok(())
 }
 
 impl Item {

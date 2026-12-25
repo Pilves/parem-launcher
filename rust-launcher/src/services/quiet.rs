@@ -4,6 +4,7 @@
 use super::{component, keys, listener};
 use crate::{
     App, Obj, Page, Result, Ui, bridge,
+    calm::fill,
     sheet::{Checklist, Row},
 };
 use jni::JNIEnv;
@@ -298,7 +299,53 @@ fn dismiss_all(ui: &mut Ui) -> Result {
         ui.env,
         active.as_obj(),
         items.iter().map(|item| (item.key.as_str(), item.when)),
-    )
+    )?;
+    crate::home::refresh_held(ui)
+}
+
+fn return_label(ui: &mut Ui) -> String {
+    match ui.int(listener::RETURN, -1) {
+        minute @ 0..1440 => fill(
+            &ui.s("quiet_return_daily"),
+            &[&format!("{:02}:{:02}", minute / 60, minute % 60)],
+        ),
+        _ => ui.s("quiet_return_hours"),
+    }
+}
+
+fn save_return(ui: &mut Ui, minute: i32) -> Result {
+    ui.set_int(listener::RETURN, minute)?;
+    if let Some(active) = listener::connected()
+        && let Err(error) = listener::reschedule(ui.env, active.as_obj())
+    {
+        bridge::report(ui.env, "quiet.reschedule", Some(&error));
+    }
+    Ok(())
+}
+
+fn pick_return(ui: &mut Ui) -> Result {
+    let current = ui.int(listener::RETURN, -1);
+    let daily = (0..1440).contains(&current);
+    let title = ui.s("quiet_return");
+    let hint = ui.s("quiet_return_hint");
+    let hours = ui.s("quiet_return_hours");
+    let time = ui.s("quiet_return_time");
+    ui.submenu(|ui, sheet| {
+        sheet.title(ui, &title)?;
+        sheet.message(ui, &hint)?;
+        sheet.row(ui, Row::new(&hours).choice(!daily), |ui| {
+            save_return(ui, -1)
+        })?;
+        let mut row = Row::new(&time).choice(daily);
+        if daily {
+            row = row.summary(&return_label(ui));
+        }
+        sheet.row(ui, row, move |ui| {
+            let start = if daily { current } else { 18 * 60 };
+            ui.pick_time(&title, start, true, save_return)
+        })?;
+        Ok(())
+    })
 }
 
 fn show_list(ui: &mut Ui) -> Result {
@@ -351,6 +398,20 @@ fn show_list(ui: &mut Ui) -> Result {
 }
 
 impl Ui<'_, '_> {
+    /// How many items wait in the quiet list. Zero while the filter is off.
+    pub(crate) fn held(&mut self) -> usize {
+        let Some(active) = listener::connected() else {
+            return 0;
+        };
+        match listener::waiting(self.env, active.as_obj()) {
+            Ok(items) => items.len(),
+            Err(error) => {
+                bridge::report(self.env, "quiet.count", Some(&error));
+                0
+            }
+        }
+    }
+
     pub(crate) fn quiet_enabled(&mut self) -> bool {
         enabled_target(self.env, self.activity)
             .unwrap_or_else(|error| {
@@ -412,6 +473,10 @@ impl Ui<'_, '_> {
                 ui.submenu(|ui, sheet| {
                     sheet.message(ui, &body)?;
                     sheet.row(ui, Row::new(&allowed).keep_open(), |ui| ui.quiet_allowed())?;
+                    let back = ui.s("quiet_return");
+                    let current = return_label(ui);
+                    let row = Row::new(&back).summary(&current).keep_open();
+                    sheet.row(ui, row, pick_return)?;
                     sheet.row(ui, Row::new(&silent), move |ui| {
                         ui.state.picker_include_hidden = true;
                         let title = ui.s("quiet_make_silent");

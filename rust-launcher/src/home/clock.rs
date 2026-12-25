@@ -9,6 +9,7 @@ const DATE: i32 = 1002;
 const TIME: i32 = 1006;
 const USAGE: i32 = 1003;
 const ROLE: i32 = 1004;
+const HELD: i32 = 1008;
 const MINUTE: i64 = 60_000;
 
 fn key(clock: bool) -> &'static str {
@@ -181,6 +182,17 @@ pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
         }
         actions(ui, &row, false)?;
         ui.add(&info, &row, if inline { WRAP } else { MATCH }, WRAP)?;
+        // Hidden until something waits in the quiet list. Like screen time,
+        // its height then takes part in the post-layout fit.
+        let held = ui.text("", 16.)?;
+        ui.set_id(&held, HELD)?;
+        ui.color(&held, ui.state.muted)?;
+        ui.env
+            .call_method(&held, "setVisibility", "(I)V", &[8.into()])?;
+        ui.pad(&held, if inline { 16 } else { 3 }, 8, 3, 8)?;
+        shadow(ui, &held)?;
+        ui.on_click(&held, |ui| ui.quiet())?;
+        ui.add(&info, &held, WRAP, WRAP)?;
     }
     if role {
         let title = ui.s("make_parem_home");
@@ -220,6 +232,7 @@ pub(super) struct Labels {
     time: Option<(i32, i32, bool)>,
     weather: Option<(String, bool)>,
     usage: Option<i64>,
+    held: usize,
     // A battery or hour-format change may already have redrawn the date
     // before the first minute tick of a new day.
     usage_day: Option<i64>,
@@ -427,6 +440,28 @@ pub(crate) fn update_weather(ui: &mut Ui) -> Result {
     Ok(())
 }
 
+pub(crate) fn refresh_held(ui: &mut Ui) -> Result {
+    if ui.state.page != Page::Home || !ui.state.home.labels.visible {
+        return Ok(());
+    }
+    let count = ui.held();
+    if ui.state.home.labels.held == count {
+        return Ok(());
+    }
+    let view = ui.find(HELD)?;
+    let zero = zero_digit(ui)?;
+    let number = local_digits(count.to_string(), zero);
+    let text = fill(&ui.s("quiet_held"), &[&number]);
+    let spoken = fill(&ui.s("quiet_held_description"), &[&number]);
+    ui.set_text(&view, &text)?;
+    ui.describe(&view, &spoken)?;
+    let visibility = if count > 0 { 0 } else { 8 };
+    ui.env
+        .call_method(&view, "setVisibility", "(I)V", &[visibility.into()])?;
+    ui.state.home.labels.held = count;
+    Ok(())
+}
+
 fn update_usage(ui: &mut Ui, granted: bool) -> Result {
     if !ui.state.home.labels.visible {
         return Ok(());
@@ -498,6 +533,11 @@ fn refresh(ui: &mut Ui, reason: Refresh) -> Result {
     }
     let day = update_date(ui)?;
     update_weather(ui)?;
+    // An app can withdraw a held item without telling the listener, so
+    // returning to Home always counts again.
+    if crate::services::held_changed() || matches!(reason, Refresh::Full) {
+        refresh_held(ui)?;
+    }
     // Some devices may refuse receiver registration. Only those need a timer.
     if ui.state.home.updates.is_none() && ui.state.resumed && !ui.state.home.clock_scheduled {
         ui.after(fallback_delay(now_ms()), |ui| {

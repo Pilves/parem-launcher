@@ -15,7 +15,7 @@ pub(crate) use torch::torch_changed;
 
 use crate::sheet::{Row, Sheet};
 use crate::{MATCH, Obj, Page, Result, Ui, WRAP, home_rules, widgets};
-pub(crate) use clock::{pick_clock, refresh_clock, update_weather};
+pub(crate) use clock::{pick_clock, refresh_clock, refresh_held, update_weather};
 use jni::objects::JValue;
 use slots::Slot;
 pub(crate) use slots::{HomeCandidate, checked_url};

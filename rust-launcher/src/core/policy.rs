@@ -141,6 +141,29 @@ pub(crate) fn quiet(
         )
 }
 
+pub(crate) const HOLD_MS: i64 = 8 * 60 * 60_000;
+/// Our clock is read just after Android's, so an ended hold can look early.
+const HOLD_EARLY_MS: i64 = 60_000;
+
+/// How long to hold a notification posted now. A minute of the day releases it
+/// at that wall-clock time; anything else means the fixed hold. The two nights
+/// a year when clocks change can be an hour off.
+pub(crate) fn hold_ms(minute: i32, second_of_day: i32) -> i64 {
+    const DAY: i32 = 24 * 60 * 60;
+    if !(0..DAY / 60).contains(&minute) {
+        return HOLD_MS;
+    }
+    let left = (minute * 60 - second_of_day).rem_euclid(DAY);
+    i64::from(if left == 0 { DAY } else { left }) * 1000
+}
+
+/// Android never delivers a post on a snoozed key, so one that arrives as its
+/// hold ends is the held item coming back. Later than that, the app withdrew
+/// the item and this is a new post.
+pub(crate) fn hold_ended(at: i64, now: i64, lifetime: i64) -> bool {
+    (HOLD_MS - HOLD_EARLY_MS..=lifetime).contains(&now.wrapping_sub(at))
+}
+
 /// Reboot can temporarily empty Android's snoozed list. A wall clock jump
 /// backwards must not discard a key or revive a mark for a different post.
 pub(crate) fn snooze_live(at: i64, now: i64, lifetime: i64) -> bool {
@@ -170,8 +193,9 @@ pub(crate) fn waiting(records: &[i64]) -> Option<Vec<i32>> {
     Some(order)
 }
 
-/// QuietKeys.Posted ordinals. The pass-through window includes its last
-/// millisecond. A dismissed mark only cancels the exact same version.
+/// QuietKeys.Posted ordinals, then RETURNED. The pass-through window includes
+/// its last millisecond. A dismissed mark only cancels the exact same version.
+/// An item nobody opened stays in the shade once its hold ends.
 pub(crate) fn posted(
     has_pass: bool,
     pass_until: i64,
@@ -179,14 +203,18 @@ pub(crate) fn posted(
     has_mark: bool,
     dismissed_when: i64,
     posted_when: i64,
+    hold_ended: bool,
 ) -> i32 {
     const PASS_THROUGH: i32 = 0;
     const CANCEL: i32 = 1;
     const FILTER: i32 = 2;
+    const RETURNED: i32 = 3;
     if has_pass && now <= pass_until {
         PASS_THROUGH
     } else if has_mark && dismissed_when == posted_when {
         CANCEL
+    } else if hold_ended {
+        RETURNED
     } else {
         FILTER
     }
@@ -303,9 +331,43 @@ mod tests {
 
     #[test]
     fn a_released_key_passes_through_even_with_a_matching_mark() {
-        assert_eq!(posted(true, 100, 100, true, 0, 0), 0);
-        assert_eq!(posted(true, 100, 101, true, 0, 0), 1);
-        assert_eq!(posted(false, 0, 0, false, 0, 0), 2);
-        assert_eq!(posted(false, 0, 0, true, 0, 1), 2);
+        assert_eq!(posted(true, 100, 100, true, 0, 0, true), 0);
+        assert_eq!(posted(true, 100, 101, true, 0, 0, false), 1);
+        assert_eq!(posted(false, 0, 0, false, 0, 0, false), 2);
+        assert_eq!(posted(false, 0, 0, true, 0, 1, false), 2);
+    }
+
+    #[test]
+    fn an_ended_hold_returns_unread_items_and_cancels_dismissed_ones() {
+        assert_eq!(posted(false, 0, 0, false, 0, 0, true), 3);
+        assert_eq!(posted(false, 0, 0, true, 5, 5, true), 1);
+        // The app posted a newer version after the user dismissed the old one.
+        assert_eq!(posted(false, 0, 0, true, 5, 6, true), 3);
+    }
+
+    #[test]
+    fn only_a_post_around_the_end_of_its_hold_counts_as_returned() {
+        let lifetime = HOLD_MS + 600_000;
+        let ended = |now| hold_ended(0, now, lifetime);
+        assert!(!ended(0));
+        assert!(!ended(HOLD_MS - HOLD_EARLY_MS - 1));
+        assert!(ended(HOLD_MS - HOLD_EARLY_MS));
+        assert!(ended(HOLD_MS));
+        assert!(ended(lifetime));
+        assert!(!ended(lifetime + 1));
+        assert!(!hold_ended(i64::MAX, 0, lifetime));
+    }
+
+    #[test]
+    fn a_daily_return_time_holds_until_its_next_occurrence() {
+        const EVENING: i32 = 18 * 60;
+        const HOUR: i64 = 3_600_000;
+        assert_eq!(hold_ms(-1, 0), HOLD_MS);
+        assert_eq!(hold_ms(24 * 60, 0), HOLD_MS);
+        assert_eq!(hold_ms(EVENING, 9 * 3600), 9 * HOUR);
+        assert_eq!(hold_ms(EVENING, 18 * 3600 - 1), 1000);
+        assert_eq!(hold_ms(EVENING, 18 * 3600), 24 * HOUR);
+        assert_eq!(hold_ms(EVENING, 19 * 3600), 23 * HOUR);
+        assert_eq!(hold_ms(0, 23 * 3600), HOUR);
     }
 }

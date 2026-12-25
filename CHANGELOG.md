@@ -2,6 +2,10 @@
 
 ## [Unreleased]
 
+- Quiet notifications brings a held notification back once. When its hold ends it stays in the shade. Before, one you had not opened came back with its sound every 8 hours and was hidden again.
+- Home shows how many notifications are held, under the date. Tap it to open the Quiet list. It is there only while something is held.
+- Quiet notifications › Rules › Bring back returns held notifications at a time of day you choose instead of after 8 hours.
+
 ## v7.1.3 — 2026-12-25
 
 - Settings › About Parem Launcher starts with Send feedback. It opens Parem's Play Store page in the Play version, where testers can write to the developer privately, and a new GitHub issue in the GitHub version.

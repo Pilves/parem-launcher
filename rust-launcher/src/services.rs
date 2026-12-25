@@ -11,6 +11,11 @@ pub(crate) use listener::apps_changed;
 pub(crate) use lock::request_admin;
 pub(crate) use quiet::sync_import;
 
+/// True once after the quiet list gained or lost an item.
+pub(crate) fn held_changed() -> bool {
+    listener::take_changed()
+}
+
 #[derive(Default)]
 pub(crate) struct State {
     lock_prompt: bool,

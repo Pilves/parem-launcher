@@ -384,7 +384,9 @@ From the fixes of 2026-12-09:
 - [ ] On API 29 or 30, add a widget that adapts to its size (a clock) and resize it: it redraws for the new size.
 
 **Quiet notifications**
-- [ ] Snoozed notifications survive a reboot; note whether the 8 h re-snooze or a release alerts audibly.
+- [ ] Snoozed notifications survive a reboot; note whether the end of a hold or a release alerts audibly.
+- [ ] Set Quiet notifications › Rules › Bring back to two minutes from now with an item held: it returns to the shade at that time and stays there. A new message in the same conversation is held again.
+- [ ] Home shows "1 held" under the date within a minute of a notification being held, opens the quiet list on tap, and drops the line after Dismiss all.
 - [ ] Install v6.0.2, let Quiet hide a notification, then update to this build: the notification is still in the quiet list.
 - [ ] A quiet-list item for an app with mindful pause still opens after the pause.
 - [ ] Play Protect accepts a sideloaded Full build with notification access on.
