@@ -1017,7 +1017,7 @@ fn poll(ui: &mut Ui) -> Result {
     }
     if let Some(package) = g.app {
         // The computer steps are a second sheet over the grant sheet
-        ui.dismiss_all()?;
+        ui.dismiss()?;
         return set_up_app(ui, &package);
     }
     // The Settings row synced with the sheet just closed, before "Now" was stored

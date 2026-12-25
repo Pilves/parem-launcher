@@ -213,7 +213,7 @@ fn changed(ui: &mut Ui, over_list: bool) -> Result {
     // Clearing the last limit must not be answered with a request for access
     let stored = configured(ui);
     if !ui.usage_granted() && listed(stored, &ui.state.apps).is_empty() {
-        ui.dismiss_all()?;
+        ui.dismiss()?;
         return crate::settings::resume(ui);
     }
     sheet(ui)
