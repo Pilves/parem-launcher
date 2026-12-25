@@ -94,7 +94,7 @@ pub(super) fn click(ui: &mut Ui, row: Row) -> Result {
                 return sync(ui);
             }
             ui.sheet(|ui, sheet| {
-                if drawer::has_history(ui)? {
+                if ui.has("OMNIBOX_HISTORY") {
                     crate::home::option(ui, sheet, "menu_clear_history", clear_history)?;
                 }
                 let label = ui.s("menu_disable_history");
