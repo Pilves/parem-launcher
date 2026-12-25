@@ -101,22 +101,14 @@ def photos():
     for n in range(1, 13): pair(f'photo{n:02d}')
 
 
-def light_theme():
-    write_prefs(APP_THEME=1); bring(); time.sleep(3)
-    for name in ('black', 'white', 'paletop', 'pink', 'stock'): pair(name, name + 'light')
-    check('theme now', None, re.findall('name="APP_THEME"[^/]*', prefs()['com.parem.launcher.xml']))
+def compare():
+    """Parem, the bare wallpaper and the sample labels on the same picture."""
+    bring(); time.sleep(1)
+    for name in ['black', 'white', 'stock', 'paletop', 'darktop'] + [f'photo{n:02d}' for n in range(1, 13)]:
+        change(name); shot(name + '-live'); colours = said(name)
+        sh('am start -W -n lab.wall/.Blank'); time.sleep(1); shot(name + '-blank')
+        sh('am start -W -f 0x18000000 -n lab.wall/.Proto'); time.sleep(1); shot(name + '-proto', dump=name == 'black')
+        check('colours ' + name, None, colours + ' | ' + said('proto')); bring(); time.sleep(0.6)
 
 
-def dim():
-    write_prefs(APP_THEME=2, DIM_WALLPAPER=True); bring(); time.sleep(3)
-    for name in ('black', 'stock', 'white', 'paletop', 'darktop', 'sky', 'yellow', 'palegrey'): pair(name, name + 'dim')
-    check('dim now', None, re.findall('name="(?:APP_THEME|DIM_WALLPAPER)"[^/]*', prefs()['com.parem.launcher.xml']))
-
-
-def widget_page():
-    """The same text after opening another page and coming back, and after a restart."""
-    write_prefs(APP_THEME=1, DIM_WALLPAPER=False); bring(); time.sleep(2); change('black'); shot('light-theme-black')
-    sh('am start -W -n lab.wall/.Blank'); time.sleep(1); bring(); time.sleep(1.5); shot('light-theme-black-resumed', dump=True)
-
-
-main({'photos': [setup, photos], 'themes': [setup, light_theme, dim, widget_page]})
+main({'compare': [setup, compare]})

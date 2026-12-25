@@ -10,7 +10,7 @@ python3 ../pics.py "$work/assets"
 # A dozen real photos from the app's public daily list. setStream reads the content, not the name.
 curl -sSf https://pilves.github.io/parem-launcher/wallpapers.json -o "$work/list.json"
 n=0
-for pick in 0_0:light 0_1:light 0_2:light 3_10:light 5_5:light 7_15:light 9_1:light 12_25:light 0_1:dark 4_4:dark 6_21:dark 10_10:dark; do
+for pick in 1_5:light 2_14:light 4_20:light 6_6:light 8_8:light 10_30:light 11_11:light 3_3:dark 5_17:dark 7_4:dark 9_9:dark 11_25:dark; do
   n=$((n + 1)); url=$(jq -r --arg k "${pick%:*}" --arg s "${pick#*:}" '.[$k][$s] // empty' "$work/list.json" | sed 's/w=2000&q=99/w=1600\&q=85/')
   [ -n "$url" ] && curl -sSfL --max-time 40 "$url" -o "$work/assets/photo$(printf %02d $n).png" || echo "no photo for $pick"
 done
