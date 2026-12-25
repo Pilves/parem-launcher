@@ -1,3 +1,3 @@
-[{"name": "space34", "api": 34, "part": "space"}, {"name": "home34", "api": 34, "part": "home"},
- {"name": "space36", "api": 36, "part": "space"}, {"name": "tablet34", "api": 34, "part": "tablet", "profile": "pixel_tablet"},
- {"name": "space30", "api": 30, "part": "space"}, {"name": "home36", "api": 36, "part": "home"}]
+[{"name": "setup34", "api": 34, "part": "setup"}, {"name": "setup35", "api": 35, "part": "setup"},
+ {"name": "home34", "api": 34, "part": "home2"}, {"name": "home30", "api": 30, "part": "home2"},
+ {"name": "tall36", "api": 36, "part": "tall"}, {"name": "large36", "api": 36, "part": "large", "profile": "pixel_tablet"}]

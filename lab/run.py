@@ -324,7 +324,178 @@ def tablet_space():
     n = find('Widget 1 options'); x, y = n.centre; sh(f'input swipe {x} {y} {x} {y + 200} 700'); time.sleep(1); shot('t-home-resized', dump=True); state('tablet')
 
 
+# --- Setup screens with and without Android's permission dialog
+
+def picker_lists():
+    open_space(); open_picker()
+    for i in range(6): shot(f'picker-list-{i}'); swipe(0.5, 0.8, 0.5, 0.4, 600)
+    for _ in range(3):
+        if find('Search widgets…'): key('BACK')
+
+
+def setup_opens(note):
+    for _ in range(4):
+        if 'Setup' in top() or 'deskclock' in top():
+            shot('setup-' + note); return check('setup screen opens ' + note, True, top())
+        time.sleep(1)
+    shot('setup-' + note, dump=True); state(note)
+    return check('setup screen opens ' + note, False, texts()[:12])
+
+
+def setup_dialog_each_time():
+    add('needs setup', 'Needs setup', dialog=False); shot('dialog'); tap_create(); time.sleep(1)
+    if setup_opens('after the dialog'): tap('Finish setup', scroll=False); time.sleep(1.5)
+    shot('after-dialog-and-setup', dump=True)
+
+
+def setup_always():
+    add('size box', 'Size box'); state('always allowed')
+    for n in (1, 2):
+        open_picker(); type_text('n'); time.sleep(0.7); type_text('eeds'); time.sleep(1)
+        r = next(x for x in tree() if x.text.startswith('Needs setup'))
+        film(f'setup-{n}', lambda: tap(r), 6)
+        if setup_opens(f'always allowed {n}'): tap('Finish setup', scroll=False); time.sleep(1.5)
+    add('clock', 'Analog')
+    if setup_opens('clock app'):
+        f = find('Clock face', exact=False)
+        if f: tap(f); time.sleep(2); shot('clock-added', dump=True)
+        else: key('BACK')
+    options(1); tap('Edit widget'); tap('Swap widget'); wait('Search widgets…'); choose('needs setup', 'Needs setup')
+    if setup_opens('swap'): tap('Cancel setup', scroll=False); time.sleep(1.5); shot('swap-cancelled', dump=True); state('swap cancelled')
+
+
+# --- Home again, away from the resize handle
+
+def two_on_home():
+    open_space(); add('size box', 'Size box', on_home=True); time.sleep(1)
+    open_space(); add('tap counter', 'Tap counter', on_home=True); time.sleep(1); shot('two', dump=True)
+
+
+def no_room():
+    open_space(); open_picker(); tap('On Home', scroll=False); type_text('l'); time.sleep(0.7); type_text('ong'); time.sleep(1)
+    n = next(x for x in tree() if x.text.startswith('Long list')); x, y = n.centre
+    sh(f'input tap {x} {y}')
+    for i in range(3): shot(f'no-room-{i}')
+    check('third widget of 200 dp', None, state('no room')[0].get('WIDGET_IDS'))
+
+
+def touch_home():
+    n = find('Taps 0'); w = size()[0]
+    if n: tap((w // 4, n.centre[1])); time.sleep(1.5); check('tap reaches the widget', bool(find('Taps 1')), texts()[:12])
+    n = find('Taps', exact=False); y = n.centre[1]
+    sh(f'input swipe {w // 4} {y} {w // 4} {y - 600} 250'); time.sleep(1.5); shot('swipe-up-from-widget'); check('swipe up from a widget opens apps', not find('Widget 1 options'), texts()[:8]); key('HOME')
+    options(1); tap('Remove widget'); tap([n for n in tree() if n.text == 'Remove widget'][-1]); time.sleep(1)
+    open_space(); add('long list', 'Long list', on_home=True); time.sleep(2)
+    r = [n for n in tree() if re.fullmatch(r'Row \d+', n.text)]; x = w // 4
+    sh(f'input swipe {x} {r[2].centre[1]} {x} {r[0].centre[1]} 500'); time.sleep(1)
+    a = [n.text for n in tree() if re.fullmatch(r'Row \d+', n.text)]; shot('home-list')
+    check('list scrolls on Home', bool(a) and a[0] != 'Row 1', a)
+
+
+def lock():
+    hold_home(); tap('Settings'); tap('Home screen'); tap('Lock home layout'); time.sleep(0.5); shot('lock-on', dump=True); key('HOME'); time.sleep(1); shot('locked-home')
+    before = state('locked')[0]; n = find('Widget 2 options'); x, y = n.centre
+    sh(f'input swipe {x} {y} {x} {y - 260} 500'); time.sleep(1.5); after = state('locked, after a swipe')[0]; shot('locked-after-swipe')
+    check('lock keeps the widget height', before.get('WIDGET_HEIGHTS') == after.get('WIDGET_HEIGHTS'), (before.get('WIDGET_HEIGHTS'), after.get('WIDGET_HEIGHTS')))
+    options(1); shot('locked-options', dump=True); check('locked menu', None, texts()); key('BACK')
+    hold_home(); tap('Settings'); tap('Home screen'); tap('Lock home layout'); key('HOME')
+
+
+def crowded():
+    """Six shortcuts, written straight into the settings to save time."""
+    apps = [('Clock', 'com.google.android.deskclock'), ('Calendar', 'com.google.android.calendar'), ('Chrome', 'com.android.chrome'), ('Photos', 'com.google.android.apps.photos'), ('Maps', 'com.google.android.apps.maps'), ('Messages', 'com.google.android.apps.messaging')]
+    f = 'shared_prefs/com.parem.launcher.xml'; x = sh(f'run-as {PKG} cat {f}')
+    new = ''.join(f'<string name="APP_NAME_{i}">{a}</string><string name="APP_PACKAGE_{i}">{p}</string><string name="APP_USER_{i}">UserHandle{{0}}</string>' for i, (a, p) in enumerate(apps, 1)) + '<int name="HOME_APPS_NUM" value="6" />'
+    adb('shell', f"run-as {PKG} sh -c 'cat > {f}'", data=x.replace('</map>', new + '</map>').encode())
+    sh(f'run-as {PKG} sh -c "kill -9 $(pidof {PKG})"'); time.sleep(3); key('HOME'); time.sleep(2); shot('six-apps', dump=True); check('six apps and two widgets', None, texts()); state('crowded')
+    time.sleep(5); shot('six-apps-later')
+    n = handles()
+    if n:
+        x, y = n[-1].centre; sh(f'input swipe {x} {y} {x} {min(y + 400, size()[1] - 60)} 600'); time.sleep(0.5); shot('crowded-taller'); time.sleep(1); shot('crowded-taller-later', dump=True)
+
+
+def big_text():
+    for scale in ('1.3', '2.0'):
+        sh('settings put system font_scale ' + scale); time.sleep(3); key('HOME'); time.sleep(1.5); shot('home-font-' + scale, dump=True)
+        open_space(); shot('space-font-' + scale); open_picker(); shot('picker-font-' + scale); key('BACK')
+        if find('Search widgets…'): key('BACK')
+        key('HOME')
+    sh('settings put system font_scale 1.0'); time.sleep(3)
+
+
+# --- A page taller than the screen
+
+def six():
+    open_space(); add('size box', 'Size box'); add('long list', 'Long list'); add('calendar', 'Calendar schedule'); time.sleep(2); shot('schedule', dump=True)
+    add('clock', 'Analog'); f = find('Clock face', exact=False)
+    if f: tap(f); time.sleep(2)
+    shot('clock', dump=True)
+    if find('Select a Clock Face'): shot('clock-stuck', dump=True); key('BACK')
+    add('tap counter', 'Tap counter'); add('broken', 'Broken layout'); time.sleep(1)
+    ids = state('six')[0].get('WIDGET_IDS', '')
+    if ids.count(',') < 5: add('removable box', 'Removable box')
+    top_(); shot('six-0', dump=True)
+    for i in range(1, 4): scroll(by=0.4); shot(f'six-{i}', dump=True)
+    check('Add widget hidden at six', not find('Add widget'), state('six')[0].get('WIDGET_IDS'))
+
+
+def list_rows():
+    return [n for n in tree() if re.fullmatch(r'Row \d+', n.text)]
+
+
+def tall_list():
+    top_(); r = list_rows(); h = find('Widget 2 options').box; x = r[0].centre[0]
+    sh(f'input swipe {x} {r[2].centre[1]} {x} {r[0].centre[1]} 500'); time.sleep(1.2); a = list_rows(); b = find('Widget 2 options').box
+    check('list in a tall page scrolls first', a[0].text != 'Row 1' and abs(b[1] - h[1]) < 12, f'{r[0].text}->{a[0].text}, handle {h}->{b}'); shot('tall-list')
+    for _ in range(9): sh(f'input swipe {x} {r[2].centre[1]} {x} {r[0].centre[1]} 60'); time.sleep(0.5)
+    time.sleep(1); a = list_rows(); b = find('Widget 2 options'); shot('tall-list-end', dump=True); check('at the end of the list', None, f'{[n.text for n in a]} handle {b}')
+    if a: sh(f'input swipe {x} {a[-1].centre[1]} {x} {a[-1].centre[1] - 400} 500'); time.sleep(1); shot('tall-list-past-end'); check('page follows past the end', None, handles())
+    top_(); n = find('TOP'); y = n.centre[1] + 60; w = size()[0]
+    sh(f'input swipe {w // 3} {y + 200} {w // 3} {y - 300} 400'); time.sleep(1); b = find('Widget 1 options'); check('page scrolls from a widget without a list', None, b); shot('page-scrolled-from-widget')
+    top_(); hold((w // 3, y)); check('hold on a widget', bool(find('Remove widget')), texts()[:8]); key('BACK')
+    sh(f'input swipe {w - 150} {y} 150 {y} 250'); time.sleep(1.2); check('sideways swipe goes Home', bool(find('Add shortcut')), texts()[:6])
+
+
+def restart_app():
+    sh(f'am force-stop {PKG}'); time.sleep(1); key('HOME'); time.sleep(2); open_space(); time.sleep(1.5); shot('after-force-stop', dump=True); state('after force stop')
+    check('six handles after a cold start', None, handles())
+
+
+def light():
+    open_space(); key('HOME'); hold_home(); tap('Settings'); tap('Appearance'); shot('appearance', dump=True)
+    tap('Theme', exact=False); shot('theme'); tap('Light', scroll=False); time.sleep(1); open_space(); shot('light-0'); scroll(by=0.4); shot('light-1'); scroll(by=0.4); shot('light-2')
+
+
+# --- Large screen
+
+def turn(n):
+    sh('settings put system accelerometer_rotation 0'); sh(f'settings put system user_rotation {n}'); time.sleep(3.5)
+
+
+def large():
+    open_space(); add('size box', 'Size box')
+    for q, l in (('long list', 'Long list'), ('calendar', 'Calendar month view'), ('tap counter', 'Tap counter'), ('removable box', 'Removable box'), ('removable rows', 'Removable rows')): add(q, l)
+    time.sleep(1); shot('six-as-is', dump=True)
+    n = find('Widget 1 options') or (top_(), find('Widget 1 options'))[1]; x, y = n.centre; sh(f'input swipe {x} {y} {x} {y + 260} 700'); time.sleep(1.5); shot('one-taller', dump=True)
+    for r in (1, 0):
+        turn(r); top_(); shot(f'six-turn-{r}', dump=True); bottom(); shot(f'six-turn-{r}-bottom', dump=True); check(f'no Add widget, turn {r}', not find('Add widget'), size())
+    top_(); a, b = find('Widget 1 options'), find('Widget 4 options')
+    if a and b:
+        before = state('before')[0].get('WIDGET_IDS'); sh(f'input draganddrop {a.centre[0]} {a.centre[1]} {b.centre[0]} {b.centre[1] - 60} 1800'); time.sleep(1.5); check('drag across columns', before != state('after')[0].get('WIDGET_IDS'), before); shot('dragged')
+    for i in range(3):
+        top_(); options(1)
+        if find('Move'): tap('Move')
+        tap('Move to Home'); time.sleep(0.5); shot(f'to-home-{i}'); time.sleep(1)
+    state('three to Home'); key('HOME'); time.sleep(1); shot('large-home', dump=True); swipe(0.75, 0.75, 0.75, 0.4, 500); time.sleep(1); shot('large-home-scrolled'); key('HOME')
+    turn(1); key('HOME'); time.sleep(1); shot('large-home-turned', dump=True); turn(0); shot('large-home-back', dump=True)
+    open_space(); open_picker(); shot('large-picker', dump=True); key('BACK')
+
+
 main({'space': [ready, picker, two_widgets, list_scroll, setup_widget, fill, edit],
       'home': [ready, home_add, home_resize, home_more, home_touch, home_move, gone_app, home_below, reboot],
       'bind': [not_home, interrupted, allowed, become_home],
-      'tablet': [ready, tablet_space]})
+      'tablet': [ready, tablet_space],
+      'setup': [ready, picker_lists, setup_dialog_each_time, setup_always],
+      'home2': [ready, two_on_home, no_room, touch_home, lock, crowded, big_text],
+      'tall': [ready, six, tall_list, restart_app, light],
+      'large': [ready, large]})
