@@ -1,3 +1,3 @@
-[{"name": "week-34", "api": 34, "part": "week", "today": [2027, 3, 31]}, {"name": "week-36", "api": 36, "part": "week", "today": [2027, 11, 10], "zone": "America/New_York"},
- {"name": "week-29", "api": 29, "part": "week", "today": [2027, 11, 3]}, {"name": "reboot-36", "api": 36, "part": "reboot"},
- {"name": "reboot-29", "api": 29, "part": "reboot", "timed": true}, {"name": "focus-36", "api": 36, "part": "focus"}]
+[{"name": "gray-36", "api": 36, "part": "gray", "wait": 34}, {"name": "gray-35", "api": 35, "part": "gray", "wait": 10}, {"name": "gray-34", "api": 34, "part": "gray", "wait": 6},
+ {"name": "zones-36", "api": 36, "part": "zones", "today": [2027, 3, 31], "west": "Etc/GMT+6"},
+ {"name": "zones-29", "api": 29, "part": "zones", "today": [2027, 3, 31], "west": "Etc/GMT+6"}, {"name": "theme-29", "api": 29, "part": "theme"}]

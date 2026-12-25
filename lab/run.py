@@ -130,6 +130,25 @@ def reboot_inside():
     shot('after the end, away'); home(); opens(f'reboot 3 {kind} over', True); check('gray at the end', gray().endswith('0'), gray())
 
 
+def gray_end():
+    """How long the screen stays gray after a scheduled Focus ends while another app is open."""
+    sh(f'pm grant {PKG} android.permission.WRITE_SECURE_SETTINGS'); sh('dumpsys battery unplug')
+    now = local(); b = (now + timedelta(seconds=150)).replace(second=0); a = b - timedelta(hours=1)
+    setprefs(FOCUS_SCHEDULE=f'127,{a.hour * 60 + a.minute},{b.hour * 60 + b.minute}', FOCUS_SCHEDULE_ENABLED=True, FOCUS_SCHEDULE_SKIP_UNTIL=(0,), GRAYSCALE_ON_FOCUS=True)
+    check('gray during Focus', gray().endswith('1'), f'{gray()} {local():%H:%M:%S} ends {b:%H:%M}'); shot('gray during Focus')
+    sh('am start -W -a android.settings.SETTINGS'); time.sleep(max(0, (b - local()).total_seconds()))
+    end = time.time() + LEG.get('wait', 5) * 60; late = None; noted = False
+    while time.time() < end:
+        if gray().endswith('0'): late = (local() - b).total_seconds(); break
+        if not noted and local() > b + timedelta(seconds=60):
+            noted = True; shot('one minute after the end'); raw = sh('dumpsys jobscheduler'); (OUT / 'jobscheduler.txt').write_text(raw)
+            i = raw.find('JOB #', raw.find(f'/3: ') - 40) if '/3: ' in raw else -1; check('job one minute after the end', None, re.sub(r'\s+', ' ', raw[i:i + 3500]) if i > 0 else 'no job')
+        time.sleep(10)
+    check('colour is back within a minute of the end', late is not None and late < 60, f'{"%.0f s late" % late if late is not None else "still gray after %s min" % LEG.get("wait", 5)}')
+    if late is None: home(); time.sleep(2); check('colour after going Home', gray().endswith('0'), gray())
+    sh('dumpsys battery reset')
+
+
 def gray(): return 'mode ' + sh('settings get secure accessibility_display_daltonizer') + ' on ' + sh('settings get secure accessibility_display_daltonizer_enabled').replace('null', '0')
 
 
@@ -288,6 +307,20 @@ def week_zones():
     for z in ('Etc/GMT-10', 'Etc/GMT+6', first): zone(z); time.sleep(2); compare('week in ' + z)
 
 
+def total_is(name):
+    now = epoch(); d = local(now).replace(tzinfo=None, hour=0, minute=0, second=0); want = sum(expected(STATE['S'], d, now).values()) // 60; s = seen()
+    check(name, abs((minutes(s['usage']) or 0) - want) <= 2, f'{s} want {want} min in {STATE["zone"]}')
+
+
+def week_zone_change():
+    """The same journey west with Home open, long after and just after Parem last counted."""
+    first = STATE['zone']; west = LEG['west']
+    home(); time.sleep(70); zone(west); time.sleep(6); total_is('late 1 Home, last count over a minute old'); compare('late 2 graph')
+    away(); time.sleep(65); home(); time.sleep(4); total_is('soon 0 fresh count')
+    zone(first); time.sleep(6); total_is('soon 1 Home, last count seconds old'); shot('soon 1 Home'); compare('soon 2 graph')
+    time.sleep(100); total_is('soon 3 two minutes later, Home never left'); shot('soon 3 Home'); away(); home(); time.sleep(4); total_is('soon 4 after leaving and coming back')
+
+
 def week_limit():
     setprefs(BAD_HABIT_APPS=f'{STATE["app"]}=60', APP_DRAWER_SORT_BY_USAGE=True); time.sleep(3)
     swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1.5); shot('sorted drawer'); check('sorted drawer', None, texts(pkg=PKG)[:14])
@@ -322,6 +355,6 @@ def usage_revoke():
 
 
 main({'focus': [ready, focus_normal, focus_night, focus_end_early, focus_timer, focus_dst, focus_gap, focus_ui],
-      'reboot': [ready, reboot_inside], 'theme': [ready, theme_times, theme_job, theme_sun, theme_newyork, hours],
+      'reboot': [ready, reboot_inside], 'theme': [ready, theme_times, theme_job, theme_sun, theme_newyork, hours, focus_gap],
       'usage': [ready, usage_midnight, usage_day_change_on_home, usage_steps, usage_zones, usage_revoke],
-      'week': [ready, week, week_zones, week_limit]})
+      'week': [ready, week, week_zones, week_limit], 'zones': [ready, week, week_zone_change], 'gray': [ready, gray_end]})
