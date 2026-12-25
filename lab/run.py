@@ -305,6 +305,17 @@ def later():
     settings(); shot('later-settings'); home(); jobs('later')
 
 
+def repost():
+    """An app posts its held item again after the reboot. Android holds it without telling Parem."""
+    held = lambda: [t for t in texts(pkg=PKG) if 'held' in t]
+    home(); a = held(); post('Dentist moved to ten', 1); time.sleep(2); live = notes('after the repost')
+    home(); time.sleep(3); b = held(); shot('repost-home')
+    sh('am start -W -n lab.notes/.Main'); time.sleep(1); home(); time.sleep(2); c = held(); shot('repost-home-return')
+    swipe(0.15, 0.75, 0.9, 0.75, 250); time.sleep(1.5); shot('repost-list'); rows = texts(pkg=PKG); key('BACK'); time.sleep(1); d = held(); home()
+    check('Home counts the reposted item', bool(b) and any('Dentist moved' in r for r in rows) and b[0].startswith('2'),
+          json.dumps(dict(before=a, after=b, back_from_app=c, after_list=d, list=rows[:8], in_shade=len(live))))
+
+
 def one_bar(tag):
     """Is the status bar really hidden? Android 10 reports it as mTopIsFullscreen."""
     text = sh('dumpsys window'); m = re.search(r'mTopIsFullscreen=(\w+)', text)
@@ -347,7 +358,7 @@ def upgrade():
     was = save_state('before-reboot'); reboot(); time.sleep(4); shot('reboot-first', dump=True)
     compare('settings after the reboot', was, save_state('reboot'), {'CACHED_USAGE_STATS', 'WEATHER_CACHED_TEMP', 'WEATHER_LAST_FETCHED', 'WEATHER_LAST_SUCCESS_MS', 'SCREEN_TIME_LAST_UPDATED', 'OPEN_COUNTS'})
     jobs('reboot', want); check('listener after reboot', PKG in sh('dumpsys notification | grep -A14 "Live notification listeners"'), ''); notes('reboot'); look('reboot')
-    post('Third note', 3); time.sleep(2); notes('after a new post'); attempt(quiet_list, 'late'); home(); shot('end-home')
+    post('Third note', 3); time.sleep(2); notes('after a new post'); attempt(quiet_list, 'late'); home(); shot('end-home'); attempt(repost)
     if LEG.get('clock'): attempt(later)
 
 
@@ -406,6 +417,8 @@ def files():
     jobs('new', ['2'])
     for fn in (folder, drawer, letters, appearance): attempt(fn, 'new')
     settings('Home screen'); tap('Status bar'); time.sleep(1); shot('new-bar-on')
+    if LEG.get('space'):
+        v = load(); v['SWIPE_LEFT_ACTION'] = ('int', '10'); store(v); home(); time.sleep(2); settings('Gestures'); shot('new-swipe-widgets'); home()
     f = export('from-new', *g); fresh(NEW, 'again'); import_('again', *g); home(); time.sleep(2); shot('again-after-import', dump=True)
     against('new file in the new version', f, save_state('again'), {'SCHEDULED_JOBS_STALE'}); jobs('again', ['2'])
     fresh(OLD, 'back'); old_group = [] if KOTLIN else group()
