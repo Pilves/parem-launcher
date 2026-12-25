@@ -57,6 +57,14 @@ def pin():
     time.sleep(1); key('HOME'); time.sleep(2); shot('stock-launcher-first', dump=True)
 
 
+def change(name):
+    """Sets a picture while Parem's Home is open and waits for its colours."""
+    sh('logcat -c'); sh(f'am broadcast --receiver-foreground -f 32 -n lab.wall/.Set --es n {name}')
+    end = time.time() + 15
+    while not said(name) and time.time() < end: time.sleep(0.4)
+    time.sleep(1.5)
+
+
 def views(name, stock=True):
     """The same picture under the stock launcher, nothing, and Parem again."""
     if stock:
@@ -78,4 +86,34 @@ def pictures():
         views(name)
 
 
-main([setup, pin, pictures])
+def pair(name, label=None):
+    label = label or name
+    change(name); shot(label + '-live'); check('colours ' + label, None, said(name) + ' front=' + top())
+    sh('am start -W -n lab.wall/.Blank'); time.sleep(1); shot(label + '-blank'); bring(); time.sleep(0.6)
+
+
+def photos():
+    bring(); time.sleep(1); pair('black')
+    for n in range(1, 13): pair(f'photo{n:02d}')
+
+
+def light_theme():
+    write_prefs(APP_THEME=1); bring(); time.sleep(2)
+    for name in ('black', 'white', 'paletop', 'pink'): pair(name, name + 'light')
+
+
+def dim():
+    write_prefs(APP_THEME=2, DIM_WALLPAPER=True); bring(); time.sleep(2)
+    for name in ('stock', 'white', 'paletop', 'darktop', 'sky', 'yellow'): pair(name, name + 'dim')
+
+
+def quick():
+    """Two changes in a row: Home must end with the last picture's colour."""
+    write_prefs(APP_THEME=2, DIM_WALLPAPER=False); bring(); time.sleep(2)
+    for n, (first, last) in enumerate([('white', 'black'), ('black', 'white'), ('white', 'black'), ('black', 'white')]):
+        for name in (first, last):
+            sh(f'am broadcast --receiver-foreground -f 32 -n lab.wall/.Set --es n {name}'); time.sleep(0.4)
+        time.sleep(5); shot(f'quick{n}-{last}')
+
+
+main({'photos': [setup, photos], 'themes': [setup, light_theme, dim, quick]})
