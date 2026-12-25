@@ -97,6 +97,7 @@ const GROUPS: &[(&str, &[Entry])] = &[
     (
         "about_parem",
         &[
+            Setting(Feedback),
             Setting(Privacy),
             Setting(CrashReports),
             Setting(Licences),

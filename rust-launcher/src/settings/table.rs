@@ -26,6 +26,12 @@ pub(crate) const TEXT_STEPS: [f32; 4] = [0.85, 1.0, 1.15, 1.3];
 pub(crate) const URL_ABOUT: &str = "https://github.com/Pilves/parem-launcher";
 pub(crate) const URL_GITHUB: &str = "https://github.com/Pilves/parem-launcher";
 pub(crate) const URL_PRIVACY: &str = "https://pilves.github.io/parem-launcher/privacy.html";
+// The Play page takes private feedback from testers without another account.
+#[cfg(not(feature = "full"))]
+pub(crate) const URL_FEEDBACK: &str =
+    "https://play.google.com/store/apps/details?id=com.parem.launcher";
+#[cfg(feature = "full")]
+pub(crate) const URL_FEEDBACK: &str = "https://github.com/Pilves/parem-launcher/issues/new";
 
 /// How TalkBack reads a row (Kotlin's SettingsRowAccessibility).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -75,6 +81,7 @@ pub(crate) enum Row {
     About,
     Export,
     Import,
+    Feedback,
     CrashReports,
     Github,
     Privacy,
@@ -130,6 +137,7 @@ pub(crate) const ROWS: &[Spec] = &[
     spec(Row::About, "about_parem", Kind::Link),
     spec(Row::Export, "export_settings", Kind::Link),
     spec(Row::Import, "import_settings", Kind::Link),
+    spec(Row::Feedback, "send_feedback", Kind::Link),
     spec(Row::CrashReports, "crash_reports", Kind::Switch),
     spec(Row::Github, "github", Kind::Link),
     spec(Row::Privacy, "privacy", Kind::Link),
@@ -756,13 +764,14 @@ mod tests {
 
     #[test]
     fn every_omnibox_key_reaches_a_row() {
-        // The omnibox's 39 destinations in drawer::routes
+        // The omnibox's destinations in drawer::routes
         let keys = [
             "hidden_apps",
             "settings_default_home",
             "about_parem",
             "export_settings",
             "import_settings",
+            "send_feedback",
             "crash_reports",
             "apps_on_home_screen",
             "settings_clock_date",
@@ -799,7 +808,7 @@ mod tests {
             "privacy",
             "licences",
         ];
-        assert_eq!(keys.len(), 40);
+        assert_eq!(keys.len(), 41);
         for key in keys {
             assert!(target(key).is_some(), "{key}");
         }

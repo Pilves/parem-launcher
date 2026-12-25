@@ -23,6 +23,7 @@ pub const SETTINGS: &[(&str, &[&str])] = &[
     ("about_parem", &[]),
     ("export_settings", &[]),
     ("import_settings", &[]),
+    ("send_feedback", &[]),
     ("crash_reports", &[]),
     ("apps_on_home_screen", &[]),
     ("settings_clock_date", &["show_date_time"]),

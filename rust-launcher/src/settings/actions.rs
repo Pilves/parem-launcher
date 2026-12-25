@@ -161,6 +161,7 @@ pub(super) fn click(ui: &mut Ui, row: Row) -> Result {
         }),
         Row::DailyWallpaper => ui.daily_wallpaper(),
         Row::About => ui.settings_link(table::URL_ABOUT),
+        Row::Feedback => ui.settings_link(table::URL_FEEDBACK),
         Row::Github => ui.settings_link(table::URL_GITHUB),
         Row::Privacy => ui.settings_link(table::URL_PRIVACY),
         Row::Licences => licences(ui),

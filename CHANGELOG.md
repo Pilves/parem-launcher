@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+- Settings › About Parem Launcher starts with Send feedback. It opens Parem's Play Store page in the Play version, where testers can write to the developer privately, and a new GitHub issue in the GitHub version.
+
 ## v7.1.2 — 2026-12-19
 
 - Quiet notifications lets missed-call notifications through, as it already did for calls. The App rules hint now says where to find the Quiet list in Settings.
