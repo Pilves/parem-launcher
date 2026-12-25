@@ -550,6 +550,10 @@ fn value_row(ui: &mut Ui, parent: &Obj, row: Row, layout: &Layout) -> Result {
     place(ui, &view, &value, 0, WRAP, 1.0, [0, 0, 4, 0])?;
     ui.on_click(&view, move |ui| {
         save_scroll(ui)?;
+        // Sorting without usage access would do nothing
+        if row == Row::SortByUsage && !ui.usage_granted() {
+            return ui.usage_access_sheet();
+        }
         actions::click(ui, row)
     })?;
     let (start, top, bottom) = table::margins(row);

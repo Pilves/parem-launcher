@@ -219,8 +219,7 @@ impl Step {
 
     fn open(self, ui: &mut Ui) -> Result {
         match self {
-            Self::Usage if ui.usage_granted() => ui.limit_settings(),
-            Self::Usage => ui.usage_access_sheet(),
+            Self::Usage => ui.screen_time(),
             Self::Quiet => ui.quiet_settings(),
             Self::Grayscale => ui.grayscale_settings(),
             Self::Guide => {
