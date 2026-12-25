@@ -31,7 +31,8 @@ def seen(wait=1.1):
         if f and 'null' not in f and 'nexuslauncher' not in f: break
         time.sleep(0.3)
     if PKG in f:
-        return page()
+        t = tree()
+        return page(t) if any(n.pkg == PKG for n in t) else 'NotificationShade, focus still in Parem'
     return f
 
 
@@ -193,7 +194,7 @@ def touch_device():
     return 'dev' in TOUCH
 
 
-def play(samples):
+def play(samples, record=False):
     """samples: (ms, x, y), or (ms, None, None) to lift. Written to the kernel
     touch device at those times. Returns how long it really took."""
     ev = lambda t, c, v: struct.pack('<qqHHi', 0, 0, t, c, v)
@@ -221,7 +222,11 @@ def play(samples):
     script = ('cd /data/local/tmp/frames; n() { now=$(( ($(date +%s%N)-a)/1000 )); }; '
               'w() { n; [ $1 -gt $now ] && usleep $(($1-now)); }; ' + f'exec 3>{TOUCH["dev"]}; a=$(date +%s%N); '
               + '; '.join(steps) + '; n; echo took $((now/1000))')
+    if record: script = f'getevent -t {TOUCH["dev"]} > /data/local/tmp/ge.txt & p=$!; sleep 0.4; ' + script + '; sleep 0.3; kill $p'
     r = sh(script); m = re.search(r'took (\d+)', r)
+    if record:
+        rows = re.findall(r'\[\s*([\d.]+)\] 0000 0000', sh('cat /data/local/tmp/ge.txt'))
+        TOUCH['times'] = [round((float(x) - float(rows[0])) * 1000) for x in rows]
     if not m: check('finger output', None, r[:300])
     return int(m.group(1)) if m else -1
 
@@ -462,7 +467,7 @@ def labels_more():
     sh(f'appops set {PKG} GET_USAGE_STATS allow'); home(); time.sleep(1)
     sh('am start -n com.google.android.deskclock/com.android.deskclock.DeskClock'); time.sleep(3); home(); time.sleep(2)
     t = tree(); shot('with-screen-time', dump=True)
-    n = next((n for n in t if n.pkg == PKG and re.fullmatch(r'(\d+h ?)?\d+m', n.text)), None)
+    n = next((n for n in t if n.pkg == PKG and re.fullmatch(r'<?(\d+h ?)?\d+m', n.text)), None)
     if not check('screen time shown', bool(n), texts(t, PKG)): return
     x, y = n.centre
     act('up from screen time', fsw(x, y, x, y - dp(60), 100), 'drawer')
@@ -612,11 +617,121 @@ def letters_others():
     act('tap shortcut row with letters on', lambda: tap('Add shortcut', scroll=False), 'App.*website')
 
 
+SHADE = 'NotificationShade|StatusBar'
+
+
+def taps_everywhere():
+    """Double tap set to Notifications, so nothing is asked or switched off."""
+    gestures_page(); assign('Double tap action', 'Notifications'); assign('Swipe down for', 'Search'); home()
+    x, y = W * 0.8, H * 0.45
+    for name, a, b, gap, want in (
+            ('60 ms apart', (x, y), (x + 8, y - 6), 60, SHADE), ('120 ms apart', (x, y), (x + 8, y - 6), 120, SHADE),
+            ('200 ms apart', (x, y), (x + 8, y - 6), 200, SHADE), ('260 ms apart', (x, y), (x + 8, y - 6), 260, None),
+            ('450 ms apart', (x, y), (x, y), 450, 'home'), ('25 dp from each other', (x, y), (x - dp(25), y), 120, SHADE),
+            ('beside the shortcut', (x, H * 0.59), (x, H * 0.59), 120, SHADE), ('beside the date', (x, H * 0.2), (x, H * 0.2), 120, SHADE),
+            ('beside the clock', (x, H * 0.135), (x, H * 0.135), 120, SHADE), ('low', (x, H * 0.85), (x, H * 0.85), 120, SHADE),
+            ('on the shortcut', (150, H * 0.59), (150, H * 0.59), 120, 'website'),
+            ('first on the shortcut, then beside it', (400, H * 0.59), (700, H * 0.59), 120, None)):
+        act(f'double tap {name}', lambda: log('took', taps(a, b, gap=gap)), want, pic=name[0] in 'bfol')
+    sh('logcat -c'); sh('input swipe 500 900 500 1600 200'); time.sleep(0.5); shot('search-without-a-search-app')
+
+
+def tap_then_swipe():
+    x, y = W * 0.7, H * 0.6
+    def quick(gap):
+        return lambda: log('took', play([(0, x, y), (60, None, None)] + [(60 + gap + i * 9, x, y - i * 40) for i in range(16)] + [(205 + gap, None, None)]))
+    for state in ('Notifications', 'None'):
+        if state == 'None': gestures_page(); assign('Double tap action', 'None'); home()
+        for gap in (120, 200, 400):
+            act(f'tap, swipe up {gap} ms later, double tap is {state}', quick(gap), 'drawer', pic=gap == 120)
+
+
+def flicks():
+    x, y = W * 0.7, H * 0.6
+    for d, ms in ((20, 40), (30, 50), (30, 90), (40, 80), (40, 160), (50, 200)):
+        def one():
+            n = max(4, int(ms / 8))
+            play([(ms * i / (n - 1), x, y - dp(d) * i / (n - 1)) for i in range(n)] + [(ms + 3, None, None)], record=True)
+        act(f'finger flick up {d} dp in {ms} ms', one, None, pic=False); check('times', None, TOUCH.get('times'))
+        act(f'input flick up {d} dp in {ms} ms', lambda: sh(f'input swipe {int(x)} {int(y)} {int(x)} {int(y - dp(d))} {ms}'), None, pic=False)
+
+
+def folder_and_lock():
+    tap('Add shortcut', scroll=False); row('Create folder'); time.sleep(0.6); shot('folder-form', dump=True)
+    e = next(n for n in tree() if n.cls == 'EditText'); tap(e); type_text('Daily'); key('BACK'); time.sleep(0.5)
+    n = find('Select apps', exact=False); tap(n); time.sleep(1); shot('folder-apps', dump=True)
+    pick('Calendar'); pick('Clock'); shot('folder-ticked', dump=True)
+    for label in ('Done', 'Save'):
+        n = find(label)
+        if n: tap(n); time.sleep(0.6)
+    n = find('Save')
+    if n: tap(n)
+    home(); shot('with-folder', dump=True); n = wait('Daily', 4)
+    if check('folder on Home', bool(n), texts(tree(), PKG)):
+        x, y = n.centre
+        act('tap folder', lambda: taps((x, y)), 'Calendar.*Clock'); act('hold folder', lambda: hold(n), 'Edit folder')
+        act('up from folder', sw(x, y, x, y - H * 0.3), 'drawer'); act('left from folder', sw(x + 60, y, 4, y), 'camera|permission')
+        act('double tap folder', lambda: taps((x, y), (x, y)), None)
+    home_menu(); tap('Settings', scroll=False); tap('Home screen', scroll=False); tap('Lock home layout'); home(); shot('locked', dump=True)
+    n = wait('Daily', 4)
+    if n:
+        act('hold folder, layout locked', lambda: hold(n), 'locked.*Unlock'); act('tap folder, layout locked', lambda: tap(n), 'Calendar.*Clock')
+    act('hold clock, layout locked', lambda: hold((230, int(H * 0.135))), None)
+    act('up on Home, layout locked', UP, 'drawer')
+
+
+def rtl():
+    r = sh(f'cmd locale set-app-locales {PKG} --locales ar'); time.sleep(1.5); home(); shot('arabic', dump=True)
+    if 'nknown' in r or 'rror' in r: return check('arabic', None, r)
+    act('left in Arabic', LEFT, 'camera|permission'); act('right in Arabic', RIGHT, 'dial|contacts')
+    act('up in Arabic', UP, None)
+    sh(f'cmd locale set-app-locales {PKG} --locales ""'); time.sleep(1); home()
+
+
+SHAPES = {
+    'N left side down first': ('N', [(0, 0), (0, 1), (0.02, 0), (1, 1), (1, 0)], 420, 560),
+    'N left side down first, narrow': ('N', [(0, 0), (0.01, 1), (0.03, 0.02), (1, 0.98), (0.98, 0)], 300, 560),
+    'N short last side': ('N', [(0, 1), (0, 0), (1, 1), (1, 0.35)], 420, 560),
+    'L slanted': ('L', [(0.33, 0), (0, 1), (1, 0.97)], 330, 560),
+    'L short foot': ('L', [(0, 0), (0, 1), (1, 1)], 230, 560),
+    'L half foot': ('L', [(0, 0), (0, 0.97), (0.05, 1), (1, 0.98)], 290, 560),
+    'C shallow': ('C', ring(-80, -280), 420, 640),
+    'C with a hook': ('C', [(0.95, 0.2), (0.85, 0.05), (0.5, 0), (0.1, 0.2), (0, 0.5), (0.1, 0.82), (0.5, 1), (0.9, 0.92)], 380, 560),
+    'O not quite closed': ('O', ring(-85, -410), 420, 560),
+    'O three quarters': ('O', ring(-85, -355), 420, 560),
+    'O overlapping': ('O', ring(-85, -470), 420, 560),
+    'O clockwise from the bottom': ('O', ring(90, 450), 420, 560),
+    'N tiny': ('N', LETTERS['N'], 130, 170), 'C tiny': ('C', LETTERS['C'], 130, 170),
+    'L whole screen': ('L', LETTERS['L'], 860, 1300), 'O whole screen': ('O', LETTERS['O'], 860, 1200),
+}
+
+
+def letters_shapes():
+    for name, (ch, pts, w, h) in SHAPES.items():
+        q = [(0.5 * W + (x - 0.5) * w, 0.5 * H + (y - 0.5) * h) for x, y in pts]
+        for ms in (300, 600):
+            act(f'{name}, {ms} ms (meant {ch}, {MAP[ch]})', lambda: finger(q, ms), None, pic=ms == 300, wait=0.7)
+
+
+def swipes_with_arcs():
+    """Thumb swipes are not straight. With letters on they should still count."""
+    for name, pts, want in (
+            ('left thumb arc', [(0.9, .55), (0.7, .49), (0.5, .47), (0.3, .49), (0.15, .54)], 'camera|permission'),
+            ('right thumb arc', [(0.12, .6), (0.3, .54), (0.5, .52), (0.7, .54), (0.85, .59)], 'dial|contacts'),
+            ('left with a hook at the end', [(0.85, .5), (0.35, .49), (0.3, .5), (0.28, .525)], None),
+            ('up with a hook at the end', [(0.7, .75), (0.68, .45), (0.65, .44), (0.6, .445)], None),
+            ('up and slightly back', [(0.7, .75), (0.7, .45), (0.7, .48)], None),
+            ('up from the right hand corner', [(0.92, .85), (0.9, .7), (0.8, .55), (0.68, .47)], 'drawer')):
+        act(f'{name}, letters on', lambda: finger([(x * W, y * H) for x, y in pts], 220), want)
+    act('letter O from the left edge', lambda: finger(letter('O', 500, 500, 0.0 + 250 / W, 0.5), 350), None); shot('after-O-at-edge')
+    play([(0, 700, 1200)] + [(i * 10, 700 - i * 12, 1200 + (i % 7) * 25) for i in range(1, 40)]); shot('ink-held'); time.sleep(1.5); shot('ink-still-held')
+    key('HOME'); time.sleep(0.6); shot('home-pressed-while-drawing'); play([(0, None, None)]); time.sleep(0.6); shot('drawing-ended')
+    act('up after an interrupted drawing', UP, 'drawer')
+
+
 main({
+    'taps': [ready, taps_everywhere, tap_then_swipe, flicks],
     'edges': [ready, edges_side, edges_side_low, edges_bottom, swipe_during_page_follow],
-    'back': [ready, back_gestures, quick_repeats, background_taps],
-    'labels': [ready, labels_more, labels_clock, labels_shortcut, labels_undo],
-    'shortcut': [ready, labels_tip, labels_shortcut, labels_undo],
-    'actions2': [ready, actions_one, actions_search, lock_decline, lock_service, focus_actions],
-    'letters': [ready, letters_setup, letters_replay, letters_places, letters_others],
+    'places': [ready, labels_more, folder_and_lock, rtl],
+    'shapes': [ready, letters_setup, letters_shapes, swipes_with_arcs],
 })
