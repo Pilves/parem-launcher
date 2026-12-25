@@ -1,4 +1,4 @@
-use crate::{Obj, Result, Ui, apps, documents, home_rules, network};
+use crate::{Obj, Page, Result, Ui, apps, documents, home_rules, network};
 use jni::objects::{GlobalRef, JObjectArray};
 
 fn hisense(model: &str) -> bool {
@@ -166,6 +166,11 @@ impl<'j> Ui<'_, 'j> {
 
     pub(crate) fn system_bars(&mut self) -> Result {
         let hide = !self.boolean("STATUS_BAR", false);
+        let dark = if self.state.page == Page::Home {
+            self.home_dark()
+        } else {
+            self.state.dark
+        };
         let window = self.window()?;
         if self.state.sdk >= 30 {
             let controller = self
@@ -189,7 +194,7 @@ impl<'j> Ui<'_, 'j> {
                     &controller,
                     "setSystemBarsAppearance",
                     "(II)V",
-                    &[if self.state.dark { 0 } else { 24 }.into(), 24.into()],
+                    &[if dark { 0 } else { 24 }.into(), 24.into()],
                 )?;
                 self.env
                     .call_method(&controller, "setSystemBarsBehavior", "(I)V", &[2.into()])?;
@@ -199,12 +204,96 @@ impl<'j> Ui<'_, 'j> {
                 .env
                 .call_method(&window, "getDecorView", "()Landroid/view/View;", &[])?
                 .l()?;
-            let flags = 0x700 | if hide { 4 } else { 0 } | if self.state.dark { 0 } else { 0x2010 };
+            let flags = 0x700 | if hide { 4 } else { 0 } | if dark { 0 } else { 0x2010 };
             self.env
                 .call_method(&decor, "setSystemUiVisibility", "(I)V", &[flags.into()])?;
         }
         Ok(())
     }
+    fn set_palette(&mut self, dark: bool) {
+        let [fg, muted, accent, surface, scrim] = palette(dark, self.state.eink);
+        self.state.dark = dark;
+        self.state.fg = fg;
+        self.state.muted = muted;
+        self.state.accent = accent;
+        self.state.surface = surface;
+        self.state.bg = scrim;
+    }
+
+    /// Home draws straight on the wallpaper, so its text follows the picture
+    /// and not the theme. Sheets and other pages keep the theme's colours.
+    pub(crate) fn on_wallpaper(&mut self, draw: impl FnOnce(&mut Self) -> Result) -> Result {
+        let theme = self.state.dark;
+        self.set_palette(self.home_dark());
+        let result = draw(self);
+        self.set_palette(theme);
+        result
+    }
+
+    /// Whether Home uses the light text of the dark theme.
+    fn home_dark(&self) -> bool {
+        self.state.wallpaper_dark.unwrap_or(self.state.dark)
+    }
+
+    pub(crate) fn home_fg(&self) -> i32 {
+        palette(self.home_dark(), self.state.eink)[0]
+    }
+
+    /// Some(true) when the wallpaper needs light text. None leaves it to the
+    /// theme: e-ink paints its own background, and a live wallpaper may not
+    /// report any colours.
+    pub(crate) fn wallpaper_tone(&mut self) -> Option<bool> {
+        if self.state.eink {
+            return None;
+        }
+        self.read_wallpaper_tone().unwrap_or_else(|error| {
+            crate::bridge::report(self.env, "home.wallpaper", Some(&error));
+            None
+        })
+    }
+
+    fn read_wallpaper_tone(&mut self) -> Result<Option<bool>> {
+        const HOME: i32 = 1;
+        let manager = self.service("wallpaper")?;
+        if manager.is_null() {
+            return Ok(None);
+        }
+        let colors = self
+            .env
+            .call_method(
+                &manager,
+                "getWallpaperColors",
+                "(I)Landroid/app/WallpaperColors;",
+                &[HOME.into()],
+            )?
+            .l()?;
+        if colors.is_null() {
+            return Ok(None);
+        }
+        // Android 12 made its own answer public. Before that only the main
+        // colours are, so judge by the most common one.
+        let light = if self.state.sdk >= 31 {
+            const SUPPORTS_DARK_TEXT: i32 = 1;
+            let hints = self
+                .env
+                .call_method(&colors, "getColorHints", "()I", &[])?
+                .i()?;
+            hints & SUPPORTS_DARK_TEXT != 0
+        } else {
+            let main = self
+                .env
+                .call_method(
+                    &colors,
+                    "getPrimaryColor",
+                    "()Landroid/graphics/Color;",
+                    &[],
+                )?
+                .l()?;
+            self.env.call_method(&main, "luminance", "()F", &[])?.f()? >= 0.5
+        };
+        Ok(Some(!light))
+    }
+
     pub(crate) fn update_style(&mut self) -> Result {
         self.state.scale = scale(self.state.system_scale, self.float("TEXT_SIZE_SCALE", 1.0));
         // E-ink starts light. Storing that once, also after an import without
@@ -218,24 +307,7 @@ impl<'j> Ui<'_, 'j> {
             2 => true,
             _ => self.state.night_mode == 0x20,
         });
-        let (fg, muted, accent, surface, scrim): (u32, u32, u32, u32, u32) = if self.state.eink {
-            if dark {
-                (0xffffffff, 0xffffffff, 0xffffffff, 0xff000000, 0xff000000)
-            } else {
-                (0xff000000, 0xff000000, 0xff000000, 0xffffffff, 0xffffffff)
-            }
-        } else if dark {
-            (0xffece9e3, 0xffb9b4aa, 0xff8ed3bd, 0xff151412, 0xe6151412)
-        } else {
-            (0xff1c1b18, 0xff56534c, 0xff1e6b59, 0xfff7f5f0, 0xe6f7f5f0)
-        };
-        self.control_theme(dark)?;
-        self.state.dark = dark;
-        self.state.fg = fg as i32;
-        self.state.muted = muted as i32;
-        self.state.accent = accent as i32;
-        self.state.surface = surface as i32;
-        self.state.bg = scrim as i32;
+        self.set_palette(dark);
         let choice = self.int("FONT_CHOICE", i32::from(self.boolean("BOLD_FONT", false)));
         // Check the file stamp even when we drew the fallback last time.
         if choice == 5
@@ -324,6 +396,17 @@ impl<'j> Ui<'_, 'j> {
         }
     }
 }
+/// Text, muted text, accent, surface and the page scrim.
+fn palette(dark: bool, eink: bool) -> [i32; 5] {
+    let colors: [u32; 5] = match (eink, dark) {
+        (true, true) => [0xffffffff, 0xffffffff, 0xffffffff, 0xff000000, 0xff000000],
+        (true, false) => [0xff000000, 0xff000000, 0xff000000, 0xffffffff, 0xffffffff],
+        (false, true) => [0xffece9e3, 0xffb9b4aa, 0xff8ed3bd, 0xff151412, 0xe6151412],
+        (false, false) => [0xff1c1b18, 0xff56534c, 0xff1e6b59, 0xfff7f5f0, 0xe6f7f5f0],
+    };
+    colors.map(|color| color as i32)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

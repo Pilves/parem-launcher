@@ -5,6 +5,7 @@ use jni::objects::GlobalRef;
 
 const BATTERY: &str = "android.intent.action.BATTERY_CHANGED";
 const TIME_TICK: &str = "android.intent.action.TIME_TICK";
+const WALLPAPER: &str = "android.intent.action.WALLPAPER_CHANGED";
 
 pub(super) struct Updates {
     receiver: GlobalRef,
@@ -55,6 +56,7 @@ fn subscribe(ui: &mut Ui, show_battery: bool) -> Result {
         .new_object("android/content/IntentFilter", "()V", &[])?;
     for action in [
         TIME_TICK,
+        WALLPAPER,
         "android.intent.action.DATE_CHANGED",
         "android.intent.action.TIMEZONE_CHANGED",
         "android.intent.action.TIME_SET",
@@ -220,6 +222,8 @@ pub(crate) fn clock_changed(ui: &mut Ui, receiver: &Obj, intent: &Obj) -> Result
     let action = ui.str(&action)?;
     if action == TIME_TICK {
         super::clock::minute_tick(ui)
+    } else if action == WALLPAPER {
+        super::wallpaper_changed(ui)
     } else if action == BATTERY {
         let Some(old) = previous else { return Ok(()) };
         let level = battery(ui, intent)?;

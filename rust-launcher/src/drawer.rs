@@ -199,14 +199,13 @@ pub(crate) fn reset(ui: &mut Ui, key: Option<char>) -> Result {
     Ok(())
 }
 
-/// Use one AppOps decision for the settings search, rows and usage ordering.
-/// A new screen may also have a different locale.
+/// Use one AppOps decision for the rows and usage ordering. A new screen may
+/// have a different locale, which the settings search follows.
 fn usage_access(ui: &mut Ui, new_screen: bool) -> Result<bool> {
-    let usage = ui.usage_granted();
-    if ui.state.page == Page::Drawer && (new_screen || usage != ui.state.drawer.usage_allowed) {
-        ui.state.drawer.settings = Settings::cached(ui, usage)?;
+    if ui.state.page == Page::Drawer && new_screen {
+        ui.state.drawer.settings = Settings::cached(ui)?;
     }
-    Ok(usage)
+    Ok(ui.usage_granted())
 }
 
 pub(crate) fn render(ui: &mut Ui) -> Result {

@@ -309,7 +309,8 @@ pub(super) fn sheet(ui: &mut Ui) -> Result {
         }
         for p in &listed {
             let Some(app) = ui.app(p) else { continue };
-            let name = bidi(ui, &app.label)?;
+            let shown = ui.label(&app);
+            let name = bidi(ui, &shown)?;
             let mut value = label(ui, p)?;
             if limit(ui, p).is_some() {
                 value = fill(&ui.s("a11y_app_limit_value"), &[&value]);
@@ -332,7 +333,7 @@ pub(super) fn sheet(ui: &mut Ui) -> Result {
         }
         let add = ui.s("menu_add_app");
         sheet.row(ui, Row::new(&add).keep_open(), move |ui| {
-            let mut entries = remaining_apps(&ui.state.apps, &listed);
+            let mut entries = remaining_apps(&ui.state.apps, &listed, |app| ui.label(app));
             entries
                 .sort_by_key(|(p, _)| std::cmp::Reverse(usage.get(p).copied().unwrap_or_default()));
             let list = crate::sheet::Checklist::new(&ui.s("select_app"), entries)
@@ -351,12 +352,16 @@ pub(super) fn sheet(ui: &mut Ui) -> Result {
     crate::settings::resume(ui)
 }
 
-fn remaining_apps(apps: &[App], shown: &[String]) -> Vec<(String, String)> {
+fn remaining_apps(
+    apps: &[App],
+    shown: &[String],
+    label: impl Fn(&App) -> String,
+) -> Vec<(String, String)> {
     let mut seen: HashSet<&str> = shown.iter().map(String::as_str).collect();
     let mut entries = Vec::new();
     for app in apps {
         if !app.private && !app.package.is_empty() && seen.insert(&app.package) {
-            entries.push((app.package.clone(), app.label.clone()));
+            entries.push((app.package.clone(), label(app)));
         }
     }
     entries
@@ -383,10 +388,11 @@ mod tests {
             app("mail", "Mail shortcut", false),
         ];
         let mut shown = vec!["listed".to_owned()];
-        let entries = remaining_apps(&apps, &shown);
+        let name = |app: &App| app.label.clone();
+        let entries = remaining_apps(&apps, &shown, name);
         assert_eq!(entries, [("mail".to_owned(), "Mail".to_owned())]);
         shown.push(entries[0].0.clone());
-        assert!(remaining_apps(&apps, &shown).is_empty());
+        assert!(remaining_apps(&apps, &shown, name).is_empty());
     }
 
     #[test]

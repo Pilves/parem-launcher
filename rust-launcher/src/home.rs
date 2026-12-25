@@ -753,6 +753,23 @@ fn shortcut_rows(slots: &[Slot], locked: bool) -> [i32; slots::MAX_SLOTS] {
 }
 
 pub(crate) fn render(ui: &mut Ui) -> Result {
+    ui.state.wallpaper_dark = ui.wallpaper_tone();
+    ui.on_wallpaper(draw)
+}
+
+/// Redraws only when a new wallpaper needs the other text colour.
+fn wallpaper_changed(ui: &mut Ui) -> Result {
+    if ui.wallpaper_tone() == ui.state.wallpaper_dark {
+        return Ok(());
+    }
+    if ui.state.dialogs.is_empty() {
+        return ui.refresh();
+    }
+    ui.state.refresh_pending = true;
+    Ok(())
+}
+
+fn draw(ui: &mut Ui) -> Result {
     ui.state.home.touch.reset();
     input::configure(ui)?;
     // Returning from Settings does not start a new Activity. Reconcile

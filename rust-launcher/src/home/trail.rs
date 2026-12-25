@@ -88,7 +88,7 @@ fn create(ui: &mut Ui, overlay: &Obj) -> Result<Ink> {
         .env
         .new_object("android/graphics/Paint", "(I)V", &[1.into()])?;
     ui.env
-        .call_method(&paint, "setColor", "(I)V", &[ui.state.fg.into()])?;
+        .call_method(&paint, "setColor", "(I)V", &[ui.home_fg().into()])?;
     ui.env
         .call_method(&paint, "setAlpha", "(I)V", &[102.into()])?;
     ui.env.call_method(

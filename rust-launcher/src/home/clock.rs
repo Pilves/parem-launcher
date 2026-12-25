@@ -436,9 +436,9 @@ pub(crate) fn update_weather(ui: &mut Ui) -> Result {
     ui.color(
         &weather,
         if stale {
-            (ui.state.fg & 0x00ff_ffff) | i32::MIN
+            (ui.home_fg() & 0x00ff_ffff) | i32::MIN
         } else {
-            ui.state.fg
+            ui.home_fg()
         },
     )?;
     ui.state.home.labels.weather = reading;
@@ -471,14 +471,18 @@ fn update_usage(ui: &mut Ui, granted: bool) -> Result {
     if !ui.state.home.labels.visible {
         return Ok(());
     }
-    let reading = granted.then(|| ui.usage_total().unwrap_or_default().max(0));
+    // Stay blank until there is a count to show, so 0m always means none.
+    let reading = granted
+        .then(|| ui.usage_total())
+        .flatten()
+        .map(|millis| millis.max(0));
     let before = ui.state.home.labels.usage;
     if before == reading {
         return Ok(());
     }
     let usage = ui.find(USAGE)?;
     if before.is_some() != reading.is_some() {
-        let visibility = if granted { 0 } else { 8 };
+        let visibility = if reading.is_some() { 0 } else { 8 };
         ui.env
             .call_method(&usage, "setVisibility", "(I)V", &[visibility.into()])?;
     }

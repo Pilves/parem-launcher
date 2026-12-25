@@ -17,7 +17,7 @@ mod routes;
 /// or visibility change cannot silently bind a match to another entry.
 #[derive(Default)]
 pub(crate) struct SearchCache {
-    settings: Option<(bool, Rc<Settings>)>,
+    settings: Option<Rc<Settings>>,
     apps: Option<AppLabels>,
 }
 
@@ -283,24 +283,19 @@ pub(super) struct Settings {
     titles: Vec<(&'static str, String)>,
     keys: Index,
     owners: Vec<usize>,
-    // A row hidden by permission is withheld from suggestions but can
-    // still protect a setting-like query from auto-launch.
-    unavailable: Index,
 }
 
 impl Settings {
-    pub(super) fn cached(ui: &mut Ui, usage: bool) -> Result<Rc<Self>> {
-        if let Some((granted, settings)) = &ui.state.drawer_search.settings
-            && usage == *granted
-        {
+    pub(super) fn cached(ui: &mut Ui) -> Result<Rc<Self>> {
+        if let Some(settings) = &ui.state.drawer_search.settings {
             return Ok(settings.clone());
         }
-        let settings = Rc::new(Self::load(ui, usage)?);
-        ui.state.drawer_search.settings = Some((usage, settings.clone()));
+        let settings = Rc::new(Self::load(ui)?);
+        ui.state.drawer_search.settings = Some(settings.clone());
         Ok(settings)
     }
 
-    fn load(ui: &mut Ui, usage: bool) -> Result<Self> {
+    fn load(ui: &mut Ui) -> Result<Self> {
         let mut list = Self::default();
         let mut nfd = Normalizer::default();
         if let Err(error) = ui.cache_strings(routes::ARRAY, routes::keys) {
@@ -314,12 +309,8 @@ impl Settings {
                 labels.extend(["wellbeing".to_owned(), "digital wellbeing".to_owned()]);
             }
             for label in labels.iter().filter(|s| !s.is_empty()) {
-                if *name == "sort_apps_by_usage" && !usage {
-                    append(ui.env, &mut nfd, &mut list.unavailable.data, label)?;
-                } else {
-                    append(ui.env, &mut nfd, &mut list.keys.data, label)?;
-                    list.owners.push(list.titles.len());
-                }
+                append(ui.env, &mut nfd, &mut list.keys.data, label)?;
+                list.owners.push(list.titles.len());
             }
             list.titles.push((name, title));
         }
@@ -327,9 +318,7 @@ impl Settings {
     }
 
     pub(super) fn protects(&self, query: &Term) -> bool {
-        query.length() > 0
-            && (search::setting(&self.keys.data, &query.data) >= 0
-                || search::setting(&self.unavailable.data, &query.data) >= 0)
+        query.length() > 0 && search::setting(&self.keys.data, &query.data) >= 0
     }
 
     pub(super) fn best(&self, query: &Term) -> Option<(&'static str, String)> {
@@ -463,19 +452,16 @@ mod tests {
     }
 
     #[test]
-    fn settings_guard_includes_hidden_and_short_prefixes() {
+    fn settings_guard_includes_short_prefixes() {
         let mut settings = Settings::default();
         pack(&mut settings.keys.data, "Auto show keyboard");
         pack(&mut settings.keys.data, "Auto open");
-        pack(&mut settings.unavailable.data, "Sort by usage");
         settings.titles = vec![("keyboard", "Keys".into()), ("auto", "Apps".into())];
         settings.owners = vec![0, 1];
         assert_eq!(settings.best(&term("key")).unwrap().0, "keyboard");
         assert_eq!(settings.best(&term("auto")).unwrap().0, "keyboard");
         assert!(settings.protects(&term("a")));
-        assert!(settings.protects(&term("sort")));
-        assert!(settings.best(&term("so")).is_none());
-        assert!(settings.best(&term("sort")).is_none());
+        assert!(settings.best(&term("au")).is_none());
         assert!(!settings.protects(&term(" ")));
     }
 }
