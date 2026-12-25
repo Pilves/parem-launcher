@@ -1,6 +1,6 @@
-[{"name": "b36-taps", "api": 36, "part": "taps", "nav": "threebutton"},
- {"name": "g31-taps", "api": 31, "part": "taps", "nav": "gestural"},
- {"name": "g33-edges", "api": 33, "part": "edges", "nav": "gestural"},
- {"name": "b34-edges", "api": 34, "part": "edges", "nav": "threebutton"},
- {"name": "g35-places", "api": 35, "part": "places", "nav": "gestural", "undecided": true},
- {"name": "g34-shapes", "api": 34, "part": "shapes", "nav": "gestural"}]
+[{"name": "g36-shapes", "api": 36, "part": "shapes", "nav": "gestural"},
+ {"name": "b33-more", "api": 33, "part": "more", "nav": "threebutton"},
+ {"name": "g36-after", "api": 36, "part": "after", "nav": "gestural"},
+ {"name": "b36-taps", "api": 36, "part": "taps", "nav": "threebutton"},
+ {"name": "b35-letters", "api": 35, "part": "letters", "nav": "threebutton"},
+ {"name": "g34-more", "api": 34, "part": "more", "nav": "gestural"}]

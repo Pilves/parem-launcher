@@ -265,10 +265,10 @@ def rooted():
 def warm():
     """Open the apps once, so later starts are quick and past their first screens."""
     for i in ('-a android.intent.action.DIAL', '-a android.media.action.STILL_IMAGE_CAMERA',
-              '-n com.google.android.contacts/com.android.contacts.activities.PeopleActivity',
-              '-n com.google.android.deskclock/com.android.deskclock.DeskClock',
-              '-n com.google.android.calendar/com.android.calendar.AllInOneActivity'):
-        sh('am start -W ' + i, timeout=90); time.sleep(1.2)
+              '-n com.google.android.deskclock/com.android.deskclock.DeskClock'):
+        try: sh('am start -W ' + i, timeout=25)
+        except subprocess.TimeoutExpired: log('slow start', i)
+        time.sleep(1.2)
     home(); time.sleep(1)
 
 
@@ -486,7 +486,7 @@ LEFT = lambda: sh('input swipe %d %d %d %d 200' % (W * 0.8, H * 0.4, W * 0.25, H
 RIGHT = lambda: sh('input swipe %d %d %d %d 200' % (W * 0.25, H * 0.4, W * 0.8, H * 0.4))
 DOWN = lambda: sh('input swipe %d %d %d %d 200' % (W * 0.7, H * 0.3, W * 0.7, H * 0.7))
 UP = lambda: sh('input swipe %d %d %d %d 200' % (W * 0.7, H * 0.7, W * 0.7, H * 0.3))
-WANT = {'Notifications': 'NotificationShade|StatusBar', 'Search': 'chrome|search|ResolverActivity', 'Open widget space': 'other: .*widget',
+WANT = {'Files': 'documentsui|files', 'Settings': 'android.settings', 'Notifications': 'NotificationShade|StatusBar', 'Search': 'chrome|search|ResolverActivity', 'Open widget space': 'other: .*widget',
         'Camera': 'camera|permission', 'Flashlight': 'home', 'None': 'home', 'Contacts': 'contacts', 'Calendar': 'calendar', 'Clock': 'clock',
         'Focus for 25 min': 'home', 'Lock screen': 'Not now|accessib'}
 
@@ -564,7 +564,7 @@ def focus_actions():
 
 
 # ---- letters ----
-MAP = {'C': 'Contacts', 'L': 'Clock', 'O': 'Calendar', 'N': 'Camera'}
+MAP = {'C': 'Files', 'L': 'Clock', 'O': 'Settings', 'N': 'Camera'}
 
 
 def letters_setup():
@@ -590,10 +590,10 @@ def letters_replay():
 
 def letters_places():
     draw = finger
-    act('O starting on the shortcut row', lambda: draw(letter('O', 420, 500, 0.3, 0.69), 350), 'calendar')
+    act('O starting on the shortcut row', lambda: draw(letter('O', 420, 500, 0.3, 0.69), 350), 'settings')
     act('L starting on the clock', lambda: draw(letter('L', 420, 700, 0.42, 0.27), 350), 'clock')
     act('N starting on the date', lambda: draw(letter('N', 420, 330, 0.36, 0.13), 350), 'camera|permission')
-    act('C slanted', lambda: draw(letter('C', 420, 560, slant=0.2), 300), 'contacts')
+    act('C slanted', lambda: draw(letter('C', 420, 560, slant=0.2), 300), 'documentsui|files')
     draw(letter('Z', 480, 560), 300); time.sleep(0.4); shot('unmapped-Z')
     check('unmapped Z', None, page()); time.sleep(1.5)
     zig = [(200, 900), (800, 1000), (250, 1150), (820, 1250), (300, 1400), (800, 1500)]
@@ -658,7 +658,7 @@ def flicks():
 
 def folder_and_lock():
     tap('Add shortcut', scroll=False); row('Create folder'); time.sleep(0.6); shot('folder-form', dump=True)
-    e = next(n for n in tree() if n.cls == 'EditText'); tap(e); type_text('Daily'); key('BACK'); time.sleep(0.5)
+    e = next(n for n in tree() if n.cls == 'EditText'); tap(e); type_text('Daily'); time.sleep(0.8); shot('folder-name', dump=True)
     n = find('Select apps', exact=False); tap(n); time.sleep(1); shot('folder-apps', dump=True)
     pick('Calendar'); pick('Clock'); shot('folder-ticked', dump=True)
     for label in ('Done', 'Save'):
@@ -729,9 +729,63 @@ def swipes_with_arcs():
     act('up after an interrupted drawing', UP, 'drawer')
 
 
+def torch():
+    m = re.findall(r'Torch for camera id \d+ turned (\w+)', sh('dumpsys media.camera'))
+    return m[-3:]
+
+
+def more_actions():
+    gestures_page(); assign('Double tap action', 'Open app', 'Clock'); assign('Swipe left action', 'Flashlight'); home()
+    act('double tap opens Clock', dbl, 'clock')
+    for i in range(3):
+        LEFT(); time.sleep(1.2); check(f'flashlight swipe {i + 1}', None, torch())
+    gestures_page(); assign('Double tap action', 'Flashlight'); assign('Swipe right action', 'None'); assign('Swipe left action', 'Lock screen'); tap('Not now'); home()
+    dbl(); time.sleep(1.2); check('flashlight double tap', None, torch())
+    act('right with None', RIGHT, 'home', pic=False)
+
+
+def after_camera():
+    """One early swipe right after coming Home from the camera went missing once."""
+    for i in range(6):
+        sh('am start -a android.media.action.STILL_IMAGE_CAMERA'); time.sleep(2)
+        sh('input keyevent KEYCODE_HOME'); wait_s = (0.5, 1.0, 1.5)[i % 3]; time.sleep(wait_s)
+        act(f'swipe right {wait_s} s after Home from the camera ({i})', RIGHT, 'dial|contacts', pic=False)
+        sh('am start -a android.media.action.STILL_IMAGE_CAMERA'); time.sleep(2)
+        sh('input keyevent KEYCODE_HOME'); time.sleep(wait_s)
+        act(f'swipe up {wait_s} s after Home from the camera ({i})', UP, 'drawer', pic=False)
+
+
+def two_fingers():
+    """Two fingers together: down, up and a pinch. None of them is a Home gesture."""
+    ev = lambda t, c, v: struct.pack('<qqHHi', 0, 0, t, c, v)
+    def both(a0, a1, b0, b1, n=20):
+        frames = []
+        for i in range(n):
+            b = b''
+            for slot, (p, q) in enumerate(((a0, a1), (b0, b1))):
+                x, y = (p[k] + (q[k] - p[k]) * i / (n - 1) for k in (0, 1))
+                b += ev(3, 0x2f, slot)
+                if i == 0: b += ev(3, 0x39, 60000 + slot + int(time.time()) % 1000)
+                b += ev(3, 0x35, round(x * TOUCH['mx'])) + ev(3, 0x36, round(y * TOUCH['my']))
+                if TOUCH['pressure']: b += ev(3, 0x3a, 100)
+            if i == 0 and TOUCH['btn']: b += ev(1, 0x14a, 1)
+            frames.append(b + ev(0, 0, 0))
+        frames.append(ev(3, 0x2f, 0) + ev(3, 0x39, -1) + ev(3, 0x2f, 1) + ev(3, 0x39, -1) + (ev(1, 0x14a, 0) if TOUCH['btn'] else b'') + ev(0, 0, 0))
+        d = pathlib.Path('frames'); d.mkdir(exist_ok=True)
+        for f in d.iterdir(): f.unlink()
+        for i, b in enumerate(frames): (d / f'{i:03d}').write_bytes(b)
+        sh('rm -rf /data/local/tmp/frames'); adb('push', 'frames', '/data/local/tmp/frames')
+        sh(f'cd /data/local/tmp/frames; for f in *; do cat $f > {TOUCH["dev"]}; usleep 6000; done')
+    act('two fingers down', lambda: both((.4, .3), (.4, .6), (.7, .3), (.7, .6)), None)
+    act('two fingers up', lambda: both((.4, .7), (.4, .4), (.7, .7), (.7, .4)), None)
+    act('pinch', lambda: both((.2, .4), (.45, .5), (.8, .65), (.55, .55)), 'home')
+    act('one finger up after two', UP, 'drawer', pic=False)
+
+
 main({
-    'taps': [ready, taps_everywhere, tap_then_swipe, flicks],
-    'edges': [ready, edges_side, edges_side_low, edges_bottom, swipe_during_page_follow],
-    'places': [ready, labels_more, folder_and_lock, rtl],
-    'shapes': [ready, letters_setup, letters_shapes, swipes_with_arcs],
+    'shapes': [ready, letters_setup, letters_shapes],
+    'more': [ready, more_actions, folder_and_lock],
+    'after': [ready, after_camera, two_fingers, quick_repeats],
+    'taps': [ready, taps_everywhere, tap_then_swipe],
+    'letters': [ready, letters_setup, letters_replay, letters_places],
 })
