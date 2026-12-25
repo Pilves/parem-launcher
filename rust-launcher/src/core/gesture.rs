@@ -225,7 +225,8 @@ fn dimensions(points: &[Point]) -> Point {
 
 // Equal arc-length samples following the $1 family's approach
 // (https://depts.washington.edu/acelab/proj/dollar/), centered and scaled
-// by the longest side of the sampled bounding box.
+// by the longest side of the sampled bounding box. A letter drawn narrower
+// than it is tall also fills the width, as the templates do.
 fn normalize(points: &[Point], min_length: f64) -> Option<Path> {
     let lengths: Vec<_> = points.windows(2).map(|p| distance(p[0], p[1])).collect();
     let total: f64 = lengths.iter().sum();
@@ -257,12 +258,14 @@ fn normalize(points: &[Point], min_length: f64) -> Option<Path> {
     if scale <= 0.0 {
         return None;
     }
+    // A stroke thinner than this is closer to a swipe. Keep its shape.
+    let scale_x = if width < height * 0.4 { scale } else { width };
     let cx = sampled.iter().map(|p| p[0]).sum::<f64>() / SAMPLES as f64;
     let cy = sampled.iter().map(|p| p[1]).sum::<f64>() / SAMPLES as f64;
     if !cx.is_finite() || !cy.is_finite() {
         return None;
     }
-    Some(sampled.map(|[x, y]| [(x - cx) / scale, (y - cy) / scale]))
+    Some(sampled.map(|[x, y]| [(x - cx) / scale_x, (y - cy) / scale]))
 }
 
 #[cfg(test)]
@@ -368,7 +371,28 @@ mod tests {
                 }
             }
             assert_eq!(recognize(dense.as_flattened()), Some(letter));
+            let narrow: Vec<_> = points.iter().map(|[x, y]| [x * 0.5, *y]).collect();
+            assert_eq!(recognize(narrow.as_flattened()), Some(letter));
         }
+    }
+
+    #[test]
+    fn upright_ovals_and_narrow_n_strokes_match_until_they_resemble_a_swipe() {
+        let oval = |width: f64| -> Vec<Point> {
+            (0..=64)
+                .map(|i| {
+                    let a = (i as f64 * 360. / 64.).to_radians();
+                    [width * a.cos(), 100. * a.sin()]
+                })
+                .collect()
+        };
+        let n = |width: f64| [[0., 100.], [0., 0.], [width, 100.], [width, 0.]];
+        for width in [100., 66., 50., 41.] {
+            assert_eq!(recognize(oval(width).as_flattened()), Some('O'), "{width}");
+            assert_eq!(recognize(n(width).as_flattened()), Some('N'), "{width}");
+        }
+        assert_eq!(recognize(oval(30.).as_flattened()), None);
+        assert_eq!(recognize(n(30.).as_flattened()), None);
     }
 
     #[test]
@@ -408,6 +432,12 @@ mod tests {
             &[
                 0., 0., 100., 100., 0., 100., 100., 0., 0., 0., 50., 100., 100., 50.,
             ],
+            // Filling the width must not turn narrow scribbles into letters.
+            &[
+                0., 0., 60., 100., 0., 100., 60., 0., 0., 0., 30., 100., 60., 50.,
+            ],
+            &[0., 0., 90., 40., 0., 80., 90., 120., 0., 160., 90., 200.],
+            &[0., 0., 80., 100., 0., 200.],
             &[f64::NAN, 0., 1., 1., 2., 0.],
             &[0., 0., 1., 1., 2., f64::INFINITY],
             &[f64::MAX, 0., 0., 1., -f64::MAX, 0.],
