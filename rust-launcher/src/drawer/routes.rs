@@ -50,7 +50,7 @@ pub const SETTINGS: &[(&str, &[&str])] = &[
     ("gesture_letters", &[]),
     ("settings_calm_section", &["wellbeing"]),
     ("settings_screen_time_access", &["usage_access"]),
-    ("app_limits", &[]),
+    ("app_limits", &["app_menu_mindful_pause"]),
     ("focus_mode", &[]),
     ("grayscale", &[]),
     ("settings_quiet_notifications", &["quiet_notif"]),

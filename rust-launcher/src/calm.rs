@@ -127,7 +127,7 @@ impl<'j> Ui<'_, 'j> {
         limits::set_pause(self, &app.package, !on)
     }
     /// Summary of the "Time limit" row, check state of "Mindful pause", and
-    /// whether the menu offers "Mindful pause" at all.
+    /// whether the app has either.
     pub(crate) fn limit_label(&mut self, app: &App) -> Result<String> {
         limits::label(self, &app.package)
     }

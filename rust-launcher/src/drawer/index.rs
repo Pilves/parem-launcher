@@ -443,6 +443,26 @@ mod tests {
     }
 
     #[test]
+    fn mindful_pause_is_found_by_name() {
+        let strings = include_str!("../../shared-res/values/strings.xml");
+        let mut settings = Settings::default();
+        for (name, aliases) in routes::SETTINGS {
+            for key in std::iter::once(name).chain(*aliases) {
+                let Some((_, rest)) = strings.split_once(&format!("name=\"{key}\">")) else {
+                    continue;
+                };
+                let (label, _) = rest.split_once('<').unwrap();
+                pack(&mut settings.keys.data, label);
+                settings.owners.push(settings.titles.len());
+            }
+            settings.titles.push((name, String::new()));
+        }
+        for query in ["mindful", "pause", "Mindful pause"] {
+            assert_eq!(settings.best(&term(query)).unwrap().0, "app_limits");
+        }
+    }
+
+    #[test]
     fn settings_guard_includes_hidden_and_short_prefixes() {
         let mut settings = Settings::default();
         pack(&mut settings.keys.data, "Auto show keyboard");

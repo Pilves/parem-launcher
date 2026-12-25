@@ -122,10 +122,14 @@ pub(crate) fn activity_result(ui: &mut Ui, request: i32, result: i32) -> Result<
     }
     if result == -1 {
         ui.state.drawer.auto_launch = false;
-        // Some installers omit the package-changed callback. Invalidate
-        // the same caches even if the result arrives before onResume.
+        // Some installers omit the package-changed callback, so mark the list
+        // stale. The result arrives before onResume, which then rescans. A scan
+        // started here, still paused, would leave the app's shortcut on Home.
         ui.invalidate_apps()?;
-        ui.reload_apps()?;
+        // The first resume of a recreated activity does not rescan.
+        if !ui.state.initialized {
+            ui.reload_apps()?;
+        }
     }
     Ok(true)
 }
@@ -203,13 +207,7 @@ fn rows<'j>(ui: &mut Ui<'_, 'j>, sheet: &mut Sheet<'j>, app: &App, group: Group)
             let _ = ui.env.exception_clear();
             false
         });
-    let mask = policy::menu(
-        group,
-        personal,
-        in_hidden,
-        personal && ui.gated(app),
-        removable,
-    );
+    let mask = policy::menu(group, personal, in_hidden, removable);
     if mask & policy::OPEN != 0 {
         let target = app.clone();
         let open = ui.s("open_app");

@@ -45,7 +45,7 @@ impl Launch {
             return self.label.clone();
         }
         ui.app(&self.package)
-            .map_or_else(|| self.package.clone(), |app| app.label)
+            .map_or_else(|| self.package.clone(), |app| ui.label(&app))
     }
 }
 
@@ -82,7 +82,7 @@ pub(super) fn gate(ui: &mut Ui, app: Option<&App>, package: &str, open: Action) 
         _ => {}
     }
     let launch = Rc::new(Launch {
-        label: app_label.unwrap_or_default().to_owned(),
+        label: app.map(|a| ui.label(a)).unwrap_or_default(),
         package: package.to_owned(),
         private_user: app.filter(|a| a.private).map(|a| a.user),
         limit,

@@ -450,7 +450,7 @@
     <string name="settings_hint_appearance">Light or dark theme, text size, font, icons, wallpaper</string>
     <string name="settings_hint_gestures">Swipe left, right and down, double tap, letters</string>
     <string name="settings_hint_app_list">Hidden apps, sorting, auto-open, keyboard, contacts, history</string>
-    <string name="settings_hint_calm">Focus, screen time, app limits, quiet notifications, grayscale</string>
+    <string name="settings_hint_calm">Focus, screen time, app limits, mindful pause, quiet notifications, grayscale</string>
     <string name="settings_hint_backup">Export, import, default home app, app info</string>
     <string name="settings_hint_about">Feedback, privacy, crash reports, licences</string>
     <string name="settings_default_home">Default home app</string>
