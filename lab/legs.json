@@ -1,38 +1,119 @@
 [
  {
-  "name": "api34-main-a",
+  "name": "api34-toasts",
   "api": 34,
-  "part": "main",
+  "part": "toasts+default_home",
   "runs": [
    {
-    "shape": "small",
-    "font": 2.0,
+    "shape": "phone",
+    "font": 1.0,
     "lang": "en",
     "prefs": {}
    },
    {
-    "shape": "big",
+    "shape": "phone",
+    "font": 1.3,
+    "lang": "en",
+    "prefs": {}
+   },
+   {
+    "shape": "phone",
     "font": 1.0,
-    "lang": "de",
-    "prefs": {
-     "TEXT_SIZE_SCALE": 1.3
-    }
+    "lang": "et",
+    "prefs": {}
+   },
+   {
+    "shape": "tab600l",
+    "font": 1.0,
+    "lang": "en",
+    "prefs": {}
+   },
+   {
+    "shape": "tab600p",
+    "font": 1.0,
+    "lang": "en",
+    "prefs": {}
    }
   ]
  },
  {
-  "name": "api34-settings-a",
+  "name": "api34-arabic",
   "api": 34,
+  "part": "sums+settings",
+  "runs": [
+   {
+    "shape": "phone",
+    "font": 1.0,
+    "lang": "ar",
+    "prefs": {},
+    "topics": [
+     "home_screen",
+     "appearance",
+     "settings_calm_section"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "api29-settings",
+  "api": 29,
   "part": "settings",
   "runs": [
    {
     "shape": "small",
     "font": 2.0,
     "lang": "en",
-    "prefs": {}
+    "prefs": {
+     "APP_THEME": 1
+    },
+    "topics": [
+     "gestures",
+     "settings_app_list_search",
+     "settings_calm_section"
+    ]
    },
    {
-    "shape": "big",
+    "shape": "tab600l",
+    "font": 1.0,
+    "lang": "en",
+    "prefs": {
+     "APP_THEME": 1
+    },
+    "topics": [
+     "gestures",
+     "settings_app_list_search"
+    ]
+   }
+  ]
+ },
+ {
+  "name": "api36-fold",
+  "api": 36,
+  "part": "fold_pages",
+  "turns": [
+   "foldshut",
+   "foldopen"
+  ],
+  "runs": [
+   {
+    "shape": "foldshut",
+    "font": 1.0,
+    "lang": "en",
+    "prefs": {}
+   }
+  ]
+ },
+ {
+  "name": "api34-fold-light",
+  "api": 34,
+  "part": "fold_pages",
+  "turns": [
+   "tab600p",
+   "tab600l"
+  ],
+  "runs": [
+   {
+    "shape": "tab600p",
     "font": 1.3,
     "lang": "de",
     "prefs": {
@@ -42,78 +123,38 @@
   ]
  },
  {
-  "name": "api29-main-b",
-  "api": 29,
-  "part": "main",
+  "name": "api34-widget",
+  "api": 34,
+  "part": "widget_pages+settings",
+  "turns": [
+   "foldopen",
+   "tab840l",
+   "tab840p"
+  ],
   "runs": [
+   {
+    "shape": "foldshut",
+    "font": 1.0,
+    "lang": "en",
+    "prefs": {},
+    "topics": [
+     "about_parem"
+    ]
+   },
    {
     "shape": "small",
-    "font": 2.0,
-    "lang": "en",
-    "prefs": {
-     "APP_THEME": 1
-    }
-   },
-   {
-    "shape": "tab600l",
-    "font": 1.0,
-    "lang": "en",
-    "prefs": {}
-   }
-  ]
- },
- {
-  "name": "api36-main-c",
-  "api": 36,
-  "part": "main",
-  "runs": [
-   {
-    "shape": "tab840l",
-    "font": 1.0,
-    "lang": "en",
-    "prefs": {}
-   },
-   {
-    "shape": "foldopen",
-    "font": 1.0,
-    "lang": "ar",
-    "prefs": {}
-   }
-  ]
- },
- {
-  "name": "api36-settings-c",
-  "api": 36,
-  "part": "settings",
-  "runs": [
-   {
-    "shape": "tab840l",
-    "font": 1.0,
-    "lang": "en",
-    "prefs": {}
-   },
-   {
-    "shape": "foldopen",
-    "font": 1.0,
-    "lang": "ar",
-    "prefs": {
-     "APP_THEME": 1
-    }
-   }
-  ]
- },
- {
-  "name": "api34-settings-d",
-  "api": 34,
-  "part": "settings",
-  "runs": [
-   {
-    "shape": "tab600l",
     "font": 1.3,
     "lang": "et",
     "prefs": {
-     "APP_THEME": 1
-    }
+     "APP_THEME": 1,
+     "STATUS_BAR": false
+    },
+    "topics": [
+     "home_screen",
+     "gestures",
+     "settings_app_list_search",
+     "settings_calm_section"
+    ]
    }
   ]
  }

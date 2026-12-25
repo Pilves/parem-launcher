@@ -212,6 +212,7 @@ def drawer_pages():
     go('menu_duration'); cap('limit-wheel')
     close_sheets(); hold(listed()[1]); look()
     go('menu_manage_app'); cap('app-menu-manage')
+    close_sheets(); hold(listed()[1]); look()
     go('rename'); time.sleep(0.8); cap('rename')
     close_sheets(); home()
 
@@ -245,9 +246,19 @@ def home_pages():
     home()
 
 
+def hold_home():
+    """Hold a point of Home without a label on it."""
+    home(); look()
+    w, h = size(); x = int(w * (0.06 if L[0] == 'ar' else 0.94))
+    taken = [n.box for n in nodes if n.pkg == PKG and (n.text or n.desc)]
+    y = next((int(h * f / 100) for f in range(30, 85, 3)
+              if not any(l <= x <= r and t - 12 <= h * f / 100 <= b + 12 for l, t, r, b in taken)), h // 2)
+    hold((x, y))
+
+
 @part('home menu')
 def menu_pages():
-    home(); w, h = size(); hold((int(w * (0.06 if L[0] == 'ar' else 0.94)), int(h * 0.45))); cap('home-menu')
+    hold_home(); cap('home-menu')
     go('menu_widgets'); time.sleep(0.8); cap('widget-space')
     go('add_widget'); time.sleep(2.5); cap('widget-picker')
     type_text('clock'); time.sleep(1); cap('widget-picker-query')
@@ -255,7 +266,7 @@ def menu_pages():
 
 
 def open_settings():
-    home(); w, h = size(); hold((int(w * (0.06 if L[0] == 'ar' else 0.94)), int(h * 0.45))); look(); go('settings'); time.sleep(0.5)
+    hold_home(); look(); go('settings'); time.sleep(0.5)
 
 
 ROWS = {
@@ -273,6 +284,8 @@ def topic(group):
     @part('topic ' + group)
     def run():
         look()
+        if not pick(T(group)):
+            open_settings(); look()
         if group == 'home_screen':
             pages('settings'); open_settings(); look()
         go(group); pages('topic-' + group)
@@ -334,7 +347,7 @@ def focus_pages():
 @part('focus active')
 def focus_active():
     seed({'FOCUS_MODE_ENABLED': True, 'FOCUS_MODE_WHITELIST': ''} | EXTRA)
-    home(); w, h = size(); hold((int(w * (0.06 if L[0] == 'ar' else 0.94)), int(h * 0.45))); cap('home-menu-focus')
+    hold_home(); cap('home-menu-focus')
     go('focus_mode'); cap('focus-active'); go('disable_focus'); time.sleep(0.5); cap('focus-end')
     back(3); home(); look()
     n = pick(APPS[L[0]][0])
@@ -343,7 +356,77 @@ def focus_active():
     seed({'FOCUS_MODE_ENABLED': False}); home()
 
 
+@part('toasts')
+def toasts():
+    """Messages that Android cuts after two lines."""
+    seed(shortcuts(4) | {'MINDFUL_PAUSE_APPS': '', 'BAD_HABIT_APPS': ''} | EXTRA)
+    hold_home(); look(); go('quick_focus_25'); shot(TAG[0] + '-toast-quick-focus'); time.sleep(4)
+    n = (look(), pick(APPS[L[0]][0]))[1]
+    sh('input tap %d %d' % n.centre); time.sleep(0.5); shot(TAG[0] + '-toast-blocked'); time.sleep(4)
+    seed({'FOCUS_MODE_ENABLED': False, 'FOCUS_SCHEDULE': '127,0,1439', 'FOCUS_SCHEDULE_ENABLED': True})
+    home(); look(); n = pick(APPS[L[0]][0])
+    sh('input tap %d %d' % n.centre); time.sleep(0.5); shot(TAG[0] + '-toast-scheduled'); time.sleep(4)
+    seed({'FOCUS_SCHEDULE_ENABLED': False})
+
+
+@part('default home')
+def default_home():
+    """Home as it stays after setup, without hints, for four and eight shortcuts."""
+    set_home()
+    for count in (4, 8):
+        seed(shortcuts(count) | {'HOME_GUIDANCE_SWIPE': False, 'HOME_GUIDANCE_LONG_PRESS': False} | EXTRA)
+        key('HOME'); home(); time.sleep(6); cap(f'home-plain-{count}')
+
+
+@part('sums')
+def sums():
+    for i, text in enumerate(['100-30', '10/4', '2.5+1', '+1 555 0100', '5 km in mi', 'alarm 7:30']):
+        drawer(); type_text(text); time.sleep(0.8); cap(f'search-{i}'); back(3)
+    home()
+
+
+@part('widget')
+def widget_pages():
+    set_home(); seed(shortcuts(4) | EXTRA); hold_home(); look()
+    go('menu_widgets'); time.sleep(0.8); look(); go('add_widget'); time.sleep(2.5); look()
+    go('menu_on_home'); type_text('analog'); time.sleep(1.5); cap('widget-found')
+    n = next(n for n in nodes if n.pkg == PKG and n.text.startswith('Analog'))
+    sh('input tap %d %d' % n.centre); time.sleep(2); cap('widget-allow')
+    for text in ('Create', 'Allow', 'CREATE', 'ALLOW'):
+        n = find(text, nodes)
+        if n:
+            sh('input tap %d %d' % n.centre); time.sleep(2); break
+    cap('widget-home')
+    for name in LEG.get('turns', []):
+        w, h, d = SHAPES[name]; sh(f'wm size {w}x{h}; wm density {d}'); time.sleep(3); cap('widget-home-' + name)
+
+
+@part('fold')
+def fold_pages():
+    """Change the screen while something is open, there and back."""
+    shut, wide = LEG['turns']
+    def turn(name, label):
+        w, h, d = SHAPES[name]; sh(f'wm size {w}x{h}; wm density {d}'); time.sleep(2.5); cap(f'{label}-{name}')
+    def both(label):
+        cap(f'{label}-before'); turn(wide, label); turn(shut, label)
+    set_home(); seed(shortcuts() | {'HOME_GUIDANCE_SWIPE': False, 'HOME_GUIDANCE_LONG_PRESS': False} | EXTRA)
+    home(); time.sleep(6); both('turn-home')
+    drawer(); type_text('c'); time.sleep(0.8); both('turn-search'); back(3)
+    open_settings(); look(); go('appearance'); look(); both('turn-topic')
+    go('theme_mode'); look(); both('turn-sheet')
+    look()
+    if sheet_open(): go('menu_automatic'); look(); go('scheduled'); time.sleep(0.8); both('turn-time')
+    close_sheets(); open_settings(); look(); go('settings_calm_section'); look(); go('focus_mode'); look(); go('menu_start')
+    look(); w, h = size(); n = next((n for n in nodes if n.cls == 'NumberPicker'), None)
+    if n:
+        l, t, r, b = n.box; sh(f'input swipe {(l + r) // 2} {b - 20} {(l + r) // 2} {(t + b) // 2 - 40} 500'); time.sleep(1)
+    both('turn-wheel'); close_sheets()
+    open_settings(); look(); go('settings_calm_section'); look(); go('menu_week'); time.sleep(2.5); both('turn-week'); close_sheets()
+    hold_home(); look(); go('menu_widgets'); look(); go('add_widget'); time.sleep(2.5); both('turn-widgets'); close_sheets(); home()
+
+
 EXTRA = {}
+EXTRA_PARTS = ('toasts', 'default_home', 'sums', 'widget_pages', 'fold_pages')
 
 
 def walk():
@@ -360,11 +443,19 @@ def walk():
         shape(run['shape'], run.get('font', 1.0))
         fresh()
         sh(f'appops set {PKG} GET_USAGE_STATS allow')
-        if group in ('main', 'all'):
+        if 'main' in group:
             setup_pages(); seed({'AUTO_LAUNCH_SINGLE_MATCH': False} | EXTRA); drawer_pages(); home_pages(); menu_pages(); focus_pages(); focus_active()
-        if group in ('settings', 'all'):
+        for name in group.split('+'):
+            if name in EXTRA_PARTS:
+                if name != 'default_home' and name != 'fold_pages' and name != 'widget_pages':
+                    seed(shortcuts() | {'ONBOARDING_VERSION_SEEN': 3} | EXTRA)
+                else:
+                    seed({'ONBOARDING_VERSION_SEEN': 3})
+                globals()[name]()
+        if 'settings' in group:
+            shape(run['shape'], run.get('font', 1.0))
             seed(shortcuts() | {'ONBOARDING_VERSION_SEEN': 3} | EXTRA); home(); open_settings()
-            for g in ROWS:
+            for g in run.get('topics', ROWS):
                 topic(g)
         log('seconds', TAG[0], round(time.time() - began))
         home()
