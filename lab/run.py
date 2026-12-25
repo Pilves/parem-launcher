@@ -142,6 +142,9 @@ def seed(values):
             root_.remove(e)
         if isinstance(value, bool):
             ET.SubElement(root_, 'boolean', name=key, value=str(value).lower())
+        elif isinstance(value, list):
+            e = ET.SubElement(root_, 'set', name=key)
+            for v in value: ET.SubElement(e, 'string').text = v
         elif isinstance(value, int):
             ET.SubElement(root_, 'int', name=key, value=str(value))
         elif isinstance(value, float):
@@ -175,32 +178,49 @@ def setup_pages():
     cap('home-first')
 
 
+def sheet_open():
+    return any(n.pkg == PKG and ((n.cls == 'FrameLayout' and n.clickable) or n['resource-id'] == 'android:id/button1') for n in nodes)
+
+
+def close_sheets():
+    for _ in range(7):
+        look()
+        if not sheet_open():
+            return
+        back()
+
+
+def drawer():
+    home(); swipe(0.5, 0.75, 0.5, 0.3); time.sleep(1.5); look()
+
+
+def listed():
+    """App rows of the list on screen."""
+    i = next((i for i, n in enumerate(nodes) if n.cls == 'ListView' and n.pkg == PKG), len(nodes))
+    return [n for n in nodes[i + 1:] if n.text and n.pkg == PKG]
+
+
 @part('drawer')
 def drawer_pages():
-    swipe(0.5, 0.75, 0.5, 0.3); time.sleep(1.5)
-    cap('drawer-first')
-    back(2); home(); swipe(0.5, 0.75, 0.5, 0.3); time.sleep(1.5)
-    type_text('set'); time.sleep(0.8); cap('drawer-query')
-    rows = [n for n in nodes if n.pkg == PKG and n.text.split('\n')[0] == 'Settings']
-    rows = rows or [n for n in nodes if n.pkg == PKG and 'Settings' in (n.text + n.desc)]
-    hold(rows[-1]); cap('app-menu')
+    drawer(); cap('drawer-first')
+    back(); cap('drawer-list')
+    drawer(); type_text('c'); time.sleep(0.8); cap('drawer-query'); back(3)
+    drawer(); type_text('12*3'); time.sleep(0.8); cap('drawer-sum'); back(3)
+    drawer(); back(); look(); hold(listed()[1]); cap('app-menu')
     go('settings_calm_section'); cap('app-menu-calm')
     go('app_menu_time_limit'); cap('limit')
     go('menu_duration'); cap('limit-wheel')
-    back(3); look()
-    if not pick(T('menu_manage_app')):
-        home(); swipe(0.5, 0.75, 0.5, 0.3); time.sleep(1); type_text('set'); time.sleep(0.8); look()
-        rows = [n for n in nodes if n.pkg == PKG and 'Settings' in (n.text + n.desc)]
-        hold(rows[-1]); look()
+    close_sheets(); hold(listed()[1]); look()
     go('menu_manage_app'); cap('app-menu-manage')
     go('rename'); time.sleep(0.8); cap('rename')
-    back(4); home()
+    close_sheets(); home()
 
 
 def shortcuts(count=8):
     v = {'HOME_APPS_NUM': count, 'BAD_HABIT_APPS': 'com.android.settings=30', 'MINDFUL_PAUSE_APPS': 'com.android.settings',
          'GESTURE_LETTERS_ENABLED': True, 'HOME_GUIDANCE_SWIPE': True, 'HOME_GUIDANCE_LONG_PRESS': True,
-         'FOCUS_SCHEDULE': '62,540,1020;65,1320,420', 'FOCUS_SCHEDULE_ENABLED': False}
+         'FOCUS_SCHEDULE': '62,540,1020;65,1320,420', 'FOCUS_SCHEDULE_ENABLED': False,
+         'AUTO_LAUNCH_SINGLE_MATCH': False, 'HIDDEN_APPS': ['com.android.chrome'], 'STATUS_BAR': True}
     for i, name in enumerate(APPS[L[0]][:count], 1):
         v[f'APP_NAME_{i}'] = name
         v[f'APP_PACKAGE_{i}'] = 'com.android.settings'
@@ -242,7 +262,7 @@ ROWS = {
     'home_screen': ['apps_on_home_screen', 'home_layout_alignment', 'settings_clock_date', 'weather', 'widget_placement'],
     'appearance': ['theme_mode', 'text_size', 'font', 'show_icons', 'menu_choose_wall', 'daily_wallpaper_update'],
     'gestures': ['swipe_left_action', 'swipe_down_for', 'double_tap_action', 'gesture_letters'],
-    'settings_app_list_search': ['contact_search'],
+    'settings_app_list_search': ['contact_search', 'hidden_apps'],
     'settings_calm_section': ['settings_quiet_notifications', 'grayscale', 'app_limits', 'menu_week'],
     'settings_backup_android': [],
     'about_parem': ['licences'],
@@ -253,40 +273,42 @@ def topic(group):
     @part('topic ' + group)
     def run():
         look()
-        if not pick(T(group)):
-            open_settings()
-            look()
         if group == 'home_screen':
             pages('settings'); open_settings(); look()
         go(group); pages('topic-' + group)
         for key in ROWS[group]:
-            look(); go(key); time.sleep(0.6 if key != 'menu_week' else 2.5)
+            look()
+            if not pick(T(group)) and not pick(T(key)):
+                open_settings(); look(); go(group); look()
+            go(key); time.sleep(0.6 if key != 'menu_week' else 2.5)
             pages('sheet-' + key, 2)
-            deeper(key)
-            for _ in range(3):
-                look()
-                if pick(T(key)) and not any(n['resource-id'] == '' and n.cls == 'Button' and n.text == T('go_back') for n in nodes) and on_topic(group):
-                    break
-                back()
+            try:
+                deeper(key)
+            except AssertionError as e:
+                check(f'{TAG[0]} below {key}', False, e)
+            close_sheets()
     run()
-    home(); open_settings()
-
-
-def on_topic(group):
-    rows = ROWS[group]
-    return all(pick(T(k)) for k in rows[:1]) or bool(pick(T(rows[-1])) if rows else True)
+    open_settings()
 
 
 def deeper(key):
     if key == 'theme_mode':
         go('menu_automatic'); cap('theme-automatic')
-        go('scheduled'); time.sleep(0.6); cap('theme-time'); back(3)
-    elif key in ('apps_on_home_screen', 'text_size', 'swipe_down_for'):
-        back()
+        go('scheduled'); time.sleep(0.6); cap('theme-time')
     elif key == 'app_limits':
-        go('Settings', raw=True); cap('limit-rule'); back(2)
-    else:
-        back()
+        n = [n for n in nodes if n.cls == 'Button' and '30' in n.text]
+        sh('input tap %d %d' % n[0].centre); time.sleep(0.6); cap('limit-rule')
+    elif key == 'grayscale':
+        go('menu_computer'); pages('grayscale-computer')
+    elif key == 'settings_quiet_notifications':
+        go('quiet_continue'); pages('quiet-disclosure')
+    elif key == 'swipe_left_action':
+        go('menu_action'); pages('swipe-actions'); back(); look()
+        go('open_app'); time.sleep(0.8); cap('app-picker'); back()
+        look()
+        if any(n.cls == 'EditText' for n in nodes): back()
+    elif key == 'hidden_apps':
+        back(2 if any(n.cls == 'EditText' and n.focused for n in nodes) else 1)
 
 
 @part('focus')
@@ -305,8 +327,8 @@ def focus_pages():
         open_settings(); look(); go('settings_calm_section'); look(); go('focus_mode'); look()
     go('focus_schedule'); pages('focus-schedule', 2)
     go('focus_schedule_add'); pages('focus-days', 2)
-    go('OK', raw=True); time.sleep(0.8); cap('focus-time')
-    back(5); home()
+    go({'ar': 'حسنًا'}.get(L[0], 'OK') if SDK >= 33 else 'OK', raw=True); time.sleep(0.8); cap('focus-time')
+    close_sheets(); home()
 
 
 @part('focus active')
@@ -339,7 +361,7 @@ def walk():
         fresh()
         sh(f'appops set {PKG} GET_USAGE_STATS allow')
         if group in ('main', 'all'):
-            setup_pages(); drawer_pages(); home_pages(); menu_pages(); focus_pages(); focus_active()
+            setup_pages(); seed({'AUTO_LAUNCH_SINGLE_MATCH': False} | EXTRA); drawer_pages(); home_pages(); menu_pages(); focus_pages(); focus_active()
         if group in ('settings', 'all'):
             seed(shortcuts() | {'ONBOARDING_VERSION_SEEN': 3} | EXTRA); home(); open_settings()
             for g in ROWS:

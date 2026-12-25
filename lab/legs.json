@@ -1,36 +1,116 @@
 [
  {
-  "name": "api34-main-small",
+  "name": "api34-main-a",
   "api": 34,
   "part": "main",
   "runs": [
    {
     "shape": "small",
-    "font": 1.3,
-    "lang": "en"
+    "font": 2.0,
+    "lang": "en",
+    "prefs": {}
+   },
+   {
+    "shape": "big",
+    "font": 1.0,
+    "lang": "de",
+    "prefs": {
+     "TEXT_SIZE_SCALE": 1.3
+    }
    }
   ]
  },
  {
-  "name": "api34-settings-small",
+  "name": "api34-settings-a",
   "api": 34,
   "part": "settings",
   "runs": [
    {
     "shape": "small",
+    "font": 2.0,
+    "lang": "en",
+    "prefs": {}
+   },
+   {
+    "shape": "big",
     "font": 1.3,
-    "lang": "en"
+    "lang": "de",
+    "prefs": {
+     "APP_THEME": 1
+    }
    }
   ]
  },
  {
-  "name": "api36-main-tab-ar",
+  "name": "api29-main-b",
+  "api": 29,
+  "part": "main",
+  "runs": [
+   {
+    "shape": "small",
+    "font": 2.0,
+    "lang": "en",
+    "prefs": {
+     "APP_THEME": 1
+    }
+   },
+   {
+    "shape": "tab600l",
+    "font": 1.0,
+    "lang": "en",
+    "prefs": {}
+   }
+  ]
+ },
+ {
+  "name": "api36-main-c",
   "api": 36,
   "part": "main",
   "runs": [
    {
-    "shape": "tab600p",
+    "shape": "tab840l",
+    "font": 1.0,
+    "lang": "en",
+    "prefs": {}
+   },
+   {
+    "shape": "foldopen",
+    "font": 1.0,
     "lang": "ar",
+    "prefs": {}
+   }
+  ]
+ },
+ {
+  "name": "api36-settings-c",
+  "api": 36,
+  "part": "settings",
+  "runs": [
+   {
+    "shape": "tab840l",
+    "font": 1.0,
+    "lang": "en",
+    "prefs": {}
+   },
+   {
+    "shape": "foldopen",
+    "font": 1.0,
+    "lang": "ar",
+    "prefs": {
+     "APP_THEME": 1
+    }
+   }
+  ]
+ },
+ {
+  "name": "api34-settings-d",
+  "api": 34,
+  "part": "settings",
+  "runs": [
+   {
+    "shape": "tab600l",
+    "font": 1.3,
+    "lang": "et",
     "prefs": {
      "APP_THEME": 1
     }
