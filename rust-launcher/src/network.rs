@@ -155,16 +155,12 @@ impl Ui<'_, '_> {
             return Ok(false);
         }
         let daily = self.boolean("DAILY_WALLPAPER", false);
-        let bottom = self.boolean("HOME_BOTTOM_ALIGNMENT", false);
         if daily {
             wallpaper::invalidate();
             self.clear_daily_wallpaper()?;
             RECONCILED.store(false, Ordering::Relaxed);
         }
-        if bottom {
-            self.set_boolean("HOME_BOTTOM_ALIGNMENT", false)?;
-        }
-        Ok(daily || bottom)
+        Ok(daily)
     }
 
     pub(crate) fn resume_network(&mut self) -> Result {

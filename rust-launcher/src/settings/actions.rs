@@ -353,11 +353,11 @@ fn alignment(ui: &mut Ui) -> Result {
             sync(ui)
         })?;
         sheet.row(ui, Item::new(&at_bottom).checked(bottom), |ui| {
-            if !ui.is_default_home() {
+            let bottom = ui.boolean("HOME_BOTTOM_ALIGNMENT", false);
+            if !bottom && !ui.is_default_home() {
                 let text = ui.s("please_set_parem_as_default_first");
                 return ui.toast(&text);
             }
-            let bottom = ui.boolean("HOME_BOTTOM_ALIGNMENT", false);
             ui.set_boolean("HOME_BOTTOM_ALIGNMENT", !bottom)?;
             sync(ui)
         })?;
