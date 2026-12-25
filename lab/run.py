@@ -200,5 +200,79 @@ def follow_system():
     time.sleep(2); shot('system-day-list')
 
 
-main({'look': [language, setup_arabic, arabic, light, follow_system, timing],
-      'basic': [setup, lists, apps, settings, rotate, reboot, timing]})
+def calm_launcher():
+    """The image's own launcher can hang while the emulator starts."""
+    for _ in range(4):
+        n = find("Close app") or find('Wait')
+        if not n: return
+        tap(n); time.sleep(2)
+
+
+def night_state():
+    return ' | '.join([sh('cmd uimode night'), sh("am get-config | grep -o -m1 -E '(not)?night'"), sh("dumpsys uimode | grep -m2 -i -E 'nightmode'")])
+
+
+def set_language(tag):
+    check('root', root()); sh('setprop persist.sys.locale ' + tag); restart(); boot_ready()
+
+
+def start_plain():
+    calm_launcher(); install(FULL); launch(); shot('start'); tap(LEG.get('skip', 'Not now'), scroll=False); tap('Done')
+    set_home(); key('HOME'); time.sleep(1); shot('home', dump=True)
+
+
+def look(name):
+    key('HOME'); time.sleep(1); shot(name + '-home'); home_menu(); shot(name + '-menu', dump=True); key('BACK')
+    swipe(0.5, 0.8, 0.5, 0.3); time.sleep(2.5); shot(name + '-list'); key('HOME')
+    sh('am start -W -a android.settings.SETTINGS'); time.sleep(2); shot(name + '-android-settings'); key('HOME'); time.sleep(1)
+
+
+def dark_switch():
+    """Android's own switch, as a person would use it."""
+    sh('am start -W -a android.settings.DISPLAY_SETTINGS'); time.sleep(2)
+    n = find('Dark theme') or find('Dark theme', exact=False); shot('display-settings', dump=True)
+    tap(n or 'Dark theme'); time.sleep(3); shot('display-settings-after'); key('HOME'); time.sleep(2)
+
+
+def system_theme():
+    key('HOME'); home_menu(); tap('Settings'); tap('Appearance'); tap('Theme mode'); tap('Automatic'); tap('System'); time.sleep(1); shot('theme-system')
+    check('before', None, night_state()); look('day')
+    dark_switch(); check('after the switch', None, night_state()); look('night')
+    home_menu(); tap('Settings'); time.sleep(1); shot('night-settings'); key('HOME')
+    dark_switch(); check('after switching back', None, night_state()); look('day-again')
+    check('command', None, sh('cmd uimode night yes')); time.sleep(3); check('after the command', None, night_state()); look('command')
+
+
+def light_theme():
+    key('HOME'); home_menu(); tap('Settings'); tap('Appearance'); tap('Theme mode'); tap('Light', scroll=False); time.sleep(1); look('light')
+    key('HOME'); home_menu(); tap('Settings'); tap('Appearance'); shot('light-appearance'); tap('Font'); time.sleep(0.5); shot('light-sheet', dump=True); key('HOME')
+
+
+def hebrew(): set_language('iw-IL')
+def arabic_phone(): set_language('ar-EG')
+
+
+def sums():
+    for i, text in enumerate(['12*3+4', '2^10', '100 - 30', '100-30', '(2+3)*4', '10/4']):
+        key('HOME'); swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1.5); type_text(text); time.sleep(0.6); s = shot('sum-' + str(i), dump=True)
+        check('sum ' + text, None, f'{s} {texts(pkg=PKG)[:5]}')
+    key('HOME')
+
+
+def arabic_keys():
+    """Gboard on a 1080x2400 screen with gesture navigation."""
+    if LEG['part'] != 'arabic': return
+    key('HOME'); swipe(0.5, 0.8, 0.5, 0.3); keyboard_opens('keys'); time.sleep(1)
+    tap((85, 2180)); shot('keys-symbols')
+    for x in (54, 162): tap((x, 1715))
+    tap((702, 1870)); tap((270, 1715)); shot('keys-sum', dump=True); check('sum with Arabic digits', None, texts(pkg=PKG)[:6])
+
+
+def basic_setup():
+    calm_launcher(); setup()
+
+
+main({'basic': [basic_setup, lists, apps, settings, rotate, reboot, timing],
+      'theme': [start_plain, system_theme, light_theme, timing],
+      'hebrew': [hebrew, start_plain, sums, timing],
+      'arabic': [arabic_phone, start_plain, arabic_keys, sums, timing]})
