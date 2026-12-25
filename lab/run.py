@@ -74,7 +74,7 @@ def ready():
     rooted()
     if LEG.get('search'): sh('pm enable com.google.android.googlequicksearchbox')
     finish_setup(home=not LEG.get('undecided'))
-    warm()
+    if not LEG.get('cold'): warm()
     if LEG.get('undecided'): launch()
     check('screen', None, f'{W}x{H} at {D}')
     shot('ready', dump=True)
@@ -661,11 +661,9 @@ def folder_and_lock():
     e = next(n for n in tree() if n.cls == 'EditText'); tap(e); type_text('Daily'); time.sleep(0.8); shot('folder-name', dump=True)
     n = find('Select apps', exact=False); tap(n); time.sleep(1); shot('folder-apps', dump=True)
     pick('Calendar'); pick('Clock'); shot('folder-ticked', dump=True)
-    for label in ('Done', 'Save'):
+    for label in ('Continue', 'Save'):
         n = find(label)
         if n: tap(n); time.sleep(0.6)
-    n = find('Save')
-    if n: tap(n)
     home(); shot('with-folder', dump=True); n = wait('Daily', 4)
     if check('folder on Home', bool(n), texts(tree(), PKG)):
         x, y = n.centre
@@ -782,10 +780,22 @@ def two_fingers():
     act('one finger up after two', UP, 'drawer', pic=False)
 
 
+def tip_from_the_edge():
+    """A new user on gesture navigation follows the tip from the very bottom."""
+    n = tip_node(); check('tip', bool(n), n)
+    for d in (2, 10, 20, 26, 28, 30, 34, 40, 48):
+        for ms in (150, 350):
+            act(f'up over the tip from {d} dp above the edge, {ms} ms', fsw(W * 0.5, H - dp(d), W * 0.52, H * 0.62, ms), None, pic=ms == 150)
+            if d in (2, 10) and not find('Swipe up for apps'): log('tip gone')
+
+
+def sheets_with_fields():
+    tap('Add shortcut', scroll=False); row('Add website…'); time.sleep(1); shot('website-form', dump=True); home()
+    add_shortcut('Clock'); home(); hold('Clock'); row('Rename on home'); time.sleep(1); shot('rename-form', dump=True); home()
+
+
 main({
-    'shapes': [ready, letters_setup, letters_shapes],
-    'more': [ready, more_actions, folder_and_lock],
-    'after': [ready, after_camera, two_fingers, quick_repeats],
-    'taps': [ready, taps_everywhere, tap_then_swipe],
-    'letters': [ready, letters_setup, letters_replay, letters_places],
+    'tip': [ready, tip_from_the_edge],
+    'folder': [ready, folder_and_lock],
+    'fields': [ready, sheets_with_fields, tap_then_swipe],
 })

@@ -1,6 +1,5 @@
-[{"name": "g36-shapes", "api": 36, "part": "shapes", "nav": "gestural"},
- {"name": "b33-more", "api": 33, "part": "more", "nav": "threebutton"},
- {"name": "g36-after", "api": 36, "part": "after", "nav": "gestural"},
- {"name": "b36-taps", "api": 36, "part": "taps", "nav": "threebutton"},
- {"name": "b35-letters", "api": 35, "part": "letters", "nav": "threebutton"},
- {"name": "g34-more", "api": 34, "part": "more", "nav": "gestural"}]
+[{"name": "g36-tip", "api": 36, "part": "tip", "nav": "gestural", "cold": true},
+ {"name": "g35-tip", "api": 35, "part": "tip", "nav": "gestural", "cold": true},
+ {"name": "b34-folder", "api": 34, "part": "folder", "nav": "threebutton", "cold": true},
+ {"name": "g36-folder", "api": 36, "part": "folder", "nav": "gestural"},
+ {"name": "b35-fields", "api": 35, "part": "fields", "nav": "threebutton", "cold": true}]
