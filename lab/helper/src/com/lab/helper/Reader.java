@@ -1,0 +1,249 @@
+package com.lab.helper;
+
+import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.GestureDescription;
+import android.content.BroadcastReceiver;
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.Context;
+import android.content.Intent;
+import android.content.IntentFilter;
+import android.graphics.Path;
+import android.graphics.Rect;
+import android.util.Base64;
+import android.util.DisplayMetrics;
+import android.util.Log;
+import android.view.WindowManager;
+import android.view.accessibility.AccessibilityEvent;
+import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
+import org.json.JSONArray;
+import org.json.JSONObject;
+
+/** Reads the screen and runs lists of queries without going back to the computer. */
+public class Reader extends AccessibilityService {
+    private volatile String toast = "";
+    private String target = "";
+    private BroadcastReceiver commands;
+
+    @Override public void onAccessibilityEvent(AccessibilityEvent event) {
+        if (event.getEventType() == AccessibilityEvent.TYPE_NOTIFICATION_STATE_CHANGED && String.valueOf(event.getClassName()).contains("Toast"))
+            toast += event.getText();
+    }
+    @Override public void onInterrupt() { }
+
+    @Override protected void onServiceConnected() {
+        if (commands != null) return;
+        commands = new BroadcastReceiver() {
+            @Override public void onReceive(Context context, Intent intent) {
+                try {
+                    if ("lab.DUMP".equals(intent.getAction())) {
+                        setResultData(encode(dump(true).toString()));
+                    } else if ("lab.TEXT".equals(intent.getAction())) {
+                        String text = decode(intent.getStringExtra("t"));
+                        new Thread(() -> type(text, true)).start();
+                        setResultData("ok");
+                    } else if ("lab.PING".equals(intent.getAction())) {
+                        setResultData("up " + (Keys.self != null) + " " + Keys.client());
+                    } else if ("lab.LAST".equals(intent.getAction())) {
+                        setResultData(encode(String.valueOf(Catch.last)));
+                        Catch.last = null;
+                    } else {
+                        JSONArray items = new JSONArray(decode(intent.getStringExtra("q")));
+                        target = intent.getStringExtra("pkg");
+                        String id = intent.getStringExtra("id");
+                        new Thread(() -> batch(id, items)).start();
+                        setResultData("ok");
+                    }
+                } catch (Exception e) { setResultData("error " + e); }
+            }
+        };
+        IntentFilter filter = new IntentFilter("lab.DUMP");
+        filter.addAction("lab.TEXT"); filter.addAction("lab.PING"); filter.addAction("lab.RUN"); filter.addAction("lab.LAST");
+        registerReceiver(commands, filter);
+    }
+    @Override public void onDestroy() { if (commands != null) unregisterReceiver(commands); super.onDestroy(); }
+
+    static String encode(String s) { return Base64.encodeToString(s.getBytes(java.nio.charset.StandardCharsets.UTF_8), Base64.NO_WRAP); }
+    static String decode(String s) { return new String(Base64.decode(s, Base64.DEFAULT), java.nio.charset.StandardCharsets.UTF_8); }
+    static void nap(long ms) { try { Thread.sleep(ms); } catch (InterruptedException ignored) { } }
+
+    private AccessibilityNodeInfo root(String pkg) {
+        for (AccessibilityWindowInfo w : getWindows()) {
+            AccessibilityNodeInfo r = w.getRoot();
+            if (r != null && pkg.contentEquals(String.valueOf(r.getPackageName()))) return r;
+        }
+        return null;
+    }
+
+    private JSONArray dump(boolean all) throws Exception {
+        JSONArray out = new JSONArray();
+        for (AccessibilityWindowInfo w : getWindows()) {
+            if (!all && w.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+            AccessibilityNodeInfo r = w.getRoot();
+            if (r != null) walk(r, out, false);
+        }
+        return out;
+    }
+
+    private void walk(AccessibilityNodeInfo n, JSONArray out, boolean list) throws Exception {
+        if (!n.isVisibleToUser()) return;
+        Rect b = new Rect(); n.getBoundsInScreen(b);
+        JSONObject o = new JSONObject();
+        o.put("text", n.getText() == null ? "" : n.getText().toString());
+        o.put("content-desc", n.getContentDescription() == null ? "" : n.getContentDescription().toString());
+        o.put("class", String.valueOf(n.getClassName()));
+        o.put("package", String.valueOf(n.getPackageName()));
+        o.put("clickable", String.valueOf(n.isClickable()));
+        o.put("checked", String.valueOf(n.isChecked()));
+        o.put("focused", String.valueOf(n.isFocused()));
+        o.put("scrollable", String.valueOf(n.isScrollable()));
+        o.put("hint", n.isShowingHintText());
+        o.put("list", list);
+        o.put("bounds", "[" + b.left + "," + b.top + "][" + b.right + "," + b.bottom + "]");
+        out.put(o);
+        boolean inner = list || String.valueOf(n.getClassName()).endsWith("ListView");
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo c = n.getChild(i);
+            if (c != null) walk(c, out, inner);
+        }
+    }
+
+    private static AccessibilityNodeInfo first(AccessibilityNodeInfo n, String cls) {
+        if (n == null) return null;
+        if (String.valueOf(n.getClassName()).endsWith(cls)) return n;
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo hit = first(n.getChild(i), cls);
+            if (hit != null) return hit;
+        }
+        return null;
+    }
+
+    private boolean field() {
+        AccessibilityNodeInfo r = root(target);
+        AccessibilityNodeInfo f = first(r, "EditText");
+        return f != null && f.isFocused() && target.equals(Keys.client());
+    }
+
+    private void swipeUp() {
+        DisplayMetrics m = new DisplayMetrics();
+        ((WindowManager) getSystemService(WINDOW_SERVICE)).getDefaultDisplay().getRealMetrics(m);
+        Path p = new Path(); p.moveTo(m.widthPixels * .5f, m.heightPixels * .8f); p.lineTo(m.widthPixels * .5f, m.heightPixels * .3f);
+        dispatchGesture(new GestureDescription.Builder().addStroke(new GestureDescription.StrokeDescription(p, 0, 250)).build(), null, null);
+    }
+
+    private boolean open() {
+        for (int i = 0; i < 4; i++) {
+            if (field()) return true;
+            performGlobalAction(GLOBAL_ACTION_HOME); nap(700);
+            swipeUp();
+            for (int j = 0; j < 12 && !field(); j++) nap(150);
+        }
+        return field();
+    }
+
+    /** Returns how many characters went in before the field went away. */
+    private int type(String text, boolean clear) {
+        if (clear) Keys.on(in -> in.deleteSurroundingText(1000, 1000));
+        int typed = 0;
+        for (int i = 0; i < text.length(); ) {
+            int cp = text.codePointAt(i);
+            String one = new String(Character.toChars(cp));
+            i += one.length();
+            if (!target.isEmpty() && !target.equals(Keys.client())) return typed;
+            if (!Keys.on(in -> in.commitText(one, 1))) return typed;
+            typed = i;
+            nap(18);
+        }
+        return typed;
+    }
+
+    private void read(JSONObject out) throws Exception {
+        AccessibilityNodeInfo r = root(target);
+        if (r == null) { out.put("away", true); return; }
+        JSONArray nodes = new JSONArray(); walk(r, nodes, false);
+        JSONArray rows = new JSONArray(); JSONArray tips = new JSONArray();
+        for (int i = 0; i < nodes.length(); i++) {
+            JSONObject n = nodes.getJSONObject(i);
+            String text = n.getString("text"), cls = n.getString("class");
+            if (cls.endsWith("EditText")) { out.put("field", n.getBoolean("hint") ? "" : text); if (n.getBoolean("hint")) out.put("hint", text); }
+            else if (n.getBoolean("list")) { if (!text.isEmpty()) rows.put(text); }
+            else if (!text.isEmpty() && !text.equals("×")) tips.put(text + (n.getString("clickable").equals("true") ? "" : " [not tappable]"));
+        }
+        out.put("tip", tips); out.put("rows", rows);
+    }
+
+    private AccessibilityNodeInfo byText(AccessibilityNodeInfo n, String text, boolean tip) {
+        if (n == null) return null;
+        String cls = String.valueOf(n.getClassName());
+        String own = n.getText() == null ? "" : n.getText().toString();
+        if (tip ? cls.endsWith("TextView") && !own.isEmpty() && !own.equals("×") : own.equals(text) && !cls.endsWith("EditText")) return n;
+        if (tip && cls.endsWith("ListView")) return null;
+        for (int i = 0; i < n.getChildCount(); i++) {
+            AccessibilityNodeInfo hit = byText(n.getChild(i), text, tip);
+            if (hit != null) return hit;
+        }
+        return null;
+    }
+
+    private String front() {
+        AccessibilityNodeInfo r = getRootInActiveWindow();
+        return r == null ? "?" : String.valueOf(r.getPackageName());
+    }
+
+    private String clip() {
+        String[] out = {""};
+        Keys.on(in -> {
+            ClipData c = ((ClipboardManager) Keys.self.getSystemService(CLIPBOARD_SERVICE)).getPrimaryClip();
+            if (c != null && c.getItemCount() > 0) out[0] = String.valueOf(c.getItemAt(0).getText());
+            return true;
+        });
+        return out[0];
+    }
+
+    private void batch(String id, JSONArray items) {
+        for (int i = 0; i < items.length(); i++) {
+            JSONObject out = new JSONObject();
+            try {
+                JSONObject item = items.getJSONObject(i);
+                String q = item.getString("q"), act = item.optString("act");
+                out.put("i", i); out.put("q", q);
+                if (!open()) { out.put("error", "no search field, front is " + front()); say(id, out); continue; }
+                Catch.last = null; toast = "";
+                int typed = item.optBoolean("paste") ? paste(q) : type(q, true);
+                nap(item.optInt("wait", 330));
+                if (typed < q.length()) out.put("typed", q.substring(0, typed));
+                read(out);
+                boolean stayed = target.equals(front());
+                if (!stayed) nap(500);
+                if (stayed && !act.isEmpty()) {
+                    if (act.equals("enter")) Keys.on(in -> in.performEditorAction(3));
+                    else {
+                        AccessibilityNodeInfo n = byText(root(target), act, act.equals("tip"));
+                        while (n != null && !act.equals("tip") && !n.isClickable()) n = n.getParent();
+                        if (n == null || !n.performAction(AccessibilityNodeInfo.ACTION_CLICK)) out.put("acted", false);
+                    }
+                    nap(item.optInt("after", 900));
+                    if (act.equals("enter") || act.equals("tip")) out.put("clip", clip());
+                }
+                out.put("front", front());
+                if (Catch.last != null) out.put("got", Catch.last);
+                if (!toast.isEmpty()) out.put("toast", toast);
+            } catch (Exception e) { try { out.put("error", e.toString()); } catch (Exception ignored) { } }
+            say(id, out);
+        }
+        Log.i("LABOUT", id + " END");
+    }
+
+    private int paste(String text) {
+        Keys.on(in -> in.deleteSurroundingText(1000, 1000));
+        return Keys.on(in -> in.commitText(text, 1)) ? text.length() : 0;
+    }
+
+    private void say(String id, JSONObject out) {
+        String s = encode(out.toString());
+        int part = 0;
+        for (int at = 0; at < s.length(); at += 3000)
+            Log.i("LABOUT", id + " " + (part++) + (at + 3000 >= s.length() ? " LAST " : " MORE ") + s.substring(at, Math.min(s.length(), at + 3000)));
+    }
+}

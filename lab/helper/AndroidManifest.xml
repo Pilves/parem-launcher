@@ -1,0 +1,55 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="com.lab.helper" android:versionCode="1" android:versionName="1">
+  <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="33"/>
+  <uses-permission android:name="com.android.alarm.permission.SET_ALARM"/>
+  <queries><intent><action android:name="android.intent.action.MAIN"/></intent></queries>
+  <application android:label="@string/helper" android:testOnly="true" android:theme="@android:style/Theme.Material.Light">
+    <service android:name=".Keys" android:label="Lab keys" android:permission="android.permission.BIND_INPUT_METHOD" android:exported="true">
+      <intent-filter><action android:name="android.view.InputMethod"/></intent-filter>
+      <meta-data android:name="android.view.im" android:resource="@xml/method"/>
+    </service>
+    <service android:name=".Reader" android:label="Lab reader" android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE" android:exported="true">
+      <intent-filter><action android:name="android.accessibilityservice.AccessibilityService"/></intent-filter>
+      <meta-data android:name="android.accessibilityservice" android:resource="@xml/reader"/>
+    </service>
+    <activity android:name=".Clock" android:exported="true" android:permission="com.android.alarm.permission.SET_ALARM" android:label="Catch clock">
+      <intent-filter><action android:name="android.intent.action.SET_ALARM"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
+      <intent-filter><action android:name="android.intent.action.SET_TIMER"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
+    </activity>
+    <activity android:name=".Event" android:exported="true" android:label="Catch event">
+      <intent-filter><action android:name="android.intent.action.INSERT"/><category android:name="android.intent.category.DEFAULT"/><data android:mimeType="vnd.android.cursor.dir/event"/></intent-filter>
+    </activity>
+    <activity android:name=".Phone" android:exported="true" android:label="Catch phone">
+      <intent-filter><action android:name="android.intent.action.DIAL"/><category android:name="android.intent.category.DEFAULT"/><data android:scheme="tel"/></intent-filter>
+      <intent-filter><action android:name="android.intent.action.DIAL"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
+    </activity>
+    <activity android:name=".Search" android:exported="true" android:label="Catch search">
+      <intent-filter><action android:name="android.intent.action.WEB_SEARCH"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
+    </activity>
+    <activity android:name=".Web" android:exported="true" android:label="Catch web">
+      <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="http"/><data android:scheme="https"/></intent-filter>
+    </activity>
+    <activity android:name=".Shortcut" android:exported="true" android:label="Catch shortcut"/>
+    <activity android:name=".AppZorblax" android:exported="true" android:label="Zorblax Notes">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+      <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts"/>
+    </activity>
+    <activity android:name=".AppZorba" android:exported="true" android:label="Zorba Maps">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity>
+    <activity android:name=".AppOun" android:exported="true" android:label="Õunapuu Äpp">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity>
+    <activity android:name=".AppGross" android:exported="true" android:label="Größenwahn">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity>
+    <activity android:name=".App2048" android:exported="true" android:label="2048">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity>
+    <activity android:name=".AppRow" android:exported="true" android:label="3 in a Row">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity>
+    <activity android:name=".AppQuokka" android:exported="true" android:label="Quokka Quiz">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity>
+  </application>
+</manifest>

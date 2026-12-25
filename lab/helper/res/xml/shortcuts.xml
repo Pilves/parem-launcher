@@ -1,0 +1,4 @@
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+  <shortcut android:shortcutId="incog" android:enabled="true" android:shortcutShortLabel="@string/incog"><intent android:action="lab.INCOG" android:targetPackage="com.lab.helper" android:targetClass="com.lab.helper.Shortcut"/></shortcut>
+  <shortcut android:shortcutId="fresh" android:enabled="true" android:shortcutShortLabel="@string/fresh"><intent android:action="lab.FRESH" android:targetPackage="com.lab.helper" android:targetClass="com.lab.helper.Shortcut"/></shortcut>
+</shortcuts>
