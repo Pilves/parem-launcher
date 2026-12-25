@@ -154,6 +154,11 @@ def type_text(s):
     sh("input text '" + s.replace(' ', '%s').replace("'", "'\\''") + "'"); time.sleep(0.5)
 
 
+def home_menu():
+    """Hold an empty part of Home. Move the point if a shortcut is there."""
+    w, h = size(); hold((int(w * 0.85), int(h * 0.4)))
+
+
 def key(name):
     sh('input keyevent KEYCODE_' + name); time.sleep(0.6)
 
@@ -202,9 +207,11 @@ def launch():
 
 
 def boot_ready():
-    """Quiet the image down and clear the log. Call this first."""
+    """Quiet the image down and clear the log. Call this first. Error dialogs
+    are hidden because the image's own launcher often stops responding.
+    incidents() still reports Parem's crashes and ANRs from the log."""
     sh('pm disable-user --user 0 com.google.android.googlequicksearchbox')
-    sh('settings put global hide_error_dialogs 0'); sh('settings put system screen_off_timeout 1800000')
+    sh('settings put global hide_error_dialogs 1'); sh('settings put system screen_off_timeout 1800000')
     sh('svc power stayon true'); sh('input keyevent KEYCODE_WAKEUP'); sh('wm dismiss-keyguard')
     adb('logcat', '-G', '16M'); adb('logcat', '-c')
 
@@ -228,10 +235,12 @@ def incidents():
 
 
 def main(steps):
-    """Run named steps one after another. A failing step is recorded with a
+    """steps is a list of functions, or a dict of lists chosen by "part" in
+    the leg, so independent groups run at the same time on their own emulator.
+    Run named steps one after another. A failing step is recorded with a
     screenshot and the next one still runs."""
     boot_ready()
-    for step in steps:
+    for step in steps[LEG['part']] if isinstance(steps, dict) else steps:
         log('=====', step.__name__)
         try:
             step()

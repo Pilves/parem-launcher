@@ -16,9 +16,9 @@ def drawer():
 
 
 def settings():
-    hold((size()[0] // 2, int(size()[1] * 0.6))); shot('home-menu', dump=True)
+    home_menu(); shot('home-menu', dump=True)
     tap('Settings'); shot('settings', dump=True)
     check('prefs readable', bool(prefs()), list(prefs()))
 
 
-main([setup, drawer, settings])
+main({'drawer': [setup, drawer], 'settings': [finish_setup, settings]})
