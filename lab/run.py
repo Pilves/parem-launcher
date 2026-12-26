@@ -91,6 +91,7 @@ def choose():
 
 
 def role():
+    if LEG['api'] < 30: return sh('cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME | tail -1')
     return sh('cmd role get-role-holders android.app.role.HOME') or sh('dumpsys role | grep -A3 role.HOME')
 
 
@@ -469,6 +470,27 @@ def one_refusal(way, target):
 def refusing_setup(): one_refusal('cancel', 'Set as home screen')
 def refusing_box(): one_refusal('dont ask again', 'Set as home screen')
 def refusing_home(): one_refusal('back', 'Make Parem your home screen')
+def refusing_home_box(): one_refusal('dont ask again', 'Make Parem your home screen')
+
+
+def refusing_row():
+    """The same from Settings, Backup & Android: refuse twice, then the list."""
+    fresh(); time.sleep(3); tap('Not now'); tap('Done'); time.sleep(1); home_menu(); tap('Settings'); tap('Backup & Android'); time.sleep(.6); kinds = []
+    for i in range(4):
+        tap('Set as default home', scroll=False); time.sleep(2.5); n = tree(); shot(f'row ask {i}'); box = next((x for x in n if 'ask again' in x.text), None)
+        kinds.append('prompt' if dialog() else 'settings' if 'ermission' in top() or 'ettings' in top() else 'nothing')
+        if box: tap(box); time.sleep(.5); shot('row ticked'); tap(find('Set as default') or find('Cancel'), scroll=False); time.sleep(2.5); kinds.append('ticked, then ' + top()[-40:])
+        cancel(); time.sleep(1); shot(f'row left {i}')
+    check('from the Settings row', kinds[0] == 'prompt' and kinds[-1] == 'settings', kinds)
+
+
+def light_setup():
+    sh('cmd uimode night no'); adb('uninstall', PKG); install(); other_home(); icon(); time.sleep(3); tap('Not now'); tap('Done'); time.sleep(1); home_menu(); tap('Settings'); tap('Appearance'); tap('Theme mode'); time.sleep(.6); tap('Light', scroll=False); time.sleep(1)
+    f = f'/data/data/{PKG}/shared_prefs/com.parem.launcher.xml'; sh('am start -W -a android.settings.SETTINGS'); sh('am force-stop ' + PKG); time.sleep(.5)
+    sh(f"run-as {PKG} sed -i '/ONBOARDING_VERSION_SEEN/d' {f}"); icon(); time.sleep(2); edge('light page one'); tap('Not now'); time.sleep(.8); edge('light calm'); tap('Feature guide (optional)'); time.sleep(.8); edge('light guide')
+    tap('Set up Calm', scroll=False) if find('Set up Calm') else None; time.sleep(.8); edge('light steps')
+
+
 def refusing_key(): one_refusal('home key', 'Set as home screen')
 
 
@@ -476,7 +498,7 @@ def android(): check('android', None, sh('getprop ro.build.version.release'))
 
 
 def guide_then_leave():
-    install(); other_home(); icon(); time.sleep(2); edge('page one'); tap('Not now'); time.sleep(.8); edge('calm page')
+    install(); other_home(); icon(); wait('Not now', 20); time.sleep(2); edge('page one'); tap('Not now'); time.sleep(.8); edge('calm page')
     tap('Feature guide (optional)'); time.sleep(.8)
     for _ in range(3): swipe(.5, .8, .5, .3, 500)
     edge('guide scrolled'); key('BACK'); time.sleep(1); n = see('one Back with the guide open', 'calm', True); check('the guide is closed', bool(find('Collapsed', n, exact=False)) and not find('Home, folders and widgets', n), texts(n)[:8])
@@ -521,5 +543,5 @@ def hebrew():
     for i in range(3): swipe(.5, .8, .5, .3, 400); n = tree(); shot(f'hebrew settings {i}'); check(f'Hebrew in Settings {i}', None, dict(hebrew=he(n), all=texts(n, PKG)))
 
 
-main({'refuse': [android, refusing_setup, refusing_box], 'refuse2': [android, refusing_home, refusing_key], 'guide': [android, guide_then_leave, big_text],
+main({'box': [android, refusing_home_box, refusing_row, light_setup], 'refuse': [android, refusing_setup, refusing_box], 'refuse2': [android, refusing_home, refusing_key], 'guide': [android, guide_then_leave, big_text],
       'tablet': [android, rotation], 'accept': [android, accept, two_copies], 'hebrew': [hebrew]})
