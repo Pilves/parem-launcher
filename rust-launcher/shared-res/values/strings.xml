@@ -75,7 +75,6 @@
     <string name="accessibility_service_description">Lets the double tap or swipe gesture lock your screen. The service only sees taps inside Parem, ignores all of them except its own invisible lock area, and cannot read your screen. Nothing it sees is stored or sent anywhere.</string>
     <string name="close">Close</string>
     <string name="not_now">Not now</string>
-    <string name="date">Date</string>
     <string name="date_only">Date only</string>
     <string name="please_set_parem_as_default_first">Set Parem as default home first</string>
     <string name="hidden_apps_message">Hidden. Find it under Hidden apps in Settings.</string>
@@ -259,7 +258,8 @@
     <string name="weekly_review_no_history">Not enough history yet to compare with last week</string>
     <string name="weekly_review_riser">Most up: %1$s, +%2$s/day</string>
     <string name="weekly_review_faller">Most down: %1$s, \u2212%2$s/day</string>
-    <string name="apps_dont_fit">Only %1$d apps fit — resize or remove widgets first</string>
+    <string name="apps_dont_fit">Only %1$d fit now. Smaller text or fewer widgets make room for more.</string>
+    <string name="apps_now_set_to">It is set to %1$d now.</string>
     <string name="home_apps_hidden">Only %1$d apps fit — hidden: %2$s. Resize or remove widgets, or lower Apps on home screen</string>
     <string name="widget_doesnt_fit">No room on Home. Make a widget shorter or lower Apps on home screen in Settings.</string>
     <string name="folder_name_hint">Social, Work, etc.</string>
@@ -427,7 +427,7 @@
     <string name="weather_credit">Weather data by Open-Meteo.com. Location data by GeoNames via Open-Meteo.</string>
     <string name="agree">Agree</string>
     <string name="contact_search_disclosure">Contact search reads names and phone numbers from your contacts, only on this phone, to match what you type. Parem never saves or sends them.</string>
-    <string name="pause_only">Pause only</string>
+    <string name="pause_only">Mindful pause only</string>
     <string name="add_another_app">Add another app…</string>
     <string name="focus_end_early">End focus early?</string>
     <string name="focus_end_wait">End focus in %1$d…</string>
@@ -456,7 +456,7 @@
     <string name="settings_hint_appearance">Light or dark theme, text size, font, icons, wallpaper</string>
     <string name="settings_hint_gestures">Swipe left, right and down, double tap, letters</string>
     <string name="settings_hint_app_list">Hidden apps, sorting, auto-open, keyboard, contacts, history</string>
-    <string name="settings_hint_calm">Focus, screen time, app limits, mindful pause, quiet notifications, grayscale</string>
+    <string name="settings_hint_calm">Focus, screen time, app limits with mindful pause, quiet notifications, grayscale</string>
     <string name="settings_hint_backup">Export, import, default home app, app info</string>
     <string name="settings_hint_about">Feedback, privacy, crash reports, licences</string>
     <string name="settings_default_home">Default home app</string>
@@ -517,7 +517,7 @@
     <string name="menu_duration">Duration…</string>
     <string name="menu_edit_widget">Edit widget</string>
     <string name="menu_edit_window">Edit days and times</string>
-    <string name="menu_hidden_search">Search hidden apps…</string>
+    <string name="menu_hidden_search">Hidden apps…</string>
     <string name="menu_home_apps">Home &amp; apps</string>
     <string name="menu_horizontal">Horizontal position</string>
     <string name="menu_manage_app">Manage app</string>

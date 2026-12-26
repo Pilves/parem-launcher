@@ -43,7 +43,6 @@
     <string name="light">Hell</string>
     <string name="close">Schließen</string>
     <string name="not_now">Nicht jetzt</string>
-    <string name="date">Datum</string>
     <string name="date_only">Nur Datum</string>
     <string name="please_set_parem_as_default_first">Bitte legen Sie zunächst Parem Launcher als Ihren Standard-Launcher fest</string>
     <string name="app_not_found">App nicht gefunden</string>

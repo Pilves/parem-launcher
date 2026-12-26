@@ -50,7 +50,6 @@
     <string name="light">Hele</string>
     <string name="close">Sulge</string>
     <string name="not_now">Mitte praegu</string>
-    <string name="date">Kuupäev</string>
     <string name="date_only">Ainult kuupäev</string>
     <string name="please_set_parem_as_default_first">Määra esmalt Parem Launcher vaikimisi avakuvaks</string>
     <string name="hidden_apps_message">Peidetud. Leiad selle seadete jaotisest Peidetud rakendused.</string>
@@ -185,7 +184,6 @@
     <string name="weekly_review_no_history">Eelmise nädalaga võrdlemiseks pole veel piisavalt kasutusajalugu</string>
     <string name="weekly_review_riser">Suurim kasv: %1$s, +%2$s päevas</string>
     <string name="weekly_review_faller">Suurim langus: %1$s, −%2$s päevas</string>
-    <string name="apps_dont_fit">Mahub ainult %1$d rakendust — muuda vidinate suurust või eemalda mõni vidin</string>
     <string name="home_apps_hidden">Mahub ainult %1$d rakendust — peidetud: %2$s. Muuda vidinate suurust, eemalda mõni vidin või vähenda avakuva rakenduste arvu.</string>
     <string name="folder_name_hint">Suhtlus, töö jne</string>
     <string name="folder_needs_name_and_app">Sisesta nimi ja vali vähemalt üks rakendus</string>

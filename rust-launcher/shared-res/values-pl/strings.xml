@@ -43,7 +43,6 @@
     <string name="light">Jasny</string>
     <string name="close">Zamknij</string>
     <string name="not_now">Nie teraz</string>
-    <string name="date">Data</string>
     <string name="date_only">Tylko data</string>
     <string name="please_set_parem_as_default_first">Najpierw ustaw Parem Launcher jako domyślny program uruchamiający</string>
     <string name="app_not_found">Nie znaleziono aplikacji</string>

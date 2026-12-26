@@ -43,7 +43,6 @@
     <string name="light">مضيء</string>
     <string name="close">يغلق</string>
     <string name="not_now">ليس الآن</string>
-    <string name="date">تاريخ</string>
     <string name="date_only">التاريخ فقط</string>
     <string name="please_set_parem_as_default_first">يرجى تعيين Parem Launcher كمشغل افتراضي أولاً</string>
     <string name="app_not_found">التطبيق غير موجود</string>

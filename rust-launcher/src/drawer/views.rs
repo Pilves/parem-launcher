@@ -278,8 +278,9 @@ pub(super) fn build(ui: &mut Ui) -> Result {
     ui.on_click(&tip, |ui| submit(ui, true))?;
     ui.add(&header, &tip, MATCH, WRAP)?;
     // Share a short landscape window with the result list. The header can
-    // scroll to the search field at large system font sizes.
-    if compact && !launch {
+    // scroll to the search field at large system font sizes. A tablet on its
+    // side has room for both, and there half a page would stay empty.
+    if ui.state.height < ui.dp(550) && !launch {
         let scroll = ui.scroll(&header)?;
         ui.weight(&root, &scroll, MATCH, 0, 1.)?;
     } else {

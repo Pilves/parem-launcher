@@ -43,7 +43,6 @@
     <string name="dark">ダーク</string>
     <string name="light">ライト</string>
     <string name="close">閉じる</string>
-    <string name="date">日にち</string>
     <string name="date_only">日付のみ</string>
     <string name="please_set_parem_as_default_first">まず Parem Launcher をデフォルトのランチャーとして設定してください</string>
     <string name="app_not_found">アプリが見つかりません</string>
