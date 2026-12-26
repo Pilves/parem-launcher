@@ -2,7 +2,6 @@
 <resources>
     <string name="app">Rakendus</string>
     <string name="set_as_default_launcher">Määra vaikimisi avakuvaks</string>
-    <string name="set_as_default_launcher_first">Määra esmalt Parem Launcher vaikimisi avakuvaks</string>
     <string name="off">Väljas</string>
     <string name="on">Sees</string>
     <string name="change_default_launcher">Muuda vaikimisi avakuva</string>
@@ -322,10 +321,10 @@
     <string name="lock_needs_access">Lukusta ekraan · vajab juurdepääsu</string>
     <string name="configured_app_count">%1$d seadistatud</string>
     <string name="accessibility_service_description">Võimaldab ekraani lukustada topeltpuudutuse või viipega. Teenus näeb puudutusi ainult Paremis, eirab neid kõiki peale enda nähtamatu lukustusala puudutuse ega saa ekraani lugeda. Nähtut ei salvestata ega saadeta kuhugi.</string>
-    <string name="grayscale_grant_body">Android lubab rakendusel ekraani halltoonidesse lülitada ainult pärast arendajatööriistade kaudu antud ühekordset luba. Parem kasutab seda üksnes halltoonide jaoks.\n\nVärvide taastamiseks igal ajal ilma Paremita ava Androidi seadetes Hõlbustus › Värviparandus.</string>
+    <string name="grayscale_grant_body">Android lubab rakendusel ekraani halltoonidesse lülitada ainult pärast arendajatööriistade kaudu antud ühekordset luba. Parem kasutab seda üksnes halltoonide jaoks.\n\nVärvide taastamiseks igal ajal ilma Paremita ava Androidi seadetes Juurdepääsetavus › Värvide korrigeerimine.</string>
     <string name="grayscale_app_needs_usage">Rakendusepõhised halltoonid vajavad kasutusandmete juurdepääsu, et märgata rakenduste vahetamist. Kõike arvestatakse sinu telefonis.</string>
     <string name="grayscale_app_needs_default">Rakendusepõhised halltoonid vajavad värvide taastamiseks Paremist vaikimisi avakuva.</string>
-    <string name="onboarding_lock_enabled_body">Telefoni lukustamiseks puuduta avakuva tühja ala kaks korda. Toimingut saad muuta seadetes Viiped. Hõlbustusjuurdepääsu eemaldamiseks ava Androidi seaded › Hõlbustus. Kui lukustad seadme administraatori õigusega, lülita see välja Paremi viipeseadetes.</string>
+    <string name="onboarding_lock_enabled_body">Telefoni lukustamiseks puuduta avakuva tühja ala kaks korda. Toimingut saad muuta seadetes Viiped. Hõlbustusjuurdepääsu eemaldamiseks ava Androidi seaded › Juurdepääsetavus. Kui lukustad seadme administraatori õigusega, lülita see välja Paremi viipeseadetes.</string>
     <string name="onboarding_pause_steps">Mindful pause asks why you are opening an app, then waits five seconds before you can open it. Tap an app’s limit and choose “Ainult paus”, or set a time limit and turn the pause on from the same list.\n\nThe list shows apps used today, and “Lisa veel üks rakendus…” reaches the rest. You can also long-press an app on home and choose its time-limit action. Limits show a warning you can override; they do not permanently block an app.</string>
     <string name="onboarding_pause_no_usage">No usage is available yet. Finish setup, add an app to home, then long-press it and choose “Ajapiirang”. Or open “Seaded” › “Calm” › “Rakenduste piirangud” after using an app.</string>
     <string name="contact_search_disclosure">Kontaktiotsing loeb sinu kontaktide nimesid ja telefoninumbreid ainult selles telefonis, et leida sisestatule vasteid. Parem ei salvesta ega saada neid andmeid.</string>

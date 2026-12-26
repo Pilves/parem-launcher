@@ -2,7 +2,6 @@
 <resources>
     <string name="app">Aplikacija</string>
     <string name="set_as_default_launcher">Postavi kao zadani pokretač</string>
-    <string name="set_as_default_launcher_first">Postavi kao zadani pokretač</string>
     <string name="off">Isklj.</string>
     <string name="on">Uklj.</string>
     <string name="change_default_launcher">Promijeni zadani pokretač</string>

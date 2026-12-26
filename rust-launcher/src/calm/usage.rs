@@ -888,11 +888,14 @@ pub(super) fn usage_access(ui: &mut Ui, over_parent: bool) -> Result {
     use crate::sheet::Row;
     let granted = ui.usage_granted();
     let title = ui.s("usage_access");
-    let body = ui.s(if granted {
-        "usage_access_granted_body"
+    let body = if granted {
+        ui.s("usage_access_granted_body")
+    } else if ui.state.sdk >= 35 {
+        // Android 15 also blocks this switch for an APK from a browser.
+        crate::services::access_text(ui, "usage_access_limits_body", "\n\n")
     } else {
-        "usage_access_limits_body"
-    });
+        ui.s("usage_access_limits_body")
+    };
     let open = ui.s("usage_access_open_settings");
     let later = ui.s("not_now");
     super::open_sheet(ui, over_parent, |ui, sheet| {

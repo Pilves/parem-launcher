@@ -347,12 +347,20 @@ impl<'j> Ui<'_, 'j> {
                 move |env, context| {
                     let bytes = read_bounded(env, context, uri.as_obj(), settings::MAX_BYTES);
                     clear(env);
-                    Ok(bytes.ok().flatten().and_then(|b| settings::parse(&b)))
+                    let bytes = bytes.ok().flatten().unwrap_or_default();
+                    Ok(settings::parse(&bytes).ok_or_else(|| settings::newer(&bytes)))
                 },
                 |ui, imported| {
-                    let Some(imported) = imported else {
-                        let text = ui.s("settings_import_failed_plain");
-                        return ui.toast(&text);
+                    let imported = match imported {
+                        Ok(values) => values,
+                        Err(newer) => {
+                            let text = ui.s(if newer {
+                                "settings_import_newer"
+                            } else {
+                                "settings_import_failed_plain"
+                            });
+                            return ui.toast(&text);
+                        }
                     };
                     // Mid-session the file must not loosen Focus: ending it early goes through the countdown.
                     let focus = ui.focus_active();

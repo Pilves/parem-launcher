@@ -192,10 +192,8 @@ fn validate(values: Map<String, Json>) -> Option<BTreeMap<String, Value>> {
     Some(result)
 }
 
-/// SettingsImport.readBounded plus Prefs.importFromJson's checks: strict
-/// UTF-8, bounded nesting, then the Parem version marker and every value.
-/// The caller reads at most MAX_BYTES.
-pub(crate) fn parse(bytes: &[u8]) -> Option<BTreeMap<String, Value>> {
+/// The file as a JSON object: strict UTF-8 with bounded nesting.
+fn object(bytes: &[u8]) -> Option<Map<String, Json>> {
     let text = std::str::from_utf8(bytes).ok()?;
     if import::scan(bytes) != 0 {
         return None;
@@ -206,9 +204,23 @@ pub(crate) fn parse(bytes: &[u8]) -> Option<BTreeMap<String, Value>> {
         .into_iter::<Json>()
         .next()?
         .ok()?;
-    let Json::Object(mut values) = json else {
-        return None;
-    };
+    match json {
+        Json::Object(values) => Some(values),
+        _ => None,
+    }
+}
+
+/// Whether a refused file comes from a later Parem with another format.
+pub(crate) fn newer(bytes: &[u8]) -> bool {
+    object(bytes)
+        .and_then(|values| values.get(VERSION)?.as_i64())
+        .is_some_and(|version| version > 1)
+}
+
+/// SettingsImport.readBounded plus Prefs.importFromJson's checks: the Parem
+/// version marker, then every value. The caller reads at most MAX_BYTES.
+pub(crate) fn parse(bytes: &[u8]) -> Option<BTreeMap<String, Value>> {
+    let mut values = object(bytes)?;
     match values.remove(VERSION)? {
         Json::Number(n) if n.as_i64() == Some(1) => {}
         _ => return None,
@@ -346,6 +358,22 @@ mod tests {
             file(safe).unwrap()["FOLDER_DATA"],
             Value::String(r#"{"1":{"name":"[safe]","apps":[]}}"#.into())
         );
+    }
+
+    #[test]
+    fn only_a_higher_version_marker_means_a_newer_parem() {
+        assert!(newer(b"{\"__parem_export_version\":2,\"x\":{\"new\":[1]}}"));
+        for other in [
+            &b"{\"__parem_export_version\":1,\"APP_THEME\":99}"[..],
+            b"{\"__parem_export_version\":0}",
+            b"{\"__parem_export_version\":\"2\"}",
+            b"{\"version\":2}",
+            b"{\"__parem_export_version\":2",
+            b"[2]",
+            b"",
+        ] {
+            assert!(!newer(other));
+        }
     }
 
     #[test]
