@@ -1,2 +1,2 @@
-[{"name": "api34-catch", "api": 34, "part": "catch"}, {"name": "api34-real", "api": 34, "part": "real"}, {"name": "api34-people", "api": 34, "part": "people"},
- {"name": "api29-catch", "api": 29, "part": "catch"}, {"name": "api36-catch", "api": 36, "part": "catch"}, {"name": "api36-real", "api": 36, "part": "real"}]
+[{"name": "api29-catch", "api": 29, "part": "catch"}, {"name": "api36-catch", "api": 36, "part": "catch"}, {"name": "api34-people", "api": 34, "part": "people"},
+ {"name": "api29-calendar-aosp", "api": 29, "part": "calendar", "target": "default"}, {"name": "api34-calendar", "api": 34, "part": "calendar"}, {"name": "api34-language", "api": 34, "part": "language"}]

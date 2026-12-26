@@ -51,7 +51,7 @@ def batch(items, slack=40):
     _id[0] += 1; name = f'b{_id[0]}'
     r = cast('lab.RUN', id=name, pkg=PKG, q=b64(json.dumps(items)))
     if r != 'ok': check('batch started', False, r)
-    end = time.time() + 3 * len(items) + slack
+    end = time.time() + 4 * len(items) + slack
     while time.time() < end:
         time.sleep(1.5)
         raw = adb('logcat', '-d', '-v', 'raw', '-s', 'LABOUT:I', timeout=60)
@@ -127,7 +127,20 @@ def start():
 
 
 def start_catch():
-    start(); stock(False); key('HOME')
+    start(); stock(False); key('HOME'); time.sleep(1)
+
+
+def live_rates():
+    """With the real date, before the clock changes."""
+    finish_setup(); helper_up(); network(); check('real date', None, sh('date'))
+    batch([dict(q='100 eur in usd', wait=500)]); shot('live-first'); r = batch([dict(q='100 eur in usd', wait=9000)])[0]
+    check('live rates', bool(re.search('ECB 20', brief(r))), brief(r)); shot('live-later')
+    if 'ECB 20' in brief(r):
+        r = batch([dict(q='100 eur in usd', act='tip'), '100 usd to eur', '1,500 eur in jpy']); check('live more', None, ' || '.join(map(brief, r)))
+
+
+def start_after_live():
+    clock(); stock(False); key('HOME'); time.sleep(2)
 
 
 def readme():
@@ -164,18 +177,15 @@ def network():
 def seed_rates():
     """Rates as Parem stores them, for images that cannot download any."""
     name, text = next((k, v) for k, v in prefs().items() if 'HOME_APPS_NUM' in v or 'FIRST' in v.upper())
-    sh(f'am force-stop {PKG}'); path = f'/data/data/{PKG}/shared_prefs/{name}'
+    path = f'/data/data/{PKG}/shared_prefs/{name}'
     extra = f'<string name="CURRENCY_RATES">2027-01-05|AUD=1.75;CHF=0.93;GBP=0.87;JPY=183.5;SEK=10.9;USD=1.17</string><long name="CURRENCY_LAST_SUCCESS_MS" value="{int(sh("date +%s")) * 1000}" />'
-    text = re.sub(r'\s*<(string|long) name="CURRENCY_[^>]*?(/>|>[^<]*</string>)', '', text)
+    root(); time.sleep(1); text = re.sub(r'\s*<(string|long) name="CURRENCY_[^>]*?(/>|>[^<]*</string>)', '', text)
     pathlib.Path('p.xml').write_text(text.replace('</map>', extra + '</map>')); adb('push', 'p.xml', '/data/local/tmp/p.xml')
-    check('seed rates', None, name + ' ' + sh(f'cat /data/local/tmp/p.xml > {path}; grep -c CURRENCY_RATES {path}')); key('HOME'); time.sleep(2)
+    check('seed rates', None, name + ' ' + sh(f'cat /data/local/tmp/p.xml > {path}; grep -c CURRENCY_RATES {path}; kill -9 $(pidof {PKG})')); time.sleep(2); key('HOME'); time.sleep(3)
 
 
 def currency():
-    network()
-    cases('currency', [('100 eur in usd', '', None)]); time.sleep(4)
-    r = batch(['100 eur in usd'])[0]; check('live rates', bool(re.search('ECB 20', brief(r))), brief(r)); shot('currency-live')
-    if 'ECB 20' not in brief(r): seed_rates()
+    seed_rates()
     cases('currency', [
         ('100 eur in usd', 'tip', {'tip': r'^≈ \d+\.\d\d USD · ECB \d{4}-\d\d-\d\d$'}), ('100 USD to EUR', '', {'tip': r'≈ \d+\.\d\d EUR'}), ('1,5 eur in usd', '', {'tip': r'≈ 1\.\d\d USD'}),
         ('1,500 eur in jpy', '', {'tip': r'≈ \d{6} JPY'}), ('100 rub in eur', '', None), ('100 euros in dollars', '', None), ('€100 in usd', '', None), ('100€ in usd', '', None), ('100 eur', '', None), ('100 eur in eur', '', {'tip': r'100\.00 EUR'}),
@@ -225,6 +235,32 @@ def phone_web():
         ('export', '', None), ('hidden apps', '', None), ('contact', '', None), ('history', '', None), ('keyboard', '', None), ('private', '', None), ('calm', '', None), ('focus', '', None), ('limit', '', None), ('mindful', '', None), ('swipe', '', None), ('icons', '', None), ('notification', '', None), ('feedback', '', None), ('settings', '', None), ('parem', '', None)]])
 
 
+def languages():
+    sh('settings put system time_12_24 24'); seed_rates()
+    for tag in ('de-DE', 'et-EE', 'ar-EG'):
+        speak(tag); key('HOME'); time.sleep(2)
+        w = (2027, 1, 6)
+        cases(tag, [
+            ('1,5+1,5', '', {'tip': '= 3$'}), ('1.5+1.5', '', {'tip': '= 3$'}), ('19,99*3', '', None), ('1/4', '', None), ('1.234,56*2', '', None), ('1 234,56*2', '', None), ('1,234.56*2', '', None), ('2,5 km in m', '', {'tip': '= 2500 m'}), ('1,25 kg to g', '', {'tip': '= 1250 g'}),
+            ('100 eur in usd', '', None), ('99,95 usd to eur', '', None), ('alarm 7:30', 'enter', alarm(7, 30)), ('timer 10m', 'enter', timer(600)), ('event friday 3pm dentist', 'enter', event(ms(2027, 1, 8, 15), 'dentist')), ('0612 3456', 'enter', {'ssp': '06123456'}), (' wetter', '', None), ('!w ruhe', '', None), ('zorblxa', '', None),
+        ] + ([] if tag != 'et-EE' else [
+            ('äratus 6.15 trenn', 'enter', alarm(6, 15, 'trenn')), ('taimer 5 minutit', 'enter', timer(300)), ('!w rahu', '', None), ('kohtumine reedel kell 15 hambaarst', 'enter', event(ms(2027, 1, 8, 15), 'hambaarst')), ('sündmus homme 12:00 lõuna', 'enter', event(ms(2027, 1, 7, 12), 'lõuna')),
+            ('tuleta meelde homme kell 9 helista emale', 'enter', event(ms(2027, 1, 7, 9), 'helista emale')), ('tuleta meelde kell 17 vesi', 'enter', alarm(17, 0, 'vesi')), ('Äratus 6.15', 'enter', alarm(6, 15)), ('kohtumine laupäeval matk', 'enter', event(ms(2027, 1, 9), 'matk', True)), ('äratus 7', '', None), ('taimer 10', '', None),
+            ('taimer 1 tund 30 min pitsa', 'enter', timer(5400, 'pitsa')), ('kirjatüüp', '', None), ('ilm', '', None), ('teema', '', None), ('kontaktiotsing', '', None), ('hallskaala', '', None)]) + ([] if tag != 'ar-EG' else [('٢+٢', '', None), ('٥ km to mi', '', None), ('alarm ٧:٣٠', 'enter', alarm(7, 30))]) + ([] if tag != 'de-DE' else [
+            ('graustufen', '', None), ('stil', '', None), ('schriftart', '', None), ('Wecker 7:30', '', None), ('timer 5 minuten', '', None), ('030/1234567', '', None), ('größ', '', {'left': 'AppGross'})]))
+        for name, q in dict(sum='19,99*3', event='event friday 3pm dentist', currency='100 eur in usd', phone='0612 3456', web='zorblxa').items(): batch([dict(q=q, paste=True)]); shot(f'{tag}-{name}')
+    speak('en-US')
+
+
+def speak(tag):
+    if int(LEG['api']) >= 33: check('language ' + tag, None, sh(f'cmd locale set-app-locales {PKG} --user 0 --locales {tag}; cmd locale get-app-locales {PKG} --user 0')); return
+    sh(f'setprop persist.sys.locale {tag}; setprop ctl.restart zygote'); time.sleep(15); adb('wait-for-device')
+    for _ in range(60):
+        if (cast('lab.PING') or '').startswith('up true'): break
+        time.sleep(2); sh('input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; input keyevent KEYCODE_HOME')
+    check('language ' + tag, None, sh('getprop persist.sys.locale') + ' ' + str(cast('lab.PING')))
+
+
 def looks():
     """Pictures of what a person sees, with the catcher's silent keyboard."""
     for name, q in dict(calc='2+2', big='2^1000', event='event tomorrow 14:00 a rather long title for the dentist appointment in the old town', long='why is the sky blue ' * 10, emoji='😀🎉👨‍👩‍👧‍👦', shortcut='zebra', dial2048='2048').items():
@@ -258,6 +294,23 @@ def real_event():
     for p in ('READ_CALENDAR', 'WRITE_CALENDAR', 'READ_CONTACTS'): sh(f'pm grant com.google.android.calendar android.permission.{p}')
     for q in ('event friday 3pm dentist', 'event friday 3pm dentist', 'event friday holiday'):
         one(q, wait=7); shot('dump-' + q, dump=True); key('BACK'); key('HOME')
+
+
+def calendars():
+    """All-day events as a calendar app really shows them, east and west of Greenwich."""
+    n = sh('pm list packages | grep -E "calendar"').replace('\n', ' '); check('calendar apps', None, n)
+    for apk in pathlib.Path('apk').rglob('fossify-calendar.apk'): install(str(apk)); sh('pm disable com.google.android.calendar'); 
+    for c in ('com.google.android.calendar', 'com.android.calendar', 'org.fossify.calendar'):
+        for p in ('READ_CALENDAR', 'WRITE_CALENDAR', 'READ_CONTACTS', 'POST_NOTIFICATIONS'): sh(f'pm grant {c} android.permission.{p}')
+    for zone, tag in (('Europe/Tallinn', 'tallinn'), ('America/New_York', 'newyork')):
+        sh(f'cmd alarm set-timezone {zone}; setprop persist.sys.timezone {zone}; am broadcast -a android.intent.action.TIMEZONE_CHANGED --es time-zone {zone}'); time.sleep(2)
+        for q in ('event friday holiday', 'event friday 3pm dentist'):
+            r = batch([dict(q=q, act='enter', after=1500)])[0]; time.sleep(5)
+            for word in ('next page', 'Next', 'Got it', 'GOT IT', 'Allow', 'OK', 'Skip', 'SKIP', 'Not now'):
+                b = find(word)
+                if b: tap(b); time.sleep(2.5)
+            shot(f'{tag}-{q}', dump=True); check(f'{tag}: {q}', None, f'{brief(r)} -> {top()} ' + ' | '.join(texts(slow_tree()))[:900])
+            key('BACK'); key('BACK'); key('HOME'); time.sleep(1)
 
 
 def real_phone_web():
@@ -329,7 +382,24 @@ def row_text(): return next((n.text for n in tree() if n.text.startswith('Contac
 
 
 def to_setting(name):
-    r = batch([dict(q=name, act='tip', after=1500)])[0]; return r
+    r = batch([dict(q=name, act='tip', after=1500, paste=True)])[0]; return r
+
+
+def answer(pattern):
+    """The permission dialog hides from other readers, so use uiautomator."""
+    seen = slow_tree(); b = next((x for x in seen if x.clickable and re.match(pattern, x.text)), None)
+    check('permission dialog: ' + pattern, None if b else False, [x.text for x in seen if x.text][:14])
+    if b: tap(b)
+    for _ in range(20):
+        if (cast('lab.PING') or '').startswith('up'): break
+        time.sleep(0.5)
+    time.sleep(1.5)
+
+
+def typed_settings():
+    """Setting names at a person's typing speed, with the image's usual apps."""
+    out = batch([dict(q=q, gap=160) for q in ('contact search', 'search history', 'grayscale', 'font', 'text size', 'weather', 'theme mode', 'hidden apps', 'focus mode', 'clock and date', 'daily new wallpaper', 'app limits', 'gestures', 'appearance', 'backup', 'home screen', 'widgets', 'dark theme', 'what is tea', 'recipe for soup')])
+    for r in out: check('typed: ' + r['q'], None, brief(r))
 
 
 def contacts_refuse():
@@ -338,10 +408,8 @@ def contacts_refuse():
     for n in (1, 2, 3):
         tap('Contact search'); shot(f'contact-disclosure-{n}'); check(f'sheet {n}', None, texts()[:14])
         if not find('Agree'): break
-        tap('Agree'); time.sleep(1.5); shot(f'contact-prompt-{n}'); check(f'prompt {n}', None, texts()[:14])
-        no = next((x for x in tree() if x.clickable and re.match(r"(Don.t allow|Deny)", x.text)), None)
-        if no: tap(no)
-        time.sleep(1); shot(f'contact-refused-{n}'); check(f'refused {n}', None, texts(pkg=PKG)[:14])
+        tap('Agree'); time.sleep(1.5); shot(f'contact-prompt-{n}'); answer(r'(Don.t allow|Deny)')
+        shot(f'contact-refused-{n}'); check(f'refused {n}', None, texts(pkg=PKG)[:14])
         if find('Not now'): tap('Not now')
     check('pref', None, [l for l in str(prefs()).split('\\n') if 'CONTACT_SEARCH' in l]); shot('contact-after-refusal')
     cases('contacts refused', [('zelda', '', {'tip': 'Search the web: zelda'})])
@@ -350,8 +418,7 @@ def contacts_refuse():
 def contacts_allow():
     sh(f'pm clear-permission-flags {PKG} android.permission.READ_CONTACTS user-set; pm clear-permission-flags {PKG} android.permission.READ_CONTACTS user-fixed')
     to_setting('contact search'); tap('Contact search'); tap('Agree'); time.sleep(1.5); shot('contact-prompt-allow')
-    yes = next((x for x in tree() if x.clickable and x.text == 'Allow'), None); check('allow button', bool(yes))
-    if yes: tap(yes)
+    answer('Allow$')
     time.sleep(1.5); shot('contact-allowed')
     def tel(n): return {'to': 'Phone', 'action': 'android.intent.action.DIAL', 'ssp': n}
     cases('contacts on', [
@@ -379,6 +446,9 @@ def history():
     check('history gone', not any('secret words' in v for v in prefs().values()), ''); key('HOME')
 
 
-main({'catch': [start_catch, readme, currency, quick, phone_web, looks],
+main({'catch': [live_rates, start_after_live, readme, currency, quick, phone_web, looks],
       'real': [start_real, real_clock, real_event, real_phone_web, real_keyboard],
-      'people': [start_catch, offline, contacts_prepare, contacts_refuse, contacts_allow, contacts_revoke, history]})
+      'calendar': [start_real, calendars],
+      'language': [start_catch, languages],
+      'net': [live_rates, start_real, typed_settings],
+      'people': [start_catch, contacts_prepare, contacts_refuse, contacts_allow, contacts_revoke, history, offline]})

@@ -15,7 +15,10 @@ public class Keys extends InputMethodService {
     @Override public void onCreate() { super.onCreate(); self = this; }
     @Override public void onDestroy() { self = null; super.onDestroy(); }
     @Override public boolean onEvaluateFullscreenMode() { return false; }
-    @Override public View onCreateInputView() { View v = new View(this); v.setMinimumHeight(2); return v; }
+    @Override public View onCreateInputView() {
+        // A plain View would fill the screen and hide the app under test.
+        return new View(this) { @Override protected void onMeasure(int w, int h) { setMeasuredDimension(MeasureSpec.getSize(w), 2); } };
+    }
 
     interface Job { boolean run(InputConnection in); }
 

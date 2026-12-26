@@ -15,3 +15,7 @@ javac -nowarn --release 11 -cp "$jar" -d "$work/classes" src/com/lab/helper/*.ja
 "${bt}zipalign" -f 4 "$work/base.apk" "$work/aligned.apk"
 "${bt}apksigner" sign --ks "$key" --ks-pass pass:android --out "$out/lab-helper.apk" "$work/aligned.apk"
 ls -la "$out"/lab-helper.apk
+# A widely used open-source calendar, to see how events arrive in another app.
+if [[ "${LEG:-}" == *fossify* ]]; then
+  gh release download 1.12.2 -R FossifyOrg/Calendar -p 'calendar-*-foss-release.apk' -O "$out/fossify-calendar.apk"
+fi

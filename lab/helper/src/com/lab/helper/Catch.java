@@ -11,8 +11,9 @@ import org.json.JSONObject;
 public class Catch extends Activity {
     static volatile JSONObject last;
 
-    @Override protected void onCreate(Bundle state) { super.onCreate(state); keep(getIntent()); }
-    @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); keep(intent); }
+    @Override protected void onCreate(Bundle state) { super.onCreate(state); }
+    @Override protected void onResume() { super.onResume(); keep(getIntent()); }
+    @Override protected void onNewIntent(Intent intent) { super.onNewIntent(intent); setIntent(intent); }
 
     private void keep(Intent intent) {
         JSONObject o = new JSONObject();

@@ -41,7 +41,7 @@ public class Reader extends AccessibilityService {
                         setResultData(encode(dump(true).toString()));
                     } else if ("lab.TEXT".equals(intent.getAction())) {
                         String text = decode(intent.getStringExtra("t"));
-                        new Thread(() -> type(text, true)).start();
+                        new Thread(() -> type(text, true, 60)).start();
                         setResultData("ok");
                     } else if ("lab.PING".equals(intent.getAction())) {
                         setResultData("up " + (Keys.self != null) + " " + Keys.client());
@@ -169,7 +169,7 @@ public class Reader extends AccessibilityService {
     }
 
     /** Returns how many characters went in before the field went away. */
-    private int type(String text, boolean clear) {
+    private int type(String text, boolean clear, int gap) {
         if (clear) Keys.on(in -> in.deleteSurroundingText(1000, 1000));
         int typed = 0;
         for (int i = 0; i < text.length(); ) {
@@ -179,7 +179,7 @@ public class Reader extends AccessibilityService {
             if (!target.isEmpty() && !target.equals(Keys.client())) return typed;
             if (!Keys.on(in -> in.commitText(one, 1))) return typed;
             typed = i;
-            nap(18);
+            nap(gap);
         }
         return typed;
     }
@@ -238,7 +238,7 @@ public class Reader extends AccessibilityService {
                 if (!open()) { lost++; out.put("error", "no search field, front is " + front()); say(id, out); continue; }
                 lost = 0;
                 Catch.last = null; toast = "";
-                int typed = item.optBoolean("paste") ? paste(q) : type(q, true);
+                int typed = item.optBoolean("paste") ? paste(q) : type(q, true, item.optInt("gap", 45));
                 nap(item.optInt("wait", 330));
                 if (typed < q.length()) out.put("typed", q.substring(0, typed));
                 read(out);
