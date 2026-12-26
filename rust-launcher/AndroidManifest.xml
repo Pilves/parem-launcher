@@ -62,12 +62,15 @@
         android:supportsRtl="true"
         android:theme="@style/LauncherTheme">
 
+        <!-- resumeWhilePausing: on Android 14, Home could stay blank after a
+             Home press during an app's start, waiting for that app to pause. -->
         <activity
             android:name="com.parem.launcher.MainActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|locale|layoutDirection|uiMode|keyboard|keyboardHidden|navigation"
             android:excludeFromRecents="true"
             android:exported="true"
             android:launchMode="singleTask"
+            android:resumeWhilePausing="true"
             android:taskAffinity=""
             android:windowSoftInputMode="stateAlwaysHidden">
             <intent-filter>
