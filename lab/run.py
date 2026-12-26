@@ -677,18 +677,55 @@ def currency_live():
     cases('live', [('100 eur in usd', 'tip', {'tip': r'USD · ECB 20'}), ('1,234.56 usd in eur', '', {'tip': r'≈ [\d,.\s]+ EUR · ECB'}), ('1,500 eur in jpy', '', {'tip': 'JPY'})]); shot('live-grouped')
 
 
+def slowly(step):
+    """Android 10 hands the helper an old screen now and then, so read it with uiautomator."""
+    def run():
+        if API > 29: return step()
+        lab.tree = kit.tree = globals()['tree'] = slow_tree
+        try: step()
+        finally: lab.tree = kit.tree = globals()['tree'] = fast_tree; ready()
+    run.__name__ = step.__name__; return run
+
+
 def city():
-    topic('Home screen'); tap('Weather'); time.sleep(0.8); tap('Search city', exact=False); type_text('Tartu'); time.sleep(5); shot('weather results', dump=True)
-    n = [x for x in tree() if x.pkg == PKG and x.text.split('\n')[0] == 'Tartu' and x.cls != 'EditText']; check('Tartu found', bool(n), texts(pkg=PKG)[:14])
-    if n: tap(n[0]); time.sleep(1); shot('weather chosen'); key('HOME'); began = time.time()
-    while time.time() - began < 40 and not any('°' in t for t in texts(pkg=PKG)): time.sleep(1.5)
-    s = shot('home weather'); check('temperature on Home', any('°' in t for t in texts(pkg=PKG)), f'after {time.time() - began:.0f}s {texts(pkg=PKG)} {[(k, v) for k, v in (pref() or {}).items() if "WEATHER" in k]} [{s}]')
+    good, note = weather_try('Tartu'); s = shot('home weather'); check('temperature on Home', good, f'{note} {texts(pkg=PKG)} [{s}]')
 
 
-def forecast():
-    """The same request as Parem's, with its own network rules, and with the build before."""
-    url = '"https://api.open-meteo.com/v1/forecast?latitude=58.40&longitude=26.75&current_weather=true"'
-    for i in range(3): check('forecast request', None, sh(f'CLASSPATH=/data/local/tmp/nsc.jar app_process / Nsc {PKG} {url} {url}', timeout=60).split('\n')[1:])
+def weather_try(name):
+    """Search a city, choose it and wait for the temperature. Says how long each step took."""
+    topic('Home screen'); tap('Weather'); time.sleep(0.8)
+    if find('Change city…'): tap('Change city…'); time.sleep(0.8)
+    tap('Search city', exact=False); type_text(name); began = time.time(); n = []
+    while time.time() - began < 25 and not n:
+        time.sleep(0.7); n = [x for x in tree() if x.pkg == PKG and x.text.split('\n')[0] == name and x.cls != 'EditText']
+    found = time.time() - began; shot('weather results ' + name)
+    if not n: key('HOME'); return False, f'{name}: no result after {found:.0f}s: {texts(pkg=PKG)[-3:]}'
+    tap(n[0]); time.sleep(0.6); key('HOME'); began = time.time(); stored = {}
+    while time.time() - began < 32:
+        stored = {k: v for k, v in (pref() or {}).items() if k.startswith('WEATHER_') and k not in ('WEATHER_LAT', 'WEATHER_LNG', 'WEATHER_ENABLED')}
+        if 'WEATHER_LAST_FETCHED' in stored: break
+        time.sleep(0.5)
+    took = time.time() - began; time.sleep(1.5); shown = any('°' in t for t in texts(pkg=PKG))
+    return shown, f'{name}: city after {found:.1f}s, reply stored after {took:.1f}s, {stored}'
+
+
+def weather_off(): topic('Home screen'); tap('Weather'); time.sleep(0.6); tap('Turn off'); time.sleep(0.6); key('HOME')
+
+
+def weather_builds():
+    """The same tries with both builds, with the packets on the wire beside them."""
+    adb('push', build('nsc.jar'), '/data/local/tmp/nsc.jar'); check('addresses', None, sh('ping -c1 -W2 api.open-meteo.com | head -1; ping6 -c1 -W2 api.open-meteo.com 2>&1 | head -2; ip -6 route | head -4'))
+    trace = subprocess.Popen(['adb', 'shell', "tcpdump -n -tttt -l -i any 'port 53 or port 443'"], stdout=(OUT / 'packets.txt').open('w'), stderr=subprocess.STDOUT)
+    for tag in ('new', 'old', 'new'):
+        if tag == 'old' or USED: parem(tag)
+        USED.append(tag); out = []
+        for name in ('Tartu', 'Riga', 'Oslo', 'Turku'):
+            t = sh('date +%T'); good, note = weather_try(name); out.append((good, t, note)); r = sh(f'CLASSPATH=/data/local/tmp/nsc.jar app_process / Nsc {PKG} "https://api.open-meteo.com/v1/forecast?latitude=58.40&longitude=26.75&current_weather=true"', timeout=60)
+            check(f'{tag}: {name}', good, f'{t} {note} | own request {r.split("=> ")[-1]}'); weather_off()
+    trace.terminate()
+
+
+USED = []
 
 
 def daily_photo():
@@ -698,9 +735,6 @@ def daily_photo():
         if any('images.' in str(v) for v in p.values()): break
     time.sleep(3); after = shot('home with the photo'); check('daily photo set', any('images.' in str(v) for v in p.values()), f'{p} [{before} {after}]')
     topic('Appearance'); tap('Daily new wallpaper'); time.sleep(0.6); shot('daily sheet on'); check('source offered', None, texts(pkg=PKG)[:12]); key('HOME')
-
-
-def city_old(): forecast(); parem('old'); city(); forecast(); parem('new'); city(); forecast()
 
 
 def http_site():
@@ -728,7 +762,8 @@ def own_list(name):
 
 
 def typed_out(q, name, wait=6):
-    r = batch([dict(q=q, act='enter', after=900)])[0]; s1 = shot(name + '-just-after'); time.sleep(wait); s = shot(name, dump=True)
+    # At once, or the first letter alone could open an app of the image.
+    r = batch([dict(q=q, act='enter', after=900, paste=True)])[0]; s1 = shot(name + '-just-after'); time.sleep(wait); s = shot(name, dump=True)
     return r, top(), f'{brief(r)} -> {top()} [{s1} {s}] ' + ' | '.join(texts())[:500]
 
 
@@ -907,7 +942,7 @@ def recents(tag):
         if not ok: bad.append((d, a[-1])); shot(f'{tag}-recents-{d}')
     check(f'{tag}: app, Recents, Home', not bad, bad); bad = []
     for d in (60, 200, 500, 1200):
-        a = do('start ' + own, 'nap 1500', 'home', f'nap {d}', 'recents', 'nap 1800', 'see recents'); s = shot(f'{tag}-home-recents-{d}'); n = size(); lab.sh(f'input tap {n[0] // 2} {int(n[1] * 0.45)}'); time.sleep(2.5)
+        a = do('start ' + own, 'nap 1500', 'home', f'nap {d}', 'recents', 'nap 1800', 'see recents'); s = shot(f'{tag}-home-recents-{d}'); n = size(); lab.sh(f'input tap {int(n[0] * 0.05)} {int(n[1] * 0.4)}'); time.sleep(2.5)
         b = do('see card'); s2 = shot(f'{tag}-card-{d}'); c = do('home', 'nap 2000', 'see home')
         if not (app in str(b[-1]['windows']) and any(w.startswith(PKG) for w in c[-1]['windows'])): bad.append((d, a[-1], b[-1], c[-1], s, s2))
     check(f'{tag}: Home, Recents, the card and Home', not bad, bad)
@@ -923,7 +958,7 @@ PARTS = {'catch': [live_rates, start_after_live, readme, currency, quick, phone_
       'calendar': [start_real, calendars],
       'language': [start_catch, languages],
       'net': [live_rates, plain_apps, typed_settings],
-      'dial': [begin, dial], 'net': [begin, network, rules, currency_live, city, daily_photo, http_site], 'weather': [begin, rules, city, city_old], 'black': [cold_setup, black],
+      'dial': [begin, dial], 'net': [begin, network, rules, currency_live, slowly(city), slowly(daily_photo), http_site], 'weather': [begin, weather_builds], 'black': [cold_setup, black],
       'browser': [begin, browser_words, hidden_name, chrome, finder, with_google], 'rtl': [begin, rtl],
       'typing': [begin, words, numbers], 'menu': [menu_start, menu_low], 'films': [film_start, films_new, films_old],
       'cold-turns': [cold_setup, cold_turns], 'cold-again': [cold_setup, cold_again, flash], 'flash': [cold_setup, flash_compare],
