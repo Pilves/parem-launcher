@@ -313,11 +313,21 @@ impl HomeCandidate {
     }
 
     /// Home never holds a private app, so there is no reason to remember one.
+    /// While a card or drive is out, Android 11 and later answer for its apps
+    /// as if they were uninstalled, so those are no evidence either.
     pub(crate) fn remember(apps: &[App]) {
-        Self::all().extend(apps.iter().filter(|a| !a.private).map(|a| Self {
-            package: a.package.clone(),
-            user: a.user,
-        }));
+        let mut seen = Self::all();
+        for app in apps.iter().filter(|a| !a.private) {
+            let entry = Self {
+                package: app.package.clone(),
+                user: app.user,
+            };
+            if app.external {
+                seen.remove(&entry);
+            } else {
+                seen.insert(entry);
+            }
+        }
     }
 
     fn opened_by(&self, link: &Link, owner: i32) -> bool {
@@ -540,16 +550,25 @@ mod tests {
     }
 
     #[test]
-    fn a_locked_private_app_is_never_remembered_and_others_stay_until_confirmed() {
+    fn only_apps_that_cannot_come_back_by_themselves_are_remembered_until_confirmed() {
         let private = App {
             private: true,
             ..app(77, "Main")
         };
         HomeCandidate::remember(&[app(75, "Main"), private, app(76, "Main")]);
         HomeCandidate::remember(&[app(75, "Main")]);
-        let mut users: Vec<_> = HomeCandidate::seen().iter().map(|a| a.user).collect();
-        users.retain(|user| (75..=77).contains(user));
-        assert_eq!(users, [75, 76]);
+        let users = || {
+            let mut users: Vec<_> = HomeCandidate::seen().iter().map(|a| a.user).collect();
+            users.retain(|user| (75..=77).contains(user));
+            users
+        };
+        assert_eq!(users(), [75, 76]);
+        // The app was moved to a card.
+        HomeCandidate::remember(&[App {
+            external: true,
+            ..app(76, "Main")
+        }]);
+        assert_eq!(users(), [75]);
     }
 
     #[test]

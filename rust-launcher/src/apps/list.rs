@@ -174,6 +174,16 @@ fn entry(
                 .l()?,
         )
     };
+    const FLAG_EXTERNAL_STORAGE: i32 = 1 << 18;
+    let details = env
+        .call_method(
+            info,
+            "getApplicationInfo",
+            "()Landroid/content/pm/ApplicationInfo;",
+            &[],
+        )?
+        .l()?;
+    let flags = env.get_field(&details, "flags", "I")?.i()?;
     let app = App {
         package: java_string(env, package)?,
         activity: java_string(env, class)?,
@@ -181,6 +191,7 @@ fn entry(
         installed,
         user,
         private,
+        external: flags & FLAG_EXTERNAL_STORAGE != 0,
     };
     Ok((collation_bytes(env, collator, &label)?, app))
 }

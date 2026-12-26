@@ -27,6 +27,8 @@ pub(crate) struct App {
     pub user: i32,
     pub private: bool,
     pub installed: i64,
+    /// On a card or drive that can be taken out for a while.
+    pub external: bool,
 }
 impl App {
     pub fn user_string(&self) -> String {
@@ -289,13 +291,17 @@ impl<'j> Ui<'_, 'j> {
         let filter = self
             .env
             .new_object("android/content/IntentFilter", "()V", &[])?;
-        for action in [
-            "android.intent.action.PROFILE_AVAILABLE",
-            "android.intent.action.PROFILE_UNAVAILABLE",
-            // Before Android 12 only work profiles report their removal.
-            "android.intent.action.MANAGED_PROFILE_REMOVED",
-            "android.intent.action.PROFILE_REMOVED",
+        // From these versions on, only the system can send them. Before, any
+        // app could, and so empty the shortcuts of an existing profile.
+        for (action, since) in [
+            ("android.intent.action.MANAGED_PROFILE_REMOVED", 29),
+            ("android.intent.action.PROFILE_REMOVED", 34),
+            ("android.intent.action.PROFILE_AVAILABLE", 35),
+            ("android.intent.action.PROFILE_UNAVAILABLE", 35),
         ] {
+            if self.state.sdk < since {
+                continue;
+            }
             let name = self.js(action)?;
             self.env.call_method(
                 &filter,
