@@ -365,32 +365,53 @@ def odd_labels():
     key('HOME')
 
 
-def stacks(name, p):
+def stacks(p):
     """What the threads of a process are doing now."""
-    sh(f'kill -3 {p}'); time.sleep(2); t = sh('cat /data/anr/$(ls -t /data/anr | head -1)'); (OUT / f'stacks-{name}.txt').write_text(t)
-    return t
+    sh(f'kill -3 {p}'); time.sleep(1); return sh('cat /data/anr/$(ls -t /data/anr | head -1)')
 
 
-def spinner(name, dumps=6):
-    """Open the picker once in a new process and ask what it is waiting for."""
-    sh(SETTINGS); sh(f'am force-stop {PKG}'); time.sleep(.5); key('HOME'); time.sleep(2); menu(); tap('Widgets'); time.sleep(.6); at = find('Add widget').centre
-    sh('input tap %d %d' % at); t0 = time.time(); waits = []
-    for i in range(dumps):
-        time.sleep(1.5); t = stacks(f'{name}-{i}', pid()); work = re.search(r'"Parem work".*?(?=\n\n)', t, re.S)
-        if not work: break
-        waits.append(f'{time.time() - t0:.0f} s: ' + ' < '.join(re.findall(r'at ([\w.$]+)\(', work.group(0))[:7]))
-        if i in (0, 3): stacks(f'{name}-{i}-system', sh('pidof system_server')); shot(f'spinner {name} {i}')
-    check(f'{name}: loader', None, waits or 'already finished'); ok = wait('On Home', 60); check(f'{name}: list shown', bool(ok), f'after {time.time() - t0:.0f} s'); shot(f'list {name}'); key('HOME')
+CALLS = re.compile(r'(getWidgetPreview|getInstalledProvidersForProfile|loadLabel|loadPreviewImage|loadIcon)\(')
+
+
+def spinner(name, limit=60):
+    """Open the picker once in a new process and sample what its loader waits for until the list is there."""
+    sh(SETTINGS); sh(f'am force-stop {PKG}'); time.sleep(.5); key('HOME'); time.sleep(4)
+    menu(); node = find('Widgets')
+    if not node: key('HOME'); time.sleep(4); menu(); node = wait('Widgets', 10)
+    tap(node); time.sleep(.6); at = wait('Add widget').centre; p = pid(); sh('input tap %d %d' % at); t0 = time.time(); seen, shown = [], None
+    while time.time() - t0 < limit and not shown:
+        t = stacks(p); at_ = time.time() - t0
+        busy = [x for x in re.split(r'\n(?=")', t) if CALLS.search(x)]
+        seen.append(f'{at_:.0f}s ' + (CALLS.search(busy[0]).group(1) if busy else '-'))
+        if busy and len(seen) == 2:
+            (OUT / f'stacks-{name}-parem.txt').write_text(t); shot('spinner ' + name); (OUT / f'stacks-{name}-system.txt').write_text(stacks(sh('pidof system_server')))
+        if not busy and find('On Home'): shown = time.time() - t0
+    check(f'{name}: list shown', bool(shown), f'after {shown and round(shown, 1)} s, load {sh("cat /proc/loadavg")}: ' + ', '.join(seen)); shot('list ' + name); key('HOME')
+
+
+def soft_boot():
+    sh('setprop sys.boot_completed 0; stop; start'); time.sleep(15); t0 = time.time()
+    while sh('getprop sys.boot_completed') != '1' and time.time() - t0 < 150: time.sleep(2)
+    time.sleep(4); sh('input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard'); time.sleep(2)
 
 
 def pin():
-    spinner('no-installs'); spinner('no-installs-again')
-    few = LEG.get('few', 20)
-    for f in STUBS[:few]: adb('install', f, timeout=120)
-    spinner(f'after-{few}-installs')
-    for i in range(few, 250, 46): adb('install-multi-package', *STUBS[i:i + 46], timeout=300)
-    spinner('after-250-installs'); spinner('after-250-again'); settle(200); spinner('settled')
-    adb('install', '-t', 'stubs/widget.apk', timeout=120); spinner('after-widget-app')
+    spinner('nothing installed'); add_apps(); shortcuts()
+    for i in range(3): spinner(f'after installs {i}')
+    settle(150); spinner('settled')
+    for f in STUBS[:25]: adb('install', '-r', f, timeout=120)
+    spinner('after 25 updates'); soft_boot(); spinner('after start'); spinner('after start again')
+
+
+def heap():
+    """Class names behind the JNI global references that opening the app list adds on Android 11."""
+    from hprof import globals_by_class
+    def take(name):
+        for _ in range(2): sh(f'kill -10 {pid()}'); time.sleep(1.5)
+        sh(f'am dumpheap {PKG} /data/local/tmp/h.hprof', timeout=120); time.sleep(6); adb('pull', '/data/local/tmp/h.hprof', 'h.hprof', timeout=120); return globals_by_class('h.hprof')
+    w, h = size(); x = w // 2; key('HOME'); before = take('before')
+    loop('open list', 150, f'input swipe {x} {int(h * .8)} {x} {int(h * .3)} 150; sleep 0.4; input keyevent KEYCODE_HOME; sleep 0.2')
+    after = take('after'); after.subtract(before); check('references added by 150 openings', None, ', '.join(f'{v} {k}' for k, v in after.most_common(20) if v))
 
 
 def refs():
@@ -401,7 +422,7 @@ def refs():
     measure('others collected')
 
 
-STEPS = {'pin': [setup, pin, errors], 'picker': [setup, picker, errors], 'refs': [setup, refs, errors], 'rebuild': [setup, add_apps, shortcuts, widgets, rebuilt, long_list, odd_labels, errors],
+STEPS = {'pin': [setup, pin, errors], 'heap': [setup, heap, errors], 'picker': [setup, picker, errors], 'refs': [setup, refs, errors], 'rebuild': [setup, add_apps, shortcuts, widgets, rebuilt, long_list, odd_labels, errors],
          'perf': [setup, bench_before, add_apps, shortcuts, bench_after, widgets, bench_icons, first_list, browse, idle, errors],
          'timing': [setup, add_apps, shortcuts, widgets, swipe_after_return, cold_swipe, browse, errors],
          'walker': [setup, add_apps, shortcuts, widgets, walkers, trim, idle, errors],
