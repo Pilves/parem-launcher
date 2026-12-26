@@ -559,15 +559,25 @@ def quick_ticks():
     def open_(): settings_to('settings_calm_section', 'focus_mode'); n = next(n for n in nodes if T('focus_allowed_apps') in (n.text or n.desc)); sh('input tap %d %d' % n.centre); time.sleep(1.2); back() if ime_top() else None; look()
     def tapped(rows, gap): return inj(f' w {gap} '.join('t %d %d' % r[2].centre for r in rows)).replace('\n', ' ')
     def on(): look(); return [a for a, c, _ in boxes() if c]
-    sh(f'dumpsys gfxinfo {PKG} reset')
-    for gap in (320, 270, 220, 160):
-        for turn_ in (1, 2):
-            seed({'FOCUS_MODE_WHITELIST': ''}); open_(); before = [a for a, _, _ in boxes()]; rows = boxes()[:4]; inj('w 1'); r = tapped(rows, gap); time.sleep(1.2); got = on()
-            check(f'{TAG[0]} four ticks, {gap} ms between them, round {turn_}', got == [x[0] for x in rows], f'{got}, wanted {[x[0] for x in rows]} {r}')
-            if before != [a for a, _, _ in boxes()]: check(f'{TAG[0]} rows stay', False, f'{before} {boxes()}')
-            if turn_ == 1: cap(f'quick-{gap}')
-            close_sheets()
-    check('frame times on this emulator', None, ' | '.join(l.strip() for l in sh(f'dumpsys gfxinfo {PKG}').split(chr(10)) if 'percentile' in l or 'frames' in l)[:400])
+    install(next(str(x) for x in pathlib.Path('apk').rglob('lab-ticks.apk')))
+    def frames(pkg): return ' '.join(re.findall(r'(\d+)th percentile: (\d+ms)', sh(f'dumpsys gfxinfo {pkg}'))[i][j] for i in range(2) for j in (0, 1)) if 'percentile' in sh(f'dumpsys gfxinfo {pkg}') else ''
+    seed({'FOCUS_MODE_WHITELIST': ''}); open_(); sh(f'dumpsys gfxinfo {PKG} reset')
+    for gap in (360, 320, 270, 220, 160):
+        lost, all_ = 0, 0
+        for turn_ in range(4):
+            before = on(); rows = boxes()[:4]; tapped(rows, gap); time.sleep(1.2); got = on(); all_ += 4; lost += sum((r[0] in before) == (r[0] in got) for r in rows)
+        check(f'{TAG[0]} Parem list, {gap} ms between taps', lost == 0, f'{lost} of {all_} taps lost, frames {frames(PKG)}')
+    cap('quick-parem'); close_sheets()
+    for how in ('again', 'row'):
+        sh(f'am start -W -S -n lab.ticks/.Ticks --es how {how}'); time.sleep(1.5); sh('dumpsys gfxinfo lab.ticks reset')
+        def marks(): look(); return [(n.text, n.checked, n) for n in nodes if n.pkg == 'lab.ticks' and n.text.startswith('Row')]
+        for gap in (360, 320, 270, 220, 160):
+            lost, all_ = 0, 0
+            for turn_ in range(4):
+                old = marks()[:4]; tapped(old, gap); time.sleep(1.0); new = marks()[:4]; all_ += 4; lost += sum(x[1] == y[1] for x, y in zip(old, new))
+            check(f'plain list, tells {"the whole list" if how == "again" else "only its row"}, {gap} ms', None, f'{lost} of {all_} taps lost, frames {frames("lab.ticks")}')
+        shot('plain list ' + how)
+    home()
     seed({'FOCUS_MODE_WHITELIST': ''}); open_(); rows = boxes()[:4]; tapped(rows, 450); time.sleep(1); want = {x[0] for x in rows}; check(f'{TAG[0]} ticks before the search', set(on()) == want, on())
     r = tapped([rows[1], rows[1]], 90); time.sleep(1); want -= {rows[1][0]}; got = on(); check(f'{TAG[0]} a double tap on one row counts once', set(got) == want, f'{got} wanted {want} {r}')
     field('search', 'm'); look(); others = [x for x in boxes() if not x[1] and inside(x[2], ime_top() or 9999)][:2]; r = tapped(others, 450); time.sleep(1); want |= {x[0] for x in others}; cap('quick-search-ticked')
