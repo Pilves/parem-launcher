@@ -405,7 +405,7 @@ main({
     'rest': [ready, swipe_rows, tap_rows, gestures_survive, list_rows, contacts, history, hidden, list_survives],
     'find-a': [ready, search_a], 'find-b': [ready, search_b, other_words],
     'bare': [ready, rates, web, bare, links, offline], 'look2': [ready, system_theme, icons_after_kill, font_file, daily],
-    'find': [ready, slow, search_a, search_b, other_words], 'more2': [ready, hidden, calm, calm_survives, backup], 'store': [ready, certificates, rates_twice, store], 'stuck': [ready, stuck],
+    'find': [ready, slow, search_a, search_b, other_words], 'more2': [ready, hidden, calm, calm_survives, backup], 'store': [ready, certificates, rates_twice, store], 'stuck': [ready, stuck], 'seq-a': [ready, certificates, rates_twice], 'seq-b': [ready, rates_twice],
     'net': [ready, certificates, rates_twice, web],
     'wx': [ready, rates, weather_times, slow], 'wx0': [ready, weather_times],
     'more': [ready, calm, calm_survives, backup, about, about_survives],
