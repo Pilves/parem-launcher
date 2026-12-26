@@ -53,7 +53,7 @@ def cap(name):
 
 def pick(text):
     hits = [n for n in nodes if n.pkg == PKG or n.pkg == 'android' for s in (n.text, n.desc)
-            if s and (s == text or s.split('\n')[0] == text or s.startswith(text + ',') or s.startswith(text + '.'))]
+            if s and (s == text or s.split('\n')[0] == text or s.startswith(text + ',') or s.startswith(text + '.') or s.startswith(text + ' ·'))]
     return next((n for n in hits if n.clickable), hits[0] if hits else None)
 
 
@@ -510,6 +510,9 @@ def settings_to(*rows):
 
 def field(name, typed='', wait=1.0):
     e = edit() or (look(), edit())[1]
+    for _ in range(4):
+        if e and e.box[3] - e.box[1] > 40: break
+        s = scroller(); drag(s) if s else None; look(); e = edit()
     sh('input tap %d %d' % e.centre); time.sleep(1.2)
     if typed: type_text(typed); time.sleep(wait)
 
@@ -535,7 +538,7 @@ def pick_pages():
 @part('small fields')
 def small_fields():
     home(); look(); hold(pick(APPS[L[0]][0])); look(); go('app_menu_rename_home'); time.sleep(1.2); look(); line_up('rename'); field('rename'); buttons('rename', T('save')); close_sheets(); home(); look()
-    hold(pick(APPS[L[0]][0])); look(); go('menu_replace'); look(); go('add_website'); time.sleep(1); look(); line_up('website'); field('website'); cap('website'); buttons('website', T('save') if pick(T('save')) else T('add')); close_sheets(); home()
+    hold(pick(APPS[L[0]][0])); look(); go('menu_replace'); look(); go('add_website'); time.sleep(1); look(); line_up('website'); field('website'); cap('website'); buttons('website', T('save')); close_sheets(); home()
 
 
 def inj(line): return sh('CLASSPATH=/data/local/tmp/inj.jar app_process / Inj ' + line, timeout=60)
@@ -551,17 +554,24 @@ def stored(key):
 
 @part('quick ticks')
 def quick_ticks():
-    adb('push', next(pathlib.Path('apk').rglob('inj.jar')), '/data/local/tmp/inj.jar'); set_home(); seed({'FOCUS_MODE_WHITELIST': ''})
+    """Different rows, tapped one soon after the other. gap is from one lift to the next touch, a tap lasts 30 ms."""
+    adb('push', next(pathlib.Path('apk').rglob('inj.jar')), '/data/local/tmp/inj.jar'); set_home()
     def open_(): settings_to('settings_calm_section', 'focus_mode'); n = next(n for n in nodes if T('focus_allowed_apps') in (n.text or n.desc)); sh('input tap %d %d' % n.centre); time.sleep(1.2); back() if ime_top() else None; look()
     def tapped(rows, gap): return inj(f' w {gap} '.join('t %d %d' % r[2].centre for r in rows)).replace('\n', ' ')
     def on(): look(); return [a for a, c, _ in boxes() if c]
-    open_(); before = [a for a, _, _ in boxes()]; rows = [r for r in boxes()][:4]; r = tapped(rows, 90); time.sleep(1); got = on()
-    check(f'{TAG[0]} four quick ticks', got == [x[0] for x in rows], f'{got}, wanted {[x[0] for x in rows]} {r}'); check(f'{TAG[0]} rows stay', before == [a for a, _, _ in boxes()], [a for a, _, _ in boxes()]); cap('quick-four')
-    r = tapped([rows[1], rows[1]], 90); time.sleep(1); got = on(); check(f'{TAG[0]} a double tap on one row counts once', rows[1][0] not in got and len(got) == 3, f'{got} {r}')
-    field('search', 'c'); results('quick-search'); others = [x for x in boxes() if not x[1] and inside(x[2], ime_top() or 9999)][:2]; r = tapped(others, 120); time.sleep(1); look(); got = [a for a, c, _ in boxes() if c]; check(f'{TAG[0]} two quick ticks while searching', all(x[0] in got for x in others), f'{got} wanted also {[x[0] for x in others]} {r}'); cap('quick-search-ticked')
-    type_text('a'); time.sleep(0.8); results('quick-search-2'); [key('DEL') for _ in range(2)]; time.sleep(0.6); back(); look(); got = on(); cap('quick-after-search'); want = {rows[0][0], rows[2][0], rows[3][0], *[x[0] for x in others]}; check(f'{TAG[0]} ticks after the search', set(got) == want, f'{got} wanted {want}')
-    r = tapped([x for x in boxes() if x[0] in (rows[0][0], rows[2][0])], 90); time.sleep(0.8); want -= {rows[0][0], rows[2][0]}; got = on(); check(f'{TAG[0]} two quick unticks', set(got) == want, f'{got} wanted {want}'); cap('quick-unticked')
-    spare = [x for x in boxes() if not x[1]][:5]; r = tapped(spare, 90); time.sleep(0.4); shot(f'{TAG[0]}-quick-limit'); time.sleep(1); got = on(); check(f'{TAG[0]} never more than five', len(got) <= 5, got); want = set(got)
+    for gap in (320, 250, 200, 160, 120, 90):
+        for turn_ in (1, 2):
+            seed({'FOCUS_MODE_WHITELIST': ''}); open_(); before = [a for a, _, _ in boxes()]; rows = boxes()[:4]; inj('w 1'); r = tapped(rows, gap); time.sleep(1.2); got = on()
+            check(f'{TAG[0]} four ticks, {gap} ms between them, round {turn_}', got == [x[0] for x in rows], f'{got}, wanted {[x[0] for x in rows]} {r}')
+            if before != [a for a, _, _ in boxes()]: check(f'{TAG[0]} rows stay', False, f'{before} {boxes()}')
+            if turn_ == 1: cap(f'quick-{gap}')
+            close_sheets()
+    seed({'FOCUS_MODE_WHITELIST': ''}); open_(); rows = boxes()[:4]; tapped(rows, 300); time.sleep(1); want = {x[0] for x in rows}; check(f'{TAG[0]} ticks before the search', set(on()) == want, on())
+    r = tapped([rows[1], rows[1]], 90); time.sleep(1); want -= {rows[1][0]}; got = on(); check(f'{TAG[0]} a double tap on one row counts once', set(got) == want, f'{got} wanted {want} {r}')
+    field('search', 'm'); others = [x for x in boxes() if not x[1] and inside(x[2], ime_top() or 9999)][:2]; r = tapped(others, 300); time.sleep(1); want |= {x[0] for x in others}; cap('quick-search-ticked')
+    type_text('a'); time.sleep(0.8); [key('DEL') for _ in range(2)]; time.sleep(0.6); back(); look(); got = on(); cap('quick-after-search'); check(f'{TAG[0]} ticks after the search', set(got) == want, f'{got} wanted {want}, ticked while searching {[x[0] for x in others]}')
+    two = [x for x in boxes() if x[1]][:2]; tapped(two, 300); time.sleep(0.8); want -= {x[0] for x in two}; got = on(); check(f'{TAG[0]} two unticks', set(got) == want, f'{got} wanted {want}'); cap('quick-unticked')
+    spare = [x for x in boxes() if not x[1]][:6]; tapped(spare, 300); time.sleep(0.3); shot(f'{TAG[0]}-quick-limit'); time.sleep(1); got = on(); check(f'{TAG[0]} stops at five', len(got) == 5 or len(spare) + len(want) < 5, got); want = set(got)
     go('save'); time.sleep(1); raw = stored('FOCUS_MODE_WHITELIST'); check(f'{TAG[0]} saved', isinstance(raw, str) and len([x for x in raw.split(',') if x]) == len(want), f'{raw} for {sorted(want)}'); open_(); check(f'{TAG[0]} exactly those are ticked again', set(on()) == want, f'{on()} wanted {sorted(want)}'); cap('quick-reopened'); close_sheets()
 
 

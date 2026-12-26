@@ -8,7 +8,7 @@ if [ "${1:-}" != --wait ]; then git add -A && git commit -qm "$1" && git push -q
 sha=$(git rev-parse HEAD); run=
 for _ in $(seq 20); do run=$(gh api "repos/$repo/actions/runs?head_sha=$sha" --jq '.workflow_runs[0].id // empty'); [ -n "$run" ] && break; sleep 3; done
 [ -n "$run" ] || { echo "no run for $sha"; exit 1; }
-timeout 530 gh run watch "$run" --repo $repo --interval 15 >/dev/null 2>&1
+timeout 530 gh run watch "$run" --repo $repo --interval 60 >/dev/null 2>&1
 state=$(gh api "repos/$repo/actions/runs/$run" --jq '.status+" "+(.conclusion//"")'); echo "run $run: $state"
 case $state in completed*) ;; *) echo "still running: lab/go.sh --wait"; exit 3;; esac
 out=/home/pi/projects/.worktrees/lab-out/${branch#lab/}/$run; mkdir -p "$out"; gh run download "$run" --repo $repo --dir "$out"
