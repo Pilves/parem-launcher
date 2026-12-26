@@ -181,6 +181,10 @@ impl<'j> Ui<'_, 'j> {
     ) -> Result {
         gate::gate(self, Some(app), &app.package, std::rc::Rc::new(f))
     }
+    /// Whether Focus lets this app open, without saying anything.
+    pub(crate) fn focus_allows(&mut self, package: &str) -> Result<bool> {
+        focus::allowed(self, package)
+    }
     /// A scheduled Focus window can start while Android resolves a renamed
     /// activity. The original tap already passed any app limit and pause.
     pub(crate) fn focus_allows_retry(&mut self, package: &str) -> Result<bool> {

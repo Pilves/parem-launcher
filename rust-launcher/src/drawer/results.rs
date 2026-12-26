@@ -258,9 +258,10 @@ fn project(
                 && omnibox::may_launch(text)
                 && match hits[*i] {
                     0 | 1 => true,
-                    // One or two letters inside a name are more likely the
-                    // start of something else, such as a web search.
-                    rank => (rank == 2 || term.length() >= 3) && !drawer.settings.protects(term),
+                    2 => !drawer.settings.protects(term),
+                    // Letters inside a name are more likely the start of
+                    // something else, such as a setting or a web search.
+                    _ => false,
                 } =>
         {
             Some(*i)
@@ -370,7 +371,7 @@ pub(super) fn hint(ui: &mut Ui, text: &str, term: &Term, empty: bool) -> Result<
         normalized_term = Term::new(ui.env, &normalized)?;
         &normalized_term
     };
-    if let Some((name, number)) = ui.state.drawer.people.best(suggestion, &normalized)
+    if let Some((name, number, typed)) = ui.state.drawer.people.best(suggestion, &normalized)
         && providers::contains_letter(ui.env, &normalized)?
         && providers::active(ui)?
     {
@@ -379,6 +380,7 @@ pub(super) fn hint(ui: &mut Ui, text: &str, term: &Term, empty: bool) -> Result<
             // Enter opens the first row, and only a tap on this line calls.
             hint = hint.trim_start_matches(['↵', ' ']).to_owned();
         }
+        ui.state.drawer.contact_typed = typed;
         return Ok((hint, Mode::Contact(number)));
     }
     if let Some((key, title)) = ui.state.drawer.settings.best(suggestion) {
@@ -566,12 +568,13 @@ mod tests {
     }
 
     #[test]
-    fn one_or_two_letters_inside_a_name_never_open_it() {
+    fn letters_inside_a_name_never_open_it() {
         let mut drawer = listed(&["Amazon", "Play Store"]);
         for (query, row, automatic) in [
             ("z", 0, false),
             ("zo", 0, false),
-            ("zon", 0, true),
+            ("zon", 0, false),
+            ("lay", 1, false),
             ("am", 0, true),
             ("st", 1, true),
             ("ps", 1, true),
