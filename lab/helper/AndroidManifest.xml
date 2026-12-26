@@ -2,6 +2,7 @@
   <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="34"/>
   <uses-permission android:name="android.permission.SET_WALLPAPER"/>
   <uses-permission android:name="android.permission.POST_NOTIFICATIONS"/>
+  <uses-feature android:name="android.software.live_wallpaper" android:required="false"/>
   <application android:label="Lab wall">
     <activity android:name=".Main" android:exported="true" android:theme="@android:style/Theme.DeviceDefault.Light">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
@@ -9,5 +10,10 @@
     <activity android:name=".Blank" android:exported="true" android:theme="@style/Bare"/>
     <activity android:name=".Proto" android:exported="true" android:launchMode="standard" android:theme="@style/Bare"/>
     <receiver android:name=".Set" android:exported="true"/>
+    <receiver android:name=".Live$Say" android:exported="true"/>
+    <service android:name=".Live" android:exported="true" android:label="Lab live" android:permission="android.permission.BIND_WALLPAPER">
+      <intent-filter><action android:name="android.service.wallpaper.WallpaperService"/></intent-filter>
+      <meta-data android:name="android.service.wallpaper" android:resource="@xml/live"/>
+    </service>
   </application>
 </manifest>
