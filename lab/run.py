@@ -70,7 +70,7 @@ def themes():
 
 def night():
     for v in ('yes', 'no'):
-        r = sh(f'cmd uimode night {v}'); time.sleep(2.5); shot('system night ' + v); check('night ' + v, None, r + ' | ' + sh('dumpsys window displays | grep -m1 -o "[a-z]*night"') + ' | ' + sh('settings get secure ui_night_mode')); on_home('night ' + v); topic(AP); shot('Appearance night ' + v)
+        r = sh(f'{"su 0 " if API < 30 else ""}cmd uimode night {v}'); time.sleep(2.5); shot('system night ' + v); check('night ' + v, None, r + ' | ' + sh('dumpsys window displays | grep -m1 -o "[a-z]*night"') + ' | ' + sh('settings get secure ui_night_mode')); on_home('night ' + v); topic(AP); shot('Appearance night ' + v)
 
 
 def system_theme():
@@ -264,7 +264,7 @@ SEARCH = [
     ('Allowed apps', CA, None), ('Make silent', CA, None), ('GitHub', AB, None), ('Privacy', AB, None), ('Licences', AB, None)]
 # what people may type instead of the exact name
 OTHER = ['dark mode', 'wallpaper', 'icons', 'clock', 'alignment', 'letters', 'backup', 'feedback', 'launcher', 'temperature', 'city', 'keyboard', 'limits',
-         'export', 'gestures', 'widgets', 'swipe up', 'black', 'photo', 'uninstall', 'settings', 'appearance', 'license', 'greyscale', 'notifications', 'lock']
+         'export', 'gestures', 'widgets', 'swipe up', 'black', 'photo', 'uninstall', 'settings', 'appearance', 'license', 'greyscale', 'notifications', 'lock', 'home screen', 'app list', 'this week', 'app info', 'battery', 'folder']
 
 
 def field():
@@ -281,6 +281,22 @@ def jumps(items):
         while not any(x.cls == 'EditText' for x in a) and steps_ < 4: key('BACK'); steps_ += 1; a = mine()
         kept = next((x.text for x in a if x.cls == 'EditText'), None)
         check(f'{q}: jumps', ok and kept is not None, f'{hint} | {t[:7]} | Back x{steps_} to {kept!r}')
+
+
+def slow():
+    """Type like a person and stop when another app opens."""
+    for q in ('Clock and date', 'Contact search', 'Search history', 'Set as default home', 'Change default launcher'):
+        field()
+        for i, c in enumerate(q):
+            sh("input text '" + c.replace(' ', '%s') + "'"); time.sleep(0.25)
+            if PKG not in top(): break
+        shot('slow ' + q); n = find('Settings ›', exact=False); check(f'slow {q}', bool(n), f'after {q[:i + 1]!r}: {n.text if n else top()}')
+
+
+def daily():
+    topic(AP); tap('Daily new wallpaper'); n = find('Turn on'); x, y = n.centre; sh(f'input tap {x} {y}')
+    for i in range(5): shot(f'daily on {i}')
+    value('Daily new wallpaper', 'On'); on_home('daily'); topic(AP); tap('Daily new wallpaper'); tap('Turn off'); value('Daily new wallpaper', 'Off')
 
 
 def search_a(): jumps(SEARCH[:24])
@@ -328,7 +344,7 @@ def web():
 
 def offline():
     if API >= 30: sh('cmd connectivity airplane-mode enable')
-    sh('svc wifi disable; svc data disable'); time.sleep(3); sh(f'pm clear {PKG}'); launch(); tap('Not now'); tap('Done'); home()
+    sh('svc wifi disable; svc data disable'); time.sleep(3); sh(f'pm clear {PKG}'); launch(); tap('Not now') if find('Not now') else None; tap('Done'); set_home(); home()
     field(); type_text('100 eur in usd'); time.sleep(1); shot('rates offline'); check('rates offline', None, texts(pkg=PKG)[:4])
     topic(HS); tap('Weather'); tap('Search city', exact=False); type_text('Tartu'); time.sleep(3); shot('weather offline'); check('weather offline', None, texts(pkg=PKG))
 
@@ -338,6 +354,7 @@ main({
     'look': [ready, themes, schedule, text_sizes, fonts, font_file, icons, wallpapers, look_survives],
     'rest': [ready, swipe_rows, tap_rows, gestures_survive, list_rows, contacts, history, hidden, list_survives],
     'find-a': [ready, search_a], 'find-b': [ready, search_b, other_words],
-    'bare': [ready, rates, web, bare, links, offline], 'look2': [ready, system_theme, font_file, icons_after_kill], 'store': [ready, store],
+    'bare': [ready, rates, web, bare, links, offline], 'look2': [ready, system_theme, icons_after_kill, font_file, daily],
+    'find': [ready, slow, search_a, search_b, other_words], 'more2': [ready, hidden, calm, calm_survives, backup], 'store': [ready, store],
     'more': [ready, calm, calm_survives, backup, about, about_survives],
 })
