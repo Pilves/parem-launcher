@@ -28,7 +28,9 @@ def lock():
     p = to_space(); check('Widget space is empty', not p['drawn'], p); shot('lock-space-empty', dump=True)
     tap('Move from Home…', scroll=False); time.sleep(0.6); x = texts(pkg=PKG); check('Move from Home lists', None, x); tap(next(n for n in tree() if 'Size box' in n.text)); time.sleep(0.6); locked('Move from Home, button', p0); time.sleep(0.4)
     back_to_space(); open_picker(); tap('Add to Home instead', scroll=False); time.sleep(0.6); x = texts(pkg=PKG); shot('lock-add-to-home', dump=True); check('locked: Add to Home instead: the unlock sheet', 'Home layout is locked' in x, x[:8]); key('BACK'); time.sleep(0.6)
-    t = tree(); n = next((n for n in t if n.text.startswith('Add to Home instead')), None); s = shot('lock-add-after-back', dump=True); check('locked: the option is not ticked after Back', n and not n.checked and not any(c.checked for c in t), f'{n} checked {n and n.checked} [{s}]')
+    p = probe(); s = shot('lock-add-after-back', dump=True); check('locked: Back from the unlock sheet', None, f"windows {p['windows']}, {texts(pkg=PKG)[:6]} [{s}]"); check('locked: Add to Home instead changed nothing', kept(p0, p) and not p['pending'], p)
+    if p['windows'] == 1: open_picker()
+    n = next(n for n in tree() if n.text.startswith('Add to Home instead')); check('locked: the option is not ticked afterwards', not n.checked, n)
     choose('long list', 'Long list'); time.sleep(1.5); p = probe(); check('locked: a widget still goes to Widget space', p['page'] == 'space' and len(p['drawn']) == 1, p); p0 = probe(); shot('lock-space-list')
     w, h = size(); hold((w // 2, int(h * .86))); check('page menu while locked', None, texts(pkg=PKG)); tap('Move from Home…', scroll=False); time.sleep(0.6); tap(next(n for n in tree() if 'Tap counter' in n.text)); time.sleep(0.6); locked('Move from Home, menu', p0); back_to_space()
     tap(bars()[0]); check('options in Widget space while locked', None, texts(pkg=PKG)); tap('Move to Home', scroll=False); time.sleep(0.6); locked('Move to Home from Widget space', p0); back_to_space()
@@ -86,6 +88,7 @@ def setup():
     p = to_space() if probe()['page'] != 'space' else probe(); add('needs setup', 'Needs setup', on_home=True)
     if opened('on Home'): tap('Finish setup', scroll=False); time.sleep(2)
     q = probe(); s = shot('setup-on-home', dump=True); check('on Home: the widget is added', q['page'] == 'home' and len(q['drawn']) == 1, f'{q} [{s}]')
+    tap(bars()[0]); n = find('Resize widgets'); sh('input tap %d %d' % n.centre); seen = [(time.sleep(0.4), toasts())[1] for _ in range(3)]; check('the walk can see a message', any(seen), seen); key('BACK')
     check('blocked launches in the log', None, sh("logcat -d | grep -iE 'Background activity (launch|start) blocked|BAL_BLOCK' | grep -i parem | cut -c1-300 | tail -4"))
 
 
@@ -178,9 +181,10 @@ def picker():
     n = find('Add widget'); film('picker-second', lambda: sh('input tap %d %d' % n.centre), 7); w, h = size(); sh(f'input tap {w // 2} {int(h * .04)}'); time.sleep(1); p = probe(); shot('picker-tapped-outside'); check('picker: a tap outside', None, p)
     for _ in range(3):
         if probe()['windows'] > 1: key('BACK')
-    # Back while the list still loads must not leave the spinner behind.
-    n = find('Add widget'); sh('input tap %d %d; sleep 0.25; input keyevent 4' % n.centre); time.sleep(3); p = probe(); shot('picker-back-at-once', dump=True); check('picker: Back while it loads', p['page'] == 'space' and p['windows'] == 1, p)
-    if p['windows'] > 1: key('BACK'); key('BACK')
+    # Back while the list still loads must not leave the spinner behind or bring the list back.
+    for wait_ in (0.0, 0.4, 0.8, 1.3):
+        p = back_to_space(); n = find('Add widget'); film(f'picker-back-{wait_}', lambda: sh(f'input tap {n.centre[0]} {n.centre[1]}; sleep {wait_}; input keyevent 4'), 7); p = probe(); s = shot(f'picker-back-{wait_}'); check(f'picker: Back {wait_} s after the tap', p['page'] in ('space', 'home') and p['windows'] == 1, f'{p} [{s}]')
+    back_to_space()
     open_picker(); type_text('p'); time.sleep(0.6); type_text('hone'); time.sleep(1); shot('picker-search-app', dump=True); check('picker: search by an app name', None, texts(pkg=PKG)); key('BACK'); key('BACK')
 
 
