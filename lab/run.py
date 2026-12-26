@@ -989,6 +989,30 @@ def leaving():
     parem('old'); leave('old', PKG)
 
 
+def swiping():
+    """Home by the swipe gesture, with both builds in turn. Counts only swipes Android took as Home."""
+    adb('push', build('inj.jar'), '/data/local/tmp/inj.jar'); w, h = size(); app = files(); sums = {}
+    own = sh(f'cmd package resolve-activity --brief -c android.intent.category.LAUNCHER {app}').split()[-1]
+    inject = f'CLASSPATH=/data/local/tmp/inj.jar app_process /system/bin Inj w 1 s {w // 2} {h - 5} {w // 2} {int(h * 0.4)} 170'
+    order = ('new', 'old', 'new', 'old') if int(LEG['n']) % 2 else ('old', 'new', 'old', 'new'); check('navigation', None, 'mode ' + sh('settings get secure navigation_mode'))
+    for block, tag in enumerate(order):
+        if block or tag == 'old': parem(tag)
+        for kind, delays in (('warm', [1500] * 12), ('cold', list(range(0, 720, 60)))):
+            for d in delays:
+                since = sh('date +"%m-%d %H:%M:%S.000"'); time.sleep(1.1)
+                go = f'am start -n {own} > /dev/null; sleep {d / 1000}; {inject}'
+                sh((f'am force-stop {app}; sleep 0.4; ' if kind == 'cold' else '') + go); time.sleep(2.3); got = where(PKG)
+                asked = sh(f'logcat -d -T "{since}" -s ActivityTaskManager:I | grep START | grep -c "category.HOME"').strip()[-2:].strip(); later = ''
+                if got != 'home':
+                    stem = shot(f'{tag}-{kind}-{d}-{got}') if asked != '0' else ''; time.sleep(3); later = where(PKG); stem2 = shot(f'{tag}-{kind}-{d}-later-{later}') if asked != '0' else ''
+                    if later != 'home': key('HOME'); time.sleep(1.5)
+                    later += f' [{stem} {stem2}]' if stem else ''
+                sums.setdefault((tag, kind), []).append((block, d, asked, got, later))
+    for (tag, kind), all_ in sorted(sums.items()):
+        took = [x for x in all_ if x[2] != '0']; bad = [x for x in took if x[3] != 'home']
+        check(f'{tag} {kind}: swipe up', not bad, f'{len(all_)} swipes, {len(took)} taken as Home, {len(bad)} of these without Home; block, delay, asked, seen, later: {bad}; not taken: {[(x[0], x[1], x[3]) for x in all_ if x[2] == "0"]}')
+
+
 def films_new(): films('new'); recents('new'); films_cold('new')
 def films_old(): parem('old'); films('old'); recents('old'); films_cold('old')
 
@@ -1000,7 +1024,7 @@ PARTS = {'catch': [live_rates, start_after_live, readme, currency, quick, phone_
       'net': [live_rates, plain_apps, typed_settings],
       'dial': [begin, dial], 'net': [begin, network, rules, currency_live, slowly(city), slowly(daily_photo), http_site], 'weather': [begin, weather_builds], 'black': [cold_setup, black],
       'browser': [begin, browser_words, hidden_name, chrome, finder, with_google], 'rtl': [begin, rtl],
-      'typing': [begin, words, numbers], 'menu': [menu_start, menu_low], 'leaving': [cold_setup, leaving], 'films': [film_start, films_new, films_old],
+      'typing': [begin, words, numbers], 'menu': [menu_start, menu_low], 'leaving': [cold_setup, leaving], 'swiping': [cold_setup, swiping], 'films': [film_start, films_new, films_old],
       'cold-turns': [cold_setup, cold_turns], 'cold-again': [cold_setup, cold_again, flash], 'flash': [cold_setup, flash_compare],
       'race': [start, race_cold, no_search_app, calendars],
       'people': [start_catch, contacts_prepare, contacts_refuse, contacts_allow, contacts_revoke, history, offline, no_search_app]}
