@@ -137,7 +137,6 @@
     <string name="sunrise_sunset">Päikesetõus ja -loojang</string>
     <string name="focus_remaining">Jäänud: %s</string>
     <string name="enable_focus">Lülita sisse</string>
-    <string name="disable_focus">Lülita välja</string>
     <string name="focus_25_min">25 minutit</string>
     <string name="focus_1_hour">1 tund</string>
     <string name="focus_2_hours">2 tundi</string>

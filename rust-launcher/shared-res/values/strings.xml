@@ -182,17 +182,16 @@
     <string name="focus_mode_on">Focus mode is on</string>
     <string name="focus_remaining">Remaining: %s</string>
     <string name="enable_focus">Enable</string>
-    <string name="disable_focus">Disable</string>
     <string name="focus_25_min">25 minutes</string>
     <string name="focus_1_hour">1 hour</string>
     <string name="focus_2_hours">2 hours</string>
-    <string name="focus_until_disable">Until I disable</string>
-    <string name="focus_until_disabled_status">Until manually disabled</string>
+    <string name="focus_until_disable">Until I end it</string>
+    <string name="focus_until_disabled_status">Until you end it</string>
     <string name="focus_duration">Duration</string>
     <string name="focus_allowed_apps">Allowed apps (max 5)</string>
-    <string name="app_blocked_focus">Blocked by Focus mode. Hold the home screen to end it.</string>
-    <string name="app_blocked_focus_scheduled">Focus until %1$s. Pause it in %2$s.</string>
-    <string name="app_blocked_focus_scheduled_no_end">Focus is scheduled. Pause it in %1$s.</string>
+    <string name="app_blocked_focus">Hold the home screen to end Focus. Only allowed apps and calls work.</string>
+    <string name="app_blocked_focus_scheduled">Hold the home screen to end Focus (until %1$s).</string>
+    <string name="app_blocked_focus_scheduled_no_end">Hold the home screen to end Focus. It runs on a schedule.</string>
     <string name="focus_schedule">Schedule</string>
     <string name="focus_schedule_add">Add window</string>
     <string name="focus_schedule_hint">Tap a window to edit, long-press to remove</string>
@@ -202,6 +201,7 @@
     <string name="focus_schedule_every_day">Every day</string>
     <string name="focus_schedule_until">Scheduled until %s</string>
     <string name="focus_schedule_no_end">Scheduled, no end in the next 7 days</string>
+    <string name="focus_end_schedule_note">This ends only the current window. The schedule stays on.</string>
     <string name="focus_schedule_empty_whitelist">No apps allowed: only calls work during scheduled focus.</string>
 
     <!-- Quick Note -->
@@ -352,6 +352,7 @@
     <string name="a11y_app_limit_row">%1$s, %2$s today, %3$s</string>
     <string name="a11y_app_limit_value">limit %1$s</string>
     <string name="a11y_picker_cap">Only %1$d apps can be selected</string>
+    <string name="focus_allowed_full">Limit of %1$d apps reached, counting apps not shown here</string>
     <string name="text_size_smaller">Smaller</string>
     <string name="text_size_medium" translatable="false">Medium</string>
     <string name="text_size_large">Large</string>
@@ -471,7 +472,7 @@
     <string name="quick_focus_25">Focus for 25 min</string>
     <string name="quick_focus_already_active">Focus is already on</string>
     <string name="quick_focus_started">Focus started for 25 minutes</string>
-    <string name="quick_focus_started_calls_only">Only calls work for 25 minutes. Hold the home screen to end Focus.</string>
+    <string name="quick_focus_started_calls_only">Hold the home screen to end Focus. Only calls work for 25 minutes.</string>
     <string name="quick_grayscale">Manual grayscale on/off</string>
     <string name="quick_grayscale_needs_access">Set up grayscale access in Settings</string>
     <string name="quick_grayscale_manual_on">Manual grayscale on</string>
