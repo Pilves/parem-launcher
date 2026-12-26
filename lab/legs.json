@@ -1,3 +1,2 @@
-[{"name": "api34-tb-ticks", "api": 34, "part": "tb-ticks"}, {"name": "api34-tb-short", "api": 34, "part": "tb-short"},
- {"name": "api36-tb-short", "api": 36, "part": "tb-short", "target": "google_apis_playstore"}, {"name": "api36-tb-ticks", "api": 36, "part": "tb-ticks", "target": "google_apis_playstore"},
- {"name": "api34-tb-setup", "api": 34, "part": "tb-setup"}, {"name": "api36-k", "api": 36, "part": "k-all"}]
+[{"name": "api36-tb-short", "api": 36, "part": "tb-short", "target": "google_apis_playstore"}, {"name": "api36-tb-short2", "api": 36, "part": "tb-short", "target": "google_apis_playstore"},
+ {"name": "api34-tb-swipes", "api": 34, "part": "tb-swipes"}, {"name": "api36-k", "api": 36, "part": "k-folder"}, {"name": "api30-k", "api": 30, "part": "k-all"}, {"name": "api34-k", "api": 34, "part": "k-folder"}]
