@@ -11,7 +11,7 @@ use jni::{
     JNIEnv,
     objects::{GlobalRef, JIntArray, JObject, JString, JValue},
 };
-use std::{cell::Cell, collections::HashMap};
+use std::{cell::Cell, collections::HashMap, time::Instant};
 use store::{ADD, BIND, CONFIGURE, Pending, RESULT, Store};
 
 const HOST_ID: i32 = 1024;
@@ -74,6 +74,8 @@ pub(crate) struct State {
     picker_generation: u64,
     provider_generation: u64,
     swipe: page::Swipe,
+    /// When a widget's own setup screen was asked for.
+    setup: Option<Instant>,
 }
 
 pub(crate) fn pick(ui: &mut Ui) -> Result {
@@ -277,6 +279,8 @@ pub(crate) fn start(ui: &mut Ui) -> Result {
 }
 
 pub(crate) fn stop(ui: &mut Ui) -> Result {
+    // A setup screen that covered Parem did open.
+    ui.state.widgets.setup = None;
     if ui.state.widgets.registration.release()
         && let Some(host) = &ui.state.widgets.host
         && ui
@@ -419,6 +423,7 @@ fn configure(ui: &mut Ui, op: Pending, provider: &Obj) -> Result {
     .save(ui)?;
     // The host can configure a provider in another profile without exporting
     // a cross-profile intent or guessing which user owns its package.
+    let options = ui.pending_start_options()?;
     let host = host(ui)?;
     ui.env.call_method(
         host,
@@ -429,9 +434,10 @@ fn configure(ui: &mut Ui, op: Pending, provider: &Obj) -> Result {
             JValue::Int(op.id),
             JValue::Int(0),
             JValue::Int(REQUEST_CONFIGURE),
-            JValue::Object(&JObject::null()),
+            JValue::Object(&options),
         ],
     )?;
+    ui.state.widgets.setup = Some(Instant::now());
     Ok(())
 }
 
@@ -464,8 +470,13 @@ fn finish(ui: &mut Ui, op: Pending, provider: &Obj) -> Result {
 }
 
 fn complete(ui: &mut Ui, op: Pending, success: bool) -> Result {
+    let waited = ui.state.widgets.setup.take().map(|asked| asked.elapsed());
     if home_rules::widget_result(op.stage, success, None) == 1 {
-        return abandon(ui, op.id);
+        abandon(ui, op.id)?;
+        if home_rules::setup_never_opened(waited) {
+            return home::message(ui, "widget_add_failed");
+        }
+        return Ok(());
     }
     let provider = match info(ui, op.id) {
         Ok(info) => info,

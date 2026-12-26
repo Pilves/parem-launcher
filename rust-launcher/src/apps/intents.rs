@@ -224,6 +224,34 @@ impl<'j> Ui<'_, 'j> {
             )?
             .v()
     }
+    /// Since Android 14 a PendingIntent or a widget's setup screen that we send
+    /// needs our explicit consent to use our right to open a screen. Null
+    /// before that.
+    pub(crate) fn pending_start_options(&mut self) -> Result<Obj<'j>> {
+        if self.state.sdk < 34 {
+            return Ok(Obj::null());
+        }
+        let options = self
+            .env
+            .call_static_method(
+                "android/app/ActivityOptions",
+                "makeBasic",
+                "()Landroid/app/ActivityOptions;",
+                &[],
+            )?
+            .l()?;
+        // API 36 can restrict the launch to this visible user tap.
+        let mode = if self.state.sdk >= 36 { 4 } else { 1 };
+        self.env.call_method(
+            &options,
+            "setPendingIntentBackgroundActivityStartMode",
+            "(I)Landroid/app/ActivityOptions;",
+            &[mode.into()],
+        )?;
+        self.env
+            .call_method(&options, "toBundle", "()Landroid/os/Bundle;", &[])?
+            .l()
+    }
     /// The system file picker can be disabled or missing.
     pub fn open_document(&mut self, intent: &Obj, code: i32) -> Result {
         if self.start_for_result(intent, code).is_err() {
