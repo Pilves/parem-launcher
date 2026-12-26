@@ -1,4 +1,4 @@
-use super::{Entry, Index, Item, Mode, Row, Term, index::Normalizer, private, providers};
+use super::{Entry, Index, Item, Mode, Row, Term, history, index::Normalizer, private, providers};
 use crate::{
     App, Page, Result, Ui, home_rules, now_ms,
     omnibox::{self, format_hint},
@@ -192,16 +192,27 @@ fn recent(entries: &[Entry], apps: &[Item]) -> Vec<Row> {
     for entry in entries {
         let row = match entry {
             Entry::App(key) => {
-                let Some(i) = apps
-                    .iter()
-                    .rposition(|item| !item.app.private && matches_key(&item.app, key))
-                else {
+                // One package can have several icons. Entries saved before
+                // 7.2.0 do not name one, and an update can rename it.
+                let (key, activity) = history::split(key);
+                let find = |exact: bool| {
+                    apps.iter().rposition(|item| {
+                        !item.app.private
+                            && matches_key(&item.app, key)
+                            && (!exact || item.app.activity == activity)
+                    })
+                };
+                let Some(i) = find(true).or_else(|| find(false)) else {
                     continue;
                 };
                 Row::App(i)
             }
             Entry::Query(text) => Row::Query(text.clone()),
         };
+        // The same app can be saved in the old and the new form.
+        if rows.contains(&row) {
+            continue;
+        }
         if rows.is_empty() {
             rows.push(Row::Recent);
         }
@@ -505,6 +516,34 @@ mod tests {
             recent(&[Entry::App(rows[0].app.key())], &rows).as_slice(),
             [Row::Recent, Row::App(0)]
         ));
+    }
+
+    #[test]
+    fn history_tells_the_icons_of_one_package_apart() {
+        let mut maps = app(0, false);
+        maps.activity = "Maps".into();
+        let mut notes = app(0, false);
+        notes.activity = "Notes".into();
+        let old = Entry::App(maps.key());
+        let saved = Entry::App(history::app_key(&maps));
+        let rows = [maps, notes].map(|app| Item {
+            app,
+            title: String::new(),
+            detail: None,
+            weight: 0,
+            opens: 0,
+            recent_install: false,
+        });
+        assert_eq!(
+            recent(std::slice::from_ref(&saved), &rows),
+            [Row::Recent, Row::App(0)]
+        );
+        // An entry without an icon, or with one that is gone, keeps the app.
+        let gone = Entry::App(format!("{}|Old", rows[0].app.key()));
+        assert_eq!(
+            recent(&[old, gone, saved], &rows),
+            [Row::Recent, Row::App(1), Row::App(0)]
+        );
     }
 
     #[test]
