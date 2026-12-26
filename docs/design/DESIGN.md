@@ -81,7 +81,10 @@ The earlier proposal is at `archive/docs-2026-12-09:docs/design/DESIGN.md`.
 - Home puts shadowed text over the wallpaper. Its text, shadow, dim layer
   and system-bar icons suit the wallpaper when that is clearly light or
   dark (`hint_tone` and `luminance_tone` in `core/home.rs`). Otherwise they
-  follow the theme. Dim wallpaper defaults to the daily wallpaper setting.
+  follow the theme. Dim wallpaper is Automatic until the user picks On or Off:
+  the daily photo gets a 40% layer, and another picture gets one only when
+  its main colours make Home hard to read (`wallpaper_look`): 50% black under
+  light text or 40% white under dark text. On is always 40%.
   The drawer, Widget space and settings use a 90% surface over the
   wallpaper. Sheets use a solid surface.
 - On e-ink use opaque black and white, without wallpaper dim or text

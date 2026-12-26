@@ -1,4 +1,4 @@
-use crate::{Obj, Page, Result, Ui, apps, documents, home_rules, network};
+use crate::{Obj, Page, Result, Ui, apps, documents, home_rules, network, settings};
 use jni::objects::{GlobalRef, JObjectArray};
 
 fn hisense(model: &str) -> bool {
@@ -234,31 +234,29 @@ impl<'j> Ui<'_, 'j> {
 
     /// Whether Home uses the light text of the dark theme.
     fn home_dark(&self) -> bool {
-        self.state.wallpaper_dark.unwrap_or(self.state.dark)
+        self.state.wallpaper.light_text.unwrap_or(self.state.dark)
     }
 
     pub(crate) fn home_fg(&self) -> i32 {
         palette(self.home_dark(), self.state.eink)[0]
     }
 
-    /// Some(true) when the wallpaper needs light text. None leaves it to the
-    /// theme: e-ink paints its own background, a live wallpaper may not report
-    /// any colours, and many pictures are neither clearly light nor dark.
-    pub(crate) fn wallpaper_tone(&mut self) -> Option<bool> {
+    /// What the current wallpaper needs. E-ink paints its own background.
+    pub(crate) fn wallpaper_look(&mut self) -> Look {
         if self.state.eink {
-            return None;
+            return Look::default();
         }
-        self.read_wallpaper_tone().unwrap_or_else(|error| {
+        self.read_wallpaper_look().unwrap_or_else(|error| {
             crate::bridge::report(self.env, "home.wallpaper", Some(&error));
-            None
+            self.look(None, &[])
         })
     }
 
-    fn read_wallpaper_tone(&mut self) -> Result<Option<bool>> {
+    fn read_wallpaper_look(&mut self) -> Result<Look> {
         const HOME: i32 = 1;
         let manager = self.service("wallpaper")?;
         if manager.is_null() {
-            return Ok(None);
+            return Ok(self.look(None, &[]));
         }
         let colors = self
             .env
@@ -269,29 +267,45 @@ impl<'j> Ui<'_, 'j> {
                 &[HOME.into()],
             )?
             .l()?;
-        self.color_tone(&colors)
+        self.color_look(&colors)
     }
 
-    /// The answer of `wallpaper_tone` for colours Android has already worked out.
-    pub(crate) fn color_tone(&mut self, colors: &Obj) -> Result<Option<bool>> {
+    /// The answer of `wallpaper_look` for colours Android has already worked out.
+    pub(crate) fn color_look(&mut self, colors: &Obj) -> Result<Look> {
+        // A live wallpaper may not report any.
         if colors.is_null() {
-            return Ok(None);
+            return Ok(self.look(None, &[]));
         }
         // Android 12 made its own answer public. Before that only the main
-        // colours are, so judge by the most common one.
-        if self.state.sdk >= 31 {
-            let hints = self
+        // colours are.
+        let hints = if self.state.sdk >= 31 {
+            let hints = self.env.call_method(colors, "getColorHints", "()I", &[])?;
+            Some(hints.i()?)
+        } else {
+            None
+        };
+        let mut main = Vec::new();
+        for name in ["getPrimaryColor", "getSecondaryColor", "getTertiaryColor"] {
+            let color = self
                 .env
-                .call_method(colors, "getColorHints", "()I", &[])?
-                .i()?;
-            return Ok(home_rules::hint_tone(hints));
+                .call_method(colors, name, "()Landroid/graphics/Color;", &[])?
+                .l()?;
+            if !color.is_null() {
+                main.push(self.env.call_method(&color, "luminance", "()F", &[])?.f()?);
+            }
         }
-        let main = self
-            .env
-            .call_method(colors, "getPrimaryColor", "()Landroid/graphics/Color;", &[])?
-            .l()?;
-        let luminance = self.env.call_method(&main, "luminance", "()F", &[])?.f()?;
-        Ok(home_rules::luminance_tone(luminance))
+        Ok(self.look(hints, &main))
+    }
+
+    fn look(&self, hints: Option<i32>, main: &[f32]) -> Look {
+        let (light_text, veil) = home_rules::wallpaper_look(hints, main, self.state.dark);
+        let daily = self.boolean("DAILY_WALLPAPER", false);
+        let layer = match home_rules::dim(settings::dim_choice(self), daily, veil) {
+            0 => 0,
+            opacity if light_text.unwrap_or(self.state.dark) => opacity << 24,
+            opacity => (opacity << 24) | 0x00ff_ffff,
+        };
+        Look { light_text, layer }
     }
 
     pub(crate) fn update_style(&mut self) -> Result {
@@ -386,17 +400,20 @@ impl<'j> Ui<'_, 'j> {
         if self.state.eink {
             return self.state.surface;
         }
-        if self.boolean("DIM_WALLPAPER", self.boolean("DAILY_WALLPAPER", false)) {
-            if self.state.dark {
-                0x66000000
-            } else {
-                0x66ffffff
-            }
-        } else {
-            0
-        }
+        self.state.wallpaper.layer
     }
 }
+
+/// What the wallpaper asks of Home.
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(crate) struct Look {
+    /// None leaves the text to the theme, because many pictures are neither
+    /// clearly light nor dark.
+    light_text: Option<bool>,
+    /// The colour between the picture and the text.
+    layer: i32,
+}
+
 /// Text, muted text, accent, surface and the page scrim.
 fn palette(dark: bool, eink: bool) -> [i32; 5] {
     let colors: [u32; 5] = match (eink, dark) {

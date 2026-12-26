@@ -780,11 +780,11 @@ fn shortcut_rows(slots: &[Slot], locked: bool) -> [i32; slots::MAX_SLOTS] {
 }
 
 pub(crate) fn render(ui: &mut Ui) -> Result {
-    ui.state.wallpaper_dark = ui.wallpaper_tone();
+    ui.state.wallpaper = ui.wallpaper_look();
     ui.on_wallpaper(draw)
 }
 
-/// Redraws only when a new wallpaper needs the other text colour.
+/// Redraws only when a new wallpaper needs the other text colour or another layer.
 pub(crate) fn wallpaper_changed(ui: &mut Ui, colors: &Obj, which: i32) -> Result {
     const HOME: i32 = 1;
     // Null only means that Android does not know the new colours yet.
@@ -792,7 +792,7 @@ pub(crate) fn wallpaper_changed(ui: &mut Ui, colors: &Obj, which: i32) -> Result
         || colors.is_null()
         || !ui.state.resumed
         || ui.state.page != Page::Home
-        || ui.color_tone(colors)? == ui.state.wallpaper_dark
+        || ui.color_look(colors)? == ui.state.wallpaper
     {
         return Ok(());
     }
