@@ -21,3 +21,5 @@ done
 ls -la "$out"/lab-*.apk
 mkdir "$work/prof"; javac -nowarn --release 11 -cp "$jar" -d "$work/prof" ../prof/lab/Prof.java
 "${bt}d8" --min-api 29 --lib "$jar" --output "$work" "$work"/prof/lab/*.class; (cd "$work" && zip -q "$out/prof.jar" classes.dex)
+# The build before, to compare the first question about locking.
+case "${LEG:-}" in lock*) gh run download 51926831968 --repo "$GITHUB_REPOSITORY" --dir "$out/../before"; find "$out/../before" -name '*.apk';; esac

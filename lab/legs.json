@@ -1,4 +1,3 @@
-[{"name": "enter36a", "api": 36, "part": "enter"},
- {"name": "enter36b", "api": 36, "part": "enter"},
- {"name": "enter35", "api": 35, "part": "enter"},
- {"name": "enter34", "api": 34, "part": "enter"}]
+[{"name": "clock30", "api": 30, "part": "clock"}, {"name": "clock36", "api": 36, "part": "clock"},
+ {"name": "lockfull34", "api": 34, "part": "lock", "apk": "rust-launcher-full-debug.apk"}, {"name": "lockfull36", "api": 36, "part": "lock", "apk": "rust-launcher-full-debug.apk"},
+ {"name": "lockplay34", "api": 34, "part": "lock", "apk": "rust-launcher-play-debug.apk"}, {"name": "lockplay36", "api": 36, "part": "lock", "apk": "rust-launcher-play-debug.apk"}]

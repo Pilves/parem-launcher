@@ -771,12 +771,119 @@ def screen_time_names():
     go_home()
 
 
+# ---- retest 2: a running session and a changed clock ----
+MORE = {25: (), 60: ('1 hour',), 120: ('1 hour', '2 hours')}
+def epoch(): return int(sh('date +%s').split()[-1])
+
+
+def set_epoch(t):
+    import datetime
+    sh(f'date -u {datetime.datetime.fromtimestamp(int(t), datetime.timezone.utc):%m%d%H%M%Y.%S}'); time.sleep(1.2)
+    if abs(epoch() - t) > 8: check('walk: clock was set', False, f'{epoch()} wanted {t}')
+
+
+def blocked(name, want=True):
+    """Tap a shortcut on Home. During Focus a message comes instead of the app."""
+    go_home(); clear_toast(); tap('Slot target', scroll=False); time.sleep(0.5); got = T not in top(); stem = shot(name); p = calm_prefs()
+    check(name, None if want is None else got == want, f'{"blocked" if got else "opened"} at {sh("date +%H:%M:%S")}, on {p.get("FOCUS_MODE_ENABLED")}, {round((int(p.get("FOCUS_MODE_END_TIME") or 0) / 1000 - epoch()) / 60)} min left [{stem}]'); return got
+
+
+def begin(mins, name=None):
+    calm('Focus mode'); tap('Start…', scroll=False); time.sleep(0.6)
+    for x in MORE[mins]: tap(x, scroll=False); time.sleep(0.5)
+    if name: shot(name)
+    t = epoch(); tap('Enable', scroll=False); time.sleep(1); end = int(calm_prefs().get('FOCUS_MODE_END_TIME') or 0) // 1000
+    check(f'{mins} min started', abs(end - t - mins * 60) < 6, f'{end - t} s'); return end
+
+
+def line_of_menu(name):
+    go_home(); menu(); t = [x for x in texts(pkg=PKG) if 'ocus' in x or 'emaining' in x]; shot(name); key('BACK'); return t
+
+
+def clock_hours():
+    """An hour back and forward again keeps every session, and it still ends on time."""
+    sh('settings put global auto_time 0; settings put global auto_time_zone 0; settings put system time_12_24 24'); seed({'FOCUS_MODE_WHITELIST': ''}); base = epoch() + 40 * 86400
+    for mins in (120, 60, 25):
+        set_epoch(base); end = begin(mins, f'choose {mins}'); blocked(f'{mins} min, at the start')
+        for turn in (1, 2):
+            t = epoch(); set_epoch(t - 3600); blocked(f'{mins} min, clock back an hour, {turn}'); check(f'{mins} min: menu', None, line_of_menu(f'{mins} menu back {turn}')); sh('am start -W -a android.settings.SETTINGS'); time.sleep(3); blocked(f'{mins} min, back an hour, after another app, {turn}')
+            set_epoch(t + 20); blocked(f'{mins} min, forward again, {turn}')
+        if mins == 120:
+            t = epoch(); set_epoch(t - 3600); kill(); blocked('120 min, back an hour, Parem started again'); set_epoch(t + 5); blocked('120 min, right again after that')
+        set_epoch(end - 25); blocked(f'{mins} min, shortly before the end'); set_epoch(end + 2); blocked(f'{mins} min, after the end', False); seed({'FOCUS_MODE_ENABLED': False})
+
+
+def clock_days():
+    """A day back ends every session at once instead of holding it for a day."""
+    base = epoch() + 5 * 86400
+    for mins in (25, 60, 120):
+        set_epoch(base); begin(mins); t = epoch(); set_epoch(t - 86400); blocked(f'{mins} min, clock back a day', False); check(f'{mins} min: menu', None, line_of_menu(f'{mins} menu day back'))
+        set_epoch(t + 30); blocked(f'{mins} min, right again after a day back', None); seed({'FOCUS_MODE_ENABLED': False})
+        # Another app is in front while the clock changes, and Home comes only later
+        set_epoch(base); begin(mins); t = epoch(); sh('am start -W -a android.settings.SETTINGS'); set_epoch(t - 86400); time.sleep(5); blocked(f'{mins} min, a day back behind another app', False); seed({'FOCUS_MODE_ENABLED': False})
+    for mins, back in ((25, 150), (25, 170), (60, 120), (60, 130), (120, 60), (120, 64), (120, 70)): set_epoch(base); begin(mins); set_epoch(epoch() - back * 60); blocked(f'{mins} min, back {back} min', None); seed({'FOCUS_MODE_ENABLED': False})
+
+
+# ---- retest 2: lock gesture off, and the first question about it ----
+def strings(full):
+    """English texts of the build, from the source of this branch's words, kept here to compare."""
+    return dict(off="Parem's accessibility service is off, so your lock gesture cannot lock the screen. Android can turn it off after an app update or a crash. Turn it back on, or pick another action in Settings › Gestures.",
+                body="Double tap to lock uses Android's accessibility service. Android tells Parem's service when you tap inside Parem. The service ignores every tap except the one on its own invisible lock area, and when that tap comes it asks Android to lock the screen. It gets no events from other apps and cannot read your screen. Nothing it sees is stored or sent anywhere. You can turn it off any time in Accessibility settings.",
+                steps='After you agree, find Parem Launcher in the list and turn it on. Android then warns about full control of your phone. It shows that warning for every accessibility service, and it names abilities Parem does not request, such as reading your screen.' + ('\n\nIf the switch is greyed out: App info › menu › Allow restricted settings.' if full and API >= 33 else ''))
+
+
+def sheet_now(name):
+    """Text, buttons and places of the sheet as it opens."""
+    t = tree(); s = shot(name, dump=True); body = max((n for n in t if n.pkg == PKG), key=lambda n: len(n.text), default=None)
+    return body.text if body else '', {n.text: n.box for n in t if n.pkg == PKG and n.text and n is not body and len(n.text) > 3}, body.box if body else None, s
+
+
+def screen(w, h, d): sh(f'wm size {w}x{h}; wm density {d}'); time.sleep(3)
+
+
+def lock_gone():
+    full = 'full' in LEG['apk']; want = strings(full); want = want['off'] + '\n\n' + want['body']
+    seed({**NOFOCUS, 'DOUBLE_TAP_ACTION': 3}); go_home(); sh('dumpsys deviceidle tempwhitelist ' + PKG)
+    sh(f'settings put secure enabled_accessibility_services {LOCK}; settings put secure accessibility_enabled 1'); time.sleep(4); check('lock service ran once', pref_all().get('LOCK_SERVICE_CONNECTED') == 'true')
+    sh('settings put secure enabled_accessibility_services null; settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0'); time.sleep(2)
+    for w_, h_ in ((1080, 2340), (1080, 1920)):
+        screen(w_, h_, 480)
+        for f in (1.0, 1.3, 2.0):
+            font(f); seed({'LOCK_SERVICE_OFF_EXPLAINED': False, 'LOCK_SERVICE_CONNECTED': True, 'DOUBLE_TAP_ACTION': 3}); go_home(); double(); time.sleep(1.4); text, rows_, box, s = sheet_now(f'lock off {w_ // 3}x{h_ // 3} {f}')
+            b = rows_.get('Agree and open settings'); seen = bool(b) and b[3] <= h_ - 60 and b[3] - b[1] > 100; name = f'{w_ // 3}x{h_ // 3}, font {f}'
+            check(f'{name}: full text', text == want, text if text != want else 'same as in the source'); check(f'{name}: Agree is visible at once', seen if f == 1.0 and h_ == 2340 else None, f'visible {seen}, {b}, text {box}, others {rows_} [{s}]')
+            n = 0
+            while n < 6 and not ((x := find('Not now')) and x.box[3] - x.box[1] > 100 and x.box[3] <= h_): swipe(0.5, 0.75, 0.5, 0.4); n += 1
+            _, rows_, _, s = sheet_now(f'lock off {w_ // 3}x{h_ // 3} {f} end'); check(f'{name}: all choices after {n} swipes', n < 6 and len([x for x in ('Agree and open settings', 'Use device admin instead (PIN after every lock)', 'Not now') if x in rows_]) == 3 or None, f'{rows_} [{s}]')
+            key('BACK'); time.sleep(0.6)
+    screen(1080, 2340, 480); font(1.0); seed({'LOCK_SERVICE_OFF_EXPLAINED': False, 'LOCK_SERVICE_CONNECTED': True, 'DOUBLE_TAP_ACTION': 3}); go_home(); double(); time.sleep(1.4); tap('Agree and open settings', scroll=False); time.sleep(2); check('Agree opens the page', 'ccessib' in top() or 'settings' in top(), f'{top()} [{shot("agreed")}]'); go_home(); seed({'DOUBLE_TAP_ACTION': 0})
+
+
+def first_question(tag):
+    """The first question, from Settings and from the gesture, at two sizes of text."""
+    out = {}
+    for f in (1.0, 1.3):
+        font(f); seed({**NOFOCUS, 'LOCK_SERVICE_CONNECTED': None, 'LOCK_SERVICE_OFF_EXPLAINED': None, 'DOUBLE_TAP_ACTION': 6}); go_home(); menu(); tap('Settings', scroll=False); tap('Gestures'); tap('Double tap action'); time.sleep(0.5)
+        if find('Choose action'): tap('Choose action'); time.sleep(0.5)
+        tap('Lock screen'); time.sleep(1); out[f'settings {f}'] = sheet_now(f'{tag} first from settings {f}')[:3]; go_home()
+        seed({'LOCK_SERVICE_CONNECTED': None, 'LOCK_SERVICE_OFF_EXPLAINED': None, 'DOUBLE_TAP_ACTION': 3}); go_home(); double(); time.sleep(1.4); out[f'gesture {f}'] = sheet_now(f'{tag} first from gesture {f}')[:3]; go_home()
+    font(1.0); return out
+
+
+def first_same():
+    """The same questions in the build before and in this one."""
+    full = 'full' in LEG['apk']; want = strings(full); want = want['body'] + '\n\n' + want['steps']; narrow(); new = first_question('new')
+    check('uninstall', None, adb('uninstall', PKG)); install(str(next(pathlib.Path('before').rglob(LEG['apk'])))); launch(); tap('Not now'); tap('Done'); set_home(); go_home(); seed(HOME); go_home(); old = first_question('old')
+    for k in new:
+        check(f'first question, {k}: text of the source', new[k][0] == want, new[k][0] if new[k][0] != want else 'same'); check(f'first question, {k}: same as before', new[k] == old[k], f'new {new[k][1:]} old {old[k][1:]}' + ('' if new[k][0] == old[k][0] else ' TEXT DIFFERS ' + old[k][0]))
+
+
 main({'focus': [setup, quiet_on, widget_on, baseline, focus_start, focus_routes, focus_reach, focus_hidden, focus_installs],
       'pause': [setup, quiet_on, widget_on, pause_on, pause_routes],
       'limit': [setup, quiet_on, widget_on, limit_on, limit_routes, limit_answers, limit_leaving],
       'default': [plain, plain_free, plain_focus, expiry, plain_pause],
       'tablet': [turn_all, pause_on, tablet_pause, focus_end],
       'leave': [as_root, setup, pause_on, leaving, screen_off, rotation, kills, elsewhere, focus_end, package_changes, schedule_starts],
-      'message': [setup, narrow, messages, typing, lock_off], 'typing': [setup, narrow, typing, lock_off], 'enter': [setup, enter_series],
+      'message': [setup, narrow, messages, typing, lock_off], 'typing': [setup, narrow, typing, lock_off], 'enter': [setup, enter_series], 'clock': [as_root, setup, clock_hours, clock_days], 'lock': [setup, narrow, lock_gone, first_same],
       'allowed': [allowed_setup, allowed_private, freed_private] if LEG.get('private') else [allowed_setup, allowed_plain],
       'calm': [setup, pause_without_access, limit_back, screen_time_names, gray_for_app]})
