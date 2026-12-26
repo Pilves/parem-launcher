@@ -50,6 +50,11 @@ public class Reader extends AccessibilityService {
                         String one = intent.getStringExtra("delay"); boolean typing = "1".equals(intent.getStringExtra("type")), again = "1".equals(intent.getStringExtra("again"));
                         new Thread(() -> { if (one == null) race(id, home, app); else once(id, home, app, Integer.parseInt(one), typing, again); }).start();
                         setResultData("ok");
+                    } else if ("lab.DO".equals(intent.getAction())) {
+                        String id = intent.getStringExtra("id");
+                        JSONArray list = new JSONArray(decode(intent.getStringExtra("q")));
+                        new Thread(() -> steps(id, list)).start();
+                        setResultData("ok");
                     } else if ("lab.GET".equals(intent.getAction())) {
                         PendingResult later = goAsync();
                         String url = decode(intent.getStringExtra("u"));
@@ -68,7 +73,7 @@ public class Reader extends AccessibilityService {
             }
         };
         IntentFilter filter = new IntentFilter("lab.DUMP");
-        filter.addAction("lab.TEXT"); filter.addAction("lab.PING"); filter.addAction("lab.RUN"); filter.addAction("lab.LAST"); filter.addAction("lab.GET"); filter.addAction("lab.RACE");
+        filter.addAction("lab.TEXT"); filter.addAction("lab.PING"); filter.addAction("lab.RUN"); filter.addAction("lab.LAST"); filter.addAction("lab.GET"); filter.addAction("lab.RACE"); filter.addAction("lab.DO");
         registerReceiver(commands, filter);
     }
     @Override public void onDestroy() { if (commands != null) unregisterReceiver(commands); super.onDestroy(); }
@@ -284,6 +289,31 @@ public class Reader extends AccessibilityService {
             }
         } catch (Exception e) { try { out.put("error", e.toString()); } catch (Exception ignored) { } }
         say(id, out); Log.i("LABOUT", id + " END");
+    }
+
+    /** A short script with exact pauses. "see" says which windows are on the display. */
+    private void steps(String id, JSONArray list) {
+        for (int i = 0; i < list.length(); i++) {
+            JSONObject out = new JSONObject();
+            try {
+                String[] w = list.getString(i).split(" ", 2);
+                if (w[0].equals("nap")) nap(Long.parseLong(w[1]));
+                else if (w[0].equals("home")) performGlobalAction(GLOBAL_ACTION_HOME);
+                else if (w[0].equals("recents")) performGlobalAction(GLOBAL_ACTION_RECENTS);
+                else if (w[0].equals("start")) startActivity(new Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+                    .setComponent(android.content.ComponentName.unflattenFromString(w[1])).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_RESET_TASK_IF_NEEDED));
+                else if (w[0].equals("see")) {
+                    JSONArray windows = new JSONArray();
+                    for (AccessibilityWindowInfo v : getWindows()) {
+                        AccessibilityNodeInfo r = v.getRoot(); if (r == null || v.getType() != AccessibilityWindowInfo.TYPE_APPLICATION) continue;
+                        Rect b = new Rect(); v.getBoundsInScreen(b);
+                        windows.put(r.getPackageName() + (v.isInPictureInPictureMode() ? " small " : " ") + b.toShortString());
+                    }
+                    say(id, out.put("see", w[1]).put("front", front()).put("windows", windows));
+                } else throw new IllegalArgumentException(w[0]);
+            } catch (Exception e) { try { say(id, out.put("error", e.toString())); } catch (Exception ignored) { } }
+        }
+        Log.i("LABOUT", id + " END");
     }
 
     private void choose(String home, String app, boolean typing, JSONObject out) throws Exception {

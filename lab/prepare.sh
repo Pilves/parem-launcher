@@ -20,7 +20,7 @@ if [[ "${LEG:-}" == *fossify* ]]; then
   gh release download 1.12.2 -R FossifyOrg/Calendar -p 'calendar-*-foss-release.apk' -O "$out/fossify-calendar.apk"
 fi
 # The build before the fixes, as a control in the timed runs.
-if [[ "${LEG:-}" == *cold34* ]]; then gh run download 51824022981 -R "$GITHUB_REPOSITORY" -n app-debug --dir "$out/../old"; fi
+if [[ "${LEG:-}" == *cold34* || "${LEG:-}" == *films* ]]; then gh run download 51824022981 -R "$GITHUB_REPOSITORY" -n app-debug --dir "$out/../old"; fi
 for a in $(find "$out" "$out/../old" -name 'rust-launcher-play-debug.apk' 2>/dev/null); do
   echo "$a: $("${bt}aapt2" dump xmltree --file AndroidManifest.xml "$a" | grep -iE 'resumeWhilePausing|networkSecurityConfig' | tr -s ' ' | tr '
 ' ' ')"
@@ -38,5 +38,22 @@ for n in homea homeb; do
   (cd "$d" && zip -q base.apk classes.dex)
   "${bt}zipalign" -f 4 "$d/base.apk" "$d/aligned.apk"
   "${bt}apksigner" sign --ks "$key" --ks-pass pass:android --out "$out/$n.apk" "$d/aligned.apk"
+done
+# Small stand-ins: a search app without an icon, an app named with three digits and a film player.
+cd ../extra
+for n in finder suomi video; do
+  d=$work/$n; mkdir -p "$d/c"
+  javac -nowarn --release 11 -cp "$jar" -d "$d/c" $n/src/*.java
+  "${bt}d8" --min-api 29 --lib "$jar" --output "$d" $(find "$d/c" -name '*.class')
+  "${bt}aapt2" link -I "$jar" --manifest $n/AndroidManifest.xml -o "$d/base.apk"
+  (cd "$d" && zip -q base.apk classes.dex)
+  "${bt}zipalign" -f 4 "$d/base.apk" "$d/aligned.apk"
+  "${bt}apksigner" sign --ks "$key" --ks-pass pass:android --out "$out/$n.apk" "$d/aligned.apk"
+done
+# Touches with exact timing, and a reader for an app's packed network rules.
+cd ../tools
+for n in Inj Nsc; do
+  mkdir -p "$work/$n"; javac -nowarn --release 11 -cp "$jar" -d "$work/$n" $n.java
+  "${bt}d8" --min-api 29 --lib "$jar" --output "$work/$n" "$work/$n"/*.class; (cd "$work/$n" && zip -q "$out/${n,,}.jar" classes.dex)
 done
 ls "$out"

@@ -52,5 +52,11 @@
     <activity android:name=".AppQuokka" android:taskAffinity="lab.AppQuokka" android:exported="true" android:label="Quokka Quiz">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
     </activity>
+    <activity-alias android:name=".Arab" android:targetActivity=".AppRow" android:exported="true" android:label="خرائط زيد">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity-alias>
+    <activity-alias android:name=".Hebrew" android:targetActivity=".AppRow" android:exported="true" android:label="מפות כהן">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity-alias>
   </application>
 </manifest>

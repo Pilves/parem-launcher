@@ -1,6 +1,7 @@
 import base64, datetime, re, zoneinfo
-import lab
+import lab, kit, bars
 from lab import *
+from kit import setprefs, topic, pref, vals
 
 HELPER = 'com.lab.helper'
 ZONE = zoneinfo.ZoneInfo('Europe/Tallinn')
@@ -42,7 +43,7 @@ def helper_up():
         if up and up.startswith('up true'): break
         time.sleep(1)
     check('helper ready', None if up and 'true' in up else False, up)
-    lab.tree = fast_tree; globals()['tree'] = fast_tree
+    lab.tree = kit.tree = fast_tree; globals()['tree'] = fast_tree
 
 
 def batch(items, slack=40):
@@ -427,7 +428,9 @@ def version(): return sh(f'dumpsys package {PKG} | grep -E "versionName|lastUpda
 def parem(which):
     """Swap the build under test. Both use the same package name."""
     apk = APK if which == 'new' else str(next(pathlib.Path('old').rglob('rust-launcher-play-debug.apk')))
-    adb('uninstall', PKG); install(apk); launch(); tap('Not now'); tap('Done'); set_home(); key('HOME'); time.sleep(5)
+    adb('uninstall', PKG); install(apk); launch(); time.sleep(2)
+    if find('Not now'): tap('Not now')
+    tap('Done'); set_home(); key('HOME'); time.sleep(5)
     check('swapped to ' + which, None, version())
 
 
@@ -577,11 +580,317 @@ def history():
     check('history gone', not any('secret words' in v for v in prefs().values()), ''); key('HOME')
 
 
+# --- the fixed 7.2.0 build ----------------------------------------------------
+API, GOOGLE = int(LEG['api']), 'com.google.android.googlequicksearchbox'
+
+
+def begin():
+    """Real date, fresh Parem, helper up, only the image's own handlers."""
+    check('root', None, root()); check('attributes', None, (pathlib.Path('apk') / 'attributes.txt').read_text()); finish_setup(); helper_up(); check('build', None, f'{version()} Android {sh("getprop ro.build.version.release")}')
+    for c in ('Clock', 'Event', 'Phone', 'Search', 'Web'): sh(f'pm disable {HELPER}/.{c}')
+    check('handlers', None, {a: sh(f'cmd package query-activities --brief -a android.intent.action.{a}').replace('\n', ' ')[-400:] for a in ('WEB_SEARCH', 'DIAL -d tel:1', 'VIEW -d https://example.com')})
+
+
+def catcher(name, on=True): sh(f'pm {"enable" if on else "disable"} {HELPER}/.{name}'); time.sleep(1.5)
+def google(on): sh(f'pm enable {GOOGLE}' if on else f'pm disable-user --user 0 {GOOGLE}'); time.sleep(3)
+def last(): return base64.b64decode(cast('lab.LAST') or '').decode()
+
+
+def focus(on, allowed=None):
+    if not on: setprefs(FOCUS_MODE_ENABLED=False); return
+    if allowed is not None: setprefs(FOCUS_MODE_WHITELIST=allowed)
+    key('HOME'); time.sleep(1); kit.home_menu(); tap('Focus for 25 min', scroll=False); time.sleep(4)
+    check('Focus is on', pref('FOCUS_MODE_ENABLED') == 'true', {k: pref(k) for k in ('FOCUS_MODE_ENABLED', 'FOCUS_MODE_WHITELIST')}); key('HOME')
+
+
+def do(*steps):
+    _id[0] += 1; name = f'd{_id[0]}'
+    r = cast('lab.DO', id=name, q=b64(json.dumps(steps)))
+    if r != 'ok': check('steps started', False, r)
+    return collect(name, sum(int(s.split()[1]) for s in steps if s.startswith('nap')) / 1000 + 25)
+
+
+# 112 and 911
+def no_call(name):
+    state = sh('dumpsys telephony.registry | grep -E "mCallState|mForegroundCallState" | sort | uniq'); check(name + ': no call', not re.search(r'State=[1-9]', state), state.replace('\n', ' ')[:200])
+
+
+def digits(n, name, want):
+    """want: dialer, app or other."""
+    r = batch([dict(q=n, wait=600)])[0]; still = r.get('front') == PKG; s = shot(f'{name}-{n}-typed')
+    if want != 'app': check(f'{name}: {n} offers the call', still and any(re.search(f'Call: {n}$', t) for t in r.get('tip', [])), f'{brief(r)} [{s}]')
+    if still: r = batch([dict(q=n, act='enter', after=3500, wait=600)])[0]
+    t = top(); s = shot(f'{name}-{n}-enter', dump=True); seen = ' | '.join(texts())[:300]
+    ok = 'dial' in t.lower() if want == 'dialer' else 'lab.suomi' in t
+    if want == 'dialer': ok = ok and n in re.sub(r'\D', '', ' '.join(x.text for x in tree() if x.cls == 'EditText' or 'digits' in x.get('resource-id', '')) or seen)
+    check(f'{name}: {n} Enter leads to the {want}', ok, f'{t} [{s}] {seen}'); no_call(f'{name}: {n}'); key('HOME')
+
+
+def dial():
+    for n in ('112', '911'): digits(n, 'free', 'dialer')
+    r = cases('digits', [('11', '', None), ('112', '', None), ('100', '', None), ('100+5', '', {'tip': '= 105$'}), ('100 km in mi', '', {'tip': r'= 62\.1'}), ('1123', '', None), ('112 ', '', None), ('١١٢', '', None)])
+    focus(True)
+    for n in ('112', '911'): digits(n, 'focus', 'dialer')
+    install(build('suomi.apk')); time.sleep(3); key('HOME'); time.sleep(1)
+    digits('112', 'focus with 112 Suomi', 'dialer'); digits('911', 'focus with 112 Suomi', 'dialer')
+    focus(False); digits('112', 'free with 112 Suomi', 'app'); digits('911', 'free with 112 Suomi', 'dialer')
+    focus(True, 'lab.suomi'); digits('112', 'focus that allows 112 Suomi', 'app'); focus(False)
+
+
+# Network
+def rules():
+    adb('push', build('nsc.jar'), '/data/local/tmp/nsc.jar')
+    r = sh(f'CLASSPATH=/data/local/tmp/nsc.jar app_process / Nsc {PKG} https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml https://ecb.europa.eu/ https://api.open-meteo.com/v1/forecast "https://geocoding-api.open-meteo.com/v1/search?name=Tartu" https://pilves.github.io/parem-launcher/wallpapers.json https://images.unsplash.com/ https://images.pexels.com/ https://example.com/', timeout=120)
+    lines = r.split('\n')
+    for l in lines: check('rules', None, l)
+    check('no cleartext anywhere', 'cleartext true' not in r and 'cleartext in general false' in r, r[:300])
+    check('only the ECB host has the extra root', all((' E46' in l) == l.startswith('www.ecb') for l in lines if ' roots ' in l) if API < 35 else None, [l for l in lines if ' E46' in l])
+
+
+def currency_live():
+    check('date', None, sh('date'))
+    batch([dict(q='100 eur in usd', wait=500)]); shot('live-first'); r = batch([dict(q='100 eur in usd', wait=9000)])[0]; s = shot('live-later')
+    check('100 eur in usd', bool(re.search(r'≈ \d+\.\d\d USD · ECB 20', brief(r))), f'{brief(r)} [{s}]')
+    cases('live', [('100 eur in usd', 'tip', {'tip': r'USD · ECB 20'}), ('1,234.56 usd in eur', '', {'tip': r'≈ [\d,.\s]+ EUR · ECB'}), ('1,500 eur in jpy', '', {'tip': 'JPY'})]); shot('live-grouped')
+
+
+def city():
+    topic('Home screen'); tap('Weather'); time.sleep(0.8); tap('Search city', exact=False); type_text('Tartu'); time.sleep(5); shot('weather results', dump=True)
+    n = [x for x in tree() if x.pkg == PKG and x.text.split('\n')[0] == 'Tartu' and x.cls != 'EditText']; check('Tartu found', bool(n), texts(pkg=PKG)[:14])
+    if n: tap(n[0]); time.sleep(1); shot('weather chosen'); key('HOME'); time.sleep(6); s = shot('home weather'); check('temperature on Home', any('°' in t for t in texts(pkg=PKG)), f'{texts(pkg=PKG)} [{s}]')
+
+
+def daily_photo():
+    before = shot('before the photo'); topic('Appearance'); tap('Daily new wallpaper'); time.sleep(0.6); shot('daily sheet'); tap('Turn on'); time.sleep(0.5); key('HOME')
+    for i in range(12):
+        time.sleep(3); p = {k: v for k, v in (pref() or {}).items() if 'WALLPAPER' in k}
+        if any('images.' in str(v) for v in p.values()): break
+    time.sleep(3); after = shot('home with the photo'); check('daily photo set', any('images.' in str(v) for v in p.values()), f'{p} [{before} {after}]')
+    topic('Appearance'); tap('Daily new wallpaper'); time.sleep(0.6); shot('daily sheet on'); check('source offered', None, texts(pkg=PKG)[:12]); key('HOME')
+
+
+def http_site():
+    """A shortcut to an address without encryption still goes to the browser as typed."""
+    stock(False); catcher('Web'); key('HOME'); time.sleep(1); tap('Add shortcut'); time.sleep(0.8); tap('Add website…'); time.sleep(0.8); shot('website form', dump=True)
+    f = next((x for x in tree() if x.pkg == PKG and x.cls == 'EditText'), None); tap(f); type_text('http://example.com/a?b=1'); time.sleep(0.5); shot('website typed', dump=True)
+    b = next((x for x in tree() if x.pkg == PKG and x.text.split('\n')[0] in ('Save', 'Add', 'Add shortcut')), None); tap(b) if b else key('ENTER'); time.sleep(1); key('HOME'); time.sleep(1); shot('website on Home', dump=True)
+    last(); n = next((x for x in tree() if x.pkg == PKG and 'example' in x.text), None)
+    if n: tap(n); time.sleep(2)
+    got = last(); shot('website opened'); check('http address reaches the browser unchanged', '"http:\\/\\/example.com\\/a?b=1"' in got or 'http://example.com/a?b=1' in got, got[:300]); stock(True); catcher('Web', False); key('HOME')
+
+
+# Without a search app
+def quiet_chrome():
+    """Skip Chrome's first questions."""
+    sh('echo "chrome --disable-fre --no-default-browser-check --no-first-run" > /data/local/tmp/chrome-command-line; chmod 644 /data/local/tmp/chrome-command-line; am set-debug-app --persistent com.android.chrome')
+
+
+def swipe_down(name, wait=2.5):
+    key('HOME'); time.sleep(1); swipe(0.5, 0.45, 0.5, 0.8, 180); time.sleep(wait); s = shot(name + '-search-gesture'); return top(), s, texts()[:8]
+
+
+def own_list(name):
+    t, s, seen = swipe_down(name); up = cast('lab.PING'); check(f'{name}: the gesture opens Parem\'s own search', PKG in t and any(x.cls == 'EditText' for x in tree()), f'{t} {up} {seen} [{s}]'); key('HOME')
+
+
+def typed_out(q, name, wait=6):
+    r = batch([dict(q=q, act='enter', after=900)])[0]; s1 = shot(name + '-just-after'); time.sleep(wait); s = shot(name, dump=True)
+    return r, top(), f'{brief(r)} -> {top()} [{s1} {s}] ' + ' | '.join(texts())[:500]
+
+
+def browser_words():
+    """Exactly what the browser is given, with a stand-in for it."""
+    setprefs(SWIPE_DOWN_ACTION=1); google(False); sh('pm disable com.android.chrome'); catcher('Web'); key('HOME'); time.sleep(2)
+    cases('browser', [
+        ('what is tea', '', {'tip': 'Search the web: what is tea$'}), ('what is tea', 'enter', {'to': 'Web', 'data': 'https://www.google.com/search?q=what+is+tea'}), ('what is tea', 'tip', {'to': 'Web', 'q': 'what is tea'}), ('tea & milk? 100% #1 õ', 'enter', {'to': 'Web', 'q': 'tea & milk? 100% #1 õ'}),
+        ('東京 天気', 'enter', {'to': 'Web', 'q': '東京 天気'}), (' weather tallinn', 'enter', {'to': 'Web', 'q': 'weather tallinn'}), ('!w calm', 'enter', {'to': 'Web', 'data': 'https://duckduckgo.com/?q=%21w+calm'})])
+    own_list('catcher'); browser_focus('stand-in')
+
+
+def hidden_name():
+    n = None
+    for t in range(3):
+        key('HOME'); swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1.2); Keys('zo'); n = next((x for x in tree() if x.pkg == PKG and x.text.startswith('Zorba Maps') and x.cls != 'EditText'), None)
+        if n: break
+    hold(n); time.sleep(0.6); tap('Manage app', scroll=False); time.sleep(0.6); shot('manage app'); tap('Hide from app list', scroll=False); time.sleep(1); key('HOME')
+    r = cases('hidden name', [('zorba maps', '', None), ('zorba maps', 'enter', None), ('zorba m', 'enter', None), ('maps', 'enter', None), ('!zorba maps', 'enter', None), ('zorba map', 'tip', None)])
+    for x in r:
+        if 'zorba' in x['q']: check(f'hidden: {x["q"]!r} stays on the phone', not x.get('got') and x.get('front') == PKG, brief(x))
+    batch([dict(q='zorba maps')]); shot('hidden-name')
+    cases('hidden name after a space', [(' zorba maps', 'enter', None)])
+
+
+def Keys(s): cast('lab.TEXT', t=b64(s)); time.sleep(0.5 + 0.1 * len(s))
+
+
+def browser_focus(who):
+    focus(True, '')
+    for q in ('what is tea', ' weather tallinn'):
+        r = batch([dict(q=q, act='enter', after=300)])[0]; s = shot(f'focus-{who}-{q}'); time.sleep(2)
+        check(f'Focus blocks {q!r}, {who}', not r.get('got') and PKG in top(), f'{brief(r)} -> {top()} {last()[:80]} [{s}]'); key('HOME')
+    own_list('focus-' + who) if who != 'Google app' else check('gesture in Focus with the Google app', PKG in swipe_down('focus-google', 1)[0], top())
+    focus(False)
+
+
+def chrome():
+    catcher('Web', False); sh('pm enable com.android.chrome'); quiet_chrome(); time.sleep(3); key('HOME')
+    check('search handlers with Chrome', None, sh('cmd package query-activities --brief -a android.intent.action.WEB_SEARCH').replace('\n', ' '))
+    r, t, d = typed_out('what is tea', 'chrome', 9); check('typed search opens Chrome', 'chrome' in t, d); key('HOME'); own_list('chrome'); browser_focus('Chrome')
+
+
+def finder():
+    install(build('finder.apk')); time.sleep(3); key('HOME'); check('launcher icon', None, sh('cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER lab.finder'))
+    r, t, d = typed_out('what is tea', 'finder', 2); check('a search app without an icon is found', 'lab.finder' in t and 'Finder got [what is tea]' in d, d); key('HOME')
+    t, s, seen = swipe_down('finder'); check('the gesture opens that app', 'lab.finder' in t, f'{t} {seen} [{s}]'); key('HOME')
+    browser_focus('finder') if API != 29 else None; adb('uninstall', 'lab.finder'); time.sleep(2)
+
+
+def with_google():
+    google(True); key('HOME'); time.sleep(2); check('search handlers with the Google app', None, sh('cmd package query-activities --brief -a android.intent.action.WEB_SEARCH').replace('\n', ' '))
+    r, t, d = typed_out('what is tea', 'google', 8); check('typed search opens the Google app', GOOGLE in t, d); key('HOME')
+    t, s, seen = swipe_down('google', 5); check('the gesture opens the Google app', GOOGLE in t, f'{t} {seen} [{s}]'); key('HOME'); browser_focus('Google app'); google(False)
+
+
+# Right to left
+def rtl():
+    stock(False); catcher('Phone'); catcher('Web'); seeds()
+    for tag in ('ar-EG', 'he-IL'):
+        speak(tag); key('HOME'); time.sleep(3); shot(f'{tag}-home')
+        word = 'مرحبا يا صديقي' if tag[0] == 'a' else 'שלום חבר'
+        name = 'خرائط' if tag[0] == 'a' else 'מפות'
+        key('HOME'); swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1.5); shot(f'{tag}-00-empty', dump=True)
+        for q in ('100 - 30', '2^10', '12*3+4', '+372 5551 2345', '0612 3456', word, name[:2], 'zo', '100 eur in usd', '112', 'zorba x', word + ' 2027', '5 km to mi'):
+            r = batch([dict(q=q, paste=True, wait=700)])[0]; s = shot(f'{tag}-{q}'); check(f'{tag}: {q!r}', None, f'{brief(r)} field {r.get("field")!r} [{s}]')
+        for side, value in (('centre', 17), ('end', 0x800005)):
+            setprefs(APP_LABEL_ALIGNMENT=value); key('HOME'); batch([dict(q='zo', paste=True)]); shot(f'{tag}-align-{side}-zo'); key('HOME'); swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1.3); shot(f'{tag}-align-{side}-empty')
+        setprefs(APP_LABEL_ALIGNMENT=0x800003)
+    speak('en-US'); key('HOME'); time.sleep(2)
+    for side, value in (('left', 0x800003), ('right', 0x800005)):
+        setprefs(APP_LABEL_ALIGNMENT=value); key('HOME'); time.sleep(1)
+        for q in ('', '100 - 30'):
+            if q: batch([dict(q=q, paste=True)])
+            else: key('HOME'); swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1.3)
+            shot(f'en-{side}-{q or "empty"}')
+    setprefs(APP_LABEL_ALIGNMENT=0x800003)
+
+
+def seeds():
+    if 'CURRENCY_RATES' not in (pref() or {}): seed_rates()
+
+
+# Typing
+def words():
+    plain_apps(); names = ('dar', 'dark', 'dark theme', 'contact search', 'clock and date', 'gestures', 'appearance', 'wallpaper', 'app info', 'screen time', 'mindful pause')
+    for r in batch([dict(q=q, gap=160, wait=700) for q in names]): check('typed: ' + r['q'], not r.get('typed') and r.get('front') == PKG, brief(r))
+    batch([dict(q='dar', gap=160)]); shot('typed-dar')
+    for q in names[2:]:
+        r = batch([dict(q=q, gap=60, act='tip', after=1800)])[0]; s = shot('went-' + q); check('leads to: ' + q, None, f'{brief(r)} -> {texts(pkg=PKG)[:9]} [{s}]'); key('HOME')
+
+
+def numbers():
+    for n in ('com.google.android.dialer', 'com.android.dialer'): sh('pm disable ' + n)
+    catcher('Phone'); catcher('Web'); seeds()
+    def tel(n): return {'to': 'Phone', 'action': 'android.intent.action.DIAL', 'ssp': n}
+    cases('amounts', [('1,234.56 usd in eur', 'tip', {'tip': r'≈ 1[,.\s]?\d{3}\.\d\d EUR|≈ 9\d\d\.\d\d EUR|≈ 1\d{3}\.\d\d EUR'}), ('100 km/h in mph', 'tip', {'tip': r'= 62\.13\d* mph$'}), ('20 °C in F', '', {'tip': '= 68 °F$'}), ('1,000,000 m in km', '', {'tip': '= 1000 km$'}),
+        ('030/1234567', 'enter', {'tip': 'Call: 030/1234567$', **tel('0301234567')}), ('555-1234', 'enter', {'tip': 'Call: 555-1234$', **tel('5551234')}), ('555-1234', 'tip', tel('5551234')), ('555 - 1234', '', {'tip': '= -679$'}), ('24/12/2026', '', None), ('10/4', '', {'tip': r'= 2\.5$'}), ('1,200/3', '', {'tip': '= 400$'})])
+    for q in ('1,234.56 usd in eur', '100 km/h in mph', '030/1234567', '555-1234'): batch([dict(q=q)]); shot('number-' + q)
+    key('HOME')
+
+
+# The app menu
+def menu_start():
+    check('root', None, root()); finish_setup(); adb('push', build('inj.jar'), '/data/local/tmp/inj.jar'); bars.W, bars.H = size(); check('build', None, f"{version()} {sh('settings get secure default_input_method')} {size()}")
+
+
+def keyboard_up(seconds=8):
+    end = time.time() + seconds
+    while time.time() < end:
+        if 'mInputShown=true' in sh('dumpsys input_method | grep mInputShown'): time.sleep(1.2); return True
+        time.sleep(0.3)
+    return False
+
+
+def menu_low():
+    w, h = size(); rests = []
+    for i, typed in enumerate(('', 'c', '')):
+        key('HOME'); time.sleep(1); swipe(0.5, 0.8, 0.5, 0.3); up = keyboard_up()
+        if typed: type_text(typed); time.sleep(1)
+        n = next((x for x in tree() if x.pkg == PKG and x.cls == 'TextView' and x.text.startswith(('Calendar', 'Camera', 'Contacts', 'Chrome')) and x.box[3] < h * 0.6), None)
+        shot(f'menu-{i}-before'); x, y = n.centre; bars.burst(f'menu{i}', f's {x} {y} {x} {y} 700', 12)
+        time.sleep(2); s = shot(f'menu-{i}-rest', dump=True); sheet = [v for v in tree() if v.pkg == PKG and v.text]
+        low = max((v.box[3] for v in sheet), default=0); rests.append((up, n.text, low)); check(f'app menu {i} rests at the bottom', low > h * 0.86, f'keyboard before {up}, lowest text ends at {low} of {h}: {sheet[-1:]} [{s}]')
+    tap('Manage app', scroll=False); time.sleep(0.8); shot('manage'); r = next((x for x in tree() if x.pkg == PKG and x.text.startswith('Rename')), None)
+    tap(r); up = keyboard_up(); f = [x for x in tree() if x.pkg == PKG]; s = shot('rename', dump=True); check('rename shows its field and Save above the keyboard', up and any(x.cls == 'EditText' for x in f), f'{up} {[(x.text, x.box) for x in f if x.text]} [{s}]'); key('BACK'); key('BACK'); key('HOME')
+    topic('Home screen'); tap('Weather'); time.sleep(0.8); tap('Search city', exact=False); up = keyboard_up(); type_text('Riga'); time.sleep(5); s = shot('weather above the keyboard', dump=True); check('weather sheet with the keyboard', None, f'{up} {[(x.text, x.box) for x in tree() if x.pkg == PKG and x.text][:8]} [{s}]'); key('HOME')
+    kit.home_menu(); tap('Widgets', scroll=False); time.sleep(1); tap('Add widget'); time.sleep(3); f = next((x for x in tree() if x.pkg == PKG and x.cls == 'EditText'), None); f and tap(f); up = keyboard_up(5); s = shot('add widget above the keyboard', dump=True); check('Add widget with the keyboard', None, f'{up} [{s}]'); key('HOME')
+
+
+# Films, small windows and Recents
+def film_start():
+    begin(); plain_apps(); sh('am start -a android.settings.SETTINGS'); sh('screenrecord --size 360x800 --bit-rate 1000000 --time-limit 8 /data/local/tmp/clip.mp4; chmod 644 /data/local/tmp/clip.mp4', timeout=40); check('clip', None, sh('ls -l /data/local/tmp/clip.mp4')); install(build('video.apk')); key('HOME')
+
+
+def vid(since=''): return sh('logcat -d -v raw -s LABVID:I').split('\n')
+
+
+def films(tag):
+    for kind in ('Plain', 'Pip', 'Auto'):
+        comp = f'lab.video/.{kind}'; small = kind != 'Plain' and (kind == 'Pip' or API >= 31); adb('logcat', '-c')
+        a = do('start ' + comp, 'nap 3000', 'see playing', 'home', 'nap 300', 'see soon', 'nap 2500', 'see later'); s = shot(f'{tag}-{kind}-home'); log1 = vid()
+        end = a[-1]; own = [w for w in end['windows'] if w.startswith(PKG)]; pip = [w for w in end['windows'] if 'lab.video small' in w]
+        check(f'{tag} {kind}: Home drawn after Home', bool(own), f'{a} [{s}]')
+        if small: check(f'{tag} {kind}: small window over Home', bool(pip), end['windows'])
+        else: check(f'{tag} {kind}: the film stopped', any(' stop ' in l for l in log1), '')
+        (OUT / f'video-{tag}-{kind}.txt').write_text('\n'.join(log1)); check(f'{tag} {kind}: events', None, ' / '.join(l for l in log1 if ' tick ' not in l)[:900])
+        if small:
+            r = batch([dict(q='zz', paste=True)])[0]; s = shot(f'{tag}-{kind}-typing'); check(f'{tag} {kind}: Parem takes typing beside the small window', r.get('front') == PKG and r.get('field') == 'zz', f'{brief(r)} [{s}]')
+            t = [int(l.split()[-1]) for l in vid() if ' tick ' in l][-3:]; check(f'{tag} {kind}: the film runs on', len(set(t)) > 1, t)
+        b = do('home', 'nap 800', 'start ' + comp, 'nap 2500', 'see again', 'home', 'nap 2500', 'see end'); s = shot(f'{tag}-{kind}-second')
+        check(f'{tag} {kind}: opens again and Home returns', any('lab.video ' in w and 'small' not in w for w in b[0]['windows']) and any(w.startswith(PKG) for w in b[-1]['windows']), f'{b} [{s}]')
+        sh('am force-stop lab.video'); time.sleep(1)
+
+
+def films_cold(tag):
+    """The timed Home press with an app that may become a small window."""
+    for kind in ('Pip',):
+        stuck, missing = [], []
+        for d in range(120, 600, 20):
+            sh('am force-stop lab.video'); time.sleep(0.4)
+            a = do('home', 'nap 900', f'start lab.video/.{kind}', f'nap {d}', 'home', 'nap 2300', 'see a', 'home', 'nap 2000', 'see b')
+            there = [any(w.startswith(PKG) for w in x['windows']) for x in a]
+            if not all(there): (stuck if not there[-1] else missing).append(d)
+            if len(stuck) == 1 and not there[-1]: s = shot(f'{tag}-{kind}-cold-stuck')
+            if not there[-1]: key('SLEEP'); time.sleep(1.5); key('WAKEUP'); sh('wm dismiss-keyguard'); time.sleep(1.5)
+        check(f'{tag} {kind}: cold start and Home', not stuck and not missing, f'24 tries, stuck {stuck}, late {missing}')
+    sh('am force-stop lab.video')
+
+
+def recents(tag):
+    app = files(); own = sh(f'cmd package resolve-activity --brief -c android.intent.category.LAUNCHER {app}').split()[-1]; bad = []
+    for d in (60, 150, 300, 500, 900):
+        a = do('start ' + own, 'nap 1800', 'recents', f'nap {d}', 'home', 'nap 2500', 'see home'); ok = any(w.startswith(PKG) for w in a[-1]['windows']) and a[-1]['front'] == PKG
+        if not ok: bad.append((d, a[-1])); shot(f'{tag}-recents-{d}')
+    check(f'{tag}: app, Recents, Home', not bad, bad); bad = []
+    for d in (60, 200, 500, 1200):
+        a = do('start ' + own, 'nap 1500', 'home', f'nap {d}', 'recents', 'nap 1800', 'see recents'); s = shot(f'{tag}-home-recents-{d}'); n = size(); lab.sh(f'input tap {n[0] // 2} {int(n[1] * 0.45)}'); time.sleep(2.5)
+        b = do('see card'); s2 = shot(f'{tag}-card-{d}'); c = do('home', 'nap 2000', 'see home')
+        if not (app in str(b[-1]['windows']) and any(w.startswith(PKG) for w in c[-1]['windows'])): bad.append((d, a[-1], b[-1], c[-1], s, s2))
+    check(f'{tag}: Home, Recents, the card and Home', not bad, bad)
+    a = do('start ' + own, 'nap 1500', 'start com.android.settings/.Settings', 'nap 2500', 'recents', 'nap 250', 'recents', 'nap 2500', 'see twice', 'home', 'nap 2000', 'see home'); shot(f'{tag}-recents-twice'); check(f'{tag}: Recents twice, then Home', any(w.startswith(PKG) for w in a[-1]['windows']), a)
+
+
+def films_new(): films('new'); recents('new'); films_cold('new')
+def films_old(): parem('old'); films('old'); recents('old'); films_cold('old')
+
+
 main({'catch': [live_rates, start_after_live, readme, currency, quick, phone_web, looks],
       'real': [start_real, real_clock, real_event, real_phone_web, real_keyboard],
       'calendar': [start_real, calendars],
       'language': [start_catch, languages],
       'net': [live_rates, plain_apps, typed_settings],
+      'dial': [begin, dial], 'net': [begin, network, rules, currency_live, city, daily_photo, http_site],
+      'browser': [begin, browser_words, hidden_name, chrome, finder, with_google], 'rtl': [begin, rtl],
+      'typing': [begin, words, numbers], 'menu': [menu_start, menu_low], 'films': [film_start, films_new, films_old],
       'cold-turns': [cold_setup, cold_turns], 'cold-again': [cold_setup, cold_again, flash],
       'race': [start, race_cold, no_search_app, calendars],
       'people': [start_catch, contacts_prepare, contacts_refuse, contacts_allow, contacts_revoke, history, offline, no_search_app]})

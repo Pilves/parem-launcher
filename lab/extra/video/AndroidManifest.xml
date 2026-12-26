@@ -1,0 +1,14 @@
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" package="lab.video" android:versionCode="1" android:versionName="1">
+  <uses-sdk android:minSdkVersion="29" android:targetSdkVersion="36"/>
+  <application android:label="Lab film" android:testOnly="true" android:theme="@android:style/Theme.Material.NoActionBar">
+    <activity android:name=".Plain" android:exported="true" android:launchMode="singleTask" android:taskAffinity="lab.video.plain" android:label="Film plain">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity>
+    <activity android:name=".Pip" android:exported="true" android:launchMode="singleTask" android:taskAffinity="lab.video.pip" android:label="Film small" android:supportsPictureInPicture="true" android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity>
+    <activity android:name=".Auto" android:exported="true" android:launchMode="singleTask" android:taskAffinity="lab.video.auto" android:label="Film auto" android:supportsPictureInPicture="true" android:configChanges="screenSize|smallestScreenSize|screenLayout|orientation">
+      <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
+    </activity>
+  </application>
+</manifest>
