@@ -342,6 +342,23 @@ def web():
         drawer(); type_text(' quiet meadow'); key('ENTER'); shot(name + ' space search sent'); time.sleep(3); shot(name + ' space search later'); check(name + ' space search', PKG not in top(), top())
 
 
+def certificates():
+    """Can this Android version reach the hosts Parem uses?"""
+    adb('push', build('net.jar'), '/data/local/tmp/net.jar')
+    r = sh('CLASSPATH=/data/local/tmp/net.jar app_process / Net https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml https://geocoding-api.open-meteo.com/v1/search?name=Tartu https://pilves.github.io/parem-launcher/ https://images.unsplash.com/ https://images.pexels.com/', timeout=90)
+    for l in r.split('\n'): check('https', None, l)
+    check('Sectigo root E46 on this phone', None, sh('grep -l "Sectigo Public Server Authentication Root E46" /system/etc/security/cacerts/* /apex/com.android.conscrypt/cacerts/* 2>/dev/null') or 'absent')
+    check('patch level', None, sh('getprop ro.build.version.security_patch'))
+
+
+def rates_twice():
+    for i in (1, 2):
+        field(); type_text('100 eur in usd'); time.sleep(6); shot(f'rates {i}'); t = texts(pkg=PKG)
+        check(f'rates {i}', any('USD ·' in x for x in t), t[:4])
+        if i == 1: time.sleep(32)
+    topic(HS); tap('Weather'); tap('Search city', exact=False); type_text('Tartu'); time.sleep(4); check('weather search works here', any('Estonia' in x for x in texts(pkg=PKG)), texts(pkg=PKG)[-6:])
+
+
 def offline():
     if API >= 30: sh('cmd connectivity airplane-mode enable')
     sh('svc wifi disable; svc data disable'); time.sleep(3); sh(f'pm clear {PKG}'); launch(); tap('Not now') if find('Not now') else None; tap('Done'); set_home(); home()
@@ -355,6 +372,6 @@ main({
     'rest': [ready, swipe_rows, tap_rows, gestures_survive, list_rows, contacts, history, hidden, list_survives],
     'find-a': [ready, search_a], 'find-b': [ready, search_b, other_words],
     'bare': [ready, rates, web, bare, links, offline], 'look2': [ready, system_theme, icons_after_kill, font_file, daily],
-    'find': [ready, slow, search_a, search_b, other_words], 'more2': [ready, hidden, calm, calm_survives, backup], 'store': [ready, store],
+    'find': [ready, slow, search_a, search_b, other_words], 'more2': [ready, hidden, calm, calm_survives, backup], 'store': [ready, certificates, rates_twice, store], 'net': [ready, certificates, rates_twice, web],
     'more': [ready, calm, calm_survives, backup, about, about_survives],
 })

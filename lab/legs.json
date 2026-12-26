@@ -1,3 +1,3 @@
-[{"name": "s36-look2", "api": 36, "part": "look2"}, {"name": "s36-more2", "api": 36, "part": "more2"},
- {"name": "s29-rest", "api": 29, "part": "rest"}, {"name": "s29-more", "api": 29, "part": "more"},
- {"name": "s29-find", "api": 29, "part": "find"}, {"name": "s29-bare", "api": 29, "part": "bare"}]
+[{"name": "s29-net", "api": 29, "part": "net"}, {"name": "s31-net", "api": 31, "part": "net"},
+ {"name": "s33-net", "api": 33, "part": "net"}, {"name": "s34-store", "api": 34, "part": "store", "target": "google_apis_playstore"},
+ {"name": "s35-net", "api": 35, "part": "net"}, {"name": "s36-net", "api": 36, "part": "net"}]
