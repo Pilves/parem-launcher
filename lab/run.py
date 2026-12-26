@@ -613,6 +613,10 @@ def file_pick(name):
         d = [x for x in tree() if x.text in ('Downloads', 'Download')]
         if d: tap(d[-1]); time.sleep(2.5)
         n = next((x for x in tree() if x.text.startswith(name)), None)
+    for _ in range(4):
+        if n: break
+        time.sleep(3); n = next((x for x in tree() if x.text.startswith(name)), None)
+        if not n and find('Large files'): sh('input keyevent KEYCODE_BACK'); time.sleep(1); settings_page('Backup & Android'); tap('Import settings'); tap('Confirm'); time.sleep(3); f = next((x for x in tree() if x.text == 'Files'), None) if find('Just once') else None; (tap(f), find('Just once') and tap('Just once')) if f else None; time.sleep(4); n = next((x for x in tree() if x.text.startswith(name)), None)
     if not n: shot('file not listed', dump=True); raise AssertionError(texts()[:20])
     tap(n); time.sleep(2.5)
 
@@ -653,7 +657,11 @@ def reboot(name, pin=None):
     while time.time() < end and sh('getprop sys.boot_completed') != '1': time.sleep(1)
     root(); a = time.time(); lost = set(); n = 0
     if pin:
-        time.sleep(8); key('WAKEUP'); swipe(0.5, 0.8, 0.5, 0.2); time.sleep(1.5); shot(name + ' locked'); type_text(pin); key('ENTER'); time.sleep(3)
+        time.sleep(10); shot(name + ' locked')
+        for _ in range(8):
+            key('WAKEUP'); swipe(0.5, 0.8, 0.5, 0.2); time.sleep(2.5); type_text(pin); time.sleep(0.5); key('ENTER'); time.sleep(4)
+            if sh('getprop sys.user.0.ce_available') == 'true': break
+        check('unlocked with the PIN', None, sh('getprop sys.user.0.ce_available')); time.sleep(3); key('HOME')
     else: key('WAKEUP'); sh('wm dismiss-keyguard')
     while time.time() - a < 45:
         s = saved()[0]; n += 1
@@ -709,6 +717,21 @@ def gone_profiles():
     go_home(); tap('Kit', scroll=False); time.sleep(0.6); shot('folder in the end'); f = texts(pkg=PKG); check('folder keeps its entries', all(any(x.startswith(k) for x in f) for k in KEEP), f)
 
 
+def alone(kind=None):
+    """The same uninstalls without a work profile."""
+    ready(); put('store'); [put(a, 0, '-i', 'lab.store') for a in ('note', 'memo', 'extra')]; v = {'HOME_APPS_NUM': 8, 'STATUS_BAR': True}; WANT.clear(); KEEP.clear()
+    if kind: u = create(kind); [also(a, u) for a in ('note', 'memo', 'extra')]; v |= {**slot(4, 'memo', u, 'C Memo'), **slot(5, 'extra', u, 'C Extra')}; WANT.update({'C Memo', 'C Extra'})
+    v |= {**slot(1, 'memo', 0, 'P Memo'), **slot(2, 'extra', 0, 'P Extra'), **slot(3, 'note', 0, 'P Note'), 'APP_NAME_7': '', 'APP_PACKAGE_7': '', 'FOLDER_DATA': json.dumps({'7': {'name': 'Kit', 'apps': [link('memo', 0, 'F Memo')]}})}
+    seed(v); WANT.update({'P Memo', 'P Extra', 'P Note'}); KEEP[:] = ['F Memo']; stay('start alone')
+    drawer('lab'); hold(pick('Lab Memo', no=NOTPLAIN)); tap('Manage app'); tap('Uninstall'); n = wait('OK', 8); x, y = n.centre
+    sh(f'input tap {x} {y}; input keyevent KEYCODE_HOME'); time.sleep(3); goes('menu, Home at once', 'P Memo', *(['C Memo'] if kind and not sh(f'pm list packages --user {USERS[kind]} lab.memo') else []))
+    sh('pm uninstall --user 0 lab.extra; input keyevent KEYCODE_HOME'); time.sleep(2); goes('pm uninstall, Home at once', 'P Extra', *(['C Extra'] if kind and not sh(f'pm list packages --user {USERS[kind]} lab.extra') else []))
+
+
+def alone_clone(): alone('clone')
+def pins(): fill(); check('pin', None, sh('locksettings set-pin 1234')); reboot('a restart with a PIN', '1234')
+
+
 def own_clock():
     """A clock app chosen by hand that is gone."""
     sh('pm enable com.google.android.deskclock'); time.sleep(2); go_home(); time_ = lambda: next(n for n in tree() if re.match(r'^\d+:\d+', n.text or n.desc)); tap(time_()); time.sleep(1); check('own clock back', 'deskclock' in opened(), opened())
@@ -718,7 +741,7 @@ def own_clock():
     go_home(); sh('pm uninstall lab.extra'); time.sleep(2); go_home(); tap(time_()); shot('chosen clock gone'); check('chosen clock gone: look at the message', PKG in top(), opened()); check('clock pref', None, {k: v for k, v in pref_all().items() if 'CLOCK' in k})
 
 
-main({'updates': [keep_updates, keep_states], 'paused2': [keep_paused, keep_role, keep_import], 'restart': [keep_paused, keep_reboot], 'both': [keep_paused, keep_role, keep_import, keep_reboot], 'signer': [keep_updates], 'gone': [gone_apps, gone_corners], 'profiles': [people, gone_profiles], 'clock2': [bare_make, own_clock],
+main({'updates': [keep_updates, keep_states], 'paused2': [keep_paused, keep_role, keep_import], 'restart': [keep_paused, keep_reboot], 'both': [keep_paused, keep_role, keep_import, keep_reboot], 'signer': [keep_updates], 'alone': [alone], 'cloneonly': [alone_clone], 'imports': [people, keep_import, pins], 'leavepin': [people, gone_profiles], 'gone': [gone_apps, gone_corners], 'profiles': [people, gone_profiles], 'clock2': [bare_make, own_clock],
       'work': [work_make, work_list, work_menus, work_rules, work_hide],
       'paused': [paused_make, paused_use, paused_remove],
       'clone': [clone_make, clone_widgets, clone_and_work], 'boot': [boot_walk], 'away': [away_walk], 'clock': [bare_make],

@@ -1,2 +1,2 @@
-[{"name": "restart30", "api": 30, "part": "restart"}, {"name": "both34", "api": 34, "part": "both"}, {"name": "restart35", "api": 35, "part": "restart"},
- {"name": "both36", "api": 36, "part": "both"}, {"name": "gone36", "api": 36, "part": "gone"}, {"name": "signer34", "api": 34, "part": "signer"}]
+[{"name": "alone30", "api": 30, "part": "alone"}, {"name": "clone34", "api": 34, "part": "cloneonly"}, {"name": "imports35", "api": 35, "part": "imports"},
+ {"name": "imports36", "api": 36, "part": "imports"}, {"name": "leave35", "api": 35, "part": "leavepin"}, {"name": "imports34", "api": 34, "part": "imports"}]
