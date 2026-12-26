@@ -556,6 +556,7 @@ def goes(name, *labels):
     took = time.time() - a; time.sleep(0.8); s, f = saved(); t = [x.split('\n')[0].split(',')[0] for x in on_screen()]; shot(name)
     left = [w for w in labels if w in s or w in t]; WANT.difference_update(labels)
     lost = [w for w in WANT if w not in s or w not in t] + [w for w in KEEP if w not in f]
+    if API == 36 and labels[0] == 'P Memo': asked('memo', 0)
     if left:
         x = link_of(left[0]); asked(*x) if x else None
         drawer(); time.sleep(1.2); go_home(); time.sleep(1.2); s = saved()[0]; shot(name + ' after the list')
@@ -577,6 +578,7 @@ def everyone(): return [(k, u) for k, u in {'personal': 0, **USERS}.items() if k
 def keep_updates():
     people(); stay('start')
     sh(f'pm install -r -t --user 0 {TMP}/memo.apk; input keyevent KEYCODE_HOME'); stay('one update')
+    check('update by another signer first', None, sh(f'pm install -r -t --user 0 {TMP}/memobad.apk; input keyevent KEYCODE_HOME')); stay('an update signed by someone else')
     while_running(bg(f'for i in 1 2 3 4 5 6 7 8 9 10; do pm install -r -t --user 0 {TMP}/memo.apk; done'), 'ten updates')
     while_running(bg(f'pm install -r -t --user 0 {TMP}/memobig.apk'), 'a large update')
     sid = re.search(r'\[(\d+)\]', sh('pm install-create -r -t --user 0')).group(1); n = sh(f'stat -c %s {TMP}/memobig.apk')
@@ -594,7 +596,7 @@ def keep_states():
     check('hide', None, sh('pm hide --user 0 lab.memo; input keyevent KEYCODE_HOME')); asked('memo', 0); stay('hidden by the system'); sh('pm unhide --user 0 lab.memo'); time.sleep(1)
     if API >= 35:
         check('archive', None, sh('pm archive --user 0 lab.extra; input keyevent KEYCODE_HOME')); asked('extra', 0); stay('archived'); check('restore', None, sh(f'pm install -r -t --user 0 -i lab.store {TMP}/extra.apk')); stay('restored')
-    go_home(); tap('W Memo', scroll=False); check('work copy still opens', f"user {USERS['work']}" in opened(), opened()); go_home(); tap('P Memo', scroll=False); check('personal copy still opens', 'as user 0' in opened(), opened())
+    go_home(); tap('W Memo', scroll=False, exact=False); check('work copy still opens', f"user {USERS['work']}" in opened(), opened()); go_home(); tap('P Memo', scroll=False); check('personal copy still opens', 'as user 0' in opened(), opened())
 
 
 def file_pick(name):
@@ -712,7 +714,7 @@ def own_clock():
     go_home(); sh('pm uninstall lab.extra'); time.sleep(2); go_home(); tap(time_()); shot('chosen clock gone'); check('chosen clock gone: look at the message', PKG in top(), opened()); check('clock pref', None, {k: v for k, v in pref_all().items() if 'CLOCK' in k})
 
 
-main({'updates': [keep_updates, keep_states], 'paused2': [keep_paused, keep_role, keep_import], 'restart': [keep_paused, keep_reboot], 'gone': [gone_apps, gone_corners], 'profiles': [people, gone_profiles], 'clock2': [bare_make, own_clock],
+main({'updates': [keep_updates, keep_states], 'paused2': [keep_paused, keep_role, keep_import], 'restart': [keep_paused, keep_reboot], 'both': [keep_paused, keep_role, keep_import, keep_reboot], 'signer': [keep_updates], 'gone': [gone_apps, gone_corners], 'profiles': [people, gone_profiles], 'clock2': [bare_make, own_clock],
       'work': [work_make, work_list, work_menus, work_rules, work_hide],
       'paused': [paused_make, paused_use, paused_remove],
       'clone': [clone_make, clone_widgets, clone_and_work], 'boot': [boot_walk], 'away': [away_walk], 'clock': [bare_make],
