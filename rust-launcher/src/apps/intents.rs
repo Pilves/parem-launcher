@@ -10,7 +10,11 @@ const MATCH_DEFAULT_ONLY: i32 = 0x10000;
 
 /// After "Don't ask again" Android cancels every request without showing its
 /// dialog. Nobody reads and refuses a visible one this fast.
-const UNSEEN: Duration = Duration::from_millis(750);
+const UNSEEN: Duration = Duration::from_secs(1);
+
+/// Set once a request was refused. The time above cannot tell a slow phone's
+/// unseen refusal from the user's own, so later taps skip the request.
+const REFUSED: &str = "HOME_REQUEST_REFUSED";
 
 /// Cancellation is final if the user saw the dialog. A few systems report
 /// success without changing Home, so that also needs the settings page.
@@ -196,7 +200,13 @@ impl<'j> Ui<'_, 'j> {
     }
     pub fn home_result(&mut self, result: i32) -> Result {
         let waited = self.state.home_asked.take().map(|asked| asked.elapsed());
-        if needs_home_settings(result, waited) && !self.is_default_home() {
+        if self.is_default_home() {
+            return Ok(());
+        }
+        if result != -1 {
+            self.set_boolean(REFUSED, true)?;
+        }
+        if needs_home_settings(result, waited) {
             self.home_fallback(false)?;
         }
         Ok(())
@@ -207,6 +217,9 @@ impl<'j> Ui<'_, 'j> {
             return self.toast(&msg);
         }
         if !self.is_default_home() {
+            if self.boolean(REFUSED, false) {
+                return self.retry_home();
+            }
             if matches!(self.request_home_role(), Ok(true)) {
                 return Ok(());
             }
