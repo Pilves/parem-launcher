@@ -441,6 +441,10 @@ impl<'j> Ui<'_, 'j> {
         if let Some(view) = self.state.pending_keyboard.take() {
             self.post_keyboard(view, 0)?;
         }
+        // Android 10 forgets the hidden status bar while another window has focus.
+        if self.state.sdk < 30 {
+            self.system_bars()?;
+        }
         Ok(())
     }
 

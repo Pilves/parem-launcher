@@ -412,6 +412,11 @@ pub fn listener() -> Vec<u8> {
             "onDismiss",
             "(Landroid/content/DialogInterface;)V",
         ),
+        (
+            "android/app/WallpaperManager$OnColorsChangedListener",
+            "onColorsChanged",
+            "(Landroid/app/WallpaperColors;I)V",
+        ),
     ] {
         let index = class.class_ref(interface);
         class.interfaces.push(index);

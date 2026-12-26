@@ -204,7 +204,9 @@ impl<'j> Ui<'_, 'j> {
                 .env
                 .call_method(&window, "getDecorView", "()Landroid/view/View;", &[])?
                 .l()?;
-            let flags = 0x700 | if hide { 4 } else { 0 } | if dark { 0 } else { 0x2010 };
+            // FULLSCREEN alone is cleared for good when the shade or another
+            // window shows the bar. IMMERSIVE_STICKY hides it again.
+            let flags = 0x700 | if hide { 0x1004 } else { 0 } | if dark { 0 } else { 0x2010 };
             self.env
                 .call_method(&decor, "setSystemUiVisibility", "(I)V", &[flags.into()])?;
         }
@@ -240,8 +242,8 @@ impl<'j> Ui<'_, 'j> {
     }
 
     /// Some(true) when the wallpaper needs light text. None leaves it to the
-    /// theme: e-ink paints its own background, and a live wallpaper may not
-    /// report any colours.
+    /// theme: e-ink paints its own background, a live wallpaper may not report
+    /// any colours, and many pictures are neither clearly light nor dark.
     pub(crate) fn wallpaper_tone(&mut self) -> Option<bool> {
         if self.state.eink {
             return None;
@@ -267,31 +269,29 @@ impl<'j> Ui<'_, 'j> {
                 &[HOME.into()],
             )?
             .l()?;
+        self.color_tone(&colors)
+    }
+
+    /// The answer of `wallpaper_tone` for colours Android has already worked out.
+    pub(crate) fn color_tone(&mut self, colors: &Obj) -> Result<Option<bool>> {
         if colors.is_null() {
             return Ok(None);
         }
         // Android 12 made its own answer public. Before that only the main
         // colours are, so judge by the most common one.
-        let light = if self.state.sdk >= 31 {
-            const SUPPORTS_DARK_TEXT: i32 = 1;
+        if self.state.sdk >= 31 {
             let hints = self
                 .env
-                .call_method(&colors, "getColorHints", "()I", &[])?
+                .call_method(colors, "getColorHints", "()I", &[])?
                 .i()?;
-            hints & SUPPORTS_DARK_TEXT != 0
-        } else {
-            let main = self
-                .env
-                .call_method(
-                    &colors,
-                    "getPrimaryColor",
-                    "()Landroid/graphics/Color;",
-                    &[],
-                )?
-                .l()?;
-            self.env.call_method(&main, "luminance", "()F", &[])?.f()? >= 0.5
-        };
-        Ok(Some(!light))
+            return Ok(home_rules::hint_tone(hints));
+        }
+        let main = self
+            .env
+            .call_method(colors, "getPrimaryColor", "()Landroid/graphics/Color;", &[])?
+            .l()?;
+        let luminance = self.env.call_method(&main, "luminance", "()F", &[])?.f()?;
+        Ok(home_rules::luminance_tone(luminance))
     }
 
     pub(crate) fn update_style(&mut self) -> Result {

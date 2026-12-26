@@ -55,7 +55,7 @@ class ReleaseSmokeTest {
         // Rust slots span the whole screen width. Wait for the first-run tips
         // and later long press the second one instead of the center, where an
         // empty slot can open its own menu.
-        val swipeTip = if (rust) By.pkg(pkg).textContains("Swipe up for apps")
+        val swipeTip = if (rust) By.pkg(pkg).textContains("Swipe up from the middle for apps")
                        else By.res(pkg, "homeAppsLayout")
         assertTrue("release home not visible", device.wait(Until.hasObject(swipeTip), 15_000))
         device.waitForIdle()
