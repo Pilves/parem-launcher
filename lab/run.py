@@ -51,7 +51,13 @@ def batch(items, slack=40):
     _id[0] += 1; name = f'b{_id[0]}'
     r = cast('lab.RUN', id=name, pkg=PKG, q=b64(json.dumps(items)))
     if r != 'ok': check('batch started', False, r)
-    end = time.time() + 4 * len(items) + slack
+    out = collect(name, 4 * len(items) + slack)
+    if len(out) != len(items): check('batch complete', False, f'{len(out)} of {len(items)}')
+    return out
+
+
+def collect(name, seconds):
+    end = time.time() + seconds
     while time.time() < end:
         time.sleep(1.5)
         raw = adb('logcat', '-d', '-v', 'raw', '-s', 'LABOUT:I', timeout=60)
@@ -62,7 +68,6 @@ def batch(items, slack=40):
         if w[0] != name or len(w) < 4: continue
         part += w[3]
         if w[2] == 'LAST': out.append(json.loads(base64.b64decode(part))); part = ''
-    if len(out) != len(items): check('batch complete', False, f'{len(out)} of {len(items)}')
     RAW.extend(out); (OUT / 'raw.json').write_text(json.dumps(RAW, indent=1, ensure_ascii=False))
     return out
 
@@ -132,7 +137,7 @@ def start_catch():
 
 def live_rates():
     """With the real date, before the clock changes."""
-    finish_setup(); helper_up(); network(); check('real date', None, sh('date'))
+    root(); finish_setup(); helper_up(); network(); check('real date', None, sh('date'))
     batch([dict(q='100 eur in usd', wait=500)]); shot('live-first'); r = batch([dict(q='100 eur in usd', wait=9000)])[0]
     check('live rates', bool(re.search('ECB 20', brief(r))), brief(r)); shot('live-later')
     if 'ECB 20' in brief(r):
@@ -349,6 +354,29 @@ def person(i, name, number):
     if number: sh(base + f'data --bind raw_contact_id:i:{rid} --bind mimetype:s:vnd.android.cursor.item/phone_v2 --bind data1:s:"{number}" --bind data2:i:2')
 
 
+def race():
+    """Press Home while an app is still opening, on Parem and on the image's own launcher."""
+    stock_home = next((p for p in ('com.google.android.apps.nexuslauncher', 'com.android.launcher3') if p in sh('pm list packages')), None)
+    own = sh(f'cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME {stock_home}').split()[-1]
+    check('own launcher', None, own)
+    for home, component in ((PKG, f'{PKG}/{ACTIVITY}'), (stock_home, own), (PKG, f'{PKG}/{ACTIVITY}')):
+        for app in ('com.google.android.documentsui', 'com.google.android.contacts'):
+            sh('cmd package set-home-activity ' + component); time.sleep(1); key('HOME'); time.sleep(2)
+            name = f'r{len(RAW)}'; cast('lab.RACE', id=name, home=home, app=app); out = collect(name, 170)
+            lost = [r for r in out if r.get('front') == home and not r.get('shown')]
+            check(f'race {home} {app}', None if not lost else False, f'{len(out)} turns, Home not on the display in {len(lost)}: {lost}')
+            if any(r.get('stuck') for r in out):
+                shot('race-stuck-' + home[-12:]); (OUT / f'window-{name}.txt').write_text(sh('dumpsys window windows') + sh('dumpsys SurfaceFlinger --list'))
+                for what, how in (('swipe up', lambda: swipe(0.5, 0.8, 0.5, 0.3)), ('screen off and on', lambda: (key('SLEEP'), time.sleep(2), key('WAKEUP'), sh('wm dismiss-keyguard'))), ('another app and Home', lambda: (sh('am start -a android.settings.SETTINGS'), time.sleep(4), key('HOME')))):
+                    how(); time.sleep(3); seen = [t for t in texts(pkg=home)]; check(f'after {what}', None, seen[:6]); shot('race-after-' + what)
+                    if seen: break
+
+
+def plain_apps():
+    for a in ('AppZorblax', 'AppZorba', 'AppOun', 'AppGross', 'App2048', 'AppRow', 'AppQuokka'): sh(f'pm disable {HELPER}/.{a}')
+    key('HOME'); time.sleep(3)
+
+
 def offline():
     network()
     sh('svc wifi disable; svc data disable'); time.sleep(4); check('network off', None, sh('ping -c1 -W2 8.8.8.8; dumpsys connectivity | grep -m1 "Active default network"'))
@@ -425,6 +453,9 @@ def contacts_allow():
         ('zelda', 'enter', {'tip': r'Call Zelda Labrador · \+372 5000 0001$', **tel('+37250000001')}), ('labr', 'tip', tel('+37250000001')), ('oie', 'enter', tel('50000002')), ('Öie nä', 'enter', tel('50000002')),
         ('balance', 'enter', {'data': 'tel:*100%23', 'ssp': '*100#'}), ('conference', 'enter', {'ssp': '+37250000003,,123#'}), ('nonumber', '', None), ('zorba', '', None), ('zorba fri', 'enter', None), ('font', '', None), ('font', 'enter', None), ('50000001', '', None), ('zelda 2', '', None), ('z', '', None),
     ])
+    sh('pm enable com.google.android.dialer; pm enable com.android.dialer; pm disable com.lab.helper/.Phone'); time.sleep(2)
+    batch([dict(q='balance', act='enter', after=5000)]); shot('real-dialer-balance'); check('real dialer', None, top() + ' ' + ' | '.join(texts())[:500]); key('HOME')
+    sh('pm enable com.lab.helper/.Phone; pm disable com.google.android.dialer; pm disable com.android.dialer')
     batch(['zelda']); shot('contact-found'); batch(['zor']); shot('contact-and-apps'); batch([dict(q='zor', act='tip')]); check('tap on contact line with apps listed', None, base64.b64decode(cast('lab.LAST')).decode()); key('HOME')
 
 
@@ -450,5 +481,6 @@ main({'catch': [live_rates, start_after_live, readme, currency, quick, phone_web
       'real': [start_real, real_clock, real_event, real_phone_web, real_keyboard],
       'calendar': [start_real, calendars],
       'language': [start_catch, languages],
-      'net': [live_rates, start_real, typed_settings],
+      'net': [live_rates, plain_apps, typed_settings],
+      'race': [start, race],
       'people': [start_catch, contacts_prepare, contacts_refuse, contacts_allow, contacts_revoke, history, offline]})

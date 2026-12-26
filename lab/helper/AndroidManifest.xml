@@ -30,26 +30,26 @@
       <intent-filter><action android:name="android.intent.action.VIEW"/><category android:name="android.intent.category.DEFAULT"/><category android:name="android.intent.category.BROWSABLE"/><data android:scheme="http"/><data android:scheme="https"/></intent-filter>
     </activity>
     <activity android:name=".Shortcut" android:exported="true" android:label="Catch shortcut"/>
-    <activity android:name=".AppZorblax" android:exported="true" android:label="Zorblax Notes">
+    <activity android:name=".AppZorblax" android:taskAffinity="lab.AppZorblax" android:exported="true" android:label="Zorblax Notes">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
       <meta-data android:name="android.app.shortcuts" android:resource="@xml/shortcuts"/>
     </activity>
-    <activity android:name=".AppZorba" android:exported="true" android:label="Zorba Maps">
+    <activity android:name=".AppZorba" android:taskAffinity="lab.AppZorba" android:exported="true" android:label="Zorba Maps">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
     </activity>
-    <activity android:name=".AppOun" android:exported="true" android:label="Õunapuu Äpp">
+    <activity android:name=".AppOun" android:taskAffinity="lab.AppOun" android:exported="true" android:label="Õunapuu Äpp">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
     </activity>
-    <activity android:name=".AppGross" android:exported="true" android:label="Größenwahn">
+    <activity android:name=".AppGross" android:taskAffinity="lab.AppGross" android:exported="true" android:label="Größenwahn">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
     </activity>
-    <activity android:name=".App2048" android:exported="true" android:label="2048">
+    <activity android:name=".App2048" android:taskAffinity="lab.App2048" android:exported="true" android:label="2048">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
     </activity>
-    <activity android:name=".AppRow" android:exported="true" android:label="3 in a Row">
+    <activity android:name=".AppRow" android:taskAffinity="lab.AppRow" android:exported="true" android:label="3 in a Row">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
     </activity>
-    <activity android:name=".AppQuokka" android:exported="true" android:label="Quokka Quiz">
+    <activity android:name=".AppQuokka" android:taskAffinity="lab.AppQuokka" android:exported="true" android:label="Quokka Quiz">
       <intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.LAUNCHER"/></intent-filter>
     </activity>
   </application>

@@ -45,6 +45,10 @@ public class Reader extends AccessibilityService {
                         setResultData("ok");
                     } else if ("lab.PING".equals(intent.getAction())) {
                         setResultData("up " + (Keys.self != null) + " " + Keys.client());
+                    } else if ("lab.RACE".equals(intent.getAction())) {
+                        String id = intent.getStringExtra("id"), home = intent.getStringExtra("home"), app = intent.getStringExtra("app");
+                        new Thread(() -> race(id, home, app)).start();
+                        setResultData("ok");
                     } else if ("lab.GET".equals(intent.getAction())) {
                         PendingResult later = goAsync();
                         String url = decode(intent.getStringExtra("u"));
@@ -63,7 +67,7 @@ public class Reader extends AccessibilityService {
             }
         };
         IntentFilter filter = new IntentFilter("lab.DUMP");
-        filter.addAction("lab.TEXT"); filter.addAction("lab.PING"); filter.addAction("lab.RUN"); filter.addAction("lab.LAST"); filter.addAction("lab.GET");
+        filter.addAction("lab.TEXT"); filter.addAction("lab.PING"); filter.addAction("lab.RUN"); filter.addAction("lab.LAST"); filter.addAction("lab.GET"); filter.addAction("lab.RACE");
         registerReceiver(commands, filter);
     }
     @Override public void onDestroy() { if (commands != null) unregisterReceiver(commands); super.onDestroy(); }
@@ -243,7 +247,7 @@ public class Reader extends AccessibilityService {
                 if (typed < q.length()) out.put("typed", q.substring(0, typed));
                 read(out);
                 boolean stayed = target.equals(front());
-                if (!stayed) nap(500);
+                if (!stayed) nap(1500);
                 if (stayed && !act.isEmpty()) {
                     if (act.equals("enter")) Keys.on(in -> in.performEditorAction(3));
                     else {
@@ -257,6 +261,28 @@ public class Reader extends AccessibilityService {
                 out.put("front", front());
                 if (Catch.last != null) out.put("got", Catch.last);
                 if (!toast.isEmpty()) out.put("toast", toast);
+            } catch (Exception e) { try { out.put("error", e.toString()); } catch (Exception ignored) { } }
+            say(id, out);
+        }
+        Log.i("LABOUT", id + " END");
+    }
+
+    /** Opens an app and presses Home shortly after. Says whether the home screen is really on the display. */
+    private void race(String id, String home, String app) {
+        for (int turn = 0; turn < 26; turn++) {
+            int delay = 100 + (turn % 13) * 90;
+            JSONObject out = new JSONObject();
+            try {
+                performGlobalAction(GLOBAL_ACTION_HOME); nap(1200);
+                boolean before = root(home) != null;
+                startActivity(getPackageManager().getLaunchIntentForPackage(app).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+                nap(delay); performGlobalAction(GLOBAL_ACTION_HOME); nap(2600);
+                out.put("delay", delay).put("before", before).put("shown", root(home) != null).put("front", front());
+                if (root(home) == null && home.equals(front())) {
+                    performGlobalAction(GLOBAL_ACTION_HOME); nap(2000); out.put("after another Home", root(home) != null);
+                    out.put("stuck", root(home) == null);
+                    if (root(home) == null) { say(id, out); Log.i("LABOUT", id + " END"); return; }
+                }
             } catch (Exception e) { try { out.put("error", e.toString()); } catch (Exception ignored) { } }
             say(id, out);
         }
