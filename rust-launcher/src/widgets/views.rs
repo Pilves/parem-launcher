@@ -663,7 +663,8 @@ pub(super) fn transfer(ui: &mut Ui, id: i32, destination: Surface) -> Result {
     if !store.ids.contains(&id) || store.surface(id) == destination {
         return Ok(());
     }
-    if store.surface(id) == Surface::Home && home::locked(ui) {
+    // Either way Home changes.
+    if home::locked(ui) {
         return home::unlock(ui);
     }
     if destination == Surface::Home

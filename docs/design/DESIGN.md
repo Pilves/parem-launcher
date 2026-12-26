@@ -135,7 +135,8 @@ The earlier proposal is at `archive/docs-2026-12-09:docs/design/DESIGN.md`.
   starts edit mode: the bars turn thicker and take the accent colour, a drag
   resizes and in Widget space a hold reorders. Back, Home, a tap on a widget
   or the background, a sheet, another page or a stop ends it. Never save the
-  state. With Lock home layout on, Home widgets offer only Unlock.
+  state. With Lock home layout on, Home widgets offer only Unlock, and so
+  does adding one there or moving one in.
 - `home/accessibility.rs` offers named actions for All apps, Settings,
   Notifications, Add widget, Open widget space and the configured swipe apps on the
   background and each slot. Holding the background opens Widgets, Focus

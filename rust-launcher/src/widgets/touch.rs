@@ -45,6 +45,17 @@ impl Hold {
         left
     }
 
+    /// True for a second finger on an open press. The touch is then neither a
+    /// tap nor a swipe, as on Home's background.
+    fn interrupt(&mut self, action: i32) -> bool {
+        let ends = action == 5 && self.pending;
+        if ends {
+            self.pending = false;
+            self.consumed = true;
+        }
+        ends
+    }
+
     fn confirm(&mut self, stamp: i64) -> bool {
         if self.stamp != stamp || !self.pending {
             return false;
@@ -131,8 +142,9 @@ fn claims_drags(env: &mut JNIEnv, view: &JObject) -> Result<bool> {
     })
 }
 
-/// Keep the page's ScrollView from taking over the rest of this stream.
-fn hold_page(ui: &mut Ui) -> Result {
+/// Keep the page's ScrollView from taking over the rest of this stream, or let
+/// it again.
+fn hold_page(ui: &mut Ui, hold: bool) -> Result {
     let parent = ui
         .env
         .call_method(
@@ -147,7 +159,7 @@ fn hold_page(ui: &mut Ui) -> Result {
             parent,
             "requestDisallowInterceptTouchEvent",
             "(Z)V",
-            &[true.into()],
+            &[hold.into()],
         )?;
     }
     Ok(())
@@ -202,10 +214,8 @@ fn hand_over(
     at: [f32; 2],
     vertical: bool,
 ) -> Result {
-    if !vertical {
-        // Keep a sideways page swipe when the finger drifts vertically.
-        hold_page(ui)?;
-    }
+    // Keep a sideways page swipe when the finger drifts vertically.
+    hold_page(ui, !vertical)?;
     // Raw coordinates keep the start where the page would have seen it.
     let start = Touch {
         action: DOWN,
@@ -268,6 +278,16 @@ fn forward(ui: &mut Ui, view: &JObject) -> Result {
     ui.env.call_method(copy, "recycle", "()V", &[])?.v()
 }
 
+/// End the press of the view under the finger, so that it neither clicks nor
+/// counts as a hold.
+fn unpress(ui: &mut Ui) -> Result {
+    ui.env
+        .call_method(&ui.motion_view, "cancelLongPress", "()V", &[])?;
+    ui.env
+        .call_method(&ui.motion_view, "setPressed", "(Z)V", &[false.into()])?
+        .v()
+}
+
 /// A touch on a bar outside edit mode, after its `press`. A drag goes to the
 /// page as if it had started there, or on Home to a list in the widget the bar
 /// lies on. Until then the answer is false and the bar handles its own tap and
@@ -279,6 +299,12 @@ pub(super) fn pass(
     id: i32,
     slop: f32,
 ) -> Result<bool> {
+    if action == DOWN {
+        // The first move of a fast sideways swipe can already drift past the
+        // slop. The ScrollView would take it before the bar can tell.
+        hold_page(ui, true)?;
+        return Ok(false);
+    }
     let page = ui.state.page;
     let mut current = hold.get();
     if current.handed {
@@ -301,6 +327,11 @@ pub(super) fn pass(
         }
         return Ok(true);
     }
+    if current.interrupt(action) {
+        hold.set(current);
+        hold_page(ui, false)?;
+        unpress(ui)?;
+    }
     if action != 2 {
         return Ok(false);
     }
@@ -314,10 +345,7 @@ pub(super) fn pass(
     if current.consumed {
         return Ok(false);
     }
-    ui.env
-        .call_method(&ui.motion_view, "cancelLongPress", "()V", &[])?;
-    ui.env
-        .call_method(&ui.motion_view, "setPressed", "(Z)V", &[false.into()])?;
+    unpress(ui)?;
     let [from_x, from_y] = current.start;
     let (vertical, direction) = scroll_request(x - from_x, y - from_y);
     if page == Page::Home
@@ -408,7 +436,7 @@ pub(super) fn observe(ui: &mut Ui, frame: &Obj, id: i32) -> Result {
         if action == 0 {
             let stamp = down_time(ui)?;
             if claims_drags(ui.env, &view)? {
-                hold_page(ui)?;
+                hold_page(ui, true)?;
             }
             let pressed = view.clone();
             current = Hold::press(stamp, x, y);
@@ -507,6 +535,19 @@ mod tests {
         let mut hold = Hold::press(1, 10., 20.);
         assert!(!hold.observe(1, 10., 90., 8.));
         assert!(!hold.observe(2, 10., 90., 8.));
+    }
+
+    #[test]
+    fn a_second_finger_ends_only_a_press_that_nobody_took() {
+        let mut hold = Hold::press(1, 10., 20.);
+        for action in [1, 2, 3, 6] {
+            assert!(!hold.interrupt(action) && hold.pending);
+        }
+        assert!(hold.interrupt(5));
+        assert!(hold.consumed && !hold.observe(2, 10., 90., 8.));
+        let mut hold = Hold::press(1, 10., 20.);
+        assert!(hold.observe(2, 10., 9., 8.));
+        assert!(!hold.interrupt(5) && !hold.consumed);
     }
 
     #[test]

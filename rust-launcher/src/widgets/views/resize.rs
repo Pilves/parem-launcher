@@ -334,9 +334,13 @@ pub(super) fn attach(
         }
         grip.set(grip.get().next(action, ui.state.widgets.editing));
         match grip.get() {
-            Grip::Swipe if action == 0 => return Ok(false),
             Grip::Swipe => return touch::pass(ui, &hold, action, id, slop),
-            Grip::Spent => return Ok(true),
+            Grip::Spent => {
+                // Leaving edit mode undoes one resize. Another finger can hold
+                // a second bar.
+                cancel(ui)?;
+                return Ok(true);
+            }
             Grip::Resize => {}
         }
         let mut drag = resize.get();

@@ -280,6 +280,9 @@ pub(super) fn open(ui: &mut Ui, replace: i32) -> Result {
             })
         });
     }
+    if ui.state.page == crate::Page::Home && home::locked(ui) {
+        return home::unlock(ui);
+    }
     let store = Store::read(ui);
     if replace == ADD && !home_rules::widget_fits(store.ids.len() as i32, None, 0) {
         return home::message(ui, "max_widgets_reached");
@@ -720,7 +723,10 @@ fn show(ui: &mut Ui, providers: Vec<Provider>, replace: i32, opened: Revision) -
                 sheet.row(
                     ui,
                     crate::sheet::Row::new(&on_home).checked(false).keep_open(),
-                    move |_| {
+                    move |ui| {
+                        if home::locked(ui) {
+                            return home::unlock(ui);
+                        }
                         target.set(!target.get());
                         Ok(())
                     },

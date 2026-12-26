@@ -93,7 +93,7 @@ Limits, pause and focus cover apps opened through Parem. They are speed bumps, n
 - If a transparent widget blends into the page, tap its bar and choose **Edit widget › Widget background** to put a light or dark background behind it
 - With animations off, use the bar’s menu to reorder
 - Choose **Open widget space** for either horizontal swipe in Settings. Press Back or swipe across the page background to return to Home
-- Swap, remove, reorder or place widgets above or below your app list. **Lock home layout** in Settings also locks the widgets on Home
+- Swap, remove, reorder or place widgets above or below your app list. **Lock home layout** in Settings also locks the widgets on Home and stops you adding any there
 - Search in the widget picker
 
 ### Digital wellbeing
