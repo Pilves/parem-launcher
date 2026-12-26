@@ -543,5 +543,86 @@ def hebrew():
     for i in range(3): swipe(.5, .8, .5, .3, 400); n = tree(); shot(f'hebrew settings {i}'); check(f'Hebrew in Settings {i}', None, dict(hebrew=he(n), all=texts(n, PKG)))
 
 
-main({'box': [android, refusing_home_box, refusing_row, light_setup], 'refuse': [android, refusing_setup, refusing_box], 'refuse2': [android, refusing_home, refusing_key], 'guide': [android, guide_then_leave, big_text],
+
+# --- the corrected prompt and the side texts start on --------------------------
+def ask(target, way='Cancel'):
+    """Tap, see what Android shows, and leave it this way."""
+    tap(target, scroll=False); time.sleep(2.5); n = tree(); kind = 'prompt' if dialog() else 'settings' if 'ettings' in top() or 'ermission' in top() else 'nothing'; box = next((x for x in n if 'ask again' in x.text), None)
+    return kind, box, n
+
+
+def refuse_twice():
+    """The owner's case: Set as home screen, cancel, tap again, cancel, tap again."""
+    for way in ('Cancel', 'Back', 'outside'):
+        fresh(); time.sleep(3); see(f'{way} page one', 'page1'); got = []
+        for i in range(4):
+            k, box, n = ask('Set as home screen'); got.append(k + (' with a box' if box else '')); shot(f'{way} ask {i + 1}', dump=True)
+            if k == 'settings': break
+            if way == 'Cancel': tap('Cancel', scroll=False)
+            elif way == 'Back': key('BACK')
+            else: tap((size()[0] // 2, int(size()[1] * .08)))
+            time.sleep(1.5)
+            if dialog(): cancel()
+            see(f'{way} after {i + 1}', 'page1')
+        check(f'{way}: prompt, prompt, then settings', [g.split(' ')[0] for g in got] == ['prompt', 'prompt', 'settings'], got)
+        if way == 'Cancel': choose(); icon(); time.sleep(1); see('chosen in the list', 'calm'); check('Parem is Home', PKG in role(), role()[:120])
+        else: cancel(); see(f'{way} back from settings', 'page1')
+
+
+def quick_taps():
+    """Two quick taps, and an answer after the process ended."""
+    fresh(); time.sleep(3); n = find('Set as home screen'); x, y = n.centre; sh(f'input tap {x} {y}; input tap {x} {y}'); time.sleep(3); shot('two quick taps'); check('two quick taps open one prompt', dialog(), top()); tap('Cancel', scroll=False); time.sleep(1.5); see('after two quick taps', 'page1')
+    k, _, _ = ask('Set as home screen'); check('the prompt comes again after that', k == 'prompt', k); away(); kill(); icon(); see('after the process ended'); cancel(); k, _, _ = ask('Set as home screen'); shot('after the process ended ask'); check('after the process ended', None, k); cancel()
+    tap('Not now'); tap('Done'); time.sleep(1); k, _, _ = ask('Make Parem your home screen'); check('and from Home afterwards', None, k); cancel()
+
+
+def sides(name, rtl=None):
+    """Every text of Parem on this page, with its place and its side of the page."""
+    n = [x for x in tree() if x.pkg == PKG and (x.text or x.desc)]; w = size()[0]; stem = shot(name)
+    (OUT / (stem + '.json')).write_text(json.dumps([dict(text=x.text or x.desc, box=x.box, cls=x.cls) for x in n], ensure_ascii=False)); check(name, None, [(x.text or x.desc)[:30] for x in n][:14]); return n
+
+
+def pages(tag):
+    """All setup pages from the first one to Home, by place and not by name, so any language works."""
+    act = lambda: [x for x in tree() if x.pkg == PKG and x.clickable]
+    sides(f'{tag} one'); tap(act()[-1], scroll=False); time.sleep(1); sides(f'{tag} calm'); c = act(); check(f'{tag} calm buttons', None, [x.text[:30] for x in c])
+    guide = next((x for x in c if x.text.split('\n')[0] in GUIDE), c[1] if len(c) > 2 else c[0]); tap(guide, scroll=False); time.sleep(1); sides(f'{tag} guide 0')
+    for i in range(1, 5): swipe(.5, .8, .5, .3, 500); sides(f'{tag} guide {i}')
+    key('BACK'); time.sleep(1); sides(f'{tag} calm again'); c = act(); step = next((x for x in c if x.text.split('\n')[0] in STEPS), None)
+    if step: tap(step, scroll=False); time.sleep(1); sides(f'{tag} steps'); key('BACK'); time.sleep(1)
+    else: check(f'{tag} steps button', False, [x.text for x in c])
+    c = act(); done = next((x for x in c if x.text in DONE), c[0]); tap(done, scroll=False); time.sleep(1.5); sides(f'{tag} home')
+
+
+GUIDE, STEPS, DONE = {'Feature guide (optional)'}, {'Set up Calm'}, {'Done'}
+
+
+def language(tag):
+    check('root', root()); install(); sh(f'setprop persist.sys.locale {tag}; stop; start'); time.sleep(20)
+    for _ in range(60):
+        if sh('getprop sys.boot_completed') == '1' and 'Launcher' in top(): break
+        time.sleep(2)
+    boot_ready(); root(); check('language', None, sh('getprop persist.sys.locale')); GUIDE.update(LEG.get('guide', [])); STEPS.update(LEG.get('steps', [])); DONE.update(LEG.get('done', []))
+    other_home(); fresh(); time.sleep(3); pages(tag[:2]); home_places(tag[:2])
+
+
+def home_places(tag):
+    """The prompt on Home with Home app alignment in the middle and at the end."""
+    f = f'shared_prefs/com.parem.launcher.xml'
+    for word, v in (('centre', 0x1), ('end', 0x800005), ('start', 0x800003)):
+        sh('am start -W -a android.settings.SETTINGS'); sh('am force-stop ' + PKG); time.sleep(.5)
+        sh(f"run-as {PKG} sed -i -e '/HOME_ALIGNMENT/d' -e 's#</map>#<int name=\"HOME_ALIGNMENT\" value=\"{v}\" /></map>#' {f}"); icon(); time.sleep(1.5); sides(f'{tag} home {word}')
+
+
+def spoken(): language(LEG['tag'])
+
+
+def english():
+    """The same English pages with the build before and the new one, for a picture comparison."""
+    for which, apk in (('before', 'apk/before.apk'), ('new', APK)):
+        adb('uninstall', PKG); install(apk); other_home(); icon(); time.sleep(3); pages(which); home_places(which)
+
+
+main({'twice': [android, refuse_twice, quick_taps], 'spoken': [android, spoken], 'english': [android, english],
+      'box': [android, refusing_home_box, refusing_row, light_setup], 'refuse': [android, refusing_setup, refusing_box], 'refuse2': [android, refusing_home, refusing_key], 'guide': [android, guide_then_leave, big_text],
       'tablet': [android, rotation], 'accept': [android, accept, two_copies], 'hebrew': [hebrew]})

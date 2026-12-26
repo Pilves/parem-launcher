@@ -1,2 +1,2 @@
-[{"name": "box29", "api": 29, "part": "box"}, {"name": "box36", "api": 36, "part": "box"}, {"name": "hebrew29", "api": 29, "part": "hebrew"},
- {"name": "hebrew36", "api": 36, "part": "hebrew"}, {"name": "tablet34", "api": 34, "part": "tablet", "profile": "pixel_tablet"}, {"name": "accept29", "api": 29, "part": "accept"}]
+[{"name": "twice34", "api": 34, "part": "twice"}, {"name": "twice36", "api": 36, "part": "twice"}, {"name": "hebrew34", "api": 34, "part": "spoken", "tag": "he-IL"},
+ {"name": "arabic36", "api": 36, "part": "spoken", "tag": "ar-EG"}, {"name": "english34", "api": 34, "part": "english"}, {"name": "english36", "api": 36, "part": "english"}]
