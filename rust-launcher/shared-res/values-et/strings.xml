@@ -13,7 +13,6 @@
     <string name="right">Paremal</string>
     <string name="center">Keskel</string>
     <string name="home_layout_alignment">Rakenduste joondus</string>
-    <string name="home_guidance_swipe">Rakenduste nägemiseks viipa üles</string>
     <string name="home_guidance_long_press">Seadete avamiseks hoia sõrme taustal</string>
     <string name="drawer_guidance">Otsimiseks kirjuta rakenduse nimi</string>
     <string name="app_drawer_tips">Nõuanne: alusta rakenduse nime kirjutamist, et see automaatselt avada</string>

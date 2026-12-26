@@ -21,7 +21,7 @@
     <string name="center">Center</string>
     <string name="home_layout_alignment">App alignment</string>
     <string name="_8">8</string>
-    <string name="home_guidance_swipe">Swipe up for apps</string>
+    <string name="home_guidance_swipe">Swipe up from the middle for apps</string>
     <string name="home_guidance_long_press">Long press the background for settings</string>
     <string name="drawer_guidance">Type an app name to search</string>
     <string name="app_drawer_tips">Tip: Start typing an app name to auto-launch it</string>

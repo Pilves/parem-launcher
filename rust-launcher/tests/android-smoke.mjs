@@ -250,7 +250,7 @@ export async function exerciseUi(shell, resize, stopped = () => false) {
     (!expectIme || /\bmInputShown=true\b/.test(shell('dumpsys input_method | grep -m1 mInputShown=')));
   // A new user swipes up on the words themselves. The tip is tappable, so
   // without a pass-through it would swallow the stroke.
-  const swipeTip = button(tree, 'Swipe up for apps');
+  const swipeTip = button(tree, 'Swipe up from the middle for apps');
   requireThat(swipeTip, 'Expected the swipe tip on the first Home.');
   input('swipe', ...point(swipeTip), ...point(tree[0], 0.31), 360);
   tree = await wait(expectIme ? 'drawer with apps and keyboard' : 'drawer with apps', ready);

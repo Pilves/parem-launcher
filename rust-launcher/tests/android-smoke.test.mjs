@@ -176,7 +176,7 @@ for (const [action, clear, focus, keyboard, showWithHardware, imeChecks] of [
   ['Make Parem your home screen', 'Clear query', 'Focus mode', 'keysexposed-qwerty', '1', 1],
   ['Make Parem your home screen', 'Clear query', 'Focus mode, Off', 'keyshidden-nokeys', 'null', 2],
 ]) test(`UI walk with "${action}" and "${focus}" only touches expected controls and never submits a query`, async () => {
-  const firstHome = xml(node(action), node('Add shortcut'), node('Swipe up for apps', 'TextView', '', 500));
+  const firstHome = xml(node(action), node('Add shortcut'), node('Swipe up from the middle for apps', 'TextView', '', 500));
   const hold = node('Long press the background for settings', 'TextView', '', 500);
   const home = xml(node(action), node('Add shortcut'), hold);
   const returnedHome = xml(node(action, 'TextView', '', 180), node('Add shortcut'), hold);

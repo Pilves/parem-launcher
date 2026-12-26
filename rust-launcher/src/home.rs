@@ -725,6 +725,8 @@ fn prompt<'j>(ui: &mut Ui<'_, 'j>) -> Result<Option<Obj<'j>>> {
     }
     let mut hints = Vec::new();
     if ui.boolean("HOME_GUIDANCE_SWIPE", false) {
+        // Android takes a swipe that starts on its gesture bar, right below
+        // this tip, so the words say to start higher.
         hints.push(ui.s("home_guidance_swipe"));
     }
     if hints.is_empty() && ui.boolean("HOME_GUIDANCE_LONG_PRESS", false) {
