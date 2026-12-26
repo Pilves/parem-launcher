@@ -2,7 +2,6 @@
 <resources>
     <string name="app">Aplikasi</string>
     <string name="set_as_default_launcher">Tetapkan sebagai peluncur default</string>
-    <string name="set_as_default_launcher_first">Tetapkan sebagai peluncur default</string>
     <string name="off">Mati</string>
     <string name="on">Nyala</string>
     <string name="change_default_launcher">Ubah peluncur default</string>
@@ -27,7 +26,6 @@
     <string name="light">Terang</string>
     <string name="close">Tutup</string>
     <string name="not_now">Tidak sekarang</string>
-    <string name="date">Tanggal</string>
     <string name="date_only">Tanggal saja</string>
     <string name="please_set_parem_as_default_first">Silakan atur Parem Launcher sebagai peluncur default Anda terlebih dahulu</string>
     <string name="swipe_down_for">Geser ke bawah untuk</string>
@@ -40,7 +38,6 @@
     <string name="disabled">Dinonaktifkan</string>
     <string name="please_turn_on_double_tap_to_unlock">Harap aktifkan ketuk dua kali untuk mengunci</string>
     <string name="long_press_to_select_app">Tekan lama untuk memilih aplikasi</string>
-    <string name="unable_to_open_app">Tidak dapat membuka info aplikasi</string>
     <string name="copied">Disalin</string>
     <string name="type_a_new_app_name_first">Ketikkan nama aplikasi baru terlebih dahulu</string>
     <string name="app_not_found">Aplikasi tidak ditemukan</string>

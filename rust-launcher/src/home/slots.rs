@@ -5,6 +5,10 @@ use crate::{
     query,
 };
 use serde_json::{Value, json};
+use std::{
+    collections::BTreeSet,
+    sync::{Mutex, MutexGuard},
+};
 
 pub(super) const MAX_SLOTS: usize = 8;
 pub(super) const FOLDER_LIMIT: usize = 4;
@@ -31,12 +35,22 @@ impl Link {
     }
 
     pub fn from_prefs(ui: &Ui, prefix: &str) -> Self {
-        Self {
+        let link = Self {
             package: ui.string(&format!("{prefix}_PACKAGE")),
             activity: ui.string(&format!("{prefix}_CLASS_NAME")),
             user: ui.string(&format!("{prefix}_USER")),
             ..Default::default()
+        };
+        if ui.state.apps_ready && link.lost_automatic(&ui.state.apps, ui.state.user) {
+            return Self::default();
         }
+        link
+    }
+
+    /// Parem may have picked this clock by itself, here or on the phone that
+    /// the settings came from. Without it, the system's clock opens.
+    fn lost_automatic(&self, apps: &[App], owner: i32) -> bool {
+        crate::apps::CLOCKS.contains(&self.package.as_str()) && self.current(apps, owner).is_none()
     }
 
     fn from_json(data: &Value) -> Self {
@@ -84,6 +98,14 @@ impl Link {
             }
         }
         fallback
+    }
+
+    /// The profile of an app shortcut that is not the user's own.
+    pub fn profile(&self, owner: i32) -> Option<i32> {
+        if !self.url.is_empty() || self.package.is_empty() {
+            return None;
+        }
+        crate::apps::profile_id(&self.user).filter(|user| *user != owner)
     }
 
     pub fn selection(self) -> Option<crate::apps::Selection> {
@@ -254,110 +276,95 @@ impl Slot {
         ] {
             edits.push((format!("APP_{field}_{slot}"), Pref::String(value.clone())));
         }
-        ui.set_group(edits)?;
-        // An edit during discovery invalidates the old answer, even if undone.
-        ui.state.home_candidates.retain(|c| c.slot != slot);
-        if ui.state.apps_ready
-            && HomeCandidate::tracking(ui)
-            && let Some(candidate) =
-                HomeCandidate::installed(slot, self, &ui.state.apps, ui.state.user)
-        {
-            ui.state.home_candidates.push(candidate);
-        }
-        Ok(())
+        ui.set_group(edits)
     }
 }
 
-/// Evidence for a later uninstall, never persisted or inferred from a cold miss.
-#[derive(Debug, PartialEq, Eq)]
+/// An app this process has listed, in one profile. Only such an app can turn
+/// out to be uninstalled: any other shortcut may wait for a restored app or
+/// for a profile that is not set up yet.
+#[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub(crate) struct HomeCandidate {
-    slot: usize,
-    link: Link,
+    pub package: String,
+    pub user: i32,
 }
+
+// Kept until Android confirms that an app is gone, whatever happens to the
+// layout or the window that listed it.
+static SEEN: Mutex<BTreeSet<HomeCandidate>> = Mutex::new(BTreeSet::new());
 
 impl HomeCandidate {
-    pub(crate) fn tracking(ui: &Ui) -> bool {
-        ui.state.resumed
-            && ui.state.monitor.is_some()
-            && ui.state.default_home == Some(true)
-            && ui.state.profiles == [ui.state.user]
-            && !ui.boolean("SCHEDULED_JOBS_STALE", false)
+    fn all() -> MutexGuard<'static, BTreeSet<Self>> {
+        SEEN.lock().unwrap_or_else(|e| e.into_inner())
     }
 
-    fn installed(slot: usize, value: &Slot, apps: &[App], owner: i32) -> Option<Self> {
-        let link = &value.link;
-        if value.folder.is_some()
-            || !link.url.is_empty()
-            || link.package.is_empty()
-            || link.current(apps, owner)?.user != owner
-        {
-            return None;
+    pub(crate) fn seen() -> Vec<Self> {
+        Self::all().iter().cloned().collect()
+    }
+
+    /// Home never holds a private app, so there is no reason to remember one.
+    /// While a card or drive is out, Android 11 and later answer for its apps
+    /// as if they were uninstalled, so those are no evidence either.
+    pub(crate) fn remember(apps: &[App]) {
+        let mut seen = Self::all();
+        for app in apps.iter().filter(|a| !a.private) {
+            let entry = Self {
+                package: app.package.clone(),
+                user: app.user,
+            };
+            if app.external {
+                seen.remove(&entry);
+            } else {
+                seen.insert(entry);
+            }
         }
-        Some(Self {
-            slot,
-            link: link.clone(),
-        })
     }
 
-    pub(crate) fn observe(ui: &Ui) -> Vec<Self> {
-        if !ui.state.apps_ready || !Self::tracking(ui) {
-            return Vec::new();
+    fn opened_by(&self, link: &Link, owner: i32) -> bool {
+        link.url.is_empty()
+            && link.package == self.package
+            && if link.user.is_empty() {
+                self.user == owner
+            } else {
+                link.user == format!("UserHandle{{{}}}", self.user)
+            }
+    }
+
+    /// Empty the Home slots of apps that Android confirms are gone.
+    pub(crate) fn clear(ui: &mut Ui, removed: &[Self]) -> Result<bool> {
+        let owner = ui.state.user;
+        let cleared = clear_slots(ui, |link| removed.iter().any(|a| a.opened_by(link, owner)))?;
+        Self::all().retain(|app| !removed.contains(app));
+        Ok(cleared)
+    }
+
+    /// Empty the Home slots of a removed work profile or clone.
+    pub(crate) fn clear_profile(ui: &mut Ui, user: i32) -> Result<bool> {
+        Self::all().retain(|app| app.user != user);
+        let user = format!("UserHandle{{{user}}}");
+        clear_slots(ui, |link| link.url.is_empty() && link.user == user)
+    }
+}
+
+fn clear_slots(ui: &mut Ui, gone: impl Fn(&Link) -> bool) -> Result<bool> {
+    // Another window may have saved a newer layout.
+    ui.sync_settings()?;
+    let mut keys = Vec::new();
+    let mut guard = vec![
+        FOLDERS.into(),
+        "HOME_APPS_NUM".into(),
+        "SCHEDULED_JOBS_STALE".into(),
+    ];
+    for (index, slot) in Slot::all(ui).iter().enumerate() {
+        if slot.folder.is_some() || !gone(&slot.link) {
+            continue;
         }
-        Slot::all(ui)
-            .iter()
-            .enumerate()
-            .filter_map(|(i, slot)| Self::installed(i + 1, slot, &ui.state.apps, ui.state.user))
-            .collect()
-    }
-
-    pub(crate) fn package(&self) -> &str {
-        &self.link.package
-    }
-
-    fn clear_keys(&self, slot: &Slot, count: usize) -> Option<[String; 2]> {
-        if self.slot > count || slot.folder.is_some() || self.link != slot.link {
-            return None;
-        }
+        let field = |name| format!("APP_{name}_{}", index + 1);
         // Keep the saved class, user, URL and folder data, just as on Android.
-        Some([
-            format!("APP_NAME_{}", self.slot),
-            format!("APP_PACKAGE_{}", self.slot),
-        ])
+        keys.extend(["NAME", "PACKAGE"].map(field));
+        guard.extend(["ACTIVITY_CLASS_NAME", "USER", "URL"].map(field));
     }
-
-    pub(crate) fn clear(ui: &mut Ui, removed: &[String]) -> Result<bool> {
-        let folders = match ui.state.prefs.values.get(FOLDERS) {
-            Some(Pref::String(raw)) if !raw.is_empty() => {
-                serde_json::from_str(raw).unwrap_or_default()
-            }
-            _ => json!({}),
-        };
-        if !folders.is_object() {
-            return Ok(false);
-        }
-        let mut keys = Vec::new();
-        let mut guard = vec![
-            FOLDERS.into(),
-            "HOME_APPS_NUM".into(),
-            "SCHEDULED_JOBS_STALE".into(),
-        ];
-        for candidate in &ui.state.home_candidates {
-            let slot = candidate.slot;
-            if !removed.contains(&candidate.link.package) || folders.get(slot.to_string()).is_some()
-            {
-                continue;
-            }
-            let saved = Slot::from_store(ui, slot, &folders);
-            if let Some(fields) = candidate.clear_keys(&saved, count(ui)) {
-                keys.extend(fields);
-                guard.extend(
-                    ["ACTIVITY_CLASS_NAME", "USER", "URL"]
-                        .map(|field| format!("APP_{field}_{slot}")),
-                );
-            }
-        }
-        ui.clear_strings_if_unchanged(keys, &guard)
-    }
+    ui.clear_strings_if_unchanged(keys, &guard)
 }
 
 pub(super) fn count(ui: &Ui) -> usize {
@@ -486,64 +493,85 @@ mod tests {
     }
 
     #[test]
-    fn only_a_previously_installed_personal_app_can_be_cleaned_up() {
-        let personal = app(0, "Main");
-        let mut slot = Slot {
-            link: Link::from_app(&personal, "Books".into()),
-            folder: None,
+    fn only_a_clock_parem_picks_by_itself_gives_way_when_it_is_gone() {
+        let clock = |package: &str| Link {
+            package: package.into(),
+            user: "UserHandle{0}".into(),
+            ..Link::default()
         };
-        let observed =
-            |slot: &Slot, apps: &[App]| HomeCandidate::installed(2, slot, apps, 0).is_some();
-        assert!(!observed(&slot, &[]));
-        assert!(!observed(&slot, &[app(10, "Main")]));
-        assert!(!observed(
-            &slot,
-            &[App {
-                private: true,
-                ..personal.clone()
-            }]
-        ));
-        let apps = [personal, app(10, "Main")];
-        assert!(observed(&slot, &apps));
-        for user in ["UserHandle{10}", "UserHandle{00}", "malformed"] {
-            slot.link.user = user.into();
-            assert!(!observed(&slot, &apps));
-        }
-        slot.link.user.clear(); // A legacy personal shortcut.
-        assert!(observed(&slot, &apps));
-        slot.link.url = "https://example.org".into();
-        assert!(!observed(&slot, &apps));
-        slot.link.url.clear();
-        slot.folder = Some(Folder::default());
-        assert!(!observed(&slot, &apps));
+        let google = App {
+            package: crate::apps::CLOCKS[0].into(),
+            ..App::default()
+        };
+        let saved = clock(crate::apps::CLOCKS[0]);
+        assert!(saved.lost_automatic(&[app(0, "Main")], 0));
+        assert!(!saved.lost_automatic(&[google], 0));
+        assert!(!clock("org.chosen").lost_automatic(&[], 0));
+        assert!(!Link::default().lost_automatic(&[], 0));
     }
 
     #[test]
-    fn confirmation_never_overwrites_an_edit_or_clears_the_class_profile_or_url() {
-        let apps = [app(0, "Main")];
-        let saved = Slot {
-            link: Link::from_app(&apps[0], "Books".into()),
-            folder: None,
+    fn an_uninstalled_app_only_takes_the_shortcuts_of_its_own_profile() {
+        let personal = HomeCandidate {
+            package: "org.app".into(),
+            user: 0,
         };
-        let old = HomeCandidate::installed(2, &saved, &apps, 0).unwrap();
-        assert_eq!(
-            old.clear_keys(&saved, 2).unwrap(),
-            ["APP_NAME_2", "APP_PACKAGE_2"]
-        );
-        assert!(old.clear_keys(&saved, 1).is_none());
-        let edits: [fn(&mut Slot); 6] = [
-            |s| s.link.user.clear(),
-            |s| s.link.activity.clear(),
-            |s| s.link.package.clear(),
-            |s| s.link.name = "Renamed".into(),
-            |s| s.link.url = "https://example.org".into(),
-            |s| s.folder = Some(Folder::default()),
-        ];
-        for edit in edits {
-            let mut slot = saved.clone();
-            edit(&mut slot);
-            assert!(old.clear_keys(&slot, 8).is_none());
-        }
+        let work = HomeCandidate {
+            user: 10,
+            ..personal.clone()
+        };
+        let mut link = Link::from_app(&app(0, "Main"), "Books".into());
+        assert!(personal.opened_by(&link, 0) && !work.opened_by(&link, 0));
+        // An update can move the launcher activity.
+        link.activity = "Other".into();
+        assert!(personal.opened_by(&link, 0));
+        link.user.clear(); // A legacy personal shortcut.
+        assert!(personal.opened_by(&link, 0) && !work.opened_by(&link, 0));
+        link.user = "UserHandle{10}".into();
+        assert!(!personal.opened_by(&link, 0) && work.opened_by(&link, 0));
+        link.user = "malformed".into();
+        assert!(!personal.opened_by(&link, 0) && !work.opened_by(&link, 0));
+        link.user.clear();
+        link.package = "org.other".into();
+        assert!(!personal.opened_by(&link, 0));
+        link.package = "org.app".into();
+        link.url = "https://example.org".into();
+        assert!(!personal.opened_by(&link, 0));
+    }
+
+    #[test]
+    fn only_apps_that_cannot_come_back_by_themselves_are_remembered_until_confirmed() {
+        let private = App {
+            private: true,
+            ..app(77, "Main")
+        };
+        HomeCandidate::remember(&[app(75, "Main"), private, app(76, "Main")]);
+        HomeCandidate::remember(&[app(75, "Main")]);
+        let users = || {
+            let mut users: Vec<_> = HomeCandidate::seen().iter().map(|a| a.user).collect();
+            users.retain(|user| (75..=77).contains(user));
+            users
+        };
+        assert_eq!(users(), [75, 76]);
+        // The app was moved to a card.
+        HomeCandidate::remember(&[App {
+            external: true,
+            ..app(76, "Main")
+        }]);
+        assert_eq!(users(), [75]);
+    }
+
+    #[test]
+    fn only_an_app_in_another_profile_is_marked() {
+        let mut link = Link::from_app(&app(10, "Main"), "Notes".into());
+        assert_eq!(link.profile(0), Some(10));
+        assert_eq!(link.profile(10), None);
+        link.url = "https://example.org".into();
+        assert_eq!(link.profile(0), None);
+        link.url.clear();
+        link.user.clear(); // A legacy personal shortcut.
+        assert_eq!(link.profile(0), None);
+        assert_eq!(Link::default().profile(0), None);
     }
 
     #[test]

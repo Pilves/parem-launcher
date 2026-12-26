@@ -8,6 +8,8 @@ use crate::{
 use jni::objects::{JObjectArray, JValue};
 
 const CURRENT: i32 = 2005;
+const START: i32 = 0x800003;
+const END: i32 = 0x800005;
 
 // These are Kotlin's drawer values-w600dp / sw600dp-* reading widths.
 // The launcher APK shares the strings and colors, but not AndroidX layouts.
@@ -43,6 +45,42 @@ fn visible(ui: &mut Ui, view: &Obj, shown: bool) -> Result {
         &[JValue::Int(if shown { 0 } else { 8 })],
     )?;
     Ok(())
+}
+
+/// With only a gravity, Android puts each text on the side its own direction
+/// starts from. Keep names in another script on the side the user chose. The
+/// remaining choices, centre and the old absolute sides, need no help.
+fn text_alignment(align: i32) -> i32 {
+    match align {
+        START => 5, // VIEW_START
+        END => 6,   // VIEW_END
+        _ => 1,     // GRAVITY
+    }
+}
+
+fn keep_side(ui: &mut Ui, view: &Obj, align: i32) -> Result {
+    ui.env
+        .call_method(
+            view,
+            "setTextAlignment",
+            "(I)V",
+            &[JValue::Int(text_alignment(align))],
+        )?
+        .v()
+}
+
+/// Text without letters, such as a sum or a phone number, would follow a
+/// right-to-left phone and show its parts in reverse. Words still decide.
+fn left_to_right_numbers(ui: &mut Ui, view: &Obj) -> Result {
+    const FIRST_STRONG_LTR: i32 = 6;
+    ui.env
+        .call_method(
+            view,
+            "setTextDirection",
+            "(I)V",
+            &[JValue::Int(FIRST_STRONG_LTR)],
+        )?
+        .v()
 }
 
 fn ellipsize(ui: &mut Ui, view: &Obj, lines: i32) -> Result {
@@ -127,6 +165,10 @@ fn hint(ui: &mut Ui) -> Result<String> {
 
 pub(super) fn build(ui: &mut Ui) -> Result {
     let root = ui.column()?;
+    // An app search is no form. Without this, every opening asks the phone's
+    // autofill service to read the screen. 8 covers everything inside too.
+    ui.env
+        .call_method(&root, "setImportantForAutofill", "(I)V", &[JValue::Int(8)])?;
     let launch = ui.state.page == Page::Drawer;
     let compact = ui.state.height < ui.dp(550) || ui.state.height < ui.state.width;
     let header = ui.column()?;
@@ -233,6 +275,8 @@ pub(super) fn build(ui: &mut Ui) -> Result {
         .call_method(&edit, "setImeOptions", "(I)V", &[JValue::Int(3)])?;
     ui.pad(&edit, 14, 8, 6, 8)?;
     ui.gravity(&edit, ui.state.drawer.align | 16)?;
+    keep_side(ui, &edit, ui.state.drawer.align)?;
+    left_to_right_numbers(ui, &edit)?;
     let purpose = if ui.state.page == Page::Hidden {
         title
     } else {
@@ -274,12 +318,15 @@ pub(super) fn build(ui: &mut Ui) -> Result {
     )?;
     ui.env
         .call_method(&tip, "setMinimumHeight", "(I)V", &[JValue::Int(ui.dp(48))])?;
-    ui.gravity(&tip, 0x800013)?;
+    ui.gravity(&tip, START | 16)?;
+    keep_side(ui, &tip, START)?;
+    left_to_right_numbers(ui, &tip)?;
     ui.on_click(&tip, |ui| submit(ui, true))?;
     ui.add(&header, &tip, MATCH, WRAP)?;
     // Share a short landscape window with the result list. The header can
-    // scroll to the search field at large system font sizes.
-    if compact && !launch {
+    // scroll to the search field at large system font sizes. A tablet on its
+    // side has room for both, and there half a page would stay empty.
+    if ui.state.height < ui.dp(550) && !launch {
         let scroll = ui.scroll(&header)?;
         ui.weight(&root, &scroll, MATCH, 0, 1.)?;
     } else {
@@ -350,8 +397,9 @@ fn picker_selection(ui: &mut Ui) -> Option<String> {
     let item = rows.get(pos)?;
     let mut label = format!("\u{2068}{}\u{2069}", item.title);
     if item.app.user != ui.state.user {
+        let profile = ui.profile_name(item.app.user);
         label.push_str(" · ");
-        label.push_str(&ui.s("a11y_work_profile"));
+        label.push_str(&ui.s(profile));
     }
     Some(format_hint(&ui.s("picker_current_app"), &[&label]))
 }
@@ -422,40 +470,53 @@ fn publish_header(ui: &mut Ui, next: Header) -> Result {
     Ok(())
 }
 
+/// How many results to announce. In the app list the line above them is
+/// spoken instead when there is one.
+fn spoken_count(page: Page, rows: &[Row], hint: &str) -> Option<usize> {
+    if page != Page::Drawer {
+        return Some(rows.len());
+    }
+    let apps = rows.iter().filter(|r| matches!(r, Row::App(_))).count();
+    (hint.is_empty() && apps > 0).then_some(apps)
+}
+
 pub(super) fn publish(ui: &mut Ui, text: String, scroll_to_start: bool) -> Result {
     let list = ui.find(LIST)?;
     if list.is_null() {
         return Ok(());
     }
     let drawer = &ui.state.drawer;
+    let spoken = spoken_count(ui.state.page, &drawer.rows, &text);
     publish_header(ui, Header::new(&drawer.query, text, &drawer.mode))?;
     let count = ui.state.drawer.rows.len() as i32;
     if ui.state.drawer.dirty {
         ui.update_adapter(&list, count)?;
         ui.state.drawer.dirty = false;
     }
-    if ui.state.page != Page::Drawer {
-        ui.rows(|ui| {
-            if ui.state.drawer.query.trim().is_empty() {
+    // Opening a new group also drops the count of the previous letter.
+    ui.rows(|ui| {
+        let Some(count) = spoken else {
+            return Ok(());
+        };
+        if ui.state.drawer.query.trim().is_empty() {
+            return Ok(());
+        }
+        ui.after(300, move |ui| {
+            let field = ui.find(FIELD)?;
+            if field.is_null() {
                 return Ok(());
             }
-            ui.after(300, move |ui| {
-                let field = ui.find(FIELD)?;
-                if field.is_null() {
-                    return Ok(());
-                }
-                let message = format_hint(&ui.s("picker_result_count"), &[&count.to_string()]);
-                let message = ui.js(&message)?;
-                ui.env.call_method(
-                    field,
-                    "announceForAccessibility",
-                    "(Ljava/lang/CharSequence;)V",
-                    &[JValue::Object(&message)],
-                )?;
-                Ok(())
-            })
-        })?;
-    }
+            let message = format_hint(&ui.s("picker_result_count"), &[&count.to_string()]);
+            let message = ui.js(&message)?;
+            ui.env.call_method(
+                field,
+                "announceForAccessibility",
+                "(Ljava/lang/CharSequence;)V",
+                &[JValue::Object(&message)],
+            )?;
+            Ok(())
+        })
+    })?;
     if std::mem::take(&mut ui.state.drawer.reveal_space) {
         // ListView may restore its previous position while handling a new
         // adapter count. Recheck the target after that layout, using the
@@ -515,6 +576,8 @@ fn app_title(item: &super::Item) -> String {
 
 fn format_title(ui: &mut Ui, title: &Obj) -> Result {
     ui.gravity(title, ui.state.drawer.align | 16)?;
+    keep_side(ui, title, ui.state.drawer.align)?;
+    left_to_right_numbers(ui, title)?;
     ellipsize(ui, title, if ui.state.page == Page::Drawer { 1 } else { 2 })
 }
 
@@ -631,13 +694,10 @@ fn bind<'j>(ui: &mut Ui<'_, 'j>, pos: i32, recycled: Obj<'j>) -> Result<Obj<'j>>
         && let app = &ui.state.drawer.apps[index].app
         && app.user != ui.state.user
     {
+        let profile = ui.profile_name(app.user);
         name.insert_str(0, "• ");
         accessible.push_str(" · ");
-        accessible.push_str(&ui.s(if app.private {
-            "private_space"
-        } else {
-            "a11y_work_profile"
-        }));
+        accessible.push_str(&ui.s(profile));
     }
     if !extra.is_empty() {
         accessible.push_str(" · ");
@@ -724,6 +784,23 @@ mod tests {
         assert_eq!(shown(Mode::Apps), shown(Mode::PendingRates));
         assert_ne!(shown(Mode::PendingRates), shown(Mode::Copy("1".into())));
         assert_eq!(shown(Mode::Search), shown(Mode::Hidden));
+    }
+
+    #[test]
+    fn the_app_list_counts_apps_only_without_another_message() {
+        let rows = [Row::App(3), Row::App(5), Row::Query("x".into())];
+        assert_eq!(spoken_count(Page::Drawer, &rows, ""), Some(2));
+        assert_eq!(spoken_count(Page::Drawer, &rows, "Settings"), None);
+        assert_eq!(spoken_count(Page::Drawer, &[], ""), None);
+        assert_eq!(spoken_count(Page::Picker, &[], "None"), Some(0));
+        assert_eq!(spoken_count(Page::Hidden, &rows[..1], ""), Some(1));
+    }
+
+    #[test]
+    fn the_chosen_side_wins_over_the_script_of_a_name() {
+        const LEFT: i32 = 3;
+        const CENTER: i32 = 17;
+        assert_eq!([START, END, CENTER, LEFT].map(text_alignment), [5, 6, 1, 1]);
     }
 
     #[test]

@@ -42,9 +42,10 @@ export function choose(expression) {
   });
 }
 
-// Hard-wrapped paragraphs read badly in a phone-wide text view.
-function reflow(text) {
-  return text.trim().split(/\n\s*\n/)
+// Hard-wrapped paragraphs read badly in a phone-wide text view, and so do the
+// comment marks of a licence that is kept as source comments.
+export function reflow(text) {
+  return text.replace(/^\/\/ ?/gm, '').trim().split(/\n\s*\n/)
     .map((p) => p.split('\n').map((l) => l.trim()).join(' ').replace(/ (?=Copyright (\(c\)|©|\d))/g, '\n'))
     .join('\n\n');
 }

@@ -2,7 +2,6 @@
 <resources>
     <string name="app">App</string>
     <string name="set_as_default_launcher">Establecer como lanzador principal</string>
-    <string name="set_as_default_launcher_first">Establecer como lanzador principal</string>
     <string name="off">No</string>
     <string name="on">Sí</string>
     <string name="change_default_launcher">Cambiar lanzador principal</string>
@@ -27,7 +26,6 @@
     <string name="light">Claro</string>
     <string name="close">Cerrar</string>
     <string name="not_now">Ahora no</string>
-    <string name="date">Fecha</string>
     <string name="date_only">Solo fecha</string>
     <string name="please_set_parem_as_default_first">Primero seleccione Parem Launcher como su iniciador predeterminado</string>
     <string name="swipe_down_for">Deslizar hacia abajo para</string>
@@ -40,7 +38,6 @@
     <string name="disabled">Desactivado</string>
     <string name="please_turn_on_double_tap_to_unlock">Active el bloqueo con doble toque</string>
     <string name="long_press_to_select_app">Mantenga pulsado para seleccionar una aplicación</string>
-    <string name="unable_to_open_app">No se ha podido abrir la información de la aplicación</string>
     <string name="copied">Copiado</string>
     <string name="type_a_new_app_name_first">Primero escribe un nuevo nombre para la aplicación</string>
     <string name="app_not_found">Aplicación no encontrada</string>

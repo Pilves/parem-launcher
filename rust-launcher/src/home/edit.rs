@@ -5,10 +5,14 @@ use super::{
     slots::{self, FOLDER_LIMIT, Folder, Link, Slot},
 };
 use crate::{
-    Page, Result, Ui,
+    Obj, Page, Result, Ui,
     sheet::{Checklist, Row},
 };
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{
+    cell::{Cell, RefCell},
+    collections::HashMap,
+    rc::Rc,
+};
 
 pub(super) fn tap(ui: &mut Ui, number: usize) -> Result {
     let slot = Slot::read(ui, number);
@@ -16,7 +20,11 @@ pub(super) fn tap(ui: &mut Ui, number: usize) -> Result {
         return ui.sheet(|ui, sheet| {
             sheet.pane_name(ui, &folder.name)?;
             for link in folder.links {
-                sheet.row(ui, Row::new(&link.name), move |ui| link.launch(ui))?;
+                let mut row = Row::new(&link.name);
+                if let Some(user) = link.profile(ui.state.user) {
+                    row = row.summary(&ui.s(ui.profile_name(user)));
+                }
+                sheet.row(ui, row, move |ui| link.launch(ui))?;
             }
             Ok(())
         });
@@ -30,7 +38,7 @@ pub(super) fn tap(ui: &mut Ui, number: usize) -> Result {
     long(ui, number)
 }
 
-fn unlock(ui: &mut Ui) -> Result {
+pub(crate) fn unlock(ui: &mut Ui) -> Result {
     ui.sheet(|ui, sheet| {
         let title = ui.s("app_menu_layout_locked");
         sheet.title(ui, &title)?;
@@ -97,7 +105,8 @@ fn choices<'j>(
             }
             let link = Link::from_app(&app, ui.label(&app));
             save_slot(ui, number, Slot { link, folder: None })?;
-            ui.enter(previous)
+            ui.enter(previous)?;
+            land_on_slot(ui, number)
         })
     })?;
     option(ui, sheet, "add_website", move |ui| {
@@ -118,7 +127,41 @@ fn replace(ui: &mut Ui, number: usize, value: Slot) -> Result {
         return unlock(ui);
     }
     save_slot(ui, number, value)?;
-    ui.go(Page::Home)
+    ui.go(Page::Home)?;
+    land_on_slot(ui, number)
+}
+
+/// An edit builds Home again, which sends a keyboard or a screen reader back
+/// to the clock. Continue at this view as soon as it has a place.
+pub(super) fn land_on(ui: &mut Ui, view: &Obj) -> Result {
+    let target = ui.env.new_global_ref(view)?;
+    let pending = Cell::new(true);
+    ui.on_layout(view, move |ui| {
+        if !pending.replace(false) {
+            return Ok(());
+        }
+        let target = target.clone();
+        ui.after(0, move |ui| {
+            const ACTION_ACCESSIBILITY_FOCUS: i32 = 0x40;
+            // Android ignores both for someone who just touches the screen.
+            ui.env.call_method(&target, "requestFocus", "()Z", &[])?;
+            ui.env.call_method(
+                &target,
+                "performAccessibilityAction",
+                "(ILandroid/os/Bundle;)Z",
+                &[ACTION_ACCESSIBILITY_FOCUS.into(), (&Obj::null()).into()],
+            )?;
+            Ok(())
+        })
+    })
+}
+
+fn land_on_slot(ui: &mut Ui, number: usize) -> Result {
+    let row = ui.find(super::FIRST_SLOT + number as i32 - 1)?;
+    if row.is_null() {
+        return Ok(());
+    }
+    land_on(ui, &row)
 }
 
 fn save_slot(ui: &mut Ui, number: usize, value: Slot) -> Result {
@@ -142,6 +185,31 @@ fn remove(ui: &mut Ui, number: usize) -> Result {
     ui.refresh()
 }
 
+/// Undo goes away by itself, but not while a screen reader rests on it. All
+/// apps would take its place there, and a late double tap would open that.
+pub(super) fn expire_undo(ui: &mut Ui, number: usize, strip: &Obj) -> Result {
+    let strip = ui.env.new_global_ref(strip)?;
+    ui.after(6000, move |ui| {
+        let undo = ui.state.home.undo.as_ref();
+        if undo.is_none_or(|(id, _)| *id != number) {
+            return Ok(());
+        }
+        let reading = ui
+            .env
+            .call_method(&strip, "isAccessibilityFocused", "()Z", &[])?
+            .z()?;
+        if reading {
+            return expire_undo(ui, number, strip.as_obj());
+        }
+        ui.state.home.undo = None;
+        if ui.state.dialogs.is_empty() {
+            return ui.refresh();
+        }
+        ui.state.refresh_pending = true;
+        Ok(())
+    })
+}
+
 pub(super) fn undo(ui: &mut Ui, number: usize) -> Result {
     if let Some((id, before)) = ui.state.home.undo.take()
         && id == number
@@ -150,12 +218,18 @@ pub(super) fn undo(ui: &mut Ui, number: usize) -> Result {
         && Slot::read(ui, id) == Slot::default()
     {
         before.save(ui, id)?;
+        ui.refresh()?;
+        return land_on_slot(ui, id);
     }
     ui.refresh()
 }
 
 fn rename(ui: &mut Ui, number: usize) -> Result {
     let slot = Slot::read(ui, number);
+    if !slot.occupied() {
+        // Its app was uninstalled while the menu was open.
+        return ui.refresh();
+    }
     ui.sheet(|ui, sheet| {
         let title = ui.s("app_menu_rename_home");
         sheet.title(ui, &title)?;
@@ -180,7 +254,7 @@ fn rename(ui: &mut Ui, number: usize) -> Result {
             replace(ui, number, value)
         };
         ui.on_edit(&edit, commit.clone())?;
-        sheet.view(ui, &edit)?;
+        sheet.field(ui, &edit)?;
         let save = ui.s("save");
         sheet.row(ui, Row::new(&save).primary().keep_open(), commit)?;
         Ok(())
@@ -208,7 +282,7 @@ fn website(ui: &mut Ui, done: impl Fn(&mut Ui, Link) -> Result + 'static) -> Res
                 fields.borrow_mut()[index] = text;
                 Ok(())
             })?;
-            sheet.view(ui, &edit)?;
+            sheet.field(ui, &edit)?;
         }
         let save = ui.s("save");
         sheet.row(ui, Row::new(&save).primary().keep_open(), move |ui| {
@@ -269,7 +343,7 @@ fn folder_form(ui: &mut Ui, number: usize, initial: Folder) -> Result {
             draft.borrow_mut().name = text;
             Ok(())
         })?;
-        sheet.view(ui, &name)?;
+        sheet.field(ui, &name)?;
         let count = folder
             .borrow()
             .links
@@ -339,8 +413,27 @@ fn app_key(link: &Link) -> String {
     format!("{}|{}|{}", link.package, link.activity, link.user)
 }
 
+/// A member can be hidden, uninstalled or in a paused work profile. It still
+/// takes a place in the folder, so it needs a ticked row that can be cleared.
+fn add_members(
+    entries: &mut Vec<(String, String)>,
+    choices: &mut HashMap<String, Link>,
+    members: Vec<Link>,
+) -> Vec<String> {
+    let mut selected = Vec::new();
+    for link in members {
+        let id = app_key(&link);
+        let name = link.name.clone();
+        if choices.insert(id.clone(), link).is_none() {
+            entries.push((id.clone(), name));
+        }
+        selected.push(id);
+    }
+    selected
+}
+
 /// Preserve labels, hidden apps and temporarily unavailable work-profile apps
-/// when re-opening an existing folder. Only offer currently visible apps.
+/// when re-opening an existing folder. Only offer currently visible apps to add.
 fn choose_members(ui: &mut Ui, number: usize, draft: Folder) -> Result {
     let hidden = ui.strings("HIDDEN_APPS");
     let mut entries = Vec::new();
@@ -359,10 +452,7 @@ fn choose_members(ui: &mut Ui, number: usize, draft: Folder) -> Result {
         choices.insert(id, link);
     }
     let (sites, apps): (Vec<_>, Vec<_>) = draft.links.into_iter().partition(|l| !l.url.is_empty());
-    let selected = apps.iter().map(app_key).collect::<Vec<_>>();
-    for app in apps {
-        choices.insert(app_key(&app), app);
-    }
+    let selected = add_members(&mut entries, &mut choices, apps);
     let title = ui.s("select_apps");
     let limit = ui.s("folder_full");
     let list = Checklist::new(&title, entries)
@@ -406,5 +496,29 @@ mod tests {
         };
         assert_ne!(app_key(&app), app_key(&work));
         assert_ne!(app_key(&app), app_key(&secondary));
+    }
+
+    #[test]
+    fn every_folder_member_has_a_row_even_when_its_app_is_gone() {
+        let link = |name: &str, package: &str| Link {
+            name: name.into(),
+            package: package.into(),
+            ..Link::default()
+        };
+        let installed = link("Mail", "mail");
+        let mut entries = vec![(app_key(&installed), installed.name.clone())];
+        let mut choices = HashMap::from([(app_key(&installed), installed)]);
+        let (renamed, gone) = (link("Post", "mail"), link("Old game", "game"));
+        let members = vec![renamed.clone(), gone.clone()];
+        let selected = add_members(&mut entries, &mut choices, members);
+        assert_eq!(selected, [app_key(&renamed), app_key(&gone)]);
+        assert_eq!(
+            entries,
+            [
+                (app_key(&renamed), "Mail".to_owned()),
+                (app_key(&gone), "Old game".to_owned())
+            ]
+        );
+        assert_eq!(choices[&app_key(&renamed)], renamed);
     }
 }

@@ -16,10 +16,6 @@ pub(super) fn click(ui: &mut Ui, row: Row) -> Result {
             then_sync(ui)
         }
         Row::AppLimits => {
-            // A limit saved without usage access never fires
-            if !ui.usage_granted() {
-                return ui.usage_access_sheet();
-            }
             ui.limit_settings()?;
             then_sync(ui)
         }
@@ -68,11 +64,7 @@ pub(super) fn click(ui: &mut Ui, row: Row) -> Result {
             ui.weather()?;
             then_sync(ui)
         }
-        Row::LayoutLock
-        | Row::AutoKeyboard
-        | Row::SortByUsage
-        | Row::AutoLaunch
-        | Row::DimWallpaper => {
+        Row::LayoutLock | Row::AutoKeyboard | Row::SortByUsage | Row::AutoLaunch => {
             flip(ui, row)?;
             sync(ui)
         }
@@ -94,7 +86,7 @@ pub(super) fn click(ui: &mut Ui, row: Row) -> Result {
                 return sync(ui);
             }
             ui.sheet(|ui, sheet| {
-                if drawer::has_history(ui)? {
+                if ui.has("OMNIBOX_HISTORY") {
                     crate::home::option(ui, sheet, "menu_clear_history", clear_history)?;
                 }
                 let label = ui.s("menu_disable_history");
@@ -154,12 +146,13 @@ pub(super) fn click(ui: &mut Ui, row: Row) -> Result {
         Row::TextSize => text_size(ui),
         Row::Font => ui.pick_font(),
         Row::DailyWallpaper if ui.boolean("DAILY_WALLPAPER", false) => ui.sheet(|ui, sheet| {
-            if !ui.string("DAILY_WALLPAPER_URL").is_empty() {
+            if !crate::network::wallpaper_url(ui)?.is_empty() {
                 crate::home::option(ui, sheet, "menu_source", wallpaper_source)?;
             }
             crate::home::option(ui, sheet, "menu_off", |ui| ui.daily_wallpaper())
         }),
         Row::DailyWallpaper => ui.daily_wallpaper(),
+        Row::DimWallpaper => dim_wallpaper(ui),
         Row::About => ui.settings_link(table::URL_ABOUT),
         Row::Feedback => ui.settings_link(table::URL_FEEDBACK),
         Row::Github => ui.settings_link(table::URL_GITHUB),
@@ -177,14 +170,40 @@ pub(super) fn click(ui: &mut Ui, row: Row) -> Result {
     }
 }
 
+fn dim_wallpaper(ui: &mut Ui) -> Result {
+    let current = super::dim_choice(ui);
+    let title = ui.s("dim_wallpaper");
+    ui.sheet(|ui, sheet| {
+        sheet.title(ui, &title)?;
+        for (key, value) in table::DIM_OPTIONS {
+            let label = ui.s(key);
+            let mut item = Item::new(&label).choice(value == current);
+            if value.is_none() {
+                item = item.summary(&ui.s("dim_wallpaper_automatic"));
+            }
+            sheet.row(ui, item, move |ui| {
+                match value {
+                    Some(on) => ui.set_boolean("DIM_WALLPAPER", on)?,
+                    None => ui.remove("DIM_WALLPAPER")?,
+                }
+                sync(ui)
+            })?;
+        }
+        Ok(())
+    })
+}
+
 pub(super) fn wallpaper(ui: &mut Ui) -> Result {
     ui.sheet(|ui, sheet| {
         crate::home::option(ui, sheet, "menu_system_picker", |ui| ui.wallpaper())?;
         let label = ui.s("menu_black");
-        let mut item = Item::new(&label);
-        if ui.boolean("DAILY_WALLPAPER", false) {
-            item = item.summary(&ui.s("menu_stops_daily"));
-        }
+        let daily = ui.boolean("DAILY_WALLPAPER", false);
+        let summary = ui.s(if daily {
+            "menu_stops_daily"
+        } else {
+            "menu_black_screens"
+        });
+        let item = Item::new(&label).summary(&summary);
         sheet.row(ui, item, |ui| ui.remove_wallpaper())?;
         Ok(())
     })
@@ -201,13 +220,9 @@ pub(super) fn wallpaper_source(ui: &mut Ui) -> Result {
     ui.settings_link(&url)
 }
 
-/// The omnibox's quiet sub-settings open what the quiet sheet offers, or the
-/// sheet itself while the filter is not on.
+/// The omnibox's quiet sub-settings open what the quiet sheet offers while
+/// the filter is on.
 pub(super) fn quiet_control(ui: &mut Ui, target: Target) -> Result {
-    if !system::quiet_on(ui)? {
-        ui.quiet_settings()?;
-        return then_sync(ui);
-    }
     match target {
         Target::QuietAllowed => ui.quiet_allowed(),
         Target::QuietSilent => {
@@ -216,6 +231,10 @@ pub(super) fn quiet_control(ui: &mut Ui, target: Target) -> Result {
             let title = ui.s("select_app");
             ui.pick_app(title, |ui, app: App, previous| {
                 ui.enter(previous)?;
+                // Android's page can show only this profile's copy of an app.
+                if app.user != ui.state.user {
+                    return drawer::show_info(ui, &app);
+                }
                 system::notification_settings(ui, &app.package)
             })
         }
@@ -288,16 +307,21 @@ fn choose(
 fn home_apps(ui: &mut Ui) -> Result {
     let capacity = crate::home::capacity(ui).clamp(0, 8);
     let current = ui.int("HOME_APPS_NUM", 4);
-    let mut title = ui.s("apps_on_home_screen");
+    let title = ui.s("apps_on_home_screen");
+    let mut note = None;
     if capacity < 8 {
-        title.push_str(&format!(
-            "\n{}",
-            ui.s("apps_dont_fit").replace("%1$d", &capacity.to_string())
-        ));
+        let mut text = ui.s("apps_dont_fit").replace("%1$d", &capacity.to_string());
+        if current > capacity {
+            // The wheel cannot show the saved number, and Save replaces it.
+            let saved = ui.s("apps_now_set_to");
+            text = format!("{text} {}", saved.replace("%1$d", &current.to_string()));
+        }
+        note = Some(text);
     }
     let labels: Vec<_> = (0..=capacity).map(|x| x.to_string()).collect();
-    ui.steps(
+    ui.steps_with_note(
         &title,
+        note.as_deref(),
         &labels,
         current.max(0) as usize,
         "save",
@@ -353,11 +377,11 @@ fn alignment(ui: &mut Ui) -> Result {
             sync(ui)
         })?;
         sheet.row(ui, Item::new(&at_bottom).checked(bottom), |ui| {
-            if !ui.is_default_home() {
+            let bottom = ui.boolean("HOME_BOTTOM_ALIGNMENT", false);
+            if !bottom && !ui.is_default_home() {
                 let text = ui.s("please_set_parem_as_default_first");
                 return ui.toast(&text);
             }
-            let bottom = ui.boolean("HOME_BOTTOM_ALIGNMENT", false);
             ui.set_boolean("HOME_BOTTOM_ALIGNMENT", !bottom)?;
             sync(ui)
         })?;
@@ -590,7 +614,10 @@ fn letters(ui: &mut Ui) -> Result {
                 })?;
                 continue;
             };
-            let app = system::app_label(ui, package)?.unwrap_or_else(|| package.clone());
+            let app = match ui.saved_label(package, user) {
+                Some(name) => name,
+                None => system::app_label(ui, package)?.unwrap_or_else(|| package.clone()),
+            };
             let text = format!("{letter}  →  {app}");
             let saved = Selection::new(package.clone(), activity.clone(), user.clone());
             sheet.row(ui, Item::new(&text).keep_open(), move |ui| {

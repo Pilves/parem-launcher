@@ -2,7 +2,6 @@
 <resources>
     <string name="app">Aplicativo</string>
     <string name="set_as_default_launcher">Definir como launcher padrão</string>
-    <string name="set_as_default_launcher_first">Definir como launcher padrão</string>
     <string name="off">Desligado</string>
     <string name="on">Ligado</string>
     <string name="change_default_launcher">Alterar launcher padrão</string>
@@ -27,7 +26,6 @@
     <string name="light">Claro</string>
     <string name="close">Fechar</string>
     <string name="not_now">Agora não</string>
-    <string name="date">Data</string>
     <string name="date_only">Apenas data</string>
     <string name="please_set_parem_as_default_first">Por favor, defina Parem Launcher como seu lançador padrão primeiro</string>
     <string name="swipe_down_for">Deslize para baixo para</string>
@@ -40,7 +38,6 @@
     <string name="disabled">Desactivado</string>
     <string name="please_turn_on_double_tap_to_unlock">Ative o toque duplo para bloquear</string>
     <string name="long_press_to_select_app">Pressione por muito tempo para selecionar o aplicativo</string>
-    <string name="unable_to_open_app">Não é possível abrir as informações do aplicativo</string>
     <string name="copied">Copiado</string>
     <string name="type_a_new_app_name_first">Digite um novo nome de aplicativo primeiro</string>
     <string name="app_not_found">Aplicativo não encontrado</string>

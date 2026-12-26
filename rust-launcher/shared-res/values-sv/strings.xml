@@ -2,7 +2,6 @@
 <resources>
     <string name="app">App</string>
     <string name="set_as_default_launcher">Ange som förvald startskärmsapp</string>
-    <string name="set_as_default_launcher_first">Ange Parem Launcher som förvald först</string>
     <string name="off">Av</string>
     <string name="on">På</string>
     <string name="change_default_launcher">Ändra förvald startskärmsapp</string>
@@ -26,7 +25,6 @@
     <string name="light">Ljust</string>
     <string name="close">Stäng</string>
     <string name="not_now">Inte nu</string>
-    <string name="date">Datum</string>
     <string name="date_only">Endast datum</string>
     <string name="please_set_parem_as_default_first">Vänligen ange Parem Launcher som förvald först</string>
     <string name="swipe_down_for">Svep nedåt för</string>
@@ -39,7 +37,6 @@
     <string name="disabled">Inaktiverad</string>
     <string name="please_turn_on_double_tap_to_unlock">Vänligen sätt på dubbeltryck för att låsa</string>
     <string name="long_press_to_select_app">Långtryck för att välja app</string>
-    <string name="unable_to_open_app">Kunde inte öppna appinfon</string>
     <string name="copied">Kopierad</string>
     <string name="type_a_new_app_name_first">Skriv ett nytt appnamn först</string>
     <string name="app_not_found">Appen hittades inte</string>

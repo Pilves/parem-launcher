@@ -136,8 +136,8 @@ A new key cannot update it. Keep keys out of version control.
 ## Runtime behavior
 
 Home has one page. If the shortcuts and widgets do not fit, Home shows the
-original notice with the hidden names. The default launcher prompt takes
-priority over first-run tips. When Android recreates the activity, the drawer
+original notice with the hidden names. First-run tips show together with
+the default launcher prompt. When Android recreates the activity, the drawer
 restores its search and Settings restores the scroll position.
 
 A visible Home listens for clock, date, battery and format changes. Entering

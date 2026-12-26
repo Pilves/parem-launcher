@@ -32,6 +32,11 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- Android 11 and later hide a search app that has no launcher icon.
+             Without this, its searches would go to the browser. -->
+        <intent>
+            <action android:name="android.intent.action.WEB_SEARCH" />
+        </intent>
         <!-- home-only -->
         <intent>
             <action android:name="android.intent.action.MAIN" />
@@ -58,16 +63,20 @@
         android:icon="@mipmap/ic_launcher"
         android:label="@string/rust_app_name"
         android:localeConfig="@xml/locales_config"
+        android:networkSecurityConfig="@xml/network_security_config"
         android:roundIcon="@mipmap/ic_launcher_round"
         android:supportsRtl="true"
         android:theme="@style/LauncherTheme">
 
+        <!-- resumeWhilePausing: on Android 14, Home could stay blank after a
+             Home press during an app's start, waiting for that app to pause. -->
         <activity
             android:name="com.parem.launcher.MainActivity"
             android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|density|fontScale|locale|layoutDirection|uiMode|keyboard|keyboardHidden|navigation"
             android:excludeFromRecents="true"
             android:exported="true"
             android:launchMode="singleTask"
+            android:resumeWhilePausing="true"
             android:taskAffinity=""
             android:windowSoftInputMode="stateAlwaysHidden">
             <intent-filter>

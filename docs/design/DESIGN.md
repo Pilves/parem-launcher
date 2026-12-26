@@ -27,8 +27,12 @@ The earlier proposal is at `archive/docs-2026-12-09:docs/design/DESIGN.md`.
 - A fresh install starts at Large. Existing choices survive an upgrade.
   `prefs.rs` checks the original settings before writing defaults.
 - Home measures the rendered rows, including wrapped names, to fit the
-  available height. Keep a single page. If shortcuts no longer fit,
-  `home.rs` shows their names in the overflow notice.
+  available height. The number of held notifications never takes part in
+  that fit: `Space::held_below` gives it a line under the header only where
+  shortcuts and widgets leave the room, and keeps that line while nothing
+  is held. Otherwise it stands beside the date. Keep a single page. If
+  shortcuts no longer fit, `home.rs` shows their names in the overflow
+  notice.
 
 ## Type roles
 
@@ -53,13 +57,15 @@ The earlier proposal is at `archive/docs-2026-12-09:docs/design/DESIGN.md`.
   above or below the apps. Widget space is a separate destination. Its
   name is spoken only. An empty page shows Add widget and Move from Home
   at the bottom, sized to their text; a swipe that starts on them moves
-  the page. Once the page holds a widget, both move into the
-  page menu: a hold on the background, which always ends in a
-  96dp strip so a full page still has room to hold. The menu always offers
+  the page. Once the page holds a widget, Add widget stays under the last
+  one and Move from Home moves into the page menu:
+  a hold on the background, which always ends in a 96dp strip so a full
+  page still has room to hold. The menu always offers
   Settings; screen readers reach it through the page's long-press action.
-  A hold on a widget opens only that widget's options. Hide Add at capacity. Two or more widgets
+  A hold on a widget opens only that widget's options. At six widgets, Home
+  included, a line that names the limit replaces Add. Two or more widgets
   use two equal columns when the window is at least 840dp wide. A 48dp strip
-  below each provider keeps its controls separate from the resize handle.
+  below each provider keeps its controls separate from the widget's bar.
   Horizontal swipes on the background move the page with the finger. Motion
   stays off on e-ink and with system animations disabled. Home stays still
   while drawing letters so the trail tracks the finger.
@@ -72,9 +78,18 @@ The earlier proposal is at `archive/docs-2026-12-09:docs/design/DESIGN.md`.
 - `ui/style.rs` sets foreground, secondary text, accent, surface and
   scrim colours. `sheet.rs` adds outlines, destructive actions and the
   text colour for filled buttons. System-bar icons follow the theme.
-- Home puts shadowed text over the wallpaper. Dim wallpaper defaults
-  to the daily wallpaper setting. The drawer, Widget space and settings use a 90%
-  surface over the wallpaper. Sheets use a solid surface.
+- Home puts shadowed text over the wallpaper. Its text, shadow, dim layer
+  and system-bar icons take the colour that reads well on the picture as it
+  is. Android's hint or the main colour decides (`hint_tone` and
+  `luminance_tone` in `core/home.rs`). Without an answer, a pale picture gets
+  dark text (`pale`) and the theme decides on the rest.
+- Dim wallpaper is Automatic until the user picks On or Off. Automatic gives
+  the daily photo a 40% layer. Another picture gets one only when Home is hard
+  to read without it (`wallpaper_look`): 50% black under light text or 40%
+  white under dark text. On is always 40%. The layer reaches behind the
+  system bars, never over their icons.
+- The drawer, Widget space and settings use a 90% surface over the
+  wallpaper. Sheets use a solid surface.
 - On e-ink use opaque black and white, without wallpaper dim or text
   shadows. Light is the default until the user chooses a theme.
   Settings and sheet rows use an outline for press and focus feedback.
@@ -127,9 +142,17 @@ The earlier proposal is at `archive/docs-2026-12-09:docs/design/DESIGN.md`.
   `ViewConfiguration`. `home/input.rs` routes a single touch stream.
   Once a letter is captured, the same stroke cannot also launch a slot
   or swipe to the drawer.
+- A page with widgets has two states (`widgets/edit.rs`). Normally a tap or
+  hold on a widget's bar opens its options, and a drag that starts there
+  belongs to the page. Resize widgets, in the options and in the page menu,
+  starts edit mode: the bars turn thicker and take the accent colour, a drag
+  resizes and in Widget space a hold reorders. Back, Home, a tap on a widget
+  or the background, a sheet, another page or a stop ends it. Never save the
+  state. With Lock home layout on, Home widgets offer only Unlock, and so
+  does adding one there or moving one in.
 - `home/accessibility.rs` offers named actions for All apps, Settings,
-  Notifications, Add widget, Open widget space and the configured swipe apps on the
-  background and each slot. Holding the background opens Widgets, Focus
+  Notifications, Add widget, Open widget space and what the left and right
+  swipes do on the background and each slot. Holding the background opens Widgets, Focus
   and Settings. Wallpaper lives in Appearance and grayscale in Calm.
 - Keep single-match auto-launch off during touch exploration or spoken
   feedback. `drawer/input.rs` checks again before a pending launch.

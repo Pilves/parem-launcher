@@ -19,7 +19,7 @@ fn safe_query(query: &str) -> &str {
     if query.len() > 4096 { "" } else { query }
 }
 
-fn put_int(ui: &mut Ui, bundle: &Obj, key: &str, value: i32) -> Result {
+pub(super) fn put_int(ui: &mut Ui, bundle: &Obj, key: &str, value: i32) -> Result {
     let name = ui.js(key)?;
     ui.env
         .call_method(
@@ -31,7 +31,7 @@ fn put_int(ui: &mut Ui, bundle: &Obj, key: &str, value: i32) -> Result {
         .v()
 }
 
-fn get_int(ui: &mut Ui, bundle: &Obj, key: &str) -> Result<i32> {
+pub(super) fn get_int(ui: &mut Ui, bundle: &Obj, key: &str) -> Result<i32> {
     let name = ui.js(key)?;
     ui.env
         .call_method(bundle, "getInt", "(Ljava/lang/String;)I", &[(&name).into()])?

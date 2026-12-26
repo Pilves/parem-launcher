@@ -64,6 +64,10 @@ pub(crate) fn drop_event(ui: &mut Ui, index: i32, view: &Obj, event: &Obj) -> Re
         ui.background(view, 0)?;
         return Ok(true);
     }
+    // Android keeps the drag going when edit mode ends under it.
+    if !ui.state.widgets.editing {
+        return Ok(false);
+    }
     let local = ui
         .env
         .call_method(event, "getLocalState", "()Ljava/lang/Object;", &[])?

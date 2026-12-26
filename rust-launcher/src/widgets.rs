@@ -1,5 +1,6 @@
 //! Android AppWidgetHost lifecycle, binding, configuration and saved-ID reconciliation.
 //! The host belongs to the activity so provider updates continue across screen changes.
+mod edit;
 mod page;
 mod picker;
 mod store;
@@ -11,7 +12,7 @@ use jni::{
     JNIEnv,
     objects::{GlobalRef, JIntArray, JObject, JString, JValue},
 };
-use std::{cell::Cell, collections::HashMap};
+use std::{cell::Cell, collections::HashMap, time::Instant};
 use store::{ADD, BIND, CONFIGURE, Pending, RESULT, Store};
 
 const HOST_ID: i32 = 1024;
@@ -74,6 +75,11 @@ pub(crate) struct State {
     picker_generation: u64,
     provider_generation: u64,
     swipe: page::Swipe,
+    editing: bool,
+    /// Undoes the resize under the finger.
+    resizing: Option<crate::Dismiss>,
+    /// When a widget's own setup screen was asked for.
+    setup: Option<Instant>,
 }
 
 pub(crate) fn pick(ui: &mut Ui) -> Result {
@@ -89,6 +95,7 @@ pub(crate) fn height_px(ui: &Ui) -> i32 {
         .sum()
 }
 
+pub(crate) use edit::stop_editing;
 pub(crate) use page::{render_page, scroll_position};
 pub(crate) use views::{detach, drop_event, measure_width, render};
 
@@ -277,6 +284,11 @@ pub(crate) fn start(ui: &mut Ui) -> Result {
 }
 
 pub(crate) fn stop(ui: &mut Ui) -> Result {
+    if let Err(error) = stop_editing(ui) {
+        crate::bridge::report(ui.env, "stop widget editing", Some(&error));
+    }
+    // A setup screen that covered Parem did open.
+    ui.state.widgets.setup = None;
     if ui.state.widgets.registration.release()
         && let Some(host) = &ui.state.widgets.host
         && ui
@@ -320,7 +332,7 @@ fn bind(ui: &mut Ui, provider: &Obj, replace: i32) -> Result {
         let first = store.visible(Surface::Home).is_empty();
         let needed = ui.dp(store::DEFAULT_HEIGHT + if first { 8 } else { 0 });
         if !home_rules::widget_fits(store.ids.len() as i32, home::widget_room(ui), needed) {
-            return no_room(ui);
+            return home::message(ui, "widget_doesnt_fit");
         }
     } else if !store.ids.contains(&replace) {
         return Ok(());
@@ -351,13 +363,6 @@ fn bind(ui: &mut Ui, provider: &Obj, replace: i32) -> Result {
         home::message(ui, "widget_add_failed")?;
     }
     Ok(())
-}
-
-fn no_room(ui: &mut Ui) -> Result {
-    let text = ui
-        .s("widget_doesnt_fit")
-        .replace("%1$d", &ui.int("HOME_APPS_NUM", 4).to_string());
-    ui.toast(&text)
 }
 
 fn request_bind(ui: &mut Ui, provider: &Obj, op: Pending) -> Result {
@@ -426,6 +431,7 @@ fn configure(ui: &mut Ui, op: Pending, provider: &Obj) -> Result {
     .save(ui)?;
     // The host can configure a provider in another profile without exporting
     // a cross-profile intent or guessing which user owns its package.
+    let options = ui.pending_start_options()?;
     let host = host(ui)?;
     ui.env.call_method(
         host,
@@ -436,9 +442,10 @@ fn configure(ui: &mut Ui, op: Pending, provider: &Obj) -> Result {
             JValue::Int(op.id),
             JValue::Int(0),
             JValue::Int(REQUEST_CONFIGURE),
-            JValue::Object(&JObject::null()),
+            JValue::Object(&options),
         ],
     )?;
+    ui.state.widgets.setup = Some(Instant::now());
     Ok(())
 }
 
@@ -471,8 +478,13 @@ fn finish(ui: &mut Ui, op: Pending, provider: &Obj) -> Result {
 }
 
 fn complete(ui: &mut Ui, op: Pending, success: bool) -> Result {
+    let waited = ui.state.widgets.setup.take().map(|asked| asked.elapsed());
     if home_rules::widget_result(op.stage, success, None) == 1 {
-        return abandon(ui, op.id);
+        abandon(ui, op.id)?;
+        if home_rules::setup_never_opened(waited) {
+            return home::message(ui, "widget_add_failed");
+        }
+        return Ok(());
     }
     let provider = match info(ui, op.id) {
         Ok(info) => info,

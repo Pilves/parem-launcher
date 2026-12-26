@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { checkApk, exerciseUi, freshInstall, missingScreen, nodes, options, resized, searchPair } from './android-smoke.mjs';
+import { checkApk, exerciseUi, freshInstall, missingScreen, nodes, options, otherAppBusy, resized, searchPair } from './android-smoke.mjs';
 
 const pkg = 'com.parem.launcher.rust';
 const serial = 'emulator-5554';
@@ -145,9 +145,23 @@ test('empty-screen diagnostics distinguish system failures without exposing UI c
   assert.equal(missingScreen(xml(node('private').replace(pkg, 'other.app'))), 'another window in front');
   assert.equal(missingScreen(xml(node('private').replace(pkg, 'com.android.systemui'))), 'System UI in front');
   const alert = '<node package="android" resource-id="android:id/aerr_wait" text="Wait"/>';
-  assert.equal(missingScreen(xml(alert)), 'Android app error dialog');
+  const dialog = text => missingScreen(xml(alert, node(text).replace(pkg, 'android')));
+  assert.equal(dialog('Messages isn&apos;t responding'), 'Android app error dialog, another app not responding');
+  assert.equal(dialog('Parem Rust keeps stopping'), 'Android app error dialog, Parem stopped');
   assert.equal(missingScreen(xml(alert, node('System UI').replace(pkg, 'android'))), 'System UI error dialog');
   assert.equal(missingScreen(xml(node('private').replace('enabled="true"', 'enabled="false"'))), 'no enabled launcher views');
+});
+
+test('only a dialog about another app that is busy gets a tap on Wait', () => {
+  const button = '<node package="android" resource-id="android:id/aerr_wait" text="Wait" bounds="[100,1200][301,1300]"/>';
+  const dialog = (text, ...rest) => xml(node(text).replace(pkg, 'android'), ...rest);
+  assert.deepEqual(otherAppBusy(dialog('Pixel Launcher isn&apos;t responding', button)), [200, 1250]);
+  assert.deepEqual(otherAppBusy(dialog('System UI isn&apos;t responding', button)), [200, 1250]);
+  assert.equal(otherAppBusy(dialog('Parem Rust isn&apos;t responding', button)), undefined);
+  // A crash has no Wait button, and Parem's own views need no help.
+  const close = button.replace('aerr_wait', 'aerr_close');
+  assert.equal(otherAppBusy(dialog('Messages keeps stopping', close)), undefined);
+  assert.equal(otherAppBusy(xml(node('Not now'))), undefined);
 });
 
 test('selectors decode XML and exclude system, disabled, clipped and truncated nodes', () => {
@@ -174,15 +188,17 @@ for (const [action, clear, focus, keyboard, showWithHardware, imeChecks] of [
   ['Make Parem your home screen', 'Clear query', 'Focus mode', 'keysexposed-qwerty', '1', 1],
   ['Make Parem your home screen', 'Clear query', 'Focus mode, Off', 'keyshidden-nokeys', 'null', 2],
 ]) test(`UI walk with "${action}" and "${focus}" only touches expected controls and never submits a query`, async () => {
-  const home = xml(node(action), node('Add shortcut'));
-  const returnedHome = xml(node(action, 'TextView', '', 180), node('Add shortcut'));
-  const tips = xml(node('Add shortcut'), node('Long press the background for settings'));
+  const firstHome = xml(node(action), node('Add shortcut'), node('Swipe up from the middle for apps', 'TextView', '', 500));
+  const hold = node('Long press the background for settings', 'TextView', '', 500);
+  const home = xml(node(action), node('Add shortcut'), hold);
+  const returnedHome = xml(node(action, 'TextView', '', 180), node('Add shortcut'), hold);
+  const tips = xml(node('Add shortcut'), hold);
   const search = (text, ...rows) => xml(node(text, 'EditText', 'Search apps…'), node('', 'ListView', '', 300),
     ...rows.map(label => node(label, 'TextView', '', 360)));
   const drawer = search('', 'Calendar', 'Clock');
   const settings = xml(node('', 'LinearLayout', focus));
   const snapshots = [
-    xml(node('Make Parem your home screen'), node('Not now')), xml(node('Done')), home, drawer,
+    xml(node('Make Parem your home screen'), node('Not now')), xml(node('Done')), firstHome, drawer,
     // Focus can arrive before the software keyboard is visible.
     ...(imeChecks === 2 ? [drawer] : []),
     xml(node('2+2', 'EditText', 'Search apps…'), node('×', 'TextView', clear), node('= 4'), node('', 'ListView')),
@@ -221,11 +237,11 @@ for (const [action, clear, focus, keyboard, showWithHardware, imeChecks] of [
   assert.equal(launches, imeChecks ? 2 : 1);
   assert.deepEqual(snapshots, []);
   assert.deepEqual(actions, [
-    'tap 110 140', 'tap 110 140', 'swipe 110 162 110 124 360', 'text 2+2', 'tap 110 140',
+    'tap 110 140', 'tap 110 140', 'swipe 110 540 110 124 360', 'text 2+2', 'tap 110 140',
     'text %scale', 'keyevent KEYCODE_BACK', 'keyevent KEYCODE_BACK',
     ...(imeChecks ? ['swipe 110 162 110 124 360', 'swipe 110 242 110 204 360', 'keyevent KEYCODE_BACK'] : []),
-    'text 2+2', 'keyevent KEYCODE_BACK', 'swipe 110 140 110 140 850', 'swipe 110 140 110 140 850',
-    'tap 110 140', 'keyevent KEYCODE_BACK', 'swipe 110 140 110 140 850',
+    'text 2+2', 'keyevent KEYCODE_BACK', 'swipe 110 140 110 140 850', 'swipe 110 540 110 540 850',
+    'tap 110 140', 'keyevent KEYCODE_BACK', 'swipe 110 540 110 540 850',
     'tap 110 140', 'tap 110 140', 'tap 110 140', 'tap 110 140',
     'keyevent KEYCODE_BACK', 'keyevent KEYCODE_BACK', 'keyevent KEYCODE_BACK',
   ]);

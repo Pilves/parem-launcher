@@ -58,7 +58,7 @@ fn arc(from: f64, to: f64) -> [Point; 33] {
     })
 }
 
-// A, C and M each have two forms. They compete as one letter when deciding
+// A, C, M and N each have two forms. They compete as one letter when deciding
 // whether the best match is sufficiently far ahead of the next one.
 static TEMPLATES: LazyLock<Vec<(char, Path)>> = LazyLock::new(|| {
     let path = |points: &[Point]| normalize(points, 0.0).expect("nondegenerate letter template");
@@ -90,6 +90,10 @@ static TEMPLATES: LazyLock<Vec<(char, Path)>> = LazyLock::new(|| {
             path(&[[0., 1.], [0.25, 0.], [0.5, 0.7], [0.75, 0.], [1., 1.]]),
         ),
         ('N', path(&[[0., 1.], [0., 0.], [1., 1.], [1., 0.]])),
+        (
+            'N',
+            path(&[[0., 0.], [0., 1.], [0., 0.], [1., 1.], [1., 0.]]),
+        ),
         ('O', path(&arc(0., 360.))),
         (
             'S',
@@ -114,6 +118,13 @@ static TEMPLATES: LazyLock<Vec<(char, Path)>> = LazyLock::new(|| {
         ),
         ('Z', path(&[[0., 0.], [1., 0.], [0., 1.], [1., 1.]])),
     ]
+});
+
+// An O that stops a quarter short looks like a rounded L, V or A, depending
+// on where it is open.
+static OPEN_LOOPS: LazyLock<[Path; 3]> = LazyLock::new(|| {
+    [(-90., -360.), (-135., -405.), (135., 405.)]
+        .map(|(from, to)| normalize(&arc(from, to), 0.0).expect("nondegenerate open loop"))
 });
 
 /// A full overlay buffer keeps the even-numbered samples, making room
@@ -146,6 +157,7 @@ pub(crate) fn recognize(coords: &[f64]) -> Option<char> {
     let gap = distance(points[0], points[points.len() - 1]);
     let stroke = normalize(points, gap * 1.15)?;
     let mut best = [f64::INFINITY; 26];
+    let mut open = f64::INFINITY;
     // Keep letters upright so e.g. M and W cannot rotate into one another.
     for degrees in [-15.0_f64, -7.5, 0.0, 7.5, 15.0] {
         let (sin, cos) = degrees.to_radians().sin_cos();
@@ -162,8 +174,17 @@ pub(crate) fn recognize(coords: &[f64]) -> Option<char> {
                 improve(rotated.iter().rev(), path, offset, sum);
             }
         }
+        for path in OPEN_LOOPS.iter() {
+            improve(rotated.iter(), path, 0, &mut open);
+            improve(rotated.iter().rev(), path, 0, &mut open);
+        }
     }
-    winner(best.map(|sum| sum / SAMPLES as f64))
+    let scores = best.map(|sum| sum / SAMPLES as f64);
+    // Opening the wrong app is worse than a miss.
+    winner(scores).filter(|&letter| {
+        !matches!(letter, 'A' | 'L' | 'V')
+            || open / SAMPLES as f64 - scores[letter as usize - 'A' as usize] >= MIN_MARGIN
+    })
 }
 
 fn winner(scores: [f64; 26]) -> Option<char> {
@@ -225,7 +246,8 @@ fn dimensions(points: &[Point]) -> Point {
 
 // Equal arc-length samples following the $1 family's approach
 // (https://depts.washington.edu/acelab/proj/dollar/), centered and scaled
-// by the longest side of the sampled bounding box.
+// by the longest side of the sampled bounding box. A letter drawn narrower
+// than it is tall also fills the width, as the templates do.
 fn normalize(points: &[Point], min_length: f64) -> Option<Path> {
     let lengths: Vec<_> = points.windows(2).map(|p| distance(p[0], p[1])).collect();
     let total: f64 = lengths.iter().sum();
@@ -257,12 +279,14 @@ fn normalize(points: &[Point], min_length: f64) -> Option<Path> {
     if scale <= 0.0 {
         return None;
     }
+    // A stroke thinner than this is closer to a swipe. Keep its shape.
+    let scale_x = if width < height * 0.4 { scale } else { width };
     let cx = sampled.iter().map(|p| p[0]).sum::<f64>() / SAMPLES as f64;
     let cy = sampled.iter().map(|p| p[1]).sum::<f64>() / SAMPLES as f64;
     if !cx.is_finite() || !cy.is_finite() {
         return None;
     }
-    Some(sampled.map(|[x, y]| [(x - cx) / scale, (y - cy) / scale]))
+    Some(sampled.map(|[x, y]| [(x - cx) / scale_x, (y - cy) / scale]))
 }
 
 #[cfg(test)]
@@ -326,6 +350,8 @@ mod tests {
                 &[10., 188., 13., 14., 91., 132., 175., 15., 181., 190.],
             ),
             ('N', &[10., 190., 16., 12., 64., 68., 172., 188., 177., 12.]),
+            // The left side downwards first, then back up.
+            ('N', &[10., 12., 14., 188., 18., 14., 176., 190., 180., 12.]),
             (
                 'S',
                 &[
@@ -368,6 +394,51 @@ mod tests {
                 }
             }
             assert_eq!(recognize(dense.as_flattened()), Some(letter));
+            let narrow: Vec<_> = points.iter().map(|[x, y]| [x * 0.5, *y]).collect();
+            assert_eq!(recognize(narrow.as_flattened()), Some(letter));
+        }
+    }
+
+    #[test]
+    fn upright_ovals_and_narrow_n_strokes_match_until_they_resemble_a_swipe() {
+        let oval = |width: f64| -> Vec<Point> {
+            (0..=64)
+                .map(|i| {
+                    let a = (i as f64 * 360. / 64.).to_radians();
+                    [width * a.cos(), 100. * a.sin()]
+                })
+                .collect()
+        };
+        let n = |width: f64| [[0., 100.], [0., 0.], [width, 100.], [width, 0.]];
+        for width in [100., 66., 50., 41.] {
+            assert_eq!(recognize(oval(width).as_flattened()), Some('O'), "{width}");
+            assert_eq!(recognize(n(width).as_flattened()), Some('N'), "{width}");
+        }
+        assert_eq!(recognize(oval(30.).as_flattened()), None);
+        assert_eq!(recognize(n(30.).as_flattened()), None);
+    }
+
+    #[test]
+    fn an_unfinished_o_never_opens_the_app_of_an_angular_letter() {
+        for width in [60_f64, 80., 100.] {
+            for sweep in (240..=320).step_by(20) {
+                for start in (0..360).step_by(15) {
+                    for turn in [-1_f64, 1.] {
+                        let stroke: Vec<Point> = (0..=32)
+                            .map(|i| {
+                                let along = f64::from(sweep) * f64::from(i) / 32.;
+                                let a = (f64::from(start) + turn * along).to_radians();
+                                [width * a.cos(), 100. * a.sin()]
+                            })
+                            .collect();
+                        let letter = recognize(stroke.as_flattened());
+                        assert!(
+                            matches!(letter, None | Some('C' | 'O')),
+                            "{letter:?} {width} {sweep} {start} {turn}"
+                        );
+                    }
+                }
+            }
         }
     }
 
@@ -408,6 +479,12 @@ mod tests {
             &[
                 0., 0., 100., 100., 0., 100., 100., 0., 0., 0., 50., 100., 100., 50.,
             ],
+            // Filling the width must not turn narrow scribbles into letters.
+            &[
+                0., 0., 60., 100., 0., 100., 60., 0., 0., 0., 30., 100., 60., 50.,
+            ],
+            &[0., 0., 90., 40., 0., 80., 90., 120., 0., 160., 90., 200.],
+            &[0., 0., 80., 100., 0., 200.],
             &[f64::NAN, 0., 1., 1., 2., 0.],
             &[0., 0., 1., 1., 2., f64::INFINITY],
             &[f64::MAX, 0., 0., 1., -f64::MAX, 0.],

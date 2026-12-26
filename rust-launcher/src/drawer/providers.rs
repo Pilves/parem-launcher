@@ -112,15 +112,19 @@ impl People {
         Arc::downgrade(self.loading.insert(Arc::new(())))
     }
 
-    pub(super) fn best(&self, query: &Term, trimmed: &str) -> Option<(String, String)> {
+    /// The closest contact's name and number, and whether the text starts one
+    /// of its names. Letters inside a name match almost any short query.
+    pub(super) fn best(&self, query: &Term, trimmed: &str) -> Option<(String, String, bool)> {
         if self.rows.is_empty()
             || trimmed.encode_utf16().count() < 2
             || !trimmed.chars().any(char::is_alphabetic)
         {
             return None;
         }
-        let matches = search::contacts(&self.keys.ranks(query), &self.order, 1)?;
-        self.rows.get(*matches.first()? as usize).cloned()
+        let ranks = self.keys.ranks(query);
+        let index = *search::contacts(&ranks, &self.order, 1)?.first()? as usize;
+        let (name, number) = self.rows.get(index)?.clone();
+        Some((name, number, ranks[index] <= 1))
     }
 }
 
@@ -949,8 +953,15 @@ mod tests {
         for q in ["j", "123", "++"] {
             assert!(people.best(&Term::plain(q), q).is_none());
         }
-        assert_eq!(people.best(&Term::plain("ja"), "ja").unwrap().1, "234");
-        assert_eq!(people.best(&Term::plain("aj"), "aj").unwrap().1, "123");
+        for (q, number, typed) in [
+            ("ja", "234", true),
+            ("do", "234", true),
+            ("aj", "123", false),
+            ("ane", "123", false),
+        ] {
+            let (_, found, starts) = people.best(&Term::plain(q), q).unwrap();
+            assert_eq!((found.as_str(), starts), (number, typed), "{q}");
+        }
     }
 
     #[test]

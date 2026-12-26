@@ -1,14 +1,18 @@
 //! Home uses one clock, date and battery subscription. Format labels only
 //! when their values change, including after a locale or time-zone change.
-use super::{alignment, option, shadow, slots::Link};
-use crate::{MATCH, Obj, Page, Result, Ui, WRAP, apps::java_string, calm::fill, network, now_ms};
-use jni::objects::JObjectArray;
+use super::{alignment, input::pass_swipes, option, shadow, slots::Link};
+use crate::{MATCH, Obj, Page, Result, Ui, WRAP, calm::fill, network, now_ms};
 
 const WEATHER: i32 = 1001;
 const DATE: i32 = 1002;
 const TIME: i32 = 1006;
 const USAGE: i32 = 1003;
 const ROLE: i32 = 1004;
+const HELD: i32 = 1008;
+const HELD_LINE: i32 = 1009;
+const VISIBLE: i32 = 0;
+const INVISIBLE: i32 = 4;
+const GONE: i32 = 8;
 const MINUTE: i64 = 60_000;
 
 fn key(clock: bool) -> &'static str {
@@ -103,10 +107,43 @@ fn open(ui: &mut Ui, clock: bool) -> Result {
 
 fn actions(ui: &mut Ui, view: &Obj, clock: bool) -> Result {
     ui.on_click(view, move |ui| open(ui, clock))?;
-    ui.on_long(view, move |ui| super::pick_clock(ui, clock))
+    ui.on_long(view, move |ui| super::pick_clock(ui, clock))?;
+    pass_swipes(ui, view)
 }
 
-pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
+// The number of held notifications, always on one line. When the date leaves
+// little room, the middle goes first, so the number itself stays readable.
+fn held_text<'j>(ui: &mut Ui<'_, 'j>, id: i32, start: i32, gap: i32) -> Result<Obj<'j>> {
+    let label = held_label(ui, 0)?;
+    let held = ui.text(&label, 16.)?;
+    ui.set_id(&held, id)?;
+    ui.env
+        .call_method(&held, "setSingleLine", "(Z)V", &[true.into()])?;
+    let middle = ui
+        .env
+        .get_static_field(
+            "android/text/TextUtils$TruncateAt",
+            "MIDDLE",
+            "Landroid/text/TextUtils$TruncateAt;",
+        )?
+        .l()?;
+    ui.env.call_method(
+        &held,
+        "setEllipsize",
+        "(Landroid/text/TextUtils$TruncateAt;)V",
+        &[(&middle).into()],
+    )?;
+    ui.gravity(&held, super::CENTER_VERTICAL)?;
+    ui.pad(&held, start, gap, 3, gap)?;
+    shadow(ui, &held)?;
+    ui.on_click(&held, |ui| ui.quiet())?;
+    pass_swipes(ui, &held)?;
+    Ok(held)
+}
+
+/// Returns the header's height and, when Home may show the number of held
+/// notifications below it, that line for `add_held`.
+pub(super) fn render<'j>(ui: &mut Ui<'_, 'j>, parent: &Obj) -> Result<(i32, Option<Obj<'j>>)> {
     let mode = ui.int("DATE_TIME_VISIBILITY", 1);
     if ui.state.default_home.is_none() {
         ui.state.default_home = ui.home_role();
@@ -114,21 +151,24 @@ pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
     let role = !ui.boolean("HIDE_SET_DEFAULT_LAUNCHER", false)
         && ui.state.default_home != Some(true)
         && ui.can_be_home();
+    let compact = ui.state.height < ui.dp(500);
+    let inline = compact && ui.state.width >= ui.dp(580);
+    let quiet = ui.quiet_enabled();
     ui.state.home.labels = Labels {
         visible: matches!(mode, 1 | 2),
         show_time: mode == 1,
         role_visible: role,
+        quiet,
         ..Labels::default()
     };
     if !matches!(mode, 1 | 2) && !role {
+        // The gap above the shortcuts has room for the line at any text size.
         let gap = ui.dp(56);
-        let spacer = ui.view("android/view/View")?;
-        ui.add(parent, &spacer, MATCH, gap)?;
-        return Ok(gap);
+        let held = held_text(ui, HELD_LINE, 23, 0)?;
+        add_held(ui, parent, &held, gap, true)?;
+        return Ok((gap, None));
     }
     let top = ui.column()?;
-    let compact = ui.state.height < ui.dp(500);
-    let inline = compact && ui.state.width >= ui.dp(580);
     ui.pad(&top, 20, if compact { 6 } else { 24 }, 20, 8)?;
     let info = if inline { ui.row()? } else { ui.column()? };
     ui.gravity(&info, alignment(ui) | super::CENTER_VERTICAL)?;
@@ -165,6 +205,7 @@ pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
         ui.pad(&text, if mode == 1 { 12 } else { 3 }, 8, 3, 8)?;
         shadow(ui, &text)?;
         ui.on_click(&text, |ui| ui.screen_time())?;
+        pass_swipes(ui, &text)?;
         ui.add(&row, &text, WRAP, WRAP)?;
         ui.add(&info, &row, if inline { WRAP } else { MATCH }, WRAP)?;
     }
@@ -180,13 +221,23 @@ pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
             ui.add(&row, &text, WRAP, WRAP)?;
         }
         actions(ui, &row, false)?;
-        ui.add(&info, &row, if inline { WRAP } else { MATCH }, WRAP)?;
+        // MATCH takes the height of the date and never adds to it.
+        let held = held_text(ui, HELD, 12, 0)?;
+        set_visibility(ui, &held, GONE)?;
+        ui.add(&row, &held, WRAP, MATCH)?;
+        // Only the text takes taps, so double tap still works beside it.
+        ui.add(&info, &row, WRAP, WRAP)?;
     }
     if role {
         let title = ui.s("make_parem_home");
         let text = ui.text(&title, 16.)?;
         ui.set_id(&text, ROLE)?;
         ui.gravity(&text, alignment(ui) | super::CENTER_VERTICAL)?;
+        if alignment(ui) == super::START {
+            // The row is as wide as Home, so an English text would start on
+            // the left of a right-to-left page.
+            crate::sheet::align_start(ui, &text)?;
+        }
         shadow(ui, &text)?;
         ui.on_click(&text, |ui| ui.set_default_home())?;
         ui.on_long(&text, |ui| {
@@ -194,10 +245,18 @@ pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
             ui.refresh()?;
             super::message(ui, "set_as_default_launcher")
         })?;
+        pass_swipes(ui, &text)?;
         ui.add(&top, &text, MATCH, ui.dp(48))?;
     }
     ui.add(parent, &top, MATCH, WRAP)?;
-    super::measured_height(ui, &top)
+    let height = super::measured_height(ui, &top)?;
+    // A short, wide window has more room beside the date than below it.
+    let held = if quiet && (!inline || !matches!(mode, 1 | 2)) {
+        Some(held_text(ui, HELD_LINE, 23, 8)?)
+    } else {
+        None
+    };
+    Ok((height, held))
 }
 
 fn battery(ui: &mut Ui) -> Result<i32> {
@@ -213,13 +272,16 @@ fn battery(ui: &mut Ui) -> Result<i32> {
 pub(super) struct Labels {
     pub(super) visible: bool,
     pub(super) show_time: bool,
-    pub(super) role_visible: bool,
+    role_visible: bool,
+    pub(super) quiet: bool,
+    held_below: bool,
     date: Option<(i64, i32)>,
     date_text: String,
     zero: Option<u16>,
     time: Option<(i32, i32, bool)>,
     weather: Option<(String, bool)>,
     usage: Option<i64>,
+    held: usize,
     // A battery or hour-format change may already have redrawn the date
     // before the first minute tick of a new day.
     usage_day: Option<i64>,
@@ -306,48 +368,73 @@ fn update_time(ui: &mut Ui, now: &Obj) -> Result {
     Ok(())
 }
 
-// DateFormatSymbols indexes weekdays from Sunday=1. The epoch was a Thursday.
-fn weekday_index(day: i64) -> i32 {
-    (day + 4).rem_euclid(7) as i32 + 1
-}
-
-// Read the two short names directly for the original "EEE, d MMM".
-// ICU also matches the original for Android 10's legacy locale aliases.
-// The pattern uses ASCII for the day number even with a localized time.
-fn short_date(ui: &mut Ui, today: &Obj, day: i64) -> Result<String> {
-    let env = &mut *ui.env;
-    let symbols = env
+// Day and month go in the order of the phone's language. ICU defaults to
+// another calendar in some regions. Home shows the Gregorian date there too.
+fn short_date(ui: &mut Ui) -> Result<String> {
+    let locale = ui
+        .env
         .call_static_method(
-            "android/icu/text/DateFormatSymbols",
-            "getInstance",
-            "()Landroid/icu/text/DateFormatSymbols;",
+            "android/icu/util/ULocale",
+            "getDefault",
+            "()Landroid/icu/util/ULocale;",
             &[],
         )?
         .l()?;
-    let weekdays = JObjectArray::from(
-        env.call_method(&symbols, "getShortWeekdays", "()[Ljava/lang/String;", &[])?
-            .l()?,
-    );
-    let months = JObjectArray::from(
-        env.call_method(&symbols, "getShortMonths", "()[Ljava/lang/String;", &[])?
-            .l()?,
-    );
-    let number = env.call_method(today, "getDayOfMonth", "()I", &[])?.i()?;
-    let month = env.call_method(today, "getMonthValue", "()I", &[])?.i()?;
-    let weekday = env.get_object_array_element(&weekdays, weekday_index(day))?;
-    let month = env.get_object_array_element(&months, month - 1)?;
-    let weekday = java_string(env, weekday)?;
-    let month = java_string(env, month)?;
-    Ok(format!("{weekday}, {number} {month}"))
+    let calendar = ui.js("calendar")?;
+    let gregorian = ui.js("gregorian")?;
+    let locale = ui
+        .env
+        .call_method(
+            &locale,
+            "setKeywordValue",
+            "(Ljava/lang/String;Ljava/lang/String;)Landroid/icu/util/ULocale;",
+            &[(&calendar).into(), (&gregorian).into()],
+        )?
+        .l()?;
+    let skeleton = ui.js("EEEdMMM")?;
+    let format = ui
+        .env
+        .call_static_method(
+            "android/icu/text/DateFormat",
+            "getInstanceForSkeleton",
+            "(Ljava/lang/String;Landroid/icu/util/ULocale;)Landroid/icu/text/DateFormat;",
+            &[(&skeleton).into(), (&locale).into()],
+        )?
+        .l()?;
+    let now = ui.env.new_object("java/util/Date", "()V", &[])?;
+    let date = ui
+        .env
+        .call_method(
+            &format,
+            "format",
+            "(Ljava/util/Date;)Ljava/lang/String;",
+            &[(&now).into()],
+        )?
+        .l()?;
+    ui.str(&date)
 }
 
 fn date_label(date: &str, battery: Option<(&str, i32, u16)>) -> String {
-    if let Some((template, level, zero)) = battery {
+    let text = if let Some((template, level, zero)) = battery {
         let value = local_digits(level.to_string(), zero);
-        fill(template, &[date, &value]).replace(".,", ",")
+        fill(template, &[date, &value])
     } else {
-        date.replace(".,", ",")
+        date.to_owned()
+    };
+    // An abbreviation loses its period before a comma. A day number keeps
+    // it, because some languages, such as Hungarian, write "25.,".
+    let mut label = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if ch == ','
+            && label
+                .strip_suffix('.')
+                .is_some_and(|word| !word.ends_with(char::is_numeric))
+        {
+            label.pop();
+        }
+        label.push(ch);
     }
+    label
 }
 
 /// Return the same local day used for the date label, even across midnight.
@@ -383,7 +470,7 @@ pub(super) fn update_date(ui: &mut Ui) -> Result<i64> {
     }
     // A battery broadcast can change the suffix many times in one day.
     if ui.state.home.labels.date.is_none_or(|(old, _)| old != day) {
-        ui.state.home.labels.date_text = short_date(ui, &today, day)?;
+        ui.state.home.labels.date_text = short_date(ui)?;
     }
     let date = if (1..=100).contains(&level) {
         let zero = zero_digit(ui)?;
@@ -418,12 +505,82 @@ pub(crate) fn update_weather(ui: &mut Ui) -> Result {
     ui.color(
         &weather,
         if stale {
-            (ui.state.fg & 0x00ff_ffff) | i32::MIN
+            (ui.home_fg() & 0x00ff_ffff) | i32::MIN
         } else {
-            ui.state.fg
+            ui.home_fg()
         },
     )?;
     ui.state.home.labels.weather = reading;
+    Ok(())
+}
+
+pub(crate) fn refresh_held(ui: &mut Ui) -> Result {
+    if ui.state.page != Page::Home {
+        return Ok(());
+    }
+    let count = ui.held();
+    if ui.state.home.labels.held == count {
+        return Ok(());
+    }
+    let text = held_label(ui, count)?;
+    for id in [HELD, HELD_LINE] {
+        let view = ui.find(id)?;
+        if !view.is_null() {
+            ui.set_text(&view, &text)?;
+        }
+    }
+    show_held(ui, count, ui.state.home.labels.held_below)?;
+    ui.state.home.labels.held = count;
+    Ok(())
+}
+
+fn held_label(ui: &mut Ui, count: usize) -> Result<String> {
+    let zero = zero_digit(ui)?;
+    let number = local_digits(count.to_string(), zero);
+    Ok(fill(&ui.s("quiet_held"), &[&number]))
+}
+
+fn set_visibility(ui: &mut Ui, view: &Obj, value: i32) -> Result {
+    ui.env
+        .call_method(view, "setVisibility", "(I)V", &[value.into()])?
+        .v()
+}
+
+// The line keeps its height while nothing is held, so the shortcuts stay
+// where they are when the first notification is held.
+fn line_visibility(count: usize, below: bool) -> i32 {
+    match (below, count) {
+        (false, _) => GONE,
+        (true, 0) => INVISIBLE,
+        (true, _) => VISIBLE,
+    }
+}
+
+fn show_held(ui: &mut Ui, count: usize, below: bool) -> Result {
+    let beside = if below || count == 0 { GONE } else { VISIBLE };
+    for (id, value) in [(HELD_LINE, line_visibility(count, below)), (HELD, beside)] {
+        let view = ui.find(id)?;
+        if !view.is_null() {
+            set_visibility(ui, &view, value)?;
+        }
+    }
+    Ok(())
+}
+
+/// Adds the line that `render` returned. Home knows only later if it fits.
+pub(super) fn add_held(ui: &mut Ui, parent: &Obj, line: &Obj, height: i32, below: bool) -> Result {
+    ui.state.home.labels.held_below = below;
+    set_visibility(ui, line, line_visibility(0, below))?;
+    ui.add(parent, line, WRAP, height)
+}
+
+/// Moves the number between its own line and the end of the date.
+pub(super) fn place_held(ui: &mut Ui, below: bool) -> Result {
+    if ui.state.home.labels.held_below == below {
+        return Ok(());
+    }
+    show_held(ui, ui.state.home.labels.held, below)?;
+    ui.state.home.labels.held_below = below;
     Ok(())
 }
 
@@ -431,14 +588,18 @@ fn update_usage(ui: &mut Ui, granted: bool) -> Result {
     if !ui.state.home.labels.visible {
         return Ok(());
     }
-    let reading = granted.then(|| ui.usage_total().unwrap_or_default().max(0));
+    // Stay blank until there is a count to show, so 0m always means none.
+    let reading = granted
+        .then(|| ui.usage_total())
+        .flatten()
+        .map(|millis| millis.max(0));
     let before = ui.state.home.labels.usage;
     if before == reading {
         return Ok(());
     }
     let usage = ui.find(USAGE)?;
     if before.is_some() != reading.is_some() {
-        let visibility = if granted { 0 } else { 8 };
+        let visibility = if reading.is_some() { 0 } else { 8 };
         ui.env
             .call_method(&usage, "setVisibility", "(I)V", &[visibility.into()])?;
     }
@@ -491,6 +652,12 @@ fn refresh(ui: &mut Ui, reason: Refresh) -> Result {
         ui.state.home.labels.role_visible = false;
     }
     super::updates::observe(ui);
+    // An item its app withdrew leaves when its hold ends without telling the
+    // listener, so returning to Home always counts again.
+    if crate::services::held_changed() || matches!(reason, Refresh::Full) {
+        refresh_held(ui)?;
+        ui.recount_held();
+    }
     // Hidden Home labels have no screen-time consumer. The drawer and
     // app-limit checks request their own readings when needed.
     if !ui.state.home.labels.visible {
@@ -553,15 +720,6 @@ mod tests {
     }
 
     #[test]
-    fn short_weekday_starts_at_sunday_even_before_the_epoch() {
-        assert_eq!(weekday_index(0), 5); // Thursday
-        assert_eq!(weekday_index(-4), 1);
-        assert_eq!(weekday_index(2), 7);
-        assert_eq!(weekday_index(3), 1);
-        assert_eq!(weekday_index(4), 2);
-    }
-
-    #[test]
     fn date_abbreviations_and_battery_digits_match_the_original() {
         let template = "%s, %d%%";
         assert_eq!(date_label("Di., 15 Dez.", None), "Di, 15 Dez.");
@@ -572,6 +730,10 @@ mod tests {
         assert_eq!(
             date_label("الثلاثاء, 15 ديسمبر", Some((template, 81, 0x660))),
             "الثلاثاء, 15 ديسمبر, ٨١%"
+        );
+        assert_eq!(
+            date_label("dec. 25., P", Some((template, 75, 48))),
+            "dec. 25., P, 75%"
         );
     }
 

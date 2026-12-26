@@ -132,11 +132,25 @@ export function nodes(xml) {
 export function missingScreen(xml) {
   if (!xml.includes('</hierarchy>')) return 'incomplete UI dump';
   if (xml.includes('resource-id="android:id/aerr_')) {
-    return xml.includes('System UI') ? 'System UI error dialog' : 'Android app error dialog';
+    if (xml.includes('System UI')) return 'System UI error dialog';
+    // Say whether it is ours without printing another app's name.
+    const owner = /text="Parem/.test(xml) ? 'Parem' : 'another app';
+    const kind = /respond/.test(xml) ? 'not responding' : 'stopped';
+    return `Android app error dialog, ${owner} ${kind}`;
   }
   if (xml.includes(`package="${PKG}"`)) return 'no enabled launcher views';
   if (xml.includes('package="com.android.systemui"')) return 'System UI in front';
   return xml.includes('<node ') ? 'another window in front' : 'empty UI dump';
+}
+
+// A busy emulator can say that another app, usually its own launcher, isn't
+// responding. That dialog covers Parem for good. Return the middle of its Wait
+// button. A dialog about Parem stays, so the test fails on it.
+export function otherAppBusy(xml) {
+  if (!/^Android app error dialog, another app not|^System UI error/.test(missingScreen(xml))) return;
+  const wait = xml.match(/<node\b[^>]*resource-id="android:id\/aerr_wait"[^>]*>/)?.[0];
+  const rect = wait?.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)?.slice(1).map(Number);
+  return rect && [(rect[0] + rect[2]) >> 1, (rect[1] + rect[3]) >> 1];
 }
 
 const label = (tree, text) => tree.find(n => n.text === text || n.desc === text);
@@ -202,14 +216,21 @@ export async function exerciseUi(shell, resize, stopped = () => false) {
   const swipe = node => input('swipe', ...point(node, 0.78), ...point(node, 0.31), 360);
 
   async function wait(step, matches, scroll = false) {
-    const until = performance.now() + 25_000;
+    let until = performance.now() + 25_000;
     let summary = 'no launcher nodes';
     let swipes = 0;
+    let dismissed = 0;
     do {
       requireThat(!stopped(), 'Interrupted while waiting for ' + step);
       const xml = inspect();
       const tree = nodes(xml);
       if (matches(tree)) return tree;
+      const busy = otherAppBusy(xml);
+      if (busy && dismissed++ < 3) {
+        console.log(`Another app was not responding while waiting for ${step}. Chose Wait.`);
+        input('tap', ...busy);
+        until = performance.now() + 25_000;
+      }
       const container = tree.find(n => n.type === 'ScrollView' && n.scrollable);
       if (scroll && container && swipes++ < 3) swipe(container);
       summary = tree.length
@@ -218,7 +239,11 @@ export async function exerciseUi(shell, resize, stopped = () => false) {
       await delay(250);
     } while (performance.now() < until);
     const state = shell(`pidof ${PKG} >/dev/null && echo running || echo stopped`);
-    throw new Error(`Timed out waiting for ${step} (${summary}, launcher process ${state}).`);
+    // Android's own record of what failed and why, not the log around it.
+    const cause = summary.startsWith('Android app error dialog')
+      ? shell("logcat -d -b main,system,crash | grep -E 'ANR in |Reason: |FATAL EXCEPTION|Process: ' | cut -c1-200 | tail -n 6 || true")
+      : '';
+    throw new Error(`Timed out waiting for ${step} (${summary}, launcher process ${state}).${cause && '\n' + cause}`);
   }
 
   function launch() {
@@ -240,7 +265,11 @@ export async function exerciseUi(shell, resize, stopped = () => false) {
     /-(?:nokeys|keyshidden)-/.test(shell('am', 'get-config').split('\n')[0]);
   const ready = t => drawer(t) && edit(t).focused && titles(t).length >= 2 &&
     (!expectIme || /\bmInputShown=true\b/.test(shell('dumpsys input_method | grep -m1 mInputShown=')));
-  swipe(tree[0]);
+  // A new user swipes up on the words themselves. The tip is tappable, so
+  // without a pass-through it would swallow the stroke.
+  const swipeTip = button(tree, 'Swipe up from the middle for apps');
+  requireThat(swipeTip, 'Expected the swipe tip on the first Home.');
+  input('swipe', ...point(swipeTip), ...point(tree[0], 0.31), 360);
   tree = await wait(expectIme ? 'drawer with apps and keyboard' : 'drawer with apps', ready);
   input('text', '2+2');
   tree = await wait('calculator result', calc);
@@ -288,13 +317,13 @@ export async function exerciseUi(shell, resize, stopped = () => false) {
   await wait('hardware calculator from Home', t => calc(t) && edit(t).focused);
   tree = await backHome();
   console.log('Rapid keyboard input from Home reached the focused drawer.');
-  // As in the original launcher, first-run hints wait until the default
-  // prompt is out of the way. Long press hides the prompt on this install.
+  // The first-run tip shows together with the default prompt. Long press
+  // hides the prompt on this install and leaves the tip.
   const prompt = button(tree, 'Make Parem your home screen') || button(tree, 'Set as default launcher');
   const hintText = 'Long press the background for settings';
-  requireThat(prompt && !label(tree, hintText), 'Expected only the default Home prompt.');
+  requireThat(prompt && button(tree, hintText), 'Expected the default Home prompt and the hold tip.');
   input('swipe', ...point(prompt), ...point(prompt), 850);
-  tree = await wait('first-run tips after hiding the prompt', t => button(t, hintText));
+  tree = await wait('first-run tip after hiding the prompt', t => button(t, hintText) && !home(t));
   const hint = button(tree, hintText);
   input('swipe', ...point(hint), ...point(hint), 850);
   tree = await wait('Home menu', t => button(t, 'Widgets') && button(t, 'Settings') && button(t, 'Focus for 25 min'), true);

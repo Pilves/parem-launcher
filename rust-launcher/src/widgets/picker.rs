@@ -4,7 +4,11 @@ use jni::{
     JNIEnv,
     objects::{GlobalRef, JString, JValue, WeakRef},
 };
-use std::{cell::RefCell, collections::HashMap, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet},
+    rc::Rc,
+};
 
 const LIST: i32 = 3001;
 const SPINNER: i32 = 3002;
@@ -151,10 +155,44 @@ fn generated(
     }))
 }
 
+/// The name of an app that the app list leaves out because it has no icon.
+fn app_label(env: &mut JNIEnv, ctx: &Obj, pm: &Obj, package: &str, user: &Obj) -> Result<String> {
+    env.with_local_frame(12, |env| {
+        let service = env.new_string("launcherapps")?;
+        let launcher = env
+            .call_method(
+                ctx,
+                "getSystemService",
+                "(Ljava/lang/String;)Ljava/lang/Object;",
+                &[(&service).into()],
+            )?
+            .l()?;
+        let package = env.new_string(package)?;
+        let info = env
+            .call_method(
+                launcher,
+                "getApplicationInfo",
+                "(Ljava/lang/String;ILandroid/os/UserHandle;)Landroid/content/pm/ApplicationInfo;",
+                &[(&package).into(), 0.into(), user.into()],
+            )?
+            .l()?;
+        let label = env
+            .call_method(
+                pm,
+                "getApplicationLabel",
+                "(Landroid/content/pm/ApplicationInfo;)Ljava/lang/CharSequence;",
+                &[(&info).into()],
+            )?
+            .l()?;
+        crate::bridge::to_string(env, &label)
+    })
+}
+
 fn load(
     env: &mut JNIEnv,
     ctx: &Obj,
     users: Vec<i32>,
+    listed: &HashSet<(String, i32)>,
     density: f32,
     sdk: i32,
 ) -> Result<Vec<Provider>> {
@@ -210,6 +248,12 @@ fn load(
                     Ok(preview) => entry.generated = preview,
                     Err(_) => env.exception_clear()?,
                 }
+                if !listed.contains(&(entry.package.clone(), user)) {
+                    match app_label(env, ctx, &pm, &entry.package, &handle) {
+                        Ok(name) => entry.app = name,
+                        Err(_) => env.exception_clear()?,
+                    }
+                }
                 Ok::<_, jni::errors::Error>(entry)
             });
             match item {
@@ -236,6 +280,9 @@ pub(super) fn open(ui: &mut Ui, replace: i32) -> Result {
             })
         });
     }
+    if ui.state.page == crate::Page::Home && home::locked(ui) {
+        return home::unlock(ui);
+    }
     let store = Store::read(ui);
     if replace == ADD && !home_rules::widget_fits(store.ids.len() as i32, None, 0) {
         return home::message(ui, "max_widgets_reached");
@@ -245,6 +292,12 @@ pub(super) fn open(ui: &mut Ui, replace: i32) -> Result {
         users.push(ui.state.user);
     }
     users.retain(|id| !ui.state.private_users.contains(id));
+    let listed: HashSet<(String, i32)> = ui
+        .state
+        .apps
+        .iter()
+        .map(|app| (app.package.clone(), app.user))
+        .collect();
     let density = ui.state.density;
     let sdk = ui.state.sdk;
     ui.state.widgets.picker_generation = ui.state.widgets.picker_generation.wrapping_add(1);
@@ -261,7 +314,7 @@ pub(super) fn open(ui: &mut Ui, replace: i32) -> Result {
         ui.set_id(&spinner, SPINNER)?;
         sheet.view(ui, &spinner)?;
         ui.background_work(
-            move |env, ctx| match load(env, ctx, users, density, sdk) {
+            move |env, ctx| match load(env, ctx, users, &listed, density, sdk) {
                 Ok(items) => Ok(items),
                 Err(_) => {
                     env.exception_clear()?;
@@ -285,11 +338,12 @@ pub(super) fn open(ui: &mut Ui, replace: i32) -> Result {
                     }
                 }
                 for entry in &mut providers {
-                    entry.app = names
-                        .get(&(entry.package.as_str(), entry.profile))
-                        .copied()
-                        .unwrap_or(&entry.package)
-                        .to_owned();
+                    let name = names.get(&(entry.package.as_str(), entry.profile));
+                    if let Some(name) = name.copied() {
+                        entry.app = name.to_owned();
+                    } else if entry.app.trim().is_empty() {
+                        entry.app = entry.package.clone();
+                    }
                 }
                 providers.sort_by_cached_key(|entry| {
                     (
@@ -337,7 +391,6 @@ type Items = Rc<RefCell<Choices>>;
 impl Choices {
     fn new(ui: &mut Ui, providers: &[Provider]) -> Self {
         let template = ui.s("widget_label_with_size");
-        let work = ui.s("a11y_work_profile");
         let max_rows = providers.len() * 2;
         let mut choices = Self {
             generation: ui.state.app_generation,
@@ -355,7 +408,8 @@ impl Choices {
                 let header = if provider.profile == ui.state.user {
                     provider.app.clone()
                 } else {
-                    format!("{} · {work}", provider.app)
+                    let profile = ui.s(ui.profile_name(provider.profile));
+                    format!("{} · {profile}", provider.app)
                 };
                 choices.push(header, None);
                 last = Some(key);
@@ -440,7 +494,7 @@ fn rows(
                 return Ok(reused);
             }
             let label = ui.title(name, 14.)?;
-            ui.pad(&label, 4, 20, 4, 6)?;
+            ui.pad(&label, 24, 20, 24, 6)?;
             ui.color(&label, ui.state.muted)?;
             return Ok(label);
         };
@@ -468,7 +522,7 @@ fn rows(
         } else {
             let column = ui.column()?;
             let label = ui.title(name, 18.)?;
-            ui.pad(&label, 4, 12, 4, 12)?;
+            ui.pad(&label, 24, 12, 24, 12)?;
             ui.add(&column, &label, MATCH, WRAP)?;
             column
         };
@@ -650,14 +704,18 @@ fn preview(ui: &mut Ui, column: &Obj, provider: &Provider, reuse: bool) -> Resul
 }
 
 fn show(ui: &mut Ui, providers: Vec<Provider>, replace: i32, opened: Revision) -> Result {
-    ui.modal(|ui| {
+    // Open over the loading sheet and close both together. Closing that one
+    // first would show the bare page while this list is built.
+    ui.child_modal(|ui| {
         ui.raise(true, |ui, sheet| {
+            sheet.on_dismiss(|ui| ui.dismiss_all());
             let title = ui.s(if replace == ADD {
                 "add_widget"
             } else {
                 "swap_widget"
             });
             sheet.pane_name(ui, &title)?;
+            sheet.title(ui, &title)?;
             let home = Rc::new(std::cell::Cell::new(false));
             if replace == ADD && ui.state.page == crate::Page::Widgets {
                 let on_home = ui.s("menu_on_home");
@@ -665,13 +723,14 @@ fn show(ui: &mut Ui, providers: Vec<Provider>, replace: i32, opened: Revision) -
                 sheet.row(
                     ui,
                     crate::sheet::Row::new(&on_home).checked(false).keep_open(),
-                    move |_| {
+                    move |ui| {
+                        if home::locked(ui) {
+                            return home::unlock(ui);
+                        }
                         target.set(!target.get());
                         Ok(())
                     },
                 )?;
-            } else if replace != ADD {
-                sheet.title(ui, &title)?;
             }
             let providers = Rc::new(providers);
             let items = Rc::new(RefCell::new(Choices::new(ui, &providers)));
@@ -699,6 +758,12 @@ fn show(ui: &mut Ui, providers: Vec<Provider>, replace: i32, opened: Revision) -
             })?;
             sheet.weighted(ui, &list)
         })?;
+        let spinner = ui.find(SPINNER)?;
+        if !spinner.is_null() {
+            // An invisible one stops spinning under the list.
+            ui.env
+                .call_method(&spinner, "setVisibility", "(I)V", &[4.into()])?;
+        }
         focus_search(ui)
     })
 }
@@ -738,6 +803,13 @@ fn search_row<'j>(
     let hint = ui.s("search_widgets");
     let edit = ui.edit(&hint, "")?;
     ui.set_id(&edit, SEARCH)?;
+    // Without its line, which would start at the edge of the sheet.
+    ui.env.call_method(
+        &edit,
+        "setBackground",
+        "(Landroid/graphics/drawable/Drawable;)V",
+        &[(&Obj::null()).into()],
+    )?;
     ui.pad(&edit, 24, 4, 12, 8)?;
     ui.weight(&row, &edit, 0, WRAP, 1.)?;
     let title = ui.s("search_history_clear");

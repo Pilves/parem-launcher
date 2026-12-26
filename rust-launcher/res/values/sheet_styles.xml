@@ -23,6 +23,23 @@
         <item name="android:colorAccent">@color/parem_accent_light</item>
         <item name="android:windowAnimationStyle">@style/TimeDialogMotion</item>
     </style>
+    <!-- E-ink shows black and white only. The platform's clock face and header are grey. -->
+    <style name="TimeDialogInkDark" parent="TimeDialogDark">
+        <item name="android:colorAccent">@color/white</item>
+        <item name="android:colorBackground">@color/black</item>
+        <item name="android:timePickerStyle">@style/TimePickerInkDark</item>
+    </style>
+    <style name="TimeDialogInkLight" parent="TimeDialogLight">
+        <item name="android:colorAccent">@color/black</item>
+        <item name="android:timePickerStyle">@style/TimePickerInkLight</item>
+    </style>
+    <style name="TimePickerInkDark" parent="@android:style/Widget.Material.TimePicker">
+        <item name="android:headerBackground">@color/black</item>
+        <item name="android:numbersBackgroundColor">@color/black</item>
+    </style>
+    <style name="TimePickerInkLight" parent="@android:style/Widget.Material.Light.TimePicker">
+        <item name="android:numbersBackgroundColor">@color/white</item>
+    </style>
     <style name="TimeDialogMotion">
         <item name="android:windowEnterAnimation">@anim/time_rust_enter</item>
         <item name="android:windowExitAnimation">@anim/time_rust_exit</item>

@@ -2,7 +2,6 @@
 <resources>
     <string name="app">Приложение</string>
     <string name="set_as_default_launcher">Сделать лаунчером по умолчанию</string>
-    <string name="set_as_default_launcher_first">Сделать лаунчером по умолчанию</string>
     <string name="off">Выкл</string>
     <string name="on">Вкл</string>
     <string name="change_default_launcher">Изменить лаунчер по умолчанию</string>
@@ -27,7 +26,6 @@
     <string name="light">Светлая</string>
     <string name="close">Закрыть</string>
     <string name="not_now">Не сейчас</string>
-    <string name="date">Дата</string>
     <string name="date_only">Только дата</string>
     <string name="please_set_parem_as_default_first">Сначала установите Parem Launcher в качестве лаунчера по умолчанию.</string>
     <string name="swipe_down_for">Проведите вниз для</string>
@@ -40,7 +38,6 @@
     <string name="disabled">Выключено</string>
     <string name="please_turn_on_double_tap_to_unlock">Пожалуйста, включите двойное касание для блокировки</string>
     <string name="long_press_to_select_app">Длительное нажатие для выбора приложения</string>
-    <string name="unable_to_open_app">Не удалось открыть информацию о приложении</string>
     <string name="copied">Скопировано</string>
     <string name="type_a_new_app_name_first">Сначала введите новое имя приложения</string>
     <string name="app_not_found">Приложение не найдено</string>

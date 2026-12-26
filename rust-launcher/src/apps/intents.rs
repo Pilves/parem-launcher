@@ -1,11 +1,36 @@
 use crate::{App, Obj, Page, Result, Ui, drawer, query};
 use jni::JNIEnv;
 use jni::objects::JValue;
+use std::time::{Duration, Instant};
 
 const MAIN: &str = "android.intent.action.MAIN";
 const HOME: &str = "android.intent.category.HOME";
 const ROLE: &str = "android.app.role.HOME";
 const MATCH_DEFAULT_ONLY: i32 = 0x10000;
+
+/// After "Don't ask again" Android cancels every request without showing its
+/// dialog. Nobody reads and refuses a visible one this fast.
+const UNSEEN: Duration = Duration::from_secs(1);
+
+/// Refused requests. The time above cannot tell a slow phone's unseen refusal
+/// from the user's own, so once one may have been final, taps skip the request.
+/// Android offers "Don't ask again" from the second request on.
+const REFUSED: &str = "HOME_REQUEST_REFUSED";
+const FINAL: i32 = 2;
+
+fn refusals(before: i32, waited: Option<Duration>) -> i32 {
+    if waited.is_some_and(|time| time < UNSEEN) {
+        FINAL
+    } else {
+        before.saturating_add(1).min(FINAL)
+    }
+}
+
+/// Cancellation is final if the user saw the dialog. A few systems report
+/// success without changing Home, so that also needs the settings page.
+fn needs_home_settings(result: i32, waited: Option<Duration>) -> bool {
+    result == -1 || waited.is_some_and(|time| time < UNSEEN)
+}
 
 fn supported_web_url(url: &str) -> bool {
     let Some((scheme, path)) = url.split_once("://") else {
@@ -21,6 +46,8 @@ fn supported_web_url(url: &str) -> bool {
         && !url.chars().any(|c| c.is_control())
 }
 
+/// Empty also for a screen that other apps may not open. Android 16 lists
+/// Chrome's own search screen as if it took web searches.
 fn resolved_package(env: &mut JNIEnv, resolve: &Obj) -> Result<String> {
     if resolve.is_null() {
         return Ok(String::new());
@@ -28,7 +55,7 @@ fn resolved_package(env: &mut JNIEnv, resolve: &Obj) -> Result<String> {
     let info = env
         .get_field(resolve, "activityInfo", "Landroid/content/pm/ActivityInfo;")?
         .l()?;
-    if info.is_null() {
+    if info.is_null() || !env.get_field(&info, "exported", "Z")?.z()? {
         return Ok(String::new());
     }
     let package = env
@@ -156,6 +183,7 @@ impl<'j> Ui<'_, 'j> {
             )?
             .l()?;
         self.start_for_result(&prompt, 101)?;
+        self.state.home_asked = Some(Instant::now());
         Ok(true)
     }
     fn home_fallback(&mut self, retry_role: bool) -> Result {
@@ -183,9 +211,15 @@ impl<'j> Ui<'_, 'j> {
         self.home_fallback(true)
     }
     pub fn home_result(&mut self, result: i32) -> Result {
-        // Cancellation is final. A few systems report success without
-        // changing Home, so expose the settings page only in that case.
-        if result == -1 && !self.is_default_home() {
+        let waited = self.state.home_asked.take().map(|asked| asked.elapsed());
+        if self.is_default_home() {
+            return Ok(());
+        }
+        if result != -1 {
+            let refused = refusals(self.int(REFUSED, 0), waited);
+            self.set_int(REFUSED, refused)?;
+        }
+        if needs_home_settings(result, waited) {
             self.home_fallback(false)?;
         }
         Ok(())
@@ -196,6 +230,9 @@ impl<'j> Ui<'_, 'j> {
             return self.toast(&msg);
         }
         if !self.is_default_home() {
+            if self.int(REFUSED, 0) >= FINAL {
+                return self.retry_home();
+            }
             if matches!(self.request_home_role(), Ok(true)) {
                 return Ok(());
             }
@@ -212,6 +249,41 @@ impl<'j> Ui<'_, 'j> {
                 &[intent.into(), code.into()],
             )?
             .v()
+    }
+    /// Since Android 14 a PendingIntent or a widget's setup screen that we send
+    /// needs our explicit consent to use our right to open a screen. Null
+    /// before that.
+    pub(crate) fn pending_start_options(&mut self) -> Result<Obj<'j>> {
+        if self.state.sdk < 34 {
+            return Ok(Obj::null());
+        }
+        let options = self
+            .env
+            .call_static_method(
+                "android/app/ActivityOptions",
+                "makeBasic",
+                "()Landroid/app/ActivityOptions;",
+                &[],
+            )?
+            .l()?;
+        // API 36 can restrict the launch to this visible user tap.
+        let mode = if self.state.sdk >= 36 { 4 } else { 1 };
+        self.env.call_method(
+            &options,
+            "setPendingIntentBackgroundActivityStartMode",
+            "(I)Landroid/app/ActivityOptions;",
+            &[mode.into()],
+        )?;
+        self.env
+            .call_method(&options, "toBundle", "()Landroid/os/Bundle;", &[])?
+            .l()
+    }
+    /// The system file picker can be disabled or missing.
+    pub fn open_document(&mut self, intent: &Obj, code: i32) -> Result {
+        if self.start_for_result(intent, code).is_err() {
+            return self.missing();
+        }
+        Ok(())
     }
     pub fn start_action(&mut self, action: &str, data: Option<&str>) -> Result {
         let intent = self.with_data(action, data)?;
@@ -255,12 +327,18 @@ impl<'j> Ui<'_, 'j> {
         resolved_package(self.env, &info)
     }
 
-    fn allowed_handler(&mut self, intent: &Obj) -> Result<Option<String>> {
+    fn allowed_handler(&mut self, handlers: Vec<String>) -> Option<String> {
         let packages = self.string("FOCUS_MODE_WHITELIST");
         let dialer = super::dialer(self).unwrap_or_else(|_| {
             let _ = self.env.exception_clear();
             String::new()
         });
+        handlers
+            .into_iter()
+            .find(|p| *p == dialer || packages.split(',').any(|other| other.trim() == p))
+    }
+
+    fn handlers(&mut self, intent: &Obj) -> Result<Vec<String>> {
         let pm = self.pm()?;
         let infos = self
             .env
@@ -272,6 +350,7 @@ impl<'j> Ui<'_, 'j> {
             )?
             .l()?;
         let n = self.env.call_method(&infos, "size", "()I", &[])?.i()?;
+        let mut packages = Vec::new();
         for i in 0..n {
             let p = self.env.with_local_frame(4, |env| {
                 let item = env
@@ -279,12 +358,11 @@ impl<'j> Ui<'_, 'j> {
                     .l()?;
                 resolved_package(env, &item)
             })?;
-            if !p.is_empty() && (p == dialer || packages.split(',').any(|other| other.trim() == p))
-            {
-                return Ok(Some(p));
+            if !p.is_empty() {
+                packages.push(p);
             }
         }
-        Ok(None)
+        Ok(packages)
     }
     pub fn start_gated(&mut self, intent: &Obj) -> Result {
         self.gated_search(intent, None)
@@ -292,9 +370,10 @@ impl<'j> Ui<'_, 'j> {
     fn gated_search(&mut self, intent: &Obj, query: Option<&str>) -> Result {
         let search = query.map(str::to_owned);
         let package = self.handler_package(intent)?;
-        let package = match query::web_target(&package, self.focus_active()) {
+        let handlers = self.handlers(intent)?;
+        let package = match query::web_target(&package, &handlers, self.focus_active()) {
             1 => package,
-            2 => match self.allowed_handler(intent)? {
+            2 => match self.allowed_handler(handlers) {
                 Some(p) => p,
                 None => return self.show_focus_blocked(),
             },
@@ -357,8 +436,16 @@ impl<'j> Ui<'_, 'j> {
         let intent = self.with_data("android.intent.action.VIEW", Some(url))?;
         self.gated_search(&intent, Some(query))
     }
+    /// Without a search app, a typed query goes to the browser the way a
+    /// leading space sends it. The gesture has no query and opens the app list.
     pub fn web_search(&mut self, query: &str) -> Result {
         let intent = self.intent("android.intent.action.WEB_SEARCH")?;
+        if self.handlers(&intent)?.is_empty() {
+            if query.is_empty() {
+                return crate::home::open_drawer(self, None);
+            }
+            return self.open_implicit_url(&crate::omnibox::google(query), query);
+        }
         let key = self.js("query")?;
         let text = self.js(query)?;
         self.env.call_method(
@@ -382,7 +469,7 @@ impl<'j> Ui<'_, 'j> {
     pub fn launch_direct(&mut self, app: &App) -> Result {
         self.launch_target(app, None)
     }
-    fn launch_profile(&mut self, app: &App, shortcut: Option<&str>) -> Result {
+    pub(crate) fn launch_profile(&mut self, app: &App, shortcut: Option<&str>) -> Result {
         let launcher = self.service("launcherapps")?;
         let profile = self.user_handle(app.user)?;
         if app.private {
@@ -476,8 +563,14 @@ impl<'j> Ui<'_, 'j> {
         if self.state.page == Page::Drawer {
             drawer::record_launch(self, app)?;
         }
+        // A paused work profile only shows Android's question about it so far.
+        let paused = app.user != self.state.user
+            && self.profile_quiet(app.user).unwrap_or_else(|_| {
+                let _ = self.env.exception_clear();
+                false
+            });
         // Device transfers include counts. Keep private package names out of them.
-        if !app.private {
+        if !app.private && !paused {
             self.record_open(&app.package)?;
         }
         if !shortcut {
@@ -493,6 +586,29 @@ impl<'j> Ui<'_, 'j> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn only_a_refusal_the_user_made_ends_the_home_request() {
+        let after = |ms| Some(Duration::from_millis(ms));
+        assert!(needs_home_settings(0, after(120)));
+        assert!(!needs_home_settings(0, after(2000)));
+        // The activity was recreated behind the dialog.
+        assert!(!needs_home_settings(0, None));
+        for waited in [after(120), after(2000), None] {
+            assert!(needs_home_settings(-1, waited));
+        }
+    }
+
+    #[test]
+    fn one_refusal_the_user_made_keeps_androids_prompt() {
+        let after = |ms| Some(Duration::from_millis(ms));
+        for waited in [after(2000), None] {
+            assert!(refusals(0, waited) < FINAL);
+            assert_eq!(refusals(1, waited), FINAL);
+            assert_eq!(refusals(FINAL, waited), FINAL);
+        }
+        assert_eq!(refusals(0, after(120)), FINAL);
+    }
+
     #[test]
     fn no_implicit_intents_from_website_data() {
         for value in [

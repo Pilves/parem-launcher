@@ -2,7 +2,6 @@
 <resources>
     <string name="app">Aplikacija</string>
     <string name="set_as_default_launcher">Postavi kao zadani pokretač</string>
-    <string name="set_as_default_launcher_first">Postavi kao zadani pokretač</string>
     <string name="off">Isklj.</string>
     <string name="on">Uklj.</string>
     <string name="change_default_launcher">Promijeni zadani pokretač</string>
@@ -26,7 +25,6 @@
     <string name="light">Svijetla</string>
     <string name="close">Zatvori</string>
     <string name="not_now">Ne sad</string>
-    <string name="date">Datum</string>
     <string name="date_only">Samo datum</string>
     <string name="please_set_parem_as_default_first">Prvo postavite Parem Launcher kao zadani pokretač</string>
     <string name="swipe_down_for">Povuci prema dolje za</string>
@@ -39,7 +37,6 @@
     <string name="disabled">Onemogućeno</string>
     <string name="please_turn_on_double_tap_to_unlock">Molimo vas da uključite dvostruki dodir za otključavanje</string>
     <string name="long_press_to_select_app">Dugo pritisnite za odabir aplikacije</string>
-    <string name="unable_to_open_app">Nije moguće otvoriti informacije o aplikaciji</string>
     <string name="copied">Kopirano</string>
     <string name="type_a_new_app_name_first">Prvo upišite novo ime aplikacije</string>
     <string name="app_not_found">Aplikacija nije pronađena</string>

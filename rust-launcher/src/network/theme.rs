@@ -1,7 +1,7 @@
 //! The theme schedule: fixed times or the sun at the weather place, ported
 //! from ThemeScheduleManager, ThemeScheduleWorker and the theme sheet.
 use super::{Job, jobs, store::Prefs, wallpaper};
-use crate::{Result, Ui, schedule, sheet::Row};
+use crate::{Result, Ui, calm::fill, schedule, sheet::Row};
 use jni::JNIEnv;
 
 pub(crate) const MANUAL: i32 = 0;
@@ -98,11 +98,19 @@ fn parse_time(text: &str) -> Option<i64> {
     (hour < 24 && minute < 60).then_some(hour * 60 + minute)
 }
 
+/// The light and dark times as minutes of the day.
+fn minutes(light: &str, dark: &str) -> (i64, i64) {
+    (
+        parse_time(light).unwrap_or(7 * 60),
+        parse_time(dark).unwrap_or(19 * 60),
+    )
+}
+
 /// The scheduled dark period runs from the dark time to the light time,
 /// across midnight when needed. Equal times are never dark, as in Kotlin.
 fn in_dark_period(light: &str, dark: &str, now: i64) -> bool {
-    let light = parse_time(light).unwrap_or(7 * 60) * MINUTE_NANOS;
-    let dark = parse_time(dark).unwrap_or(19 * 60) * MINUTE_NANOS;
+    let (light, dark) = minutes(light, dark);
+    let (light, dark) = (light * MINUTE_NANOS, dark * MINUTE_NANOS);
     if dark > light {
         now > dark || now < light
     } else {
@@ -118,20 +126,35 @@ pub(crate) struct Schedule<'a> {
     pub lng: &'a str,
 }
 
+impl Schedule<'_> {
+    fn place(&self) -> Option<(f64, f64)> {
+        Some((self.lat.parse().ok()?, self.lng.parse().ok()?))
+    }
+}
+
 pub(crate) fn should_be_dark(s: &Schedule, now: &Now) -> bool {
     match s.mode {
         SCHEDULED => in_dark_period(s.light, s.dark, now.nano_of_day),
-        SUNRISE_SUNSET => match (s.lat.parse::<f64>(), s.lng.parse::<f64>()) {
-            (Ok(lat), Ok(lng)) => {
+        SUNRISE_SUNSET => match s.place() {
+            Some((lat, lng)) => {
                 let [rise, set] = schedule::sunlight(lat, lng, now.day_of_year, now.noon_offset);
                 now.nano_of_day < i64::from(rise) * MINUTE_NANOS
                     || now.nano_of_day > i64::from(set) * MINUTE_NANOS
             }
             // No place, or one that does not parse: the scheduled times
-            _ => in_dark_period(s.light, s.dark, now.nano_of_day),
+            None => in_dark_period(s.light, s.dark, now.nano_of_day),
         },
         _ => false,
     }
+}
+
+/// The times sunrise and sunset stand for until there is a place.
+fn times_without_place(s: &Schedule) -> Option<[String; 2]> {
+    if s.place().is_some() {
+        return None;
+    }
+    let (light, dark) = minutes(s.light, s.dark);
+    Some([light, dark].map(|minute| hhmm(minute as i32)))
 }
 
 /// Only a fixed light or dark choice can change on a schedule.
@@ -147,18 +170,23 @@ fn scheduled_change(schedule: &Schedule, now: &Now, app_theme: i32) -> Option<i3
     }
 }
 
-/// The theme job's work, on any thread.
-pub(super) fn run(env: &mut JNIEnv, prefs: &Prefs, token: u64) -> Result {
-    apply_if_due(env, prefs, Some(token)).map(|_| ())
+/// The theme job's work, on any thread. True if it switched the theme.
+pub(super) fn run(env: &mut JNIEnv, prefs: &Prefs, token: u64) -> Result<bool> {
+    apply_if_due(env, prefs, Some(token)).map(|(_, switched)| switched)
 }
 
 /// Home has no job token. Both callers use the current preferences so a
 /// delayed worker and a returning activity agree without another wake-up.
-pub(super) fn apply_if_due(env: &mut JNIEnv, prefs: &Prefs, token: Option<u64>) -> Result<i32> {
+/// Returns the theme now in effect and whether this call switched it.
+pub(super) fn apply_if_due(
+    env: &mut JNIEnv,
+    prefs: &Prefs,
+    token: Option<u64>,
+) -> Result<(i32, bool)> {
     let stored = prefs.int(env, "APP_THEME", DARK)?;
     let mode = prefs.int(env, "THEME_SCHEDULE_MODE", MANUAL)?;
     if mode == MANUAL || !matches!(stored, LIGHT | DARK) {
-        return Ok(stored);
+        return Ok((stored, false));
     }
     let schedule = Schedule {
         mode,
@@ -168,7 +196,7 @@ pub(super) fn apply_if_due(env: &mut JNIEnv, prefs: &Prefs, token: Option<u64>) 
         lng: &prefs.string(env, "WEATHER_LNG", "")?,
     };
     let Some(theme) = scheduled_change(&schedule, &now(env)?, stored) else {
-        return Ok(stored);
+        return Ok((stored, false));
     };
     // A settings change or the other caller can win while we read the clock.
     if prefs.int(env, "THEME_SCHEDULE_MODE", MANUAL)? == mode
@@ -181,9 +209,9 @@ pub(super) fn apply_if_due(env: &mut JNIEnv, prefs: &Prefs, token: Option<u64>) 
     {
         prefs.put_int(env, "APP_THEME", theme)?;
         wallpaper::invalidate();
-        return Ok(theme);
+        return Ok((theme, true));
     }
-    prefs.int(env, "APP_THEME", DARK)
+    Ok((prefs.int(env, "APP_THEME", DARK)?, false))
 }
 
 fn hhmm(minute_of_day: i32) -> String {
@@ -276,11 +304,13 @@ impl Ui<'_, '_> {
                         Row::new(&scheduled).choice(schedule == SCHEDULED),
                         |ui| ui.prompt_times(),
                     )?;
-                    sheet.row(
-                        ui,
-                        Row::new(&sun).choice(schedule == SUNRISE_SUNSET),
-                        |ui| ui.scheduled_theme(SUNRISE_SUNSET),
-                    )?;
+                    let mut row = Row::new(&sun).choice(schedule == SUNRISE_SUNSET);
+                    let times = times_without_place(&ui.schedule());
+                    if let Some([light, dark]) = times {
+                        let template = ui.s("sunrise_sunset_no_place");
+                        row = row.summary(&fill(&template, &[&light, &dark]));
+                    }
+                    sheet.row(ui, row, |ui| ui.scheduled_theme(SUNRISE_SUNSET))?;
                     Ok(())
                 })
             })?;
@@ -291,18 +321,8 @@ impl Ui<'_, '_> {
     fn manual_theme(&mut self, mode: i32) -> Result {
         wallpaper::invalidate();
         self.set_int("THEME_SCHEDULE_MODE", MANUAL)?;
-        let old = self.int("APP_THEME", DARK);
         self.set_int("APP_THEME", mode)?;
-        let plain = if old != mode && self.boolean("DAILY_WALLPAPER", false) {
-            Some(wallpaper::Plain::Theme(match mode {
-                DARK => true,
-                LIGHT => false,
-                _ => super::system_dark(self.env, self.activity)?,
-            }))
-        } else {
-            None
-        };
-        self.update_jobs(false, plain)?;
+        self.update_jobs(false, true, false)?;
         self.refresh()
     }
 
@@ -344,7 +364,7 @@ impl Ui<'_, '_> {
         if self.int("APP_THEME", DARK) != theme {
             self.set_int("APP_THEME", theme)?;
         }
-        self.update_jobs(true, None)?;
+        self.update_jobs(true, true, false)?;
         self.refresh()
     }
 }
@@ -425,6 +445,29 @@ mod tests {
             ..scheduled("07:00", "19:00")
         };
         assert!(!should_be_dark(&manual, &at(23, 0, 0)));
+    }
+
+    #[test]
+    fn sunrise_mode_names_its_times_only_without_a_place() {
+        let sun = Schedule {
+            mode: SUNRISE_SUNSET,
+            ..scheduled("06:30", "21:15")
+        };
+        let times = |s: &Schedule| times_without_place(s).map(|t| t.join(" "));
+        assert_eq!(times(&sun).as_deref(), Some("06:30 21:15"));
+        let unreadable = Schedule {
+            light: "",
+            lat: "59.4",
+            lng: "x",
+            ..sun
+        };
+        assert_eq!(times(&unreadable).as_deref(), Some("07:00 21:15"));
+        let tallinn = Schedule {
+            lat: "59.43696",
+            lng: "24.75353",
+            ..scheduled("07:00", "19:00")
+        };
+        assert_eq!(times(&tallinn), None);
     }
 
     #[test]

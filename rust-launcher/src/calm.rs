@@ -6,6 +6,7 @@ mod focus;
 mod gate;
 mod graph;
 mod grayscale;
+pub(crate) use focus::{is_24h, time_format};
 #[cfg(feature = "full")]
 pub(crate) use grayscale::paired;
 mod limits;
@@ -35,17 +36,23 @@ pub(crate) struct State {
     pause: u64,
     /// The grant sheet while it is open.
     grant: Option<Grant>,
+    /// The app whose grayscale setup sent the user to Android, and the step's check.
+    setup: Option<(String, Granted)>,
     serial: u64,
     last_pause: i64,
 }
 
-#[derive(Clone, Copy)]
+/// Whether Android now gives what a setup step asked for.
+type Granted = fn(&mut Ui) -> bool;
+
 struct Grant {
     sheet: u64,
     /// The one pending poll; a resume or "Check again" replaces it.
     tick: u64,
     /// A repair, or a grant for an app mark: never turns "Now" on.
     recovery: bool,
+    /// The package whose menu row asked, so setup carries on for that app.
+    app: Option<String>,
 }
 
 /// The focus-end job: turns grayscale off again when a focus session runs out while the
@@ -127,7 +134,7 @@ impl<'j> Ui<'_, 'j> {
         limits::set_pause(self, &app.package, !on)
     }
     /// Summary of the "Time limit" row, check state of "Mindful pause", and
-    /// whether the menu offers "Mindful pause" at all.
+    /// whether the app has either.
     pub(crate) fn limit_label(&mut self, app: &App) -> Result<String> {
         limits::label(self, &app.package)
     }
@@ -179,6 +186,10 @@ impl<'j> Ui<'_, 'j> {
         f: impl Fn(&mut Ui) -> Result + 'static,
     ) -> Result {
         gate::gate(self, Some(app), &app.package, std::rc::Rc::new(f))
+    }
+    /// Whether Focus lets this app open, without saying anything.
+    pub(crate) fn focus_allows(&mut self, package: &str) -> Result<bool> {
+        focus::allowed(self, package)
     }
     /// A scheduled Focus window can start while Android resolves a renamed
     /// activity. The original tap already passed any app limit and pause.

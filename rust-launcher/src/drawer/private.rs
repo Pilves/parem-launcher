@@ -11,9 +11,15 @@ pub(super) fn locked(ui: &mut Ui, user: i32) -> bool {
     })
 }
 
-fn entry_hidden(ui: &mut Ui, user: i32) -> Result<bool> {
-    if ui.state.sdk < 36 {
-        return Ok(false);
+/// Android 15 does not tell launchers whether to hide a locked space, so the
+/// list never shows it there. Searching for its name still does.
+fn only_searched(sdk: i32) -> bool {
+    sdk < 36
+}
+
+fn entry_hidden(ui: &mut Ui, user: i32, text: &str) -> Result<bool> {
+    if only_searched(ui.state.sdk) {
+        return Ok(text.is_empty());
     }
     let launcher = ui.service("launcherapps")?;
     let profile = ui.user_handle(user)?;
@@ -47,6 +53,11 @@ fn entry_hidden(ui: &mut Ui, user: i32) -> Result<bool> {
         .z()
 }
 
+/// What to type to find the space.
+fn word(label: &str) -> &str {
+    label.split(' ').next().unwrap_or("")
+}
+
 fn visible(text: &str, label: &str, locked: bool, hidden: bool) -> bool {
     let term = text.trim();
     home_rules::private_entry(
@@ -55,7 +66,7 @@ fn visible(text: &str, label: &str, locked: bool, hidden: bool) -> bool {
         text.is_empty(),
         text.starts_with([' ', '!']),
         term.encode_utf16().count() as i32,
-        label.split(' ').next().unwrap_or("").encode_utf16().count() as i32,
+        word(label).encode_utf16().count() as i32,
         fold(label).starts_with(&fold(term)),
     )
 }
@@ -71,7 +82,7 @@ pub(super) fn header(ui: &mut Ui, text: &str) -> Option<Row> {
     }
     let locked = locked(ui, user);
     let hidden = locked
-        && entry_hidden(ui, user).unwrap_or_else(|_| {
+        && entry_hidden(ui, user, text).unwrap_or_else(|_| {
             let _ = ui.env.exception_clear();
             true
         });
@@ -110,6 +121,14 @@ pub(super) fn toggle(ui: &mut Ui, user: i32) -> Result {
     // required, resume and the subsequent profile callback refresh the rows.
     if !current {
         ui.hide_private_apps()?;
+        if only_searched(ui.state.sdk) {
+            // The row leaves the list with the lock. Say how to get it back.
+            let label = ui.s("private_space");
+            let message = ui
+                .s("private_space_locked_hint")
+                .replace("%s", word(&label));
+            ui.toast(&message)?;
+        }
     }
     ui.reload_apps()
 }
@@ -126,5 +145,19 @@ mod tests {
         assert!(visible("", "Private space", false, true));
         assert!(!visible("private", "Private space", true, true));
         assert!(!visible("", "Private space", true, true));
+    }
+
+    #[test]
+    fn android_15_shows_a_locked_space_only_to_a_search_for_it() {
+        assert!(only_searched(35) && !only_searched(36));
+        let label = "Private space";
+        let shown = |text: &str| visible(text, label, true, text.is_empty());
+        assert!(!shown(""));
+        assert!(!shown(" "));
+        assert!(!shown("priv"));
+        assert!(shown(word(label)));
+        assert!(shown("private space"));
+        // An open space keeps its place in the list.
+        assert!(visible("", label, false, false));
     }
 }

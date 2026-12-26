@@ -105,19 +105,21 @@ device keys. Complete the physical restore and upgrade tests below.
 
 - [ ] Open Widgets and check that the empty page shows just Add widget,
       and that a sideways swipe starting on it returns Home without opening
-      the picker. Add here; the button disappears. Hold the page background and
-      choose Add widget; holding the widget shows only its own options. Fill
-      the page and check the strip at its end still opens the page menu. Then, then select On Home and add again. Binding and configuration
+      the picker. Add here; the button stays under the widget until there are six in
+      total. Hold the page background and choose Add widget; holding the widget shows only its own options. Fill
+      the page and check the strip at its end still opens the page menu. Then tick Add to Home instead and add again. Binding and configuration
       return to the chosen destination. Check Move from Home at six on Home.
 - [ ] Cancel removal of a widget and verify its data survives. Then confirm
       removal and verify a slot becomes available.
 - [ ] Move a configured widget in both directions. Check that its configuration
       and height survive. Reorder widgets on one page and check the other.
-- [ ] Assign Widget space to either horizontal swipe. Scroll a long stack, resize
-      its last widget and return to Home with Back or a swipe on the background.
+- [ ] Assign Widget space to either horizontal swipe. Scroll a long stack, choose
+      Resize widgets, resize its last widget and return to Home with Back or a swipe on the background.
 - [ ] On a light theme, give a white clock a dark widget background. Confirm
       it survives a move and restart, then swap providers and check it resets.
-- [ ] Hold a handle in Widget space, drag it onto another widget and restart.
+- [ ] With two widgets, swipe sideways, up and down from each bar, in Widget space
+      and on Home. The page moves and no widget changes height.
+- [ ] Choose Resize widgets in Widget space, hold a bar, drag it onto another widget and restart.
       Verify the new order. Repeat with the menu and animations off. Check
       numbered handles and Widget height with TalkBack and a keyboard.
 - [ ] Widen Widget space to 840dp with three widgets. Check the two columns,
@@ -244,8 +246,7 @@ Expected background work for the Rust build
   with network and sufficient battery) and a one-shot Focus end when
   grayscale needs to be restored (ID 3).
 - A visible Home date line can refresh enabled weather. Successful readings
-  are cached for an hour. Failures set a ten-minute retry delay. The Home
-  activity also throttles checks to once every 30 minutes. Focus schedules
+  are cached for an hour. Failures set a ten-minute retry delay. Focus schedules
   are checked on use instead of polling their boundaries.
 - The quiet listener is disabled until enabled by the user. It checks
   the notification before looking up apps that might need filtering.
@@ -287,6 +288,28 @@ power-use measurement.
 Rewrite this section for each release from `[Unreleased]` in CHANGELOG.md and
 the roadmap rows that landed: one line per change, saying what to try on the
 device. Delete it again once the tag is pushed.
+
+7.2.0, the checks that only a phone can settle, most important first:
+
+- [ ] Fresh install as the home app: a swipe up that starts on "Swipe up from the middle for apps" opens the app list. A tap on the tip does too.
+- [ ] Home on a pale and on a dark wallpaper, with both themes: text follows a clearly light or dark picture, and the theme on a mixed one. Change the wallpaper while Home is showing and again from Android settings: the colour follows.
+- [ ] Open Parem from App info › Open, add a shortcut, change the theme and start Focus, then press Home: all of it shows at once.
+- [ ] Hold a notification, set Quiet notifications › Rules › Bring back to two minutes from now (Android 11 or later): Home shows "Held notifications: 1", the item returns to the shade at that time and is not hidden again.
+- [ ] Two widgets in Widget space: swipes that start on either bar change page and resize nothing. Resize widgets turns dragging on; Back, or a tap on a widget, ends it without leaving the page.
+- [ ] Quiet notifications: let a chat app post two messages, then allow the app. Both come back. Repeat with Turn off filter.
+- [ ] Focus on: 112 offers to call, and Enter opens the dialer with the number filled in. Do not call.
+- [ ] Full Home with Quiet notifications on: no shortcut disappears or moves when a notification is held.
+- [ ] Widget space with three widgets, one of them a long list: the list scrolls to its end, then the page scrolls. Add widget shows under the last one.
+- [ ] Swipes that start on the clock, date and screen time act like swipes from the background; taps and holds still open their own things. A double tap beside the date runs the double-tap action.
+- [ ] Hold an app › Calm › Mindful pause works without usage access.
+- [ ] No allowed apps, Focus for 25 min: the message says only calls work and how to end it, and fits at 200% font.
+- [ ] Type ma, ps, (18+6)/3, 1,200/3 and 6×7 in search. Nothing opens by itself while typing a sum.
+- [ ] A video app left open across midnight: the total on Home the next morning is not doubled.
+- [ ] Weather city search in the phone's own language. With the phone in English (United States) the temperature shows °F.
+- [ ] Daily new wallpaper on, change the theme: the matching photo arrives within minutes.
+- [ ] Make Parem your home screen, cancelled twice with Don't ask again: the third tap opens Android's Home app settings.
+- [ ] Uninstall an app from the app list: its Home shortcut goes too. Update an app and pause the work profile: their shortcuts stay.
+- [ ] TalkBack on a calendar or music widget: the buttons inside it can be found and used.
 
 ## UX device checks from 6.0
 
@@ -384,7 +407,9 @@ From the fixes of 2026-12-09:
 - [ ] On API 29 or 30, add a widget that adapts to its size (a clock) and resize it: it redraws for the new size.
 
 **Quiet notifications**
-- [ ] Snoozed notifications survive a reboot; note whether the 8 h re-snooze or a release alerts audibly.
+- [ ] Snoozed notifications survive a reboot; note whether the end of a hold or a release alerts audibly.
+- [ ] On Android 11 or later, set Quiet notifications › Rules › Bring back to two minutes from now with an item held: it returns to the shade at that time and stays there. A new message in the same conversation is held again.
+- [ ] Home shows "Held notifications: 1" within a minute of a notification being held, opens the quiet list on tap, and drops the line after Dismiss all.
 - [ ] Install v6.0.2, let Quiet hide a notification, then update to this build: the notification is still in the quiet list.
 - [ ] A quiet-list item for an app with mindful pause still opens after the pause.
 - [ ] Play Protect accepts a sideloaded Full build with notification access on.
@@ -396,6 +421,7 @@ From the fixes of 2026-12-09:
 - [ ] Sideload on Android 13+ with restricted settings. Skip optional setup, choose a lock gesture and check the accessibility and device-admin choices. Verify the admin can be removed under Settings › Gestures.
 - [ ] During Focus, tapping the clock, the date or the screen-time line is gated like any other launch.
 - [ ] Private Space on API 36 with "hide when locked": nothing shows in the drawer or in search while locked.
+- [ ] Private Space on API 35: lock it from the app list. The row goes, a message says to search for "Private", and that search finds and unlocks it. While it is open, the row is in the list.
 - [ ] "alarm 7:30" and "timer 10m" on a phone with an OEM clock app: the alarm or timer is set without opening the app's own screen.
 - [ ] A pinned site with an installed web app opens the web app, not the browser.
 - [ ] Uninstall from the drawer menu: the list reloads without the app.
@@ -403,7 +429,7 @@ From the fixes of 2026-12-09:
 **Screens and devices**
 - [ ] On a real foldable folded and unfolded, in split screen and in a desktop window: home, drawer, Settings and one sheet show without clipped or stretched content.
 - [ ] Any e-ink device: no animations, readable pressed states.
-- [ ] With daily wallpaper on and the network off for the download, so a fallback image is used: the lock screen shows that image, not a blank one.
+- [ ] On a phone with no daily photo yet, turn daily wallpaper on with only the photo list blocked, so the fallback image is used: the lock screen shows that image, not a blank one.
 - [ ] On an OEM ROM (Samsung, Xiaomi), dismiss the default-home prompt once, then tap "Set as default launcher" again: the system prompt or its settings screen opens.
 
 ## Phone pass — both flavours

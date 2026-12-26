@@ -1,7 +1,7 @@
 //! A second destination for widgets, with a single scroll range including the
 //! Add button so it stays reachable at large text sizes.
 use super::{Pending, Store, Surface, pick, render};
-use crate::{Obj, Result, Touch, Ui, WRAP, home, policy};
+use crate::{Obj, Result, Touch, Ui, WRAP, home};
 use std::cell::Cell;
 
 const COLUMN: i32 = 3070;
@@ -26,19 +26,17 @@ pub(super) fn header(ui: &mut Ui, column: &Obj, count: usize) -> Result<usize> {
     Ok(columns)
 }
 
-/// Once the page holds a widget, Add and Move from Home live in the menu a
-/// hold on the page background opens, so the footer only reports a setup in
-/// progress.
+/// Add widget stays under the last widget because nothing else on the page
+/// says how to add one. At six, Home included, a line says why it is gone.
+/// Move from Home shows only on an empty page; after that it is in the menu a
+/// hold on the background opens.
 pub(super) fn footer(ui: &mut Ui, column: &Obj, count: usize) -> Result {
     let store = Store::read(ui);
     let full = !crate::home_rules::widget_fits(store.ids.len() as i32, None, 0);
     let pending = Pending::read(ui).is_some();
-    if count > 0 && !pending {
-        return Ok(());
-    }
     // Listing Home's widgets by name keeps each one reachable even when an
     // overfull Home clips it.
-    if !pending && !store.visible(Surface::Home).is_empty() {
+    if count == 0 && !pending && !store.visible(Surface::Home).is_empty() {
         let label = ui.s("menu_move_from_home");
         let button = ui.button(&label, 18.)?;
         ui.color(&button, ui.state.accent)?;
@@ -48,7 +46,12 @@ pub(super) fn footer(ui: &mut Ui, column: &Obj, count: usize) -> Result {
         ui.add(column, &button, WRAP, WRAP)?;
     }
     if full && !pending {
-        return Ok(());
+        let label = ui.s("max_widgets_reached");
+        let note = ui.text(&label, 14.)?;
+        ui.color(&note, ui.state.muted)?;
+        ui.gravity(&note, 17)?;
+        ui.pad(&note, 8, 14, 8, 14)?;
+        return ui.add(column, &note, WRAP, WRAP);
     }
     let label = ui.s(if pending {
         "widget_setup_in_progress"
@@ -70,6 +73,7 @@ fn hold(ui: &mut Ui) -> Result {
     let free = Pending::read(ui).is_none();
     let add = free && crate::home_rules::widget_fits(store.ids.len() as i32, None, 0);
     let from = free && !store.visible(Surface::Home).is_empty();
+    let resize = !store.visible(Surface::Space).is_empty();
     let page = ui.find(home::WIDGETS)?;
     if !page.is_null() {
         ui.env
@@ -84,6 +88,9 @@ fn hold(ui: &mut Ui) -> Result {
             sheet.row(ui, crate::sheet::Row::new(&label).keep_open(), |ui| {
                 ui.submenu(from_home)
             })?;
+        }
+        if resize {
+            home::option(ui, sheet, "widget_edit_mode", super::edit::start_editing)?;
         }
         // Keeps the menu useful at capacity, when it has nothing to add.
         home::option(ui, sheet, "settings", |ui| ui.open_settings())
@@ -242,6 +249,13 @@ pub(crate) struct Swipe {
     held: Option<i64>,
 }
 
+/// How far the page follows the finger. Zero for a drag that is not sideways.
+fn offset(ui: &Ui, dx: f32, dy: f32) -> f32 {
+    use crate::home_rules::{SPACE_SLANT, page_offset};
+    let slop = ui.state.widgets.swipe.slop;
+    page_offset(dx, dy, SPACE_SLANT, slop, ui.state.width as f32)
+}
+
 pub(super) fn swipe(ui: &mut Ui, event: Touch) -> Result {
     let Swipe {
         start,
@@ -273,24 +287,18 @@ pub(super) fn swipe(ui: &mut Ui, event: Touch) -> Result {
         }
         1 => {
             ui.state.widgets.swipe.start = None;
-            ui.state.widgets.swipe.held = None;
+            let tap = ui.state.widgets.swipe.held.take().is_some();
             let distance = (3. * slop).max(ui.dp(48) as f32);
             if let Some((x, y)) = start
-                && matches!(
-                    policy::swipe(
-                        event.raw_x - x,
-                        event.raw_y - y,
-                        0.,
-                        0.,
-                        slop,
-                        distance,
-                        f32::MAX
-                    ),
-                    0 | 1
-                )
+                && (event.raw_x - x).abs() >= distance
+                && offset(ui, event.raw_x - x, event.raw_y - y) != 0.
             {
+                // Back alone would only end edit mode.
+                super::stop_editing(ui)?;
                 ui.back()?;
                 ui.arrive(home::ROOT, event.raw_x < x)?;
+            } else if tap {
+                super::stop_editing(ui)?;
             }
         }
         2 => {
@@ -299,12 +307,7 @@ pub(super) fn swipe(ui: &mut Ui, event: Touch) -> Result {
                 if dx * dx + dy * dy > slop * slop {
                     ui.state.widgets.swipe.held = None;
                 }
-                let offset = crate::home_rules::page_offset(
-                    event.raw_x - x,
-                    event.raw_y - y,
-                    slop,
-                    ui.state.width as f32,
-                );
+                let offset = offset(ui, dx, dy);
                 ui.state.widgets.swipe.motion = ui.follow_page(home::WIDGETS, motion, offset)?;
             }
         }
@@ -340,9 +343,9 @@ pub(crate) fn render_page(ui: &mut Ui) -> Result {
             Ok(())
         })?;
     }
-    // Gestures starting on the page itself, or swipes a widget overlay hands
-    // over once they leave the touch slop. Handles own their streams; footer
-    // buttons pass theirs on.
+    // Gestures starting on the page itself, or swipes a widget overlay or bar
+    // hands over once they leave the touch slop. In edit mode the bars own
+    // their streams; footer buttons pass theirs on.
     let config = ui
         .env
         .call_static_method(

@@ -211,6 +211,15 @@ pub(super) fn post_launch(ui: &mut Ui, index: usize) -> Result {
         if composing(ui, &text)? || ui.str(&text)? != ui.state.drawer.query {
             return Ok(());
         }
+        // Focus answers a tap or Enter. Its message and the way back Home
+        // would cut off a longer word, such as the name of a setting.
+        let Some(item) = ui.state.drawer.apps.get(index) else {
+            return Ok(());
+        };
+        let package = item.app.package.clone();
+        if !ui.focus_allows(&package)? {
+            return Ok(());
+        }
         choose(ui, Row::App(index), false)
     })
 }

@@ -108,7 +108,8 @@ fn conversion(key: &str, tag: i64, data: i64) -> Conversion {
         | "ONBOARDING_VERSION_SEEN"
         | "GRAYSCALE_PREV_MODE"
         | "SEARCH_HINT_OPENS"
-        | "FONT_CHOICE" => require(integer && i32::try_from(data).is_ok(), Int),
+        | "FONT_CHOICE"
+        | "QUIET_RETURN_MINUTE" => require(integer && i32::try_from(data).is_ok(), Int),
         _ if tag & REGISTERED_LONG != 0 => require(integer, Long),
         _ if tag & REGISTERED_FLOAT != 0 => require(
             matches!(kind, INT | LONG | DOUBLE | NUMBER) && decimal.is_finite(),
@@ -182,6 +183,8 @@ fn conversion(key: &str, tag: i64, data: i64) -> Conversion {
         }
         "DOUBLE_TAP_ACTION" => (0..=9).contains(&data),
         "FONT_CHOICE" => (0..=5).contains(&data),
+        // A minute of the day, or -1 for the fixed hold.
+        "QUIET_RETURN_MINUTE" => (-1..24 * 60).contains(&data),
         // Keep the full scale range accepted in pre-6.0 backups.
         "TEXT_SIZE_SCALE" => plan == Float && (0.6..=2.0).contains(&decimal),
         "FIRST_OPEN_TIME" | "SCREEN_TIME_LAST_UPDATED" | "LAUNCHER_RECREATE_TIMESTAMP" => {

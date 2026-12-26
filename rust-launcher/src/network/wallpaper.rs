@@ -101,17 +101,29 @@ fn epoch_day(env: &mut JNIEnv, millis: i64) -> Result<i64> {
     })
 }
 
-fn todays_url(env: &mut JNIEnv, dark: bool, first_open: i64, active: &impl Fn() -> bool) -> String {
+/// Without the list, a photo that is already up stays. The fixed image is for
+/// a phone that has none yet.
+fn choose(list: Option<&str>, key: &str, dark: bool, applied: &str) -> Option<String> {
+    (list.is_some() || applied.is_empty()).then(|| pick(list, key, dark))
+}
+
+fn todays_url(
+    env: &mut JNIEnv,
+    dark: bool,
+    first_open: i64,
+    applied: &str,
+    active: &impl Fn() -> bool,
+) -> Option<String> {
     let key = theme::now(env).and_then(|now| {
         let first = epoch_day(env, first_open)?;
         Ok(list_key(now.epoch_day - first, now.month, now.day))
     });
     http::clear(env);
     let Ok(key) = key else {
-        return backup(dark).to_owned();
+        return choose(None, "", dark, applied);
     };
     let list = http::text_while(env, LIST_URL, MAX_LIST_BYTES, 15_000, active);
-    pick(list.as_deref(), &key, dark)
+    choose(list.as_deref(), &key, dark, applied)
 }
 
 fn manager<'j>(env: &mut JNIEnv<'j>, context: &Obj) -> Result<Obj<'j>> {
@@ -182,39 +194,15 @@ fn recycle(env: &mut JNIEnv, bitmap: &Obj) {
     http::clear(env);
 }
 
-#[derive(Clone, Copy)]
-pub(super) enum Plain {
-    /// Explicit long-press action. Daily wallpaper has just been turned off.
-    Remove,
-    /// Temporary background while waiting for the next daily photo.
-    Theme(bool),
-}
-
-impl Plain {
-    fn permitted(self, current: bool, automatic: impl FnOnce() -> Result<bool>) -> Result<bool> {
-        Ok(current && (matches!(self, Self::Remove) || automatic()?))
-    }
-}
-
-/// A plain black or white wallpaper on home and lock screen. Errors are ignored, as in Kotlin.
-pub(super) fn set_plain(env: &mut JNIEnv, context: &Obj, action: Plain, requested: u64) {
-    let dark = !matches!(action, Plain::Theme(false));
+/// A black wallpaper on home and lock screen, for the explicit long press.
+/// Daily wallpaper has just been turned off. Errors are ignored, as in Kotlin.
+pub(super) fn set_black(env: &mut JNIEnv, context: &Obj, requested: u64) {
     let _ = env.with_local_frame(8, |env| -> Result {
         let bitmap = create_bitmap(env, 2, 2)?;
-        let color = if dark { 0xFF00_0000_u32 as i32 } else { -1 };
+        let color = 0xFF00_0000_u32 as i32;
         let result = env
             .call_method(&bitmap, "eraseColor", "(I)V", &[color.into()])
-            .and_then(|_| {
-                set_both(env, context, &bitmap, |env| {
-                    action.permitted(revision() == requested, || {
-                        Ok(
-                            Prefs::open(env, context)?.boolean(env, "DAILY_WALLPAPER", false)?
-                                && is_default_home(env, context)?
-                                && revision() == requested,
-                        )
-                    })
-                })
-            });
+            .and_then(|_| set_both(env, context, &bitmap, |_| Ok(revision() == requested)));
         recycle(env, &bitmap);
         result.map(|_| ())
     });
@@ -487,8 +475,15 @@ pub(super) fn run(
         _ => super::system_dark(env, context)?,
     };
     let first_open = prefs.long(env, "FIRST_OPEN_TIME", 0)?;
-    let url = todays_url(env, dark, first_open, &active);
-    if !current(env)? || prefs.string(env, "DAILY_WALLPAPER_URL", "")? == url {
+    let applied = prefs.string(env, "DAILY_WALLPAPER_URL", "")?;
+    let url = todays_url(env, dark, first_open, &applied, &active);
+    if !current(env)? {
+        return Ok(Outcome::Done);
+    }
+    let Some(url) = url else {
+        return Ok(Outcome::Retry);
+    };
+    if applied == url {
         return Ok(Outcome::Done);
     }
     let updated = set_from_url(env, context, &url, sdk, &active, &current);
@@ -507,18 +502,20 @@ mod tests {
     use super::*;
 
     #[test]
-    fn only_a_current_explicit_removal_can_bypass_the_home_check() {
-        for action in [Plain::Remove, Plain::Theme(true), Plain::Theme(false)] {
-            assert!(!action.permitted(false, || panic!("stale request")).unwrap());
-            assert!(action.permitted(true, || Ok(true)).unwrap());
-        }
-        assert!(
-            Plain::Remove
-                .permitted(true, || panic!("explicit action"))
-                .unwrap()
+    fn a_missing_list_replaces_nothing_but_an_empty_screen() {
+        let applied = "https://images.unsplash.com/yesterday.jpg";
+        assert_eq!(choose(None, "6_21", true, applied), None);
+        assert_eq!(
+            choose(None, "6_21", true, "").as_deref(),
+            Some(DEFAULT_DARK)
         );
-        assert!(!Plain::Theme(false).permitted(true, || Ok(false)).unwrap());
-        assert!(!Plain::Theme(true).permitted(true, || Ok(false)).unwrap());
+        let list = r#"{"6_21":{"dark":"https://images.unsplash.com/today.jpg"}}"#;
+        for applied in ["", applied] {
+            assert_eq!(
+                choose(Some(list), "6_21", true, applied).as_deref(),
+                Some("https://images.unsplash.com/today.jpg")
+            );
+        }
     }
 
     #[test]

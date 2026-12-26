@@ -132,6 +132,18 @@ pub(super) fn index(name: &str) -> usize {
         .unwrap_or_default()
 }
 
+/// The page a search for a topic opens. Entries without a setting of their
+/// own open the page that lists them.
+pub(super) fn topic(key: &str) -> Option<usize> {
+    let entry = match key {
+        "menu_week" => Week,
+        "menu_choose_wall" => Wallpaper,
+        "a11y_app_info" => AppInfo,
+        _ => return GROUPS.iter().position(|(name, _)| *name == key),
+    };
+    parent(entry)
+}
+
 pub(super) fn parent(entry: Entry) -> Option<usize> {
     GROUPS.iter().position(|(_, items)| items.contains(&entry))
 }
@@ -184,6 +196,16 @@ mod tests {
                 }
             }
         }
+        for (key, page) in [
+            ("gestures", "gestures"),
+            ("about_parem", "about_parem"),
+            ("menu_week", "settings_calm_section"),
+            ("menu_choose_wall", "appearance"),
+            ("a11y_app_info", "settings_backup_android"),
+        ] {
+            assert_eq!(topic(key), Some(index(page)), "{key}");
+        }
+        assert_eq!(topic("weather"), None);
         for spec in ROWS {
             let (i, Some(Target::Row(row))) = destination(Target::Row(spec.row)) else {
                 panic!()
