@@ -1,6 +1,6 @@
 //! Both setup steps are optional. No default role or system permission is
 //! requested until the user selects its row.
-use crate::{MATCH, Obj, Page, Result, Ui, WRAP, now_ms, saved};
+use crate::{MATCH, Obj, Page, Result, Ui, WRAP, now_ms, saved, sheet::align_start};
 use std::cell::Cell;
 
 const VERSION: i32 = 3;
@@ -136,14 +136,13 @@ fn finish(ui: &mut Ui) -> Result {
 }
 fn request_home(ui: &mut Ui) -> Result {
     let now = now_ms();
-    if let Some(last) = ui.state.onboarding.requested {
-        if (0..1000).contains(&(now - last)) {
-            return Ok(());
-        }
-        ui.state.onboarding.requested = Some(now);
-        return ui.retry_home();
+    if let Some(last) = ui.state.onboarding.requested
+        && (0..1000).contains(&(now - last))
+    {
+        return Ok(());
     }
     ui.state.onboarding.requested = Some(now);
+    // It counts refusals, and opens Android's Home settings once the prompt is spent.
     ui.set_default_home()
 }
 
@@ -161,6 +160,7 @@ fn label<'j>(ui: &mut Ui<'_, 'j>, parent: &Obj, key: &str, sp: f32, top: i32) ->
     if sp < 16.0 {
         ui.color(&text, ui.state.muted)?;
     }
+    align_start(ui, &text)?;
     ui.pad(&text, 0, top, 0, 0)?;
     ui.add(parent, &text, MATCH, WRAP)?;
     Ok(text)
@@ -174,6 +174,7 @@ fn button(
 ) -> Result {
     let value = ui.s(key);
     let view = ui.button(&value, 18.0)?;
+    align_start(ui, &view)?;
     ui.pad(&view, 0, 14, 0, 14)?;
     ui.color(
         &view,

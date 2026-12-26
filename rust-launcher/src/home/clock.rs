@@ -233,6 +233,11 @@ pub(super) fn render<'j>(ui: &mut Ui<'_, 'j>, parent: &Obj) -> Result<(i32, Opti
         let text = ui.text(&title, 16.)?;
         ui.set_id(&text, ROLE)?;
         ui.gravity(&text, alignment(ui) | super::CENTER_VERTICAL)?;
+        if alignment(ui) == super::START {
+            // The row is as wide as Home, so an English text would start on
+            // the left of a right-to-left page.
+            crate::sheet::align_start(ui, &text)?;
+        }
         shadow(ui, &text)?;
         ui.on_click(&text, |ui| ui.set_default_home())?;
         ui.on_long(&text, |ui| {
