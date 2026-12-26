@@ -804,19 +804,21 @@ def back_on():
 # ---- retest: Enter in the app list, last release against the new build, without Focus ----
 def enter_rounds(v):
     seed(GRAYSCALE_APPS=None, BAD_HABIT_APPS=None, FOCUS_MODE_ENABLED=False, AUTO_LAUNCH_SINGLE_MATCH=False); w, h = size()
-    for how in ('key', 'screen'):
+    for how in LEG.get('how', ['key', 'screen']):
         got = []
-        for i in range(10):
+        for i in range(LEG.get('times', 10)):
             drawer()
             for c in 'aardvark': sh('input text ' + c); time.sleep(0.12)
             time.sleep(2); sh('input keyevent KEYCODE_ENTER' if how == 'key' else f'input tap {int(w * 0.93)} {int(h * 0.88)}'); ok = front(MARK, 4)
             if not ok: got.append(texts(pkg=PKG)[:3]); shot(f'{v} {how} {i} lost')
             else: got.append('opened')
-        check(f'{v}: Enter by {how}', None, f"{got.count('opened')} of 10 opened, {[g for g in got if g != 'opened']}")
+        check(f'{v}: Enter by {how}', None, f"{got.count('opened')} of {len(got)} opened, {''.join('.' if g == 'opened' else 'X' for g in got)}, {[g for g in got if g != 'opened']}")
 
 
 def enter():
-    check('root', root()); enter_rounds('7.1.3'); start(PLAIN); check('update', None, adb('install', '-r', '-d', 'apk/new.apk', timeout=180)[-60:]); time.sleep(3); home(); enter_rounds('new')
+    check('root', root())
+    if LEG.get('one'): return enter_rounds(LEG['one'])
+    enter_rounds('7.1.3'); start(PLAIN); check('update', None, adb('install', '-r', '-d', 'apk/new.apk', timeout=180)[-60:]); time.sleep(3); home(); enter_rounds('new')
 
 
 PARTS = {

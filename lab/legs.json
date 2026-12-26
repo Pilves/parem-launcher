@@ -1,2 +1,4 @@
-[{"name": "api36-enter", "api": 36, "part": "enter", "release": true, "apk": "v713.apk"},
- {"name": "api34-enter", "api": 34, "part": "enter", "release": true, "apk": "v713.apk"}]
+[{"name": "api36-old-1", "api": 36, "part": "enter", "release": true, "apk": "v713.apk", "one": "old", "times": 20, "how": ["key"]},
+ {"name": "api36-new-1", "api": 36, "part": "enter", "release": true, "apk": "new.apk", "one": "new", "times": 20, "how": ["key"]},
+ {"name": "api36-old-2", "api": 36, "part": "enter", "release": true, "apk": "v713.apk", "one": "old", "times": 20, "how": ["key"]},
+ {"name": "api36-new-2", "api": 36, "part": "enter", "release": true, "apk": "new.apk", "one": "new", "times": 20, "how": ["key"]}]
