@@ -19,8 +19,12 @@ ls -la "$out"/lab-helper.apk
 if [[ "${LEG:-}" == *fossify* ]]; then
   gh release download 1.12.2 -R FossifyOrg/Calendar -p 'calendar-*-foss-release.apk' -O "$out/fossify-calendar.apk"
 fi
-# Another small launcher, to tell the system's behaviour from Parem's.
-if [[ "${LEG:-}" == *cold* ]]; then gh release download v6.9.17 -R tanujnotes/Olauncher -p 'Olauncher-*.apk' -O "$out/olauncher.apk"; fi
+# The build before the fixes, as a control in the timed runs.
+if [[ "${LEG:-}" == *cold34* ]]; then gh run download 51824022981 -R "$GITHUB_REPOSITORY" -n app-debug --dir "$out/../old"; fi
+for a in $(find "$out" "$out/../old" -name 'rust-launcher-play-debug.apk' 2>/dev/null); do
+  echo "$a: $("${bt}aapt2" dump xmltree --file AndroidManifest.xml "$a" | grep -iE 'resumeWhilePausing|networkSecurityConfig' | tr -s ' ' | tr '
+' ' ')"
+done | tee "$out/attributes.txt"
 # Two bare home screens with Parem's window settings. The second also resumes
 # while the previous app is still pausing, as Android's own launcher does.
 cd ../home; mkdir "$work/home" "$work/homeres"

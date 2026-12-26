@@ -391,41 +391,74 @@ def race_cold():
     sh(f'cmd package set-home-activity {PKG}/{ACTIVITY}'); key('HOME')
 
 
-def cold(home, turns, typing='0', delays=None):
-    app = 'com.google.android.documentsui' if 'com.google.android.documentsui' in sh('pm list packages') else 'com.android.documentsui'
+def files(): return 'com.google.android.documentsui' if 'com.google.android.documentsui' in sh('pm list packages') else 'com.android.documentsui'
+
+
+def cold(home, turns, typing='0', delays=None, again='0', tag=None):
+    """Start an app from nothing and press Home after the delay, over and over."""
+    app = files(); tag = tag or home
     component = f'{PKG}/{ACTIVITY}' if home == PKG else sh(f'cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME {home}').split()[-1]
-    sh('cmd package set-home-activity ' + component); time.sleep(1); key('HOME'); time.sleep(3); shot('cold-home-' + home[-10:])
+    sh('cmd package set-home-activity ' + component); time.sleep(1); key('HOME'); time.sleep(3); shot('cold-home-' + tag)
     seen, stuck, tried = [], [], False
     for i in range(turns):
         sh(f'am force-stop {app}'); time.sleep(0.3); name = f'c{len(RAW)}x{i}'
-        cast('lab.RACE', id=name, home=home, app=app, delay=str(delays[i % len(delays)] if delays else 300 + (i % 15) * 45), type=typing); r = collect(name, 25); seen += r
+        cast('lab.RACE', id=name, home=home, app=app, delay=str(delays[i % len(delays)] if delays else 300 + (i % 15) * 45), type=typing, again=again); r = collect(name, 45); seen += r
         if not (r and r[0].get('stuck')): continue
         stuck.append(r[0]['delay'])
         if not tried:
-            tried = True; shot(f'cold-blank-{home[-10:]}'); (OUT / f'window-{name}.txt').write_text(sh('dumpsys window windows') + sh('dumpsys activity activities'))
-            for what, how in (('ten seconds', lambda: time.sleep(10)), ('Home twice', lambda: (key('HOME'), key('HOME'))), ('a swipe up', lambda: swipe(0.5, 0.8, 0.5, 0.3)), ('Recents and Home', lambda: (key('APP_SWITCH'), time.sleep(2), key('HOME')))):
-                how(); time.sleep(2); there = texts(pkg=home); check(f'{home} blank, after {what}', None, there[:5])
-                if there: break
-        if not texts(pkg=home): key('SLEEP'); time.sleep(1.5); key('WAKEUP'); sh('wm dismiss-keyguard'); time.sleep(2); check(f'{home} blank, after screen off and on', None, texts(pkg=home)[:5])
-    check(f'cold start and Home, {home}, typing={typing}', not stuck, f'{len(seen)} turns, blank and stuck {len(stuck)} times at {stuck} ms, briefly missing {len([r for r in seen if r.get("front") == home and not r.get("shown")])}')
+            tried = True; shot(f'cold-blank-{tag}'); (OUT / f'window-{name}.txt').write_text(sh('dumpsys window windows') + sh('dumpsys activity activities'))
+        if not texts(pkg=home): key('SLEEP'); time.sleep(1.5); key('WAKEUP'); sh('wm dismiss-keyguard'); time.sleep(2); check(f'{tag} blank, after screen off and on', None, texts(pkg=home)[:5])
+    missing = [r.get('delay') for r in seen if not r.get('shown') and r.get('delay') not in stuck]
+    fronts = {f: [r['front'] for r in seen].count(f) for f in {r.get('front') for r in seen}}
+    unopened = [r.get('delay') for r in seen if again == '1' and not (r.get('again') and r.get('home after'))]
+    errors = [r['error'] for r in seen if r.get('error')] + [r['delay'] for r in seen if typing == '1' and not r.get('open')]
+    check(f'cold start and Home: {tag}, typing={typing}', not stuck and not missing and not unopened and not errors and len(seen) == turns,
+          f'{len(seen)} of {turns} turns, stuck {len(stuck)} at {stuck}, late {missing}, fronts {fronts}, not opened again {unopened}, errors {errors}')
 
 
 def cold_setup():
-    check('root', None, root()); finish_setup(); helper_up(); plain_apps()
-    for f in pathlib.Path('apk').rglob('olauncher.apk'): install(str(f))
+    check('root', None, root()); check('attributes', None, (pathlib.Path('apk') / 'attributes.txt').read_text())
+    finish_setup(); helper_up(); plain_apps(); check('build', None, version())
 
 
-def cold_parem(): cold(PKG, 45)
-def cold_parem_typed(): cold(PKG, 30, '1')
-def cold_other(): cold('app.olauncher', 45)
-def cold_stock(): cold('com.google.android.apps.nexuslauncher', 45)
+def version(): return sh(f'dumpsys package {PKG} | grep -E "versionName|lastUpdateTime"').replace('\n', ' ')
+
+
+def parem(which):
+    """Swap the build under test. Both use the same package name."""
+    apk = APK if which == 'new' else str(next(pathlib.Path('old').rglob('rust-launcher-play-debug.apk')))
+    adb('uninstall', PKG); install(apk); launch(); tap('Not now'); tap('Done'); set_home(); key('HOME'); time.sleep(5)
+    check('swapped to ' + which, None, version())
+
+
+STEPS = list(range(120, 760, 40))
 
 
 def cold_turns():
-    """Every home screen in turn on the same emulator, twice, with the same delays."""
-    for n in ('homea', 'homeb'): install(str(next(pathlib.Path('apk').rglob(n + '.apk'))))
-    for _ in range(2):
-        for home in (PKG, 'app.olauncher', 'lab.homea', 'lab.homeb'): cold(home, 16, delays=list(range(120, 760, 40)))
+    """The fixed build, the build before it and a bare home screen without the attribute, on one emulator."""
+    install(str(next(pathlib.Path('apk').rglob('homea.apk'))))
+    def bare(): cold('lab.homea', 16, delays=STEPS, tag='bare control')
+    def new(): cold(PKG, 32, delays=STEPS, tag='new Parem')
+    def old(): parem('old'); cold(PKG, 32, delays=STEPS, tag='old Parem'); parem('new')
+    for turn in ((bare, new, old, bare) if int(LEG['n']) % 2 else (old, bare, new, bare)): turn()
+    cold(PKG, 16, '1', [d + 100 for d in STEPS], tag='new Parem from its own list')
+
+
+def cold_again():
+    """Forty tries, each time opening the same app again afterwards."""
+    d = list(range(80, 880, 40))
+    cold(PKG, 20, delays=d, again='1', tag='new Parem'); cold(PKG, 20, '1', d, again='1', tag='new Parem from its own list')
+
+
+def flash():
+    """A film of ten tries. The frames are read afterwards."""
+    sh('cmd package set-home-activity ' + f'{PKG}/{ACTIVITY}'); key('HOME'); time.sleep(2); app = files(); seen = []
+    film = subprocess.Popen(['adb', 'shell', 'screenrecord --size 540x1200 --bit-rate 6000000 --time-limit 75 /sdcard/flash.mp4']); time.sleep(3)
+    for i, d in enumerate((100, 160, 220, 280, 340, 420, 500, 600, 700, 850)):
+        sh(f'am force-stop {app}'); time.sleep(0.4); name = f'f{len(RAW)}x{i}'
+        cast('lab.RACE', id=name, home=PKG, app=app, delay=str(d), type='0'); seen += collect(name, 25)
+    film.wait(120); time.sleep(1); check('film', None, adb('pull', '/sdcard/flash.mp4', str(OUT / 'flash.mp4'), timeout=120))
+    check('filmed tries', all(r.get('shown') for r in seen), [(r.get('delay'), r.get('t0'), r.get('shown')) for r in seen])
 
 
 def no_search_app():
@@ -549,6 +582,6 @@ main({'catch': [live_rates, start_after_live, readme, currency, quick, phone_web
       'calendar': [start_real, calendars],
       'language': [start_catch, languages],
       'net': [live_rates, plain_apps, typed_settings],
-      'cold-turns': [cold_setup, cold_turns], 'cold': [cold_setup, cold_parem, cold_parem_typed], 'cold-other': [cold_setup, cold_other, cold_stock], 'cold-both': [cold_setup, cold_parem, cold_other],
+      'cold-turns': [cold_setup, cold_turns], 'cold-again': [cold_setup, cold_again, flash],
       'race': [start, race_cold, no_search_app, calendars],
       'people': [start_catch, contacts_prepare, contacts_refuse, contacts_allow, contacts_revoke, history, offline, no_search_app]})

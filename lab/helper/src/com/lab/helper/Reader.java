@@ -47,8 +47,8 @@ public class Reader extends AccessibilityService {
                         setResultData("up " + (Keys.self != null) + " " + Keys.client());
                     } else if ("lab.RACE".equals(intent.getAction())) {
                         String id = intent.getStringExtra("id"), home = intent.getStringExtra("home"), app = intent.getStringExtra("app");
-                        String one = intent.getStringExtra("delay"); boolean typing = "1".equals(intent.getStringExtra("type"));
-                        new Thread(() -> { if (one == null) race(id, home, app); else once(id, home, app, Integer.parseInt(one), typing); }).start();
+                        String one = intent.getStringExtra("delay"); boolean typing = "1".equals(intent.getStringExtra("type")), again = "1".equals(intent.getStringExtra("again"));
+                        new Thread(() -> { if (one == null) race(id, home, app); else once(id, home, app, Integer.parseInt(one), typing, again); }).start();
                         setResultData("ok");
                     } else if ("lab.GET".equals(intent.getAction())) {
                         PendingResult later = goAsync();
@@ -269,16 +269,26 @@ public class Reader extends AccessibilityService {
     }
 
     /** One cold start, from the search field or from here, with Home pressed after the delay. */
-    private void once(String id, String home, String app, int delay, boolean typing) {
+    private void once(String id, String home, String app, int delay, boolean typing, boolean again) {
         JSONObject out = new JSONObject();
         try {
-            if (typing) { target = home; out.put("open", open()); Keys.on(in -> in.commitText("f", 1)); }
-            else startActivity(getPackageManager().getLaunchIntentForPackage(app).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            choose(home, app, typing, out); out.put("t0", android.os.SystemClock.uptimeMillis());
             nap(delay); performGlobalAction(GLOBAL_ACTION_HOME); nap(2300);
             out.put("delay", delay).put("shown", root(home) != null).put("front", front());
             if (root(home) == null && home.equals(front())) { performGlobalAction(GLOBAL_ACTION_HOME); nap(2000); out.put("stuck", root(home) == null); }
+            if (again) {
+                choose(home, app, typing, out);
+                for (int i = 0; i < 80 && root(app) == null; i++) nap(100);
+                nap(500); out.put("again", root(app) != null).put("again front", front());
+                performGlobalAction(GLOBAL_ACTION_HOME); nap(1500); out.put("home after", root(home) != null);
+            }
         } catch (Exception e) { try { out.put("error", e.toString()); } catch (Exception ignored) { } }
         say(id, out); Log.i("LABOUT", id + " END");
+    }
+
+    private void choose(String home, String app, boolean typing, JSONObject out) throws Exception {
+        if (typing) { target = home; out.put("open", open()); Keys.on(in -> in.commitText("files", 1)); }
+        else startActivity(getPackageManager().getLaunchIntentForPackage(app).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
     }
 
     /** Opens an app and presses Home shortly after. Says whether the home screen is really on the display. */
