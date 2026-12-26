@@ -283,31 +283,34 @@ def windows(name):
     check('focus ' + name, None, r)
 
 
+def shown(name):
+    """Is anything of the home app really on the screen? Counts bright pixels in its text area."""
+    stem = shot(name); raw = adb('exec-out', 'screencap', binary=True); w, h = size()
+    data = raw[len(raw) - w * h * 4:]; n = sum(1 for y in range(int(h * .15) if TINY else int(h * .45), int(h * .3) if TINY else int(h * .7), 3) for x in range(0, w // 2, 3)
+                                              if min(data[(y * w + x) * 4:(y * w + x) * 4 + 3]) > 150)
+    check(name + ' is visible', n > 60, f'{n} bright points, {stem}'); return n > 60
+
+
+TINY = LEG['name'].startswith('tiny')
+
+
 def restart():
     adb('reboot'); time.sleep(12); adb('wait-for-device', timeout=180)
     end = time.time() + 180
     while time.time() < end and sh('getprop sys.boot_completed') != '1': time.sleep(2)
-    adb('logcat', '-G', '16M'); time.sleep(5); shot('boot plus 5'); time.sleep(25); shot('boot plus 30'); windows('boot')
-    key('WAKEUP'); sh('wm dismiss-keyguard'); time.sleep(3)
-    for _ in range(3):
-        n = find("isn't responding", exact=False)
-        if not n: break
-        check('dialog after restart', None, n); tap('Wait'); time.sleep(5)
-    shot('boot ready'); check('after restart', None, opened())
+    adb('logcat', '-G', '16M'); time.sleep(20); shot('boot plus 20'); time.sleep(25)
+    log(adb('logcat', '-d', '-b', 'events', '-s', 'am_anr', 'am_crash', 'am_proc_died', 'am_kill')[-3000:])
 
 
 def boot_walk():
-    ready(); put('note'); go_home(); work = LEG['name'].startswith('boot'); u = create('work') if work else 0
-    if work: also('note', u); time.sleep(2)
-    seed({**slot(1, 'note', u), **slot(2, 'note'), 'SHOW_ICONS': True, **swipe_to('LEFT', 'note', u)})
-    if work: quiet('work', True)
-    go_home(); shot('before restart'); restart()
-    tap('Lab Note', scroll=False); time.sleep(3); shot('shortcut after restart'); check('shortcut after restart', None, opened()); windows('tapped')
-    n = find('Unpause') or find('Turn on')
-    if n: tap(n); time.sleep(10); shot('unpaused after restart'); check('unpaused after restart', None, opened())
-    go_home(); time.sleep(3); shot('home again'); windows('home')
-    drawer('lab'); time.sleep(2); seen('drawer after restart')
-    sh('am start -W -a android.settings.SETTINGS'); time.sleep(3); go_home(); time.sleep(2); shot('home after another app'); check('home after another app', None, home_rows())
+    ready(); put('note'); go_home(); u = create('work'); also('note', u); time.sleep(2)
+    if TINY: put('home'); check('tiny home', None, sh('cmd package set-home-activity lab.home/lab.Main'))
+    else: seed({**slot(1, 'note', u), **slot(2, 'note'), 'SHOW_ICONS': True})
+    quiet('work', True); go_home(); shown('before restart'); sh('setprop persist.logd.size 16M'); restart()
+    key('WAKEUP'); sh('wm dismiss-keyguard'); time.sleep(2); ok = shown('home after restart'); windows('boot')
+    (OUT / 'surfaces.txt').write_text(sh('dumpsys SurfaceFlinger'))
+    sh_ = sh('logcat -d -b all | grep -E "am_anr|am_crash|ANR in|has died|am_proc_died|FATAL EXCEPTION" | grep -i -E "systemui|parem|lab.home|launcher"'); check('failures at boot', None, sh_[:1500])
+    go_home(); time.sleep(2); shown('home pressed'); sh('am start -W -a android.settings.SETTINGS'); time.sleep(3); go_home(); time.sleep(3); shown('home after another app'); check('in front', None, opened())
 
 
 # ================================================================ a profile is removed while another app is in front

@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Builds small marker apps apk/lab-{note,memo,extra,clock,store}.apk and apk/prof.jar.
+# Builds small marker apps apk/lab-{note,memo,extra,clock,store,home}.apk and apk/prof.jar.
 set -euo pipefail
 cd "$(dirname "$0")/helper"
 bt=$(ls -d "$ANDROID_HOME"/build-tools/*/ | sort -V | tail -1); jar="$ANDROID_HOME/platforms/android-34/android.jar"
@@ -9,13 +9,14 @@ keytool -genkeypair -keystore "$key" -storepass android -keypass android -alias 
 mkdir "$work/classes"; javac -nowarn --release 11 -cp "$jar" -d "$work/classes" src/lab/*.java
 "${bt}d8" --min-api 29 --lib "$jar" --output "$work" "$work"/classes/lab/*.class
 (cd "$work" && zip -q "$out/prof.jar" classes.dex)
-declare -A colour=([note]=ff8800 [memo]=22aa55 [extra]=3366ff [clock]=cc2244 [store]=888888)
-for n in note memo extra clock store; do
+declare -A colour=([note]=ff8800 [memo]=22aa55 [extra]=3366ff [clock]=cc2244 [store]=888888 [home]=ffffff)
+for n in note memo extra clock store home; do
   mkdir -p "$work/$n/drawable"
   echo "<shape xmlns:android=\"http://schemas.android.com/apk/res/android\" android:shape=\"oval\"><solid android:color=\"#${colour[$n]}\"/><size android:width=\"48dp\" android:height=\"48dp\"/></shape>" > "$work/$n/drawable/icon.xml"
   "${bt}aapt2" compile --dir "$work/$n" -o "$work/$n.zip"
   m=$work/AndroidManifest.xml; sed "s/lab.PKG/lab.$n/; s/LABEL/Lab ${n^}/" AndroidManifest.xml > "$m"
   if [ $n = clock ]; then sed -i 's|<!-- EXTRA -->|<intent-filter><action android:name="android.intent.action.SHOW_ALARMS"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>|' "$m"; fi
+  if [ $n = home ]; then sed -i 's|<!-- EXTRA -->|<intent-filter><action android:name="android.intent.action.MAIN"/><category android:name="android.intent.category.HOME"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>|; s|android:exported="true">|android:exported="true" android:launchMode="singleTask" android:theme="@android:style/Theme.Material.Wallpaper.NoTitleBar">|' "$m"; fi
   if [ $n = store ]; then sed -i 's|<!-- RECEIVER -->|<receiver android:name="lab.Restore" android:exported="true"><intent-filter><action android:name="android.intent.action.UNARCHIVE_PACKAGE"/></intent-filter></receiver>|' "$m"; fi
   "${bt}aapt2" link -I "$jar" --manifest "$m" -o "$work/base.apk" "$work/$n.zip"
   (cd "$work" && zip -q base.apk classes.dex)
