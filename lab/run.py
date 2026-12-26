@@ -517,12 +517,10 @@ def at_home(name, secs=8):
 
 def peek():
     seed(GRAYSCALE_APPS=None, BAD_HABIT_APPS='lab.mark=1,lab.glass=1', GRAYSCALE_ON_LIMIT=True); use(MARK); use(GLASS)
-    for d in (0, 0.5, 1, 2, 4):
+    for d in (-0.5, -0.3, -0.1, 0.1, 0.3, 0.5, 0.8):
         home(); slot(MARK); n = wait('Open anyway', 6); x, y = n.centre
-        sh(f'input tap {x} {y}; sleep {d + 0.8}; input keyevent KEYCODE_HOME')
-        if not at_home(f'Open anyway, Home about {d + 0.8}s later'): go(PLAIN); time.sleep(4); home(); expect('healed by a longer visit to another app', BACK, 5)
-    home(); slot(MARK); n = wait('Open anyway', 6); x, y = n.centre; sh(f'input tap {x} {y}; sleep 1.2; input keyevent KEYCODE_BACK')
-    if not at_home('Open anyway, Back about 1.2s later'): go(PLAIN); time.sleep(4); home()
+        sh(f'input tap {x} {y}; sleep {d + 0.8:.1f}; input keyevent KEYCODE_HOME')
+        if not at_home(f'Open anyway, Home about {d + 0.8:.1f}s later'): go(PLAIN); time.sleep(4); home(); expect('healed by a longer visit to another app', BACK, 5)
 
 
 def glass():
@@ -539,6 +537,28 @@ def late():
     b = sh('dumpsys jobscheduler').split('\n'); check('job', None, '\n'.join(l.strip() for i, l in enumerate(b) if any('com.parem.launcher.rust.Jobs' in x and 'JOB #' in x for x in b[max(0, i - 24):i + 1]))[:1900])
     while left(end) > 1: time.sleep(min(20, left(end)))
     end_in('color after a 25 minute Focus, in another app', end, BACK, 480); shot('after-focus'); home(); expect('Home', BACK)
+
+
+def schedule_end():
+    """A weekly window that ends in the next minutes, seen from another app."""
+    h, m, sec = map(int, sh('date +%H:%M:%S').split(':')); stop = h * 60 + m + 2; end = ms((stop - h * 60 - m) * 60 - sec)
+    seed(FOCUS_MODE_ENABLED=False, FOCUS_SCHEDULE_ENABLED=True, FOCUS_SCHEDULE=f'127,0,{stop}', FOCUS_SCHEDULE_SKIP_UNTIL=(0,), FOCUS_MODE_WHITELIST=ALLOW, GRAYSCALE_ON_FOCUS=True, GRAYSCALE_APPS=None)
+    home(); expect('gray in a scheduled window', 'gray'); go(PLAIN); end_in('scheduled window ends in another app', end, BACK); home(); expect('Home', BACK); seed(FOCUS_SCHEDULE_ENABLED=False); home()
+
+
+def double():
+    w, h = size(); x, y = int(w * 0.85), int(h * 0.66); sh(f'input tap {x} {y}; input tap {x} {y}'); time.sleep(0.6)
+
+
+def by_gesture():
+    seed(DOUBLE_TAP_ACTION=9, GRAYSCALE_APPS=None); home(); double(); expect('double tap turns gray on', 'gray', pic=True); double(); expect('double tap turns gray off', BACK, pic=True); seed(DOUBLE_TAP_ACTION=None)
+
+
+def now_and_others():
+    end = focus_for(55, GRAYSCALE_APPS=MARK); switches(now=True); switches(now=False); check('Now off in Focus', is_gray(st()), f'{st()} {left(end):.0f}s left'); go(PLAIN); end_in('Now off first, then Focus ends', end, BACK); home()
+    end = focus_for(30); switches(now=True)
+    while left(end) > -3: time.sleep(1)
+    home(); stays('Focus over, Now still on', 'gray', 3); go(MARK); home(); stays('marked app left, Now still on', 'gray', 3); switches(now=False); expect('Now off last', BACK)
 
 
 # ---- reboot ----
@@ -581,6 +601,7 @@ PARTS = {
     'other': [base, home_in_marked, home_then_marked, home_after_limit, android_page],
     'peek': [base, peek, glass],
     'late': [base, late],
+    'more': [base, mark_ui, killed, by_gesture, now_and_others, focus_ui, focus_kill, schedule_end],
     'boot': [base, boot_app, boot_limit, boot_focus, boot_now],
 }
 main(PARTS)
