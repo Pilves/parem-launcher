@@ -341,8 +341,14 @@ fn search(
         let full = full_name(query, language);
         asked.extend(full.clone());
         for name in full.into_iter().chain([query.to_owned()]) {
+            // Typing on sends nothing more for the old text. A request under way
+            // still finishes: dropping it could hang the next one, which gets
+            // the same connection.
+            if !active() {
+                return None;
+            }
             let url = search_url(&name, language);
-            let reply = http::text_while(env, &url, MAX_BYTES, 10_000, active);
+            let reply = http::text(env, &url, MAX_BYTES, 10_000);
             let Some(found) = reply.and_then(|body| parse_cities(&body)) else {
                 // What an earlier language found is better than an error.
                 if cities.is_empty() {
