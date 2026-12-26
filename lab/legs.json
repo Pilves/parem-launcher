@@ -1,2 +1,2 @@
-[{"name": "api36-tb-short", "api": 36, "part": "tb-short", "target": "google_apis_playstore"}, {"name": "api34-k", "api": 34, "part": "k-all", "hw": true},
- {"name": "api30-k", "api": 30, "part": "k-all", "hw": true}, {"name": "api36-k", "api": 36, "part": "k-all", "hw": true}, {"name": "api34-sink", "api": 34, "part": "k-sink"}, {"name": "api36-sink", "api": 36, "part": "k-sink"}]
+[{"name": "api36-tb-setup", "api": 36, "part": "tb-setup", "target": "google_apis_playstore"}, {"name": "api36-tb-short", "api": 36, "part": "tb-short", "target": "google_apis_playstore"},
+ {"name": "api30-tb-ticks", "api": 30, "part": "tb-ticks"}, {"name": "api30-tb-short", "api": 30, "part": "tb-short"}, {"name": "api30-tb-setup", "api": 30, "part": "tb-setup"}]
