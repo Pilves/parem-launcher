@@ -157,8 +157,16 @@ def tb_graph():
 
 
 def tb_widgets():
-    go_home(); heard('widget space', lambda: act('Add shortcut', 'label', label='Open widget space'), 1.6); snap('tb-widgets'); tour('widget space', 4); go_on('Add widget', 'Add widget', wait=3.5); tour('widget picker', 8)
-    heard('typed clock', lambda: act('', 'settext', cls='EditText', value='clock'), 2); go_on('Analog', 'Analog', wait=3.5); snap('tb-widget'); tour('widget added', 7); go_on('Widget options', 'Widget 1 options'); tour('widget options', 9); go_on('Edit widget', 'Edit widget'); tour('edit widget', 8); go_on('Widget height', 'Widget height'); tour('widget height', 5); heard('Back', lambda: key('BACK')); check('focus after Back', None, say(focused('a11yfocused'))); heard('Back again', lambda: key('BACK')); go_on('Move to Home', 'Move to Home'); snap('tb-widget-moved')
+    go_home(); heard('widget space', lambda: act('Add shortcut', 'label', label='Open widget space'), 1.6); go_on('Add widget', 'Add widget', wait=3.5); go_on('Calendar schedule', 'Calendar schedule', wait=4); snap('tb-widget'); tour('widget added', 9)
+    go_on('Widget options', 'Widget 1 options'); tour('widget options', 6); go_on('Edit widget', 'Edit widget'); snap('tb-edit-widget'); tour('edit widget', 8); go_on('Widget height', 'Widget height'); tour('widget height', 5); heard('Back', lambda: key('BACK')); check('focus after Back', None, say(focused('a11yfocused')))
+    heard('Back again', lambda: key('BACK')); go_on('Move to Home', 'Move to Home', wait=2.5); snap('tb-widget-moved'); go_home(); time.sleep(1); tour('home with a widget', 12); go_on('options on Home', 'Widget 1 options'); go_on('Remove widget', 'Remove widget', wait=2.5); check('widget gone', not has('Widget 1 options'), words()[:8])
+
+
+def tb_ticks():
+    """Tick and untick in a list of apps and hear what happens."""
+    go_home(); go_on('Add shortcut', 'Add shortcut'); go_on('Create folder', 'Create folder'); go_on('Select apps', 'Select apps', wait=2.2)
+    for name in ('Camera', 'Clock'): go_on('tick ' + name, name, limit=34, wait=2.5); snap('ticked ' + name); check('list', None, words()[:8])
+    ev = heard('listen on', lambda: None, 3); heard('next', lambda: F.right())
 
 
 # ======== The same screens by node actions only, with a stand-in screen reader ========
@@ -228,6 +236,9 @@ def n_settings():
         key('BACK')
 
 
+def lambda_ready(): ready('Speaker', usage=True)
+
+
 def n_choices():
     open_settings('Home screen'); act('Clock and date', how='in'); snap('choice'); events(); act('Date only'); check('events after a choice', None, short(events())[-6:])
     events(); act('Status bar', how='in'); check('events after a switch', None, short(events())[-6:]); snap('switched')
@@ -264,7 +275,7 @@ def n_graph():
 
 def n_widgets():
     act('Add shortcut', 'label', label='Open widget space', wait=1); snap('widgets-empty'); act('Add widget'); time.sleep(3); snap('widget-picker')
-    act('', 'settext', cls='EditText', value='clock', wait=1.5); snap('widget-search'); act('Analog', how='in'); time.sleep(2.5); snap('widget-added')
+    act('', 'settext', cls='EditText', value='clock', wait=1.5); snap('widget-search'); act('', 'settext', cls='EditText', value='', wait=1.5); act('Calendar schedule', how='in'); time.sleep(3); snap('widget-added')
     act('Widget 1 options'); snap('widget-options'); act('Edit widget'); snap('widget-edit'); act('Widget height', how='in'); snap('widget-height'); go_home(); act('Add shortcut', 'label', label='Open widget space', wait=1)
     act('Widget 1 options', wait=1); act('Move to Home'); time.sleep(1); snap('widget-moved'); go_home(); snap('home-widget'); act('Widget 1 options'); snap('widget-options-home'); key('BACK')
 
@@ -438,6 +449,8 @@ main({
     'tb1': [tb_on, tb_setup, tb_home, tb_drawer, tb_typing],
     'tb2': [tb_home_ready, tb_shortcuts, tb_undo, tb_settings],
     'tb3': [tb_home_ready, tb_focus, tb_limits, tb_pause, tb_graph, tb_widgets],
+    'tbw': [tb_home_ready, tb_ticks, tb_widgets],
+    'nodesW': [lambda_ready, n_widgets],
     'nodesA': [n_setup, n_menu, n_swipes, n_shortcuts, n_folder, n_drawer],
     'nodesB': [n_settings, n_choices, n_gestures, n_focus, n_limits, n_pause, n_graph, n_widgets],
     'keys': [k_setup, k_home, k_drawer, k_search_settings, k_settings, k_steps, k_calm, k_other],
