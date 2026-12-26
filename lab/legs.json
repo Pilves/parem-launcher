@@ -1,3 +1,3 @@
-[{"name": "api34-tbw", "api": 34, "part": "tbw"},
- {"name": "api36-tbw", "api": 36, "part": "tbw", "target": "google_apis_playstore"},
- {"name": "api30-nodesW", "api": 30, "part": "nodesW"}]
+[{"name": "api34-tb-ticks", "api": 34, "part": "tb-ticks"}, {"name": "api34-tb-short", "api": 34, "part": "tb-short"},
+ {"name": "api36-tb-short", "api": 36, "part": "tb-short", "target": "google_apis_playstore"}, {"name": "api36-tb-ticks", "api": 36, "part": "tb-ticks", "target": "google_apis_playstore"},
+ {"name": "api34-tb-setup", "api": 34, "part": "tb-setup"}, {"name": "api36-k", "api": 36, "part": "k-all"}]

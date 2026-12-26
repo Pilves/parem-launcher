@@ -445,7 +445,93 @@ def v_still():
     go_home(); home_menu(); w, h = size(); swipe(0.5, 0.8, 0.5, 0.97, 250); seen('dragged'); check('a drag closes the sheet', not has('Focus for 25 min'), words()[:6]); act('Add shortcut', 'label', label='Open widget space', wait=1); seen('widgets'); swipe(0.8, 0.4, 0.2, 0.4, 200); seen('swiped back'); check('a swipe leaves Widget space', has('Clock'), words()[:6])
 
 
+# ======== Retest: ticks, shortcuts, setup and swipe actions ========
+def at(): return focused('a11yfocused')
+
+
+def where(name, want, seconds=0):
+    """TalkBack should rest on this."""
+    time.sleep(seconds); f = at(); ok = bool(f) and want.lower() in (f['desc'] + ' ' + f['text'] + ' ' + f.get('all', '')).lower() and 'ListView' not in f['class']
+    check(name, ok, f'TalkBack is on {say(f)}, wanted {want}'); shot(name); return ok
+
+
+def tick(name, on, count, limit=40, left=False):
+    seen_ = []
+    for i in range(limit):
+        f = at()
+        if f and 'ListView' not in f['class'] and (f['desc'] or f['text']) == name: break
+        (F.left if left else F.right)(); time.sleep(0.55); seen_.append(say(at()))
+    else: raise AssertionError(f'{name!r} not reached: {seen_[-12:]}')
+    rows_ = lambda: [n['desc'] or n['text'] for n in nodes() if 'CheckBox' in n['class']]
+    before = rows_(); ev = heard(f'tick {name}', lambda: F.double(), 2.2); s = ' | '.join(spoken(ev))
+    check(f'{name}: name, state and count are said', name in s and ('On' if on else 'Off') in s and str(count) in s, s); where(f'{name}: focus stays', name)
+    check(f'{name}: rows stay in place', before == rows_(), f'{before[:9]} then {rows_()[:9]}')
+
+
+def tb_ticks2():
+    go_home(); go_on('Add shortcut', 'Add shortcut'); go_on('Create folder', 'Create folder'); go_on('Select apps', 'Select apps', wait=2.2); words_ = words(); check('list', None, words_)
+    tick('Camera', True, 1); tick('Clock', True, 2); tick('Contacts', True, 3); tick('Clock', False, 2, left=True); tick('Files', True, 3)
+    act('Continue', 'a11yfocus'); heard('Continue', lambda: F.double(), 2); check('folder sheet', None, words()); shot('folder after ticks')
+    go_home(); calm(); go_on('Focus mode', 'Focus mode'); go_on('Allowed apps', 'Allowed apps', wait=2.2); tick('Settings', True, 1); act('Save', 'a11yfocus'); heard('Save', lambda: F.double(), 2); check('focus sheet after saving', None, words()[:8]); where('focus after Save', 'Allowed apps')
+
+
+def tb_shortcuts2():
+    for name in ('Calendar', 'Clock'):
+        go_home(); go_on('Add shortcut', 'Add shortcut'); go_on('App', 'App', wait=2.4); heard(f'added {name}', lambda: (swipe_to(name, 40), F.double()), 2.4); where(f'{name} added: focus on it', name)
+    go_home(); go_on('hold on Calendar', 'Calendar', hold=1.2); go_on('Rename on home', 'Rename on home', wait=2); act('', 'settext', cls='EditText', value='Agenda', wait=1); act('Save', 'a11yfocus'); heard('renamed', lambda: F.double(), 2.2); where('renamed: focus on it', 'Agenda')
+    go_home(); go_on('hold on Agenda', 'Agenda', hold=1.2); go_on('Replace', 'Replace'); go_on('App', 'App', wait=2.4); heard('replaced', lambda: (swipe_to('Camera', 40), F.double()), 2.4); where('replaced: focus on it', 'Camera')
+    go_home(); go_on('hold on Camera', 'Camera', hold=1.2); swipe_to('Remove from home'); heard('removed', lambda: F.double(), 1.8); where('removed: focus on Undo', 'Undo'); where('Undo waits while TalkBack rests on it', 'Undo', 9)
+    heard('undone', lambda: F.double(), 2); check('Camera is back', has('Camera'), words()); where('undone: focus on it', 'Camera')
+    go_home(); go_on('hold on Clock', 'Clock', hold=1.2); swipe_to('Remove from home'); heard('removed again', lambda: F.double(), 1.8); F.left(); time.sleep(0.8); check('one swipe away from Undo', None, say(at())); time.sleep(8); check('the strip goes away', not has('Undo', 'in'), words()); check('focus then', None, say(at())); shot('strip gone')
+
+
+def tb_setup2():
+    tb_on(); events()
+    rows_ = tour('setup page 1', 6); check('buttons on page 1', all(any(w in r and 'Button' in r for r in rows_) for w in ('Set as home screen', 'Not now')), rows_)
+    go_on('Not now', 'Not now'); rows_ = tour('setup page 2', 7); check('buttons on page 2', all(any(w in r and 'Button' in r for r in rows_) for w in ('Done', 'Set up Calm')), rows_)
+    go_on('Set up Calm', 'Set up Calm'); rows_ = tour('setup Calm', 9); shot('setup calm'); check('buttons on Set up Calm', None, rows_); go_on('Done', 'Done'); check('after Done', None, words()); 
+    if has('Done'): go_on('Done again', 'Done')
+    set_home(); go_home()
+
+
+def offered(): return sorted({a.split(':', 1)[1] for n in nodes() for a in n['actions'] if ':' in a})
+
+
+def tb_swipes():
+    go_home(); check('actions on a new Home', None, offered()); rows_ = tour('home', 8)
+    for side in ('left', 'right'):
+        for group, name in (('Device', 'Flashlight'), ('Calm', None), ('Phone', None), ('Navigate', 'Search')):
+            open_settings('Gestures'); act(f'Swipe {side} action', how='in'); act('Choose action', how='in'); act(group); w = words(); picked = name or next((x for x in w if x not in (group, 'Back')), None)
+            act(picked); time.sleep(0.5); go_home(); check(f'swipe {side} set to {picked}', any(picked.lower() in o.lower() for o in offered()), f'{offered()} (choices {w})')
+    r = ask('act', dict(text='Add shortcut', do='label', label='Search', pkg=PKG)); time.sleep(1.5); check('running a swipe action', None, f'{r} {words()[:4]} {top()}'); go_home()
+    F.right(); time.sleep(0.6); events(); F.flick(dy=-0.4); time.sleep(1); check('a swipe up in TalkBack', None, spoken(events()))
+
+
+# ---- keyboard only ----
+def picked_row():
+    return next((n for n in nodes() if 'selected' in n['flags'].split() and ('CheckBox' in n['class'] or 'TextView' in n['class'])), None)
+
+
+def k_ticks():
+    ready('Reader', usage=True); reach('Add shortcut'); step('ENTER'); reach('Create folder', 'DPAD_DOWN'); step('ENTER'); time.sleep(0.8); reach('Select apps'); step('ENTER'); time.sleep(1.2); check('picker opens', None, f'{say(focused())} {words()[:5]}'); snap('k-pick')
+    boxes = lambda: [(n['desc'] or n['text'], 'checked' in n['flags'].split()) for n in nodes() if 'CheckBox' in n['class']]
+    step('DPAD_DOWN', 3); a = picked_row(); check('row reached', a is not None, say(a)); snap('k-row'); before = boxes()
+    step('ENTER'); time.sleep(0.6); b = picked_row(); check('Enter ticks and stays on the app', a and b and a['desc'] == b['desc'] and dict(boxes()).get(a['desc']), f'{say(a)} then {say(b)}; {boxes()[:6]}'); check('rows stay in place', [x for x, _ in before] == [x for x, _ in boxes()], boxes()); snap('k-ticked')
+    step('DPAD_DOWN'); c = picked_row(); step('ENTER'); time.sleep(0.6); d = picked_row(); check('the next one too', c and d and c['desc'] == d['desc'] and dict(boxes()).get(c['desc']), f'{say(c)} then {say(d)}; {boxes()[:6]}'); step('ENTER'); time.sleep(0.6); check('Enter again unticks', c and not dict(boxes()).get(c['desc']), boxes()[:6])
+    check('TAB presses from the list to Continue', None, reach('Continue', 'TAB', 30)); step('ENTER'); time.sleep(0.8); check('folder sheet', None, words()); snap('k-folder'); act('', 'settext', cls='EditText', value='Kit'); reach('Save', 'TAB', 12); step('ENTER'); time.sleep(1); check('folder on Home', has('Kit'), words()); check('focus on the new folder', 'Kit' in say(focused()), say(focused())); snap('k-folder-home')
+
+
+def k_shortcuts():
+    for name, typed in (('Calendar', 'calend'), ('Clock', 'cloc')):
+        go_home(); reach('Add shortcut'); step('ENTER'); reach('App', 'DPAD_DOWN'); step('ENTER'); time.sleep(1.2); type_text(typed); time.sleep(0.6); step('DPAD_DOWN'); step('ENTER'); time.sleep(1.2); f = focused(); check(f'{name} added by keys: focus on it', name in say(f), say(f)); snap('k-added-' + name)
+    step('ENTER', long=True); time.sleep(0.6); reach('Rename on home', 'DPAD_DOWN', 8); step('ENTER'); time.sleep(0.8); act('', 'settext', cls='EditText', value='Alarm'); reach('Save', 'TAB', 8); step('ENTER'); time.sleep(1); check('renamed by keys: focus on it', 'Alarm' in say(focused()), say(focused())); snap('k-renamed')
+    step('ENTER', long=True); time.sleep(0.6); reach('Remove from home', 'DPAD_DOWN', 8); step('ENTER'); time.sleep(1); check('removed by keys: focus on Undo', 'Undo' in say(focused()), say(focused())); snap('k-removed'); time.sleep(3)
+    check('Undo still there', has('Undo', 'in'), words()); step('ENTER'); time.sleep(1); check('undone by keys: focus on it', has('Alarm') and 'Alarm' in say(focused()), say(focused())); snap('k-undone')
+    step('ENTER', long=True); time.sleep(0.6); reach('Remove from home', 'DPAD_DOWN', 8); step('ENTER'); time.sleep(8); check('Undo after 8 s with the keyboard focus on it', None, f'{words()} {say(focused())}'); snap('k-undo-later')
+
+
 main({
+    'tb-ticks': [tb_home_ready, tb_ticks2], 'tb-short': [tb_home_ready, tb_shortcuts2], 'tb-setup': [tb_setup2, tb_swipes], 'k-all': [k_ticks, k_shortcuts],
     'tb1': [tb_on, tb_setup, tb_home, tb_drawer, tb_typing],
     'tb2': [tb_home_ready, tb_shortcuts, tb_undo, tb_settings],
     'tb3': [tb_home_ready, tb_focus, tb_limits, tb_pause, tb_graph, tb_widgets],
