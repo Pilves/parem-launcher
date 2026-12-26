@@ -353,7 +353,7 @@ def weather():
 def sheet_ends():
     sh(f'appops set {PKG} GET_USAGE_STATS allow')
     for topic, row in [('Home screen', 'Apps on home screen'), ('Appearance', 'Font'), ('Appearance', 'Daily new wallpaper'), ('Gestures', 'Double tap action'),
-                       ('App list & search', 'Contact search'), ('Calm', 'Screen time access'), ('Calm', 'App limits'), ('Calm', 'Quiet notifications'), ('Calm', 'Grayscale'), ('Calm', 'This week')]:
+                       ('App list & search', 'Contact search'), ('Calm', 'Usage access'), ('Calm', 'App limits'), ('Calm', 'Quiet notifications'), ('Calm', 'Grayscale'), ('Calm', 'Screen time this week')]:
         try:
             settings(topic); tap(row); time.sleep(1.5); shot(f'{row} sheet'); end(f'{row} sheet', 8)
             if row == 'App limits' and find('Add another app…'):
@@ -420,6 +420,98 @@ def windows_mode():
     key('HOME'); check('Parem seen in a window or split', None, bool(n))
 
 
+# --- Status bar off: hidden everywhere, and nothing moves ---
+
+def layout():
+    """Where every view of Parem's own page is, without the sheet above it."""
+    d = sh(f'dumpsys activity {PKG}/{ACTIVITY}').split('View Hierarchy:')[-1].split('Looper')[0]
+    return [(m[1].split('.')[-1], m[2], m[3] or '') for m in re.finditer(r'([\w.$]+)\{\w+ \S+ \S+ (-?\d+,-?\d+--?\d+,-?\d+)(?: (#\w+))?', d)]
+
+
+def is_hidden():
+    """Android 10 and 11 say so per window, later versions as a source."""
+    t = sh('dumpsys window'); (OUT / 'window-last.txt').write_text(t)
+    a = re.search(r'mTopIsFullscreen=(\w+)', t); b = re.findall(r'InsetsSource[^\n]*?(?:statusBars|ITYPE_STATUS_BAR)[^\n]*?visible=(\w+)', t)
+    return (a[1] == 'true' if W and int(LEG['api']) < 30 and a else set(b) == {'false'}), (a and a[1], sorted(set(b)))
+
+
+def hide(name, wait_s=1.5):
+    time.sleep(wait_s); ok, raw_ = is_hidden(); shot(name); check('hidden: ' + name, ok, raw_); return ok
+
+
+def still_page(name, before):
+    now = layout(); moved = [(a, b) for a, b in zip(before, now) if a != b]
+    check('page stays: ' + name, bool(now) and not moved and len(before) == len(now), f'{len(before)} views, {len(now)} now, moved {moved[:4]}')
+
+
+def sheet(name, open_, times=1):
+    before = layout(); open_(); hide(name + ' open'); still_page(name, before)
+    for _ in range(times): key('BACK'); time.sleep(.5)
+    hide(name + ' closed'); still_page(name + ' closed', before)
+
+
+def hidden_bar():
+    settings('Home screen'); tap('Status bar'); time.sleep(1); hide('switched off'); home(); hide('home')
+    sheet('home menu', home_menu); sheet('add shortcut', T('Add shortcut'))
+    sheet('website form with keyboard', lambda: (tap('Add shortcut'), tap('Add website…'), time.sleep(1.5)), 3)
+    home(); inj(up()); time.sleep(2); hide('app list'); sheet('app menu', lambda: hold(find('Calendar', exact=False))); home(); hide('home after the list')
+    settings('Appearance'); hide('settings'); sheet('text size', T('Text size')); sheet('theme mode', T('Theme mode'))
+
+
+def hidden_time():
+    settings('Appearance'); before = layout(); tap('Theme mode'); time.sleep(.6)
+    if not find('Scheduled') and find('Automatic'): tap('Automatic'); time.sleep(.6)
+    shot('before the time picker', dump=True); tap('Scheduled', scroll=False); time.sleep(1.5); hide('time picker'); still_page('time picker', before)
+    f = find('Cancel') or find('CANCEL')
+    if f: tap(f)
+    else: key('BACK')
+    hide('after the time picker'); home(); hide('home after the time picker')
+    settings('Appearance'); tap('Theme mode'); time.sleep(.6)
+    if not find('Scheduled') and find('Automatic'): tap('Automatic'); time.sleep(.6)
+    tap('Scheduled', scroll=False); time.sleep(1.5); inj(f's {W // 2} 3 {W // 2} {H * .3:.0f} 200'); time.sleep(1); shot('pull over the time picker'); sh('cmd statusbar collapse'); hide('time picker after a pull', 4)
+    for _ in range(3):
+        o = find('OK')
+        if not o: break
+        tap(o); time.sleep(1); shot('time chosen')
+    home(); hide('home with a schedule')
+
+
+def hidden_other():
+    for i in range(2):
+        home(); sh('cmd statusbar expand-notifications'); time.sleep(1.5); sh('cmd statusbar collapse'); hide(f'after the shade {i}', 3)
+        inj(f's {W // 2} 3 {W // 2} {H * .3:.0f} 200'); time.sleep(1.2); sh('cmd statusbar collapse'); hide(f'after a pull {i}', 5)
+        inj(f's {W // 2} {H * .4:.0f} {W // 2} {H * .8:.0f} 120'); time.sleep(1.5); shot('own swipe down'); key('BACK'); hide(f'after its own swipe down {i}', 3)
+        sh('am start -W -a android.settings.SETTINGS'); time.sleep(1.5); key('HOME'); hide(f'home from an app {i}', 2)
+        sh('am start -W -a android.settings.SETTINGS'); time.sleep(1); inj('k 3 w 600 ' + f's {W * .85:.0f} {H * .4:.0f} {W * .85:.0f} {H * .4:.0f} 700'); hide(f'menu right after an app {i}', 1.5); home()
+    before = layout(); home_menu(); sh('cmd statusbar expand-notifications'); time.sleep(1.5); sh('cmd statusbar collapse'); hide('sheet after the shade', 3); still_page('sheet after the shade', before); home()
+    key('SLEEP'); time.sleep(1.5); key('WAKEUP'); sh('wm dismiss-keyguard'); hide('after screen off', 3)
+    settings('Home screen'); tap('Status bar'); time.sleep(1); shot('switched on'); home(); time.sleep(1); shot('home with the bar'); check('bar back when switched on', not is_hidden()[0], is_hidden()[1])
+    before = layout(); home_menu(); time.sleep(1); shot('menu with the bar'); still_page('home menu with the bar', before); check('bar stays over a sheet when on', not is_hidden()[0], is_hidden()[1]); home()
+
+
+def nav_pixels(name):
+    """How far the navigation buttons stand out from what is behind them."""
+    w, h, p = raw(); shot(name); out = {}
+    def lum(x, y):
+        o = (y * w + x) * 4; c = [(v / 255 / 12.92 if v <= 10 else ((v / 255 + .055) / 1.055) ** 2.4) for v in p[o:o + 3]]; return .2126 * c[0] + .7152 * c[1] + .0722 * c[2]
+    for k, x in dict(back=.22, home=.5, recents=.78).items():
+        v = [lum(int(w * x) + dx, h - 63 + dy) for dx in range(-45, 46, 2) for dy in range(-40, 41, 2)]
+        v.sort(); lo, hi, mid = v[0], v[-1], v[len(v) // 2]; out[k] = round(max((hi + .05) / (mid + .05), (mid + .05) / (lo + .05)), 1)
+    check('buttons stand out: ' + name, min(out.values()) >= 3, out)
+
+
+def nav_light():
+    for theme in ('Light', 'Dark'):
+        settings('Appearance'); tap('Theme mode'); time.sleep(.6); tap(theme, scroll=False); time.sleep(1.2); nav_pixels(f'{theme} appearance')
+        tap('Text size'); time.sleep(1); nav_pixels(f'{theme} text size'); home(); nav_pixels(f'{theme} home')
+        home_menu(); time.sleep(.6); nav_pixels(f'{theme} home menu'); home()
+        tap('Add shortcut'); time.sleep(.8); nav_pixels(f'{theme} add shortcut'); tap('Add website…'); time.sleep(1.8); nav_pixels(f'{theme} website with keyboard'); key('BACK'); time.sleep(1); nav_pixels(f'{theme} website keyboard closed'); home()
+        inj(up()); time.sleep(2); nav_pixels(f'{theme} list with keyboard'); hold(find('Calendar', exact=False)); time.sleep(1); nav_pixels(f'{theme} app menu'); tap('Rename'); time.sleep(1.8); nav_pixels(f'{theme} rename with keyboard'); key('BACK'); time.sleep(1); nav_pixels(f'{theme} rename keyboard closed'); home()
+        settings('Calm'); tap('Focus mode'); tap('Allowed apps', exact=False); time.sleep(1.5); nav_pixels(f'{theme} allowed apps'); f = next((x for x in mine(tree()) if x.cls == 'EditText'), None)
+        if f: tap(f); time.sleep(1.8); nav_pixels(f'{theme} allowed apps with keyboard')
+        home(); home_menu(); tap('Widgets'); time.sleep(1); nav_pixels(f'{theme} widget space'); tap('Add widget'); time.sleep(3); nav_pixels(f'{theme} widget picker'); home()
+
+
 def edges():
     kit.BACK = 'edge' if LEG.get('edge') else 'key'
 
@@ -428,7 +520,9 @@ def start():
     begin(); globals().update(W=kit.W, H=kit.H)
 
 
-main({'keyboard': [start, swipes, after_app, odd_starts, quick_home, quick_back],
+main({'hidden': [start, hidden_bar, hidden_time, hidden_other],
+      'nav': [start, nav_light],
+      'keyboard': [start, swipes, after_app, odd_starts, quick_home, quick_back],
       'return': [start, returning],
       'barsback': [start, edges, bars, back_lists, back_settings],
       'forms': [begin_long, weather, forms, sheet_ends, long_settings],
