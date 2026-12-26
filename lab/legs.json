@@ -1,3 +1,6 @@
-[{"name": "focus30", "api": 30, "part": "focus"}, {"name": "pause30", "api": 30, "part": "pause"},
- {"name": "limit34", "api": 34, "part": "limit"}, {"name": "default36", "api": 36, "part": "default", "search": true},
- {"name": "leave34", "api": 34, "part": "leave"}, {"name": "tablet36", "api": 36, "part": "tablet", "profile": "pixel_tablet"}]
+[{"name": "message30", "api": 30, "part": "message"},
+ {"name": "message34", "api": 34, "part": "message", "apk": "rust-launcher-full-debug.apk"},
+ {"name": "message36", "api": 36, "part": "message"},
+ {"name": "allowed36", "api": 36, "part": "allowed", "private": true},
+ {"name": "allowed34", "api": 34, "part": "allowed"},
+ {"name": "calm36", "api": 36, "part": "calm"}]

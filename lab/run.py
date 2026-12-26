@@ -14,6 +14,7 @@ def seed(values):
         for e in [e for e in r if e.get('name') == k]: r.remove(e)
         if v is None: continue
         if isinstance(v, bool): ET.SubElement(r, 'boolean', name=k, value=str(v).lower())
+        elif isinstance(v, tuple): ET.SubElement(r, 'long', name=k, value=str(v[0]))
         elif isinstance(v, int): ET.SubElement(r, 'int', name=k, value=str(v))
         else: ET.SubElement(r, 'string', name=k).text = v
     data = b"<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n" + ET.tostring(r, encoding='utf-8')
@@ -89,7 +90,7 @@ def helpers():
 
 def setup():
     check('android', None, sh('getprop ro.build.version.release'))
-    helpers(); install(); launch(); tap('Not now'); tap('Done')
+    helpers(); install(build(LEG.get('apk', 'rust-launcher-play-debug.apk'))); launch(); tap('Not now'); tap('Done')
     seed(HOME if LEG.get('home') is not False else {}); set_home(); go_home(); shot('home', dump=True)
 
 
@@ -102,7 +103,7 @@ def quiet_on():
     sh('cmd notification allow_listener ' + LISTENER)
     calm('Quiet notifications'); tap('Continue'); time.sleep(0.5); tap('Agree'); time.sleep(2); go_home()
     post(1); time.sleep(2); go_home()
-    check('one note held', bool(find('1 held')), texts(pkg=PKG)[:12]); shot('held')
+    check('one note held', bool(find('Held notifications: 1')), texts(pkg=PKG)[:12]); shot('held')
 
 
 def post(i): return sh(f'am broadcast -f 0x10000020 -n {T}/lab.Post --ei id {i}')
@@ -185,8 +186,8 @@ def r_date():
     n = next(n for n in tree() if n.pkg == PKG and re.match(r'\w{3}, \d', n.text)); tap(n)
 def r_clock(): tap(next(n for n in tree() if n.pkg == PKG and re.fullmatch(r'\d+:\d\d', n.text)))
 def r_quiet():
-    if not next((n for n in tree() if re.fullmatch(r'\d+ held', n.text)), None): post(7); time.sleep(2); go_home()
-    tap(next(n for n in tree() if re.fullmatch(r'\d+ held', n.text))); time.sleep(0.5); tap('Lab Target: Note', exact=False, scroll=False)
+    if not next((n for n in tree() if re.fullmatch(r'Held notifications: \d+', n.text)), None): post(7); time.sleep(2); go_home()
+    tap(next(n for n in tree() if re.fullmatch(r'Held notifications: \d+', n.text))); time.sleep(0.5); tap('Lab Target: Note', exact=False, scroll=False)
 
 
 ROUTES = {
@@ -332,7 +333,7 @@ def limit_answers():
 
 
 def limit_leaving():
-    sh(f'appops set {PKG} GET_USAGE_STATS allow'); calm('Focus mode'); tap('Disable', scroll=False); tap(wait('End focus', 9)); time.sleep(0.6)
+    sh(f'appops set {PKG} GET_USAGE_STATS allow'); calm('Focus mode'); tap('End focus', scroll=False); time.sleep(5.5); tap(wait('End focus', 9)); time.sleep(0.6)
     calm('App limits'); time.sleep(0.6); tap('Lab Target', exact=False); time.sleep(0.4); tap('Mindful pause', scroll=False); time.sleep(0.5); check('limit only', None, calm_prefs())
     asleep = lambda: (sh('input keyevent KEYCODE_SLEEP'), time.sleep(3), sh('input keyevent KEYCODE_WAKEUP'), sh('wm dismiss-keyguard'), time.sleep(1.5))
     for r in ('home shortcut', 'single match'):
@@ -440,7 +441,7 @@ def schedule_starts():
     n = wait('Open Lab Target', 8)
     if n: tap(n); time.sleep(0.5); got = state('toast'); check('  Focus wins over an open pause', got.startswith('toast'), f'{got} [{shot("window-started")}]')
     go_home(); shot('home-in-window'); menu(); tap('Focus mode', scroll=False); time.sleep(0.5); shot('window-sheet', dump=True)
-    tap('Disable', scroll=False); tap(wait('End focus', 8)); time.sleep(0.8); check('  window ended early', None, calm_prefs())
+    tap('End focus', scroll=False); time.sleep(5.5); tap(wait('End focus', 8)); time.sleep(0.8); check('  window ended early', None, calm_prefs())
     go('pause again after ending the window', 'sheet', lambda: (drawer(), typed('targ')))
 
 
@@ -498,7 +499,7 @@ def elsewhere():
 def focus_end():
     go_home(); menu(); tap('Focus for 25 min', scroll=False); time.sleep(4)
     def sheet():
-        go_home(); menu(); tap('Focus mode', scroll=False); time.sleep(0.4); tap('Disable', scroll=False); time.sleep(0.4)
+        go_home(); menu(); tap('Focus mode', scroll=False); time.sleep(0.4); tap('End focus', scroll=False); time.sleep(0.4)
     on = lambda: calm_prefs().get('FOCUS_MODE_ENABLED') == 'true'
     sheet(); shot('end-early', dump=True); tap('Go back', scroll=False); time.sleep(0.5); check('Go back keeps Focus', on(), f'{page()} [{shot("end-go-back", dump=True)}]')
     sheet(); key('BACK'); time.sleep(0.4); check('Back keeps Focus', on(), f'{page()} [{shot("end-back")}]')
@@ -512,9 +513,226 @@ def focus_end():
     go('pause rule again', 'sheet', ROUTES['home shortcut'])
 
 
+# ---- retest: Focus messages on a 360 dp wide phone ----
+def narrow(): sh('wm size 1080x2340; wm density 480; settings put system time_12_24 12'); time.sleep(3)
+def font(n): sh(f'settings put system font_scale {n}'); time.sleep(3)
+def clear_toast():
+    for _ in range(16):
+        if not toast_up(): return
+        time.sleep(0.5)
+
+
+def now_ms(): return int(sh('date +%s')) * 1000
+def minute(): h, m = map(int, sh('date "+%H %M"').split()); return h * 60 + m
+
+
+NOFOCUS = dict(FOCUS_MODE_ENABLED=False, FOCUS_SCHEDULE_ENABLED=False, FOCUS_SCHEDULE_SKIP_UNTIL=(0,), FOCUS_MODE_WHITELIST='lab.plain')
+
+
+def focus_kinds():
+    m = minute(); a, b = (m - 60) % 1440, (m + 180) % 1440
+    return {'timer': dict(FOCUS_MODE_ENABLED=True, FOCUS_MODE_END_TIME=(now_ms() + 24 * 60000,)),
+            'window': dict(FOCUS_SCHEDULE_ENABLED=True, FOCUS_SCHEDULE=f'127,{a},{b}'),
+            'always': dict(FOCUS_SCHEDULE_ENABLED=True, FOCUS_SCHEDULE='127,0,0')}
+
+
+def messages():
+    for f in (1.0, 1.3, 2.0):
+        font(f)
+        for kind, values in focus_kinds().items():
+            seed({**NOFOCUS, **values}); go_home(); clear_toast(); tap('Slot target', scroll=False); time.sleep(0.5); up = toast_up()
+            check(f'font {f}, {kind}: message', up and T not in top(), f'toast {up} {top()} [{shot(f"toast {f} {kind}")}]')
+        seed({**NOFOCUS, 'FOCUS_MODE_WHITELIST': ''}); go_home(); clear_toast(); menu(); shot(f'menu {f}'); tap('Focus for 25 min', scroll=False); time.sleep(0.3); up = toast_up()
+        check(f'font {f}, started without allowed apps: message', up, f'toast {up} [{shot(f"toast {f} calls only")}] {calm_prefs()}')
+    font(1.0)
+
+
+def field(): return next((n.text for n in tree() if n.pkg == PKG and n.cls == 'EditText'), None)
+
+
+def typing():
+    seed({**NOFOCUS, **focus_kinds()['timer']}); clear_toast(); drawer(); end = time.time() + 5
+    while time.time() < end and not keyboard(): time.sleep(0.3)
+    seen = []
+    for c in 'target': sh(f'input text {c}'); time.sleep(0.9); seen.append((c, toast_up(), T in top()))
+    f = field(); check('typing a blocked app is not interrupted', not any(a or b for _, a, b in seen) and f == 'target', f'{seen} field {f!r} [{shot("typed target", dump=True)}]')
+    time.sleep(3); check('nothing opens or closes after a pause', field() == 'target' and T not in top(), f'{field()} {top()}')
+    key('ENTER'); time.sleep(0.2); check('Enter says why', toast_up() and T not in top(), f'{top()} {page()} [{shot("enter blocked")}]')
+    clear_toast(); drawer(); typed('targ'); time.sleep(0.6); n = row('Lab Target'); check('row is there', bool(n), page())
+    if n: tap(n); check('a tap says why', toast_up() and T not in top(), f'{top()} {page()} [{shot("tap blocked")}]')
+    clear_toast(); drawer(); typed('targ'); time.sleep(0.5); [sh('input keyevent KEYCODE_DEL') or time.sleep(0.15) for _ in range(4)]; typed('plain'); time.sleep(1); check('an allowed app still opens by itself', 'lab.plain' in top(), f'{top()} {page()}')
+    drawer(); typed('zebra'); time.sleep(1); check('shortcut of a blocked app while typing', not toast_up() and T not in top(), f'{toast_up()} {page()} [{shot("typed zebra")}]'); key('ENTER'); time.sleep(0.3); check('Enter on its shortcut', T not in top(), f'toast {toast_up()} {top()} {page()}')
+    seed(NOFOCUS)
+
+
+# ---- retest: the sheet after the lock service went off ----
+LOCK = f'{PKG}/com.parem.launcher.helper.MyAccessibilityService'
+
+
+def lock_off():
+    seed({**NOFOCUS, 'DOUBLE_TAP_ACTION': 3}); go_home(); sh('dumpsys deviceidle tempwhitelist ' + PKG)
+    sh(f'settings put secure enabled_accessibility_services {LOCK}; settings put secure accessibility_enabled 1'); time.sleep(4)
+    p = pref_all(); check('lock service ran once', p.get('LOCK_SERVICE_CONNECTED') == 'true', {k: v for k, v in p.items() if 'LOCK' in k})
+    sh('settings put secure enabled_accessibility_services null; settings delete secure enabled_accessibility_services; settings put secure accessibility_enabled 0'); time.sleep(2)
+    w, h = size() if LEG.get('wide') else (1080, 2340)
+    for f in (1.0, 1.3, 2.0):
+        font(f); seed({'LOCK_SERVICE_OFF_EXPLAINED': False, 'LOCK_SERVICE_CONNECTED': True, 'DOUBLE_TAP_ACTION': 3}); go_home(); w, h = 1080, 2340
+        double(); time.sleep(1.2); t = tree(); s = shot(f'lock off {f}', dump=True); body = next((n for n in t if 'accessibility service' in n.text and len(n.text) > 200), None)
+        text = body.text if body else ''
+        parts = [x for x in ('Parem’s', "Android tells Parem's service when you tap inside Parem", 'invisible lock area', 'asks Android to lock the screen', 'gets no events from other apps and cannot read your screen', 'Nothing it sees is stored or sent anywhere', 'turn it off any time') if x not in text]
+        rows_ = {x: (n.box if n else None) for x in ('Agree and open settings', 'Use device admin instead (PIN after every lock)', 'Not now') for n in [find(x, t)]}
+        ok = lambda n: n and n[3] <= h and n[3] - n[1] > 60
+        check(f'font {f}: disclosure text', text and set(parts) <= {'Parem’s'}, f'missing {parts} | {text}')
+        check(f'font {f}: buttons on screen', all(ok(b) for b in rows_.values()) if f < 2 else None, f'{rows_} body {body.box if body else None} [{s}]')
+        if not all(ok(b) for b in rows_.values()):
+            swipe(0.5, 0.8, 0.5, 0.3); time.sleep(0.6); check(f'font {f}: buttons after a swipe', bool(find('Not now')), f'{[(x, find(x)) for x in rows_]} [{shot(f"lock off {f} scrolled")}]')
+        key('BACK'); time.sleep(0.6); check(f'font {f}: Back closes it', page() == 'home', page())
+    font(1.0); seed({'DOUBLE_TAP_ACTION': 0})
+
+
+# ---- retest: places in the list of allowed apps ----
+def prof(*args): return sh('su 1000 env CLASSPATH=/data/local/tmp/prof.jar app_process / lab.Prof ' + ' '.join(map(str, args)))
+def label(n): return 'Lab ' + n.title()
+
+
+def private_space(lock):
+    r = prof('quiet', USER['id'], 'on' if lock else 'off'); time.sleep(4); r = prof('state', USER['id'])
+    check(f'walk: private space {"locked" if lock else "open"}', ('true' in r) == lock, r)
+
+
+USER = {}
+
+
+def allowed_setup():
+    check('root', root(), sh('id -u')); sh('setprop fw.max_users 10; setprop persist.sys.max_profiles 10')
+    setup(); [install(build(f'lab-{n}.apk')) for n in ('late', 'one', 'two', 'three', 'four')]
+    if LEG.get('private'):
+        adb('push', build('prof.jar'), '/data/local/tmp/prof.jar'); sh('chmod 644 /data/local/tmp/prof.jar')
+        r = sh('pm create-user --profileOf 0 --user-type android.os.usertype.profile.PRIVATE labprivate'); u = USER['id'] = int(re.search(r'id (\d+)', r).group(1))
+        check('private space', None, r + ' ' + sh(f'am start-user -w {u}', timeout=120)); time.sleep(3)
+        adb('install', '-t', '-r', '--user', u, build('lab-secret.apk')); time.sleep(3); check('secret app', None, sh(f'pm list packages --user {u} lab.') + ' | user 0: ' + sh('pm list packages --user 0 lab.'))
+    go_home(); time.sleep(2)
+
+
+def whitelist(): return [x for x in calm_prefs().get('FOCUS_MODE_WHITELIST', '').split(',') if x]
+
+
+def allowed_open(name, home=True):
+    """Focus › Allowed apps. Without the Home role Parem is opened from its icon."""
+    clear_toast()
+    if home: go_home()
+    else: sh('am start -a android.settings.SETTINGS'); time.sleep(1); launch()
+    menu(); tap('Focus mode', scroll=False); time.sleep(0.6); n = find('Allowed apps', exact=False); count = (n.text or n.desc) if n else None; shot(name + ' sheet'); tap(n); time.sleep(0.8); shot(name + ' list', dump=True)
+    leak(name); return count
+
+
+def leak(name):
+    if not LEG.get('private') or USER.get('open'): return
+    bad = [x for x in texts() if 'ecret' in x]; check(f'{name}: no private name', not bad, bad)
+
+
+def tick(name, want=None):
+    typed(name); time.sleep(0.7); n = next((n for n in tree() if n.pkg == PKG and n.cls != 'EditText' and label(name) in (n.text or n.desc)), None); up = False
+    if n: tap(n); time.sleep(0.1); up = toast_up()
+    s = shot('tick ' + name); leak('tick ' + name)
+    if want is not None: check(f'tick {name}: ' + ('message' if want else 'no message'), bool(n) and up == want, f'toast {up} [{s}]')
+    for _ in name: sh('input keyevent KEYCODE_DEL')
+    time.sleep(0.4); clear_toast() if up else None; return bool(n)
+
+
+def save(name, want):
+    tap('Save', scroll=False); time.sleep(0.8); n = find('Allowed apps', exact=False); got = whitelist()
+    check(name, sorted(got) == sorted('lab.' + w for w in want), f'{got} want {want}; row {(n.text or n.desc) if n else None} [{shot(name)}]')
+
+
+def allowed_private():
+    USER['open'] = True; private_space(False); c = allowed_open('five apps'); [tick(n, False) for n in ('one', 'two', 'three', 'four', 'secret')]; save('five apps saved', ['one', 'two', 'three', 'four', 'secret'])
+    USER['open'] = False; go_home(); private_space(True); c = allowed_open('locked, sixth app'); check('row while locked', None, c); tick('plain', True); check('typing its name finds nothing', not tick('secret'), texts(pkg=PKG)[:8]); save('nothing dropped', ['one', 'two', 'three', 'four', 'secret'])
+    allowed_open('locked, swap'); tick('four', False); tick('plain', False); tick('late', True); save('one swapped, private app kept', ['one', 'two', 'three', 'plain', 'secret'])
+    sh(f'am force-stop {PKG}'); go_home(); time.sleep(3); c = allowed_open('locked, new process'); check('row after a restart', None, c); tick('late', True); save('kept after a restart', ['one', 'two', 'three', 'plain', 'secret'])
+    # In Focus the private app opens once the space is open, and nothing else changed
+    go_home(); menu(); tap('Focus for 25 min', scroll=False); time.sleep(3); go('allowed app in Focus', 'opened', lambda: (drawer(), typed('plain'))); go('app no longer allowed', None, lambda: (drawer(), typed('four'), key('ENTER'))); check('  stayed out', 'lab.four' not in top(), top())
+    go_home(); USER['open'] = True; private_space(False); go_home(); drawer(); typed('secret'); time.sleep(1.5); check('private app opens in Focus', 'lab.secret' in top(), f'{top()} {page()} [{shot("secret in focus")}]')
+    seed({'FOCUS_MODE_ENABLED': False}); go_home()
+
+
+def remove(n): r = adb('uninstall', 'lab.' + n); time.sleep(3); return r
+
+
+def freed_private():
+    USER['open'] = True; check('uninstall one', None, remove('one')); c = allowed_open('one uninstalled, space open'); check('row counts four', None, c); tick('late', False); save('place of an uninstalled app is free', ['two', 'three', 'plain', 'secret', 'late'])
+    USER['open'] = False; go_home(); private_space(True); go_home(); check('uninstall two', None, remove('two')); c = allowed_open('two uninstalled, space locked'); check('row while locked', None, c); tick('four'); time.sleep(0.5); tap('Save', scroll=False); time.sleep(0.8); check('after an uninstall while locked', 'lab.secret' in whitelist(), whitelist())
+    seed({'FOCUS_MODE_WHITELIST': 'lab.two,lab.three,lab.plain,lab.secret,lab.late'}); go_home(); check('other Home app', None, elsewhere_home()); c = allowed_open('two uninstalled, Parem not Home', home=False); check('row without the Home role', None, c); tick('four', False); tap('Save', scroll=False); time.sleep(0.8); got = whitelist()
+    check('its place is free when Parem is not the Home app', 'lab.four' in got and 'lab.two' not in got, got); shot('not home saved'); set_home(); go_home()
+
+
+def elsewhere_home():
+    names = sh('cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.HOME').split()
+    o = next((o for o in names if '/' in o and PKG not in o and 'settings' not in o.lower()), None); r = sh(f'cmd package set-home-activity {o}'); time.sleep(1); return f'{o} {r}'
+
+
+def allowed_plain():
+    allowed_open('five apps'); [tick(n, False) for n in ('one', 'two', 'three', 'four', 'plain')]; tick('late', True); save('five apps saved', ['one', 'two', 'three', 'four', 'plain'])
+    go_home(); remove('one'); c = allowed_open('one uninstalled'); check('row counts four', None, c); tick('late', False); tick('target', True); save('place of an uninstalled app is free', ['two', 'three', 'four', 'plain', 'late'])
+    go_home(); check('other Home app', None, elsewhere_home()); launch(); remove('two'); c = allowed_open('two uninstalled, Parem not Home', home=False); check('row without the Home role', None, c); tick('target', False); save('free when Parem is not the Home app', ['three', 'four', 'plain', 'late', 'target'])
+    sh('input keyevent KEYCODE_HOME'); time.sleep(1); remove('three'); c = allowed_open('three uninstalled from another Home app', home=False); check('row after an uninstall while away', None, c); install(build('lab-one.apk')); time.sleep(2); set_home(); go_home(); allowed_open('Home again'); tick('one', False); save('free again at Home', ['four', 'plain', 'late', 'target', 'one'])
+
+
+# ---- retest: Calm menu, limit, grayscale for one app, screen time ----
+def limit_back():
+    check('access', None, sh(f'appops set {PKG} GET_USAGE_STATS allow')); sh(f'am start -W -n {T}/lab.Main'); time.sleep(64); go_home()
+    seed({'BAD_HABIT_APPS': f'{T}=1', 'MINDFUL_PAUSE_APPS': None}); go_home(); time.sleep(2)
+    outside = lambda: (sh('input tap 500 260'), time.sleep(0.8))
+    for r in ('home shortcut', 'folder', 'single match', 'app list', 'app shortcut'):
+        for how, act in (('Go back', lambda: tap('Go back', scroll=False)), ('Back', lambda: key('BACK')), ('a tap outside', outside)):
+            go(f'{r}, limit, {how}', 'sheet', ROUTES[r], lambda: (act(), time.sleep(0.6), check(f'  {how} ends at Home', page() == 'home', f'{top()} {page()} [{shot("limit left")}]')))
+    go('limit, Open anyway', 'sheet', ROUTES['single match'], lambda: (tap('Open anyway', scroll=False), time.sleep(1.2), check('  opens', T in top(), top())))
+    go('limit asks again', 'sheet', ROUTES['home shortcut']); seed({'BAD_HABIT_APPS': None})
+
+
+def pause_without_access():
+    sh(f'appops set {PKG} GET_USAGE_STATS default'); check('usage access', None, sh(f'appops get {PKG} GET_USAGE_STATS')); pause_on()
+    for r, how in (('home shortcut', None), ('single match', None), ('app list', 'Go back'), ('folder', 'BACK')): go(f'pause, {r}', 'sheet', ROUTES[r], through if not how else (lambda h=how: leave(h)))
+    go_home(); drawer(); typed('lab'); time.sleep(0.8); hold(row('Lab Target')); tap('Calm', scroll=False); time.sleep(0.5); shot('calm menu with pause on', dump=True); tap('Mindful pause', scroll=False); time.sleep(0.6); check('pause off again', T not in calm_prefs().get('MINDFUL_PAUSE_APPS', ''), calm_prefs())
+
+
+GRAY = 'settings get secure accessibility_display_daltonizer_enabled; settings get secure accessibility_display_daltonizer'
+
+
+def gray_for_app():
+    """From an app's Calm menu with nothing granted and another Home app, to a gray app."""
+    sh(f'pm revoke {PKG} android.permission.WRITE_SECURE_SETTINGS; appops set {PKG} GET_USAGE_STATS default'); time.sleep(1); check('other Home app', None, elsewhere_home()); launch()
+    drawer(); typed('lab'); time.sleep(0.8); hold(row('Lab Target')); tap('Calm', scroll=False); time.sleep(0.4); shot('gray 1 calm menu', dump=True); tap('Grayscale', scroll=False); time.sleep(0.8); shot('gray 2 permission', dump=True); check('1 asks for the permission', bool(find('Check again') or find('With a computer')), texts(pkg=PKG)[:12])
+    n = find('With a computer')
+    if n: tap(n); time.sleep(0.8); shot('gray 3 computer', dump=True)
+    sh(f'pm grant {PKG} android.permission.WRITE_SECURE_SETTINGS'); time.sleep(4); t = tree(); shot('gray 4 after the grant', dump=True); check('2 goes on to usage access', bool(find('usage access', t, exact=False)) and bool(find('Agree', t)), f'{texts(t, PKG)[:12]} | {sh(GRAY).split()}')
+    tap('Agree', scroll=False); time.sleep(2); shot('gray 5 usage access page'); check('  Android page', None, f'{top()} {texts()[:12]}'); sh(f'appops set {PKG} GET_USAGE_STATS allow'); key('BACK'); time.sleep(1.8)
+    if PKG not in top(): key('BACK'); time.sleep(1.5)
+    t = tree(); shot('gray 6 back from usage access', dump=True); check('3 goes on to the Home app', bool(find('default home', t, exact=False)), f'{top()} {texts(t, PKG)[:12]}')
+    tap('Set as default', exact=False, scroll=False); time.sleep(2.2); shot('gray 7 Android asks', dump=True); check('  Android page', None, f'{top()} {texts()[:14]}')
+    n = find('Parem', exact=False); n and tap(n); time.sleep(0.8); b = find('Set as default') or find('SET AS DEFAULT'); b and tap(b); time.sleep(0.8); shot('gray 8 done')
+    if PKG not in top(): key('BACK'); time.sleep(1); shot('gray 8 done after Back')
+    time.sleep(1); p = pref_all(); check('4 the app is marked', T in p.get('GRAYSCALE_APPS', ''), f'{top()} {page()} ' + str({k: v for k, v in p.items() if 'GRAY' in k})); check('  the whole phone stays in color', sh(GRAY).split() != ['1', '0'], sh(GRAY).split())
+    go_home(); check('Parem is Home', PKG in top(), top()); go('marked app', 'opened', ROUTES['home shortcut'], lambda: check('  gray', sh(GRAY).split() == ['1', '0'], f'{sh(GRAY).split()} [{shot("gray 9 app")}]')); time.sleep(1); check('Home in color', sh(GRAY).split() != ['1', '0'], sh(GRAY).split())
+    drawer(); typed('lab'); time.sleep(0.8); hold(row('Lab Target')); tap('Calm', scroll=False); time.sleep(0.4); n = find('Grayscale'); check('menu says On', 'On' in (n.text + n.desc), (n.text or n.desc)); shot('gray 10 menu'); go_home()
+
+
+def screen_time_names():
+    for on in (False, True):
+        sh(f'appops set {PKG} GET_USAGE_STATS {"allow" if on else "ignore"}'); go_home(); time.sleep(1.5); drawer(); typed('screen time'); time.sleep(0.8); shot(f'search screen time, access {on}', dump=True); a = texts(pkg=PKG)[:8]
+        key('ENTER'); time.sleep(2.5); s = shot(f'after Enter, access {on}', dump=True); t = texts(pkg=PKG); check(f'search "screen time", access {on}', any('last 7 days' in x for x in t) if on else None, f'{a} -> {t[:10]} [{s}]')
+        go_home(); menu(); tap('Settings', scroll=False); tap('Calm'); time.sleep(0.6); t = texts(pkg=PKG); shot(f'Settings Calm, access {on}', dump=True)
+        check(f'Settings rows, access {on}', any(x.startswith('Usage access') for x in t) and any(x.startswith('Screen time this week') for x in t), t[:20])
+        if on: tap('Screen time this week', scroll=False); time.sleep(2.5); t = texts(pkg=PKG); check('row opens the graph', any('last 7 days' in x for x in t), t[:8]); shot('graph from Settings')
+    go_home()
+
+
 main({'focus': [setup, quiet_on, widget_on, baseline, focus_start, focus_routes, focus_reach, focus_hidden, focus_installs],
       'pause': [setup, quiet_on, widget_on, pause_on, pause_routes],
       'limit': [setup, quiet_on, widget_on, limit_on, limit_routes, limit_answers, limit_leaving],
       'default': [plain, plain_free, plain_focus, expiry, plain_pause],
       'tablet': [turn_all, pause_on, tablet_pause, focus_end],
-      'leave': [as_root, setup, pause_on, leaving, screen_off, rotation, kills, elsewhere, focus_end, package_changes, schedule_starts]})
+      'leave': [as_root, setup, pause_on, leaving, screen_off, rotation, kills, elsewhere, focus_end, package_changes, schedule_starts],
+      'message': [setup, narrow, messages, typing, lock_off],
+      'allowed': [allowed_setup, allowed_private, freed_private] if LEG.get('private') else [allowed_setup, allowed_plain],
+      'calm': [setup, pause_without_access, limit_back, screen_time_names, gray_for_app]})
