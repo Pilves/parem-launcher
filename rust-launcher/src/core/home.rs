@@ -321,7 +321,7 @@ pub(crate) fn night_change(old: i32, new: i32, follows_system: bool) -> bool {
 }
 
 /// Android 12's own verdict on a wallpaper: Some(true) for light text, None
-/// to leave Home to the theme. No hint means the picture is mixed, not dark.
+/// if it gives none. That means the picture is mixed, not dark.
 pub(crate) fn hint_tone(hints: i32) -> Option<bool> {
     const SUPPORTS_DARK_TEXT: i32 = 1;
     const SUPPORTS_DARK_THEME: i32 = 2;
@@ -340,6 +340,76 @@ pub(crate) fn luminance_tone(luminance: f32) -> Option<bool> {
         Some(false)
     } else {
         (luminance <= 0.14).then_some(true)
+    }
+}
+
+/// Whether dark text reads well on a picture that Android calls neither light
+/// nor dark. Such a picture is better left alone than dimmed for light text.
+fn pale(sdk: i32, hints: Option<i32>, main: &[f32]) -> bool {
+    // Set when the hints come from the pixels and not from a live wallpaper.
+    const FROM_BITMAP: i32 = 4;
+    if sdk >= 33 && hints.is_some_and(|hints| hints & FROM_BITMAP != 0) {
+        // Android 13 averages the luminance of every pixel. No hint means at
+        // least 0.3, far above the 0.18 where both colours read equally well.
+        // Only a very dark main colour can still swallow dark text.
+        main.iter().all(|&color| color >= 0.07)
+    } else {
+        // Android 12 averages HSL lightness, which calls strong blues and
+        // purples bright. Trust only a pale first colour.
+        main.first().is_some_and(|&color| color >= 0.35)
+    }
+}
+
+/// Home's text on a wallpaper, as in `hint_tone`, and the opacity of the layer
+/// that keeps it readable: black under light text, white under dark text, 0 to
+/// leave the picture alone. The text that reads well without a layer comes
+/// first, then the theme's text on a layer. `hints` is None before Android 12.
+/// `main` holds the luminance of up to three main colours, and `theme` whether
+/// the theme is dark.
+///
+/// Android tells neither place nor size of a colour, but in 201 emulator
+/// screenshots their average still told most pictures apart. Light text became
+/// hard to read at 0.18, where dark text would read equally well. Dark text on
+/// a mixed picture mostly read well from 0.23.
+pub(crate) fn wallpaper_look(
+    sdk: i32,
+    hints: Option<i32>,
+    main: &[f32],
+    theme: bool,
+) -> (Option<bool>, i32) {
+    // The weakest layers that helped. More white hardly gained anything.
+    const BLACK: i32 = 0x80;
+    const WHITE: i32 = 0x66;
+    let tone = match hints {
+        Some(hints) => hint_tone(hints),
+        None => main.first().and_then(|&color| luminance_tone(color)),
+    };
+    if main.is_empty() {
+        return (tone, 0);
+    }
+    if tone.is_none() && pale(sdk, hints, main) {
+        return (Some(false), 0);
+    }
+    let average = main.iter().sum::<f32>() / main.len() as f32;
+    let veil = match tone {
+        // Clock, date and shortcuts held up on nearly every picture that is light
+        // enough for dark text, also over its darker parts.
+        Some(false) => 0,
+        Some(true) if average <= 0.18 => 0,
+        None if !theme && average >= 0.225 => 0,
+        _ if tone.unwrap_or(theme) => BLACK,
+        _ => WHITE,
+    };
+    (tone, veil)
+}
+
+/// The opacity Home uses. Without a saved choice the daily photo is always
+/// dimmed and any other picture gets only the `veil` it needs.
+pub(crate) fn dim(saved: Option<bool>, daily: bool, veil: i32) -> i32 {
+    match saved.or(daily.then_some(true)) {
+        Some(true) => 0x66,
+        Some(false) => 0,
+        None => veil,
     }
 }
 
@@ -626,6 +696,75 @@ mod tests {
         assert_eq!(luminance_tone(gray(120.)), None);
         assert_eq!(luminance_tone(gray(40.)), Some(true));
         assert_eq!(luminance_tone(f32::NAN), None);
+    }
+
+    // What Android reported for the pictures of the emulator runs.
+    const STREET: [f32; 3] = [0.04, 0.02, 0.38];
+    const LEAVES: [f32; 3] = [0.48, 0.22, 0.15];
+    const BLACK: (Option<bool>, i32) = (Some(true), 0x80);
+
+    #[test]
+    fn only_hard_pictures_get_a_layer() {
+        let look = wallpaper_look;
+        // The stock wallpapers of Android 10, 12 and 14.
+        let stock = [0.4, 0.01, 0.11];
+        assert_eq!(look(29, None, &stock, true), (Some(false), 0));
+        let stock = [0.17, 0.08, 0.05];
+        assert_eq!(look(31, Some(4), &stock, true), (None, 0x80));
+        assert_eq!(look(31, Some(4), &stock, false), (None, 0x66));
+        let stock = [0.05, 0.01, 0.53];
+        assert_eq!(look(34, Some(6), &stock, true), BLACK);
+
+        // A dark street under a sunset stays as it is on every version.
+        let bare = (Some(true), 0);
+        assert_eq!(look(29, None, &[0.01, 0.05, 0.23], false), bare);
+        for sdk in [31, 34, 36] {
+            assert_eq!(look(sdk, Some(6), &STREET, false), bare);
+            assert_eq!(look(sdk, Some(6), &STREET, true), bare);
+        }
+        // A sunset just below the limit and a palm against the sky just above.
+        assert_eq!(look(34, Some(6), &[0.013, 0.09, 0.432], true), bare);
+        assert_eq!(look(34, Some(6), &[0.129, 0.272, 0.147], true), BLACK);
+        // Android has seen every pixel before it promises dark text.
+        assert_eq!(look(34, Some(5), &[0.1, 0.1], true), (Some(false), 0));
+        // A live wallpaper that reports nothing.
+        assert_eq!(look(34, None, &[], true), (None, 0));
+    }
+
+    #[test]
+    fn pale_pictures_get_dark_text_instead_of_a_layer() {
+        let look = wallpaper_look;
+        let dark_text = (Some(false), 0);
+        for theme in [false, true] {
+            // Leaves on a white wall, and mountains in the snow.
+            assert_eq!(look(31, Some(4), &LEAVES, theme), dark_text);
+            assert_eq!(look(34, Some(4), &LEAVES, theme), dark_text);
+            let snow = [0.086, 0.145, 0.729];
+            assert_eq!(look(34, Some(4), &snow, theme), dark_text);
+        }
+        // A dark sky over pale ground would swallow the clock.
+        let ground = [0.054, 0.863, 0.275];
+        assert_eq!(look(34, Some(4), &ground, true), (None, 0x80));
+        // Android 12 gives these darker pictures no hint either.
+        for dusk in [[0.27, 0.48, 0.55], [0.2, 0.5, 0.14], [0.24, 0.25, 0.24]] {
+            assert_eq!(look(31, Some(4), &dusk, true), (None, 0x80));
+        }
+        // A live wallpaper that names one strong blue says nothing about pixels.
+        assert_eq!(look(34, Some(0), &[0.11], true), (None, 0x80));
+    }
+
+    #[test]
+    fn a_saved_dim_choice_beats_the_picture() {
+        for daily in [false, true] {
+            for veil in [0, 0x66, 0x80] {
+                assert_eq!(dim(Some(true), daily, veil), 0x66);
+                assert_eq!(dim(Some(false), daily, veil), 0);
+            }
+        }
+        assert_eq!(dim(None, true, 0), 0x66);
+        assert_eq!(dim(None, true, 0x80), 0x66);
+        assert_eq!(dim(None, false, 0x80), 0x80);
+        assert_eq!(dim(None, false, 0), 0);
     }
 
     #[test]

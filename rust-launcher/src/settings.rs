@@ -222,6 +222,11 @@ impl Binding {
     }
 }
 
+/// The saved Dim wallpaper choice. None is Automatic.
+pub(crate) fn dim_choice(ui: &Ui) -> Option<bool> {
+    table::dim_choice(Prefs(&ui.state.prefs.values))
+}
+
 fn sync(ui: &mut Ui) -> Result {
     if ui.state.page != Page::Settings {
         return Ok(());
@@ -394,6 +399,7 @@ fn reveal(ui: &mut Ui, scroll: &Obj, target: Target) -> Result {
             | Row::HomeApps
             | Row::WidgetPlacement
             | Row::DateTime
+            | Row::DimWallpaper
             | Row::SwipeLeft
             | Row::SwipeRight
             | Row::SwipeDown

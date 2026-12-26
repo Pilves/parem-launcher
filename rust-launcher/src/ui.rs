@@ -3,6 +3,7 @@
 mod dialog;
 mod motion;
 mod style;
+pub(crate) use style::Look;
 
 use crate::{MATCH, Obj, Page, Result, Ui, WRAP, bridge};
 use jni::{

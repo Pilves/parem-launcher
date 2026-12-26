@@ -137,8 +137,7 @@ struct State {
     density: f32,
     tablet: bool,
     dark: bool,
-    /// What Home's wallpaper needs, or None to follow the theme.
-    wallpaper_dark: Option<bool>,
+    wallpaper: ui::Look,
     night_mode: i32,
     eink: bool,
     fg: i32,
@@ -248,10 +247,10 @@ impl Ui<'_, '_> {
             .is_some_and(|old| old != default);
         let theme_changed = self.state.initialized
             && network::theme(self)?.is_some_and(|dark| dark != self.state.dark);
-        // A new wallpaper can need the other text colour.
-        let tone_changed = self.state.initialized
+        // A new wallpaper can need the other text colour or another layer.
+        let look_changed = self.state.initialized
             && self.state.page == Page::Home
-            && self.wallpaper_tone() != self.state.wallpaper_dark;
+            && self.wallpaper_look() != self.state.wallpaper;
         if role_changed {
             // A role grant may reveal profiles that the previous snapshot
             // could not enumerate. A role loss must hide them immediately.
@@ -260,7 +259,7 @@ impl Ui<'_, '_> {
         }
         let refresh = self.state.refresh_pending
             || theme_changed
-            || tone_changed
+            || look_changed
             || cleared
             || (role_changed && widgets::Surface::for_page(self.state.page).is_some());
         let redraw = refresh && self.state.dialogs.is_empty();

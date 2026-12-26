@@ -131,7 +131,7 @@ pub(crate) const ROWS: &[Spec] = &[
     spec(Row::TextSize, "text_size", Kind::Value),
     spec(Row::Font, "font", Kind::Value),
     spec(Row::DailyWallpaper, "daily_wallpaper_update", Kind::Switch),
-    spec(Row::DimWallpaper, "dim_wallpaper", Kind::Switch),
+    spec(Row::DimWallpaper, "dim_wallpaper", Kind::Value),
     spec(Row::StatusBar, "settings_status_bar", Kind::Switch),
     spec(Row::SetDefault, "settings_default_home", Kind::Link),
     spec(Row::About, "about_parem", Kind::Link),
@@ -273,70 +273,28 @@ pub(crate) fn on_off(on: bool) -> &'static str {
     if on { "on" } else { "off" }
 }
 
-pub(crate) enum Default {
-    Fixed(bool),
-    /// DIM_WALLPAPER follows the daily-wallpaper switch until it is set.
-    Follows(&'static str, bool),
-}
-
 /// Every on/off row: its stored boolean and the getter's default.
-pub(crate) const TOGGLES: &[(Row, &str, Default)] = &[
-    (Row::LayoutLock, "HOME_LAYOUT_LOCKED", Default::Fixed(false)),
-    (Row::ShowIcons, "SHOW_ICONS", Default::Fixed(false)),
-    (
-        Row::AutoKeyboard,
-        "AUTO_SHOW_KEYBOARD",
-        Default::Fixed(true),
-    ),
-    (
-        Row::SortByUsage,
-        "APP_DRAWER_SORT_BY_USAGE",
-        Default::Fixed(false),
-    ),
-    (
-        Row::ContactSearch,
-        "CONTACT_SEARCH_ENABLED",
-        Default::Fixed(false),
-    ),
-    (
-        Row::SearchHistory,
-        "OMNIBOX_HISTORY_ENABLED",
-        Default::Fixed(false),
-    ),
-    (
-        Row::AutoLaunch,
-        "AUTO_LAUNCH_SINGLE_MATCH",
-        Default::Fixed(true),
-    ),
-    (
-        Row::DailyWallpaper,
-        "DAILY_WALLPAPER",
-        Default::Fixed(false),
-    ),
-    (
-        Row::DimWallpaper,
-        "DIM_WALLPAPER",
-        Default::Follows("DAILY_WALLPAPER", false),
-    ),
-    (Row::StatusBar, "STATUS_BAR", Default::Fixed(false)),
-    (
-        Row::CrashReports,
-        "CRASH_REPORTS_ENABLED",
-        Default::Fixed(false),
-    ),
+pub(crate) const TOGGLES: &[(Row, &str, bool)] = &[
+    (Row::LayoutLock, "HOME_LAYOUT_LOCKED", false),
+    (Row::ShowIcons, "SHOW_ICONS", false),
+    (Row::AutoKeyboard, "AUTO_SHOW_KEYBOARD", true),
+    (Row::SortByUsage, "APP_DRAWER_SORT_BY_USAGE", false),
+    (Row::ContactSearch, "CONTACT_SEARCH_ENABLED", false),
+    (Row::SearchHistory, "OMNIBOX_HISTORY_ENABLED", false),
+    (Row::AutoLaunch, "AUTO_LAUNCH_SINGLE_MATCH", true),
+    (Row::DailyWallpaper, "DAILY_WALLPAPER", false),
+    (Row::StatusBar, "STATUS_BAR", false),
+    (Row::CrashReports, "CRASH_REPORTS_ENABLED", false),
 ];
 
-pub(crate) fn toggle(row: Row) -> Option<(&'static str, &'static Default)> {
-    TOGGLES.iter().find(|t| t.0 == row).map(|t| (t.1, &t.2))
+pub(crate) fn toggle(row: Row) -> Option<(&'static str, bool)> {
+    TOGGLES.iter().find(|t| t.0 == row).map(|t| (t.1, t.2))
 }
 
 /// The stored value of an on/off row.
 pub(crate) fn stored_switch(row: Row, p: Prefs) -> Option<bool> {
     let (key, default) = toggle(row)?;
-    Some(match default {
-        Default::Fixed(on) => p.boolean(key, *on),
-        Default::Follows(other, on) => p.boolean(key, p.boolean(other, *on)),
-    })
+    Some(p.boolean(key, default))
 }
 
 /// What an on/off row shows: contact search and sorting also need their access.
@@ -395,6 +353,7 @@ pub(crate) fn value(row: Row, p: Prefs, f: &Facts) -> Option<Shown> {
         Row::LockMethod => res(lock_method(p, f)?),
         Row::GestureLetters => res(on_off(p.boolean("GESTURE_LETTERS_ENABLED", false))),
         Row::TextSize => res(text_size_label(p.float("TEXT_SIZE_SCALE", 1.0))),
+        Row::DimWallpaper => res(dim_label(dim_choice(p))),
         _ => None,
     }
 }
@@ -407,6 +366,25 @@ pub(crate) fn date_time_label(value: i32) -> &'static str {
         1 => "on",
         _ => "off",
     }
+}
+
+/// Automatic is the absence of DIM_WALLPAPER. Up to 7.1.3 Parem knew only the
+/// two booleans, so its settings files and ours stay readable both ways.
+pub(crate) const DIM_OPTIONS: [(&str, Option<bool>); 3] = [
+    ("menu_automatic", None),
+    ("on", Some(true)),
+    ("off", Some(false)),
+];
+
+pub(crate) fn dim_choice(p: Prefs) -> Option<bool> {
+    match p.0.get("DIM_WALLPAPER") {
+        Some(Value::Boolean(on)) => Some(*on),
+        _ => None,
+    }
+}
+
+pub(crate) fn dim_label(saved: Option<bool>) -> &'static str {
+    saved.map_or("menu_automatic", on_off)
 }
 
 pub(crate) const PLACEMENT_OPTIONS: [(&str, i32); 2] = [("above_apps", 0), ("below_apps", 1)];
@@ -840,7 +818,6 @@ mod tests {
             (Row::SearchHistory, "OMNIBOX_HISTORY_ENABLED", false),
             (Row::AutoLaunch, "AUTO_LAUNCH_SINGLE_MATCH", true),
             (Row::DailyWallpaper, "DAILY_WALLPAPER", false),
-            (Row::DimWallpaper, "DIM_WALLPAPER", false),
             (Row::StatusBar, "STATUS_BAR", false),
             (Row::CrashReports, "CRASH_REPORTS_ENABLED", false),
         ];
@@ -862,14 +839,22 @@ mod tests {
     }
 
     #[test]
-    fn dim_follows_daily_wallpaper_until_set() {
-        let daily = map(&[("DAILY_WALLPAPER", Value::Boolean(true))]);
-        assert_eq!(stored_switch(Row::DimWallpaper, Prefs(&daily)), Some(true));
-        let off = map(&[
-            ("DAILY_WALLPAPER", Value::Boolean(true)),
-            ("DIM_WALLPAPER", Value::Boolean(false)),
-        ]);
-        assert_eq!(stored_switch(Row::DimWallpaper, Prefs(&off)), Some(false));
+    fn dim_is_automatic_until_on_or_off_is_saved() {
+        let f = Facts::default();
+        for (saved, choice) in [
+            (None, None),
+            (Some(Value::Boolean(true)), Some(true)),
+            (Some(Value::Boolean(false)), Some(false)),
+            (Some(Value::Int(1)), None),
+        ] {
+            // The daily photo changes what Automatic does, not what the row says.
+            let mut p = map(&[("DAILY_WALLPAPER", Value::Boolean(true))]);
+            p.extend(saved.map(|value| ("DIM_WALLPAPER".to_owned(), value)));
+            assert_eq!(dim_choice(Prefs(&p)), choice);
+            let label = DIM_OPTIONS.iter().find(|o| o.1 == choice).unwrap().0;
+            let shown = value(Row::DimWallpaper, Prefs(&p), &f).map(|s| s.text);
+            assert_eq!(shown, Some(Text::Res(label)));
+        }
     }
 
     #[test]

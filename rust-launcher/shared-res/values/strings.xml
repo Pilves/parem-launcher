@@ -385,6 +385,7 @@
     <string name="app_menu_add_home">Add to home</string>
     <string name="app_menu_home">Home</string>
     <string name="dim_wallpaper">Dim wallpaper</string>
+    <string name="dim_wallpaper_automatic">Dims the daily photo, and other pictures only where Home is hard to read.</string>
     <string name="app_menu_wallpaper_unavailable">No wallpaper app is available</string>
     <string name="app_menu_remove_home">Remove from home</string>
     <string name="app_menu_remove_folder">Remove folder from home</string>

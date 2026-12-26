@@ -64,11 +64,7 @@ pub(super) fn click(ui: &mut Ui, row: Row) -> Result {
             ui.weather()?;
             then_sync(ui)
         }
-        Row::LayoutLock
-        | Row::AutoKeyboard
-        | Row::SortByUsage
-        | Row::AutoLaunch
-        | Row::DimWallpaper => {
+        Row::LayoutLock | Row::AutoKeyboard | Row::SortByUsage | Row::AutoLaunch => {
             flip(ui, row)?;
             sync(ui)
         }
@@ -156,6 +152,7 @@ pub(super) fn click(ui: &mut Ui, row: Row) -> Result {
             crate::home::option(ui, sheet, "menu_off", |ui| ui.daily_wallpaper())
         }),
         Row::DailyWallpaper => ui.daily_wallpaper(),
+        Row::DimWallpaper => dim_wallpaper(ui),
         Row::About => ui.settings_link(table::URL_ABOUT),
         Row::Feedback => ui.settings_link(table::URL_FEEDBACK),
         Row::Github => ui.settings_link(table::URL_GITHUB),
@@ -171,6 +168,29 @@ pub(super) fn click(ui: &mut Ui, row: Row) -> Result {
             sync(ui)
         }
     }
+}
+
+fn dim_wallpaper(ui: &mut Ui) -> Result {
+    let current = super::dim_choice(ui);
+    let title = ui.s("dim_wallpaper");
+    ui.sheet(|ui, sheet| {
+        sheet.title(ui, &title)?;
+        for (key, value) in table::DIM_OPTIONS {
+            let label = ui.s(key);
+            let mut item = Item::new(&label).choice(value == current);
+            if value.is_none() {
+                item = item.summary(&ui.s("dim_wallpaper_automatic"));
+            }
+            sheet.row(ui, item, move |ui| {
+                match value {
+                    Some(on) => ui.set_boolean("DIM_WALLPAPER", on)?,
+                    None => ui.remove("DIM_WALLPAPER")?,
+                }
+                sync(ui)
+            })?;
+        }
+        Ok(())
+    })
 }
 
 pub(super) fn wallpaper(ui: &mut Ui) -> Result {

@@ -79,10 +79,16 @@ The earlier proposal is at `archive/docs-2026-12-09:docs/design/DESIGN.md`.
   scrim colours. `sheet.rs` adds outlines, destructive actions and the
   text colour for filled buttons. System-bar icons follow the theme.
 - Home puts shadowed text over the wallpaper. Its text, shadow, dim layer
-  and system-bar icons suit the wallpaper when that is clearly light or
-  dark (`hint_tone` and `luminance_tone` in `core/home.rs`). Otherwise they
-  follow the theme. Dim wallpaper defaults to the daily wallpaper setting.
-  The drawer, Widget space and settings use a 90% surface over the
+  and system-bar icons take the colour that reads well on the picture as it
+  is. Android's hint or the main colour decides (`hint_tone` and
+  `luminance_tone` in `core/home.rs`). Without an answer, a pale picture gets
+  dark text (`pale`) and the theme decides on the rest.
+- Dim wallpaper is Automatic until the user picks On or Off. Automatic gives
+  the daily photo a 40% layer. Another picture gets one only when Home is hard
+  to read without it (`wallpaper_look`): 50% black under light text or 40%
+  white under dark text. On is always 40%. The layer reaches behind the
+  system bars, never over their icons.
+- The drawer, Widget space and settings use a 90% surface over the
   wallpaper. Sheets use a solid surface.
 - On e-ink use opaque black and white, without wallpaper dim or text
   shadows. Light is the default until the user chooses a theme.
