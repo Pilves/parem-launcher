@@ -719,7 +719,7 @@ def gray_for_app():
     if PKG not in top(): key('BACK'); time.sleep(1.5)
     t = tree(); shot('gray 6 back from usage access', dump=True); check('3 goes on to the Home app', bool(find('default home', t, exact=False)), f'{top()} {texts(t, PKG)[:12]}')
     tap('Set as default', exact=False, scroll=False); time.sleep(2.2); shot('gray 7 Android asks', dump=True); check('  Android page', None, f'{top()} {texts()[:14]}')
-    n = find('Parem', exact=False); n and tap(n); time.sleep(0.8); b = find('Set as default') or find('SET AS DEFAULT'); b and tap(b); time.sleep(0.8); shot('gray 8 done')
+    n = next((n for n in tree() if n.text == 'Parem Launcher' or n.text.startswith('Parem Launcher')), None); n and tap(n); time.sleep(0.8); shot('gray 7 chosen'); b = find('Set as default') or find('SET AS DEFAULT'); b and tap(b); time.sleep(0.8); shot('gray 8 done')
     if PKG not in top(): key('BACK'); time.sleep(1); shot('gray 8 done after Back')
     time.sleep(1); p = pref_all(); check('4 the app is marked', T in p.get('GRAYSCALE_APPS', ''), f'{top()} {page()} ' + str({k: v for k, v in p.items() if 'GRAY' in k})); check('  the whole phone stays in color', sh(GRAY).split() != ['1', '0'], sh(GRAY).split())
     go_home(); check('Parem is Home', PKG in top(), top()); go('marked app', 'opened', ROUTES['home shortcut'], lambda: check('  gray', sh(GRAY).split() == ['1', '0'], f'{sh(GRAY).split()} [{shot("gray 9 app")}]')); time.sleep(1); check('Home in color', sh(GRAY).split() != ['1', '0'], sh(GRAY).split())
