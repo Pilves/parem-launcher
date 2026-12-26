@@ -537,8 +537,7 @@
     <string name="menu_week">This week</string>
     <string name="menu_widgets">Widgets</string>
     <string name="send_feedback">Send feedback</string>
-    <string name="quiet_held">%d held</string>
-    <string name="quiet_held_description">Quiet list: %d held</string>
+    <string name="quiet_held">Held notifications: %d</string>
     <string name="quiet_return">Bring back</string>
     <string name="quiet_return_hint">Held notifications you haven\'t opened return to the shade and may sound. With a set time, several can arrive at once.</string>
     <string name="quiet_return_hours">After 8 hours</string>

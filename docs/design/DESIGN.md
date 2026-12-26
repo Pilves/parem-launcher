@@ -27,8 +27,10 @@ The earlier proposal is at `archive/docs-2026-12-09:docs/design/DESIGN.md`.
 - A fresh install starts at Large. Existing choices survive an upgrade.
   `prefs.rs` checks the original settings before writing defaults.
 - Home measures the rendered rows, including wrapped names, to fit the
-  available height. Keep a single page. If shortcuts no longer fit,
-  `home.rs` shows their names in the overflow notice.
+  available height. The number of held notifications keeps its line while
+  Quiet notifications is on, so the fit never depends on it. Keep a single
+  page. If shortcuts no longer fit, `home.rs` shows their names in the
+  overflow notice.
 
 ## Type roles
 

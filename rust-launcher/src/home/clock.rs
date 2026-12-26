@@ -108,6 +108,18 @@ fn actions(ui: &mut Ui, view: &Obj, clock: bool) -> Result {
     pass_swipes(ui, view)
 }
 
+// The line stays blank until something waits in the quiet list.
+fn held_line(ui: &mut Ui, parent: &Obj, indent: i32) -> Result {
+    let held = ui.text("", 16.)?;
+    ui.set_id(&held, HELD)?;
+    show_held(ui, &held, 0)?;
+    ui.pad(&held, indent, 8, 3, 8)?;
+    shadow(ui, &held)?;
+    ui.on_click(&held, |ui| ui.quiet())?;
+    pass_swipes(ui, &held)?;
+    ui.add(parent, &held, WRAP, WRAP)
+}
+
 pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
     let mode = ui.int("DATE_TIME_VISIBILITY", 1);
     if ui.state.default_home.is_none() {
@@ -116,21 +128,31 @@ pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
     let role = !ui.boolean("HIDE_SET_DEFAULT_LAUNCHER", false)
         && ui.state.default_home != Some(true)
         && ui.can_be_home();
+    let compact = ui.state.height < ui.dp(500);
+    let inline = compact && ui.state.width >= ui.dp(580);
+    let quiet = ui.quiet_enabled();
     ui.state.home.labels = Labels {
         visible: matches!(mode, 1 | 2),
         show_time: mode == 1,
         role_visible: role,
+        quiet,
+        // Beside the date the line adds no height.
+        held_space: quiet && !inline,
         ..Labels::default()
     };
     if !matches!(mode, 1 | 2) && !role {
-        let gap = ui.dp(56);
-        let spacer = ui.view("android/view/View")?;
-        ui.add(parent, &spacer, MATCH, gap)?;
-        return Ok(gap);
+        // The held line fits in the gap above the shortcuts.
+        let gap = ui.row()?;
+        let height = ui.dp(56);
+        ui.env
+            .call_method(&gap, "setMinimumHeight", "(I)V", &[height.into()])?;
+        ui.gravity(&gap, alignment(ui) | super::CENTER_VERTICAL)?;
+        ui.pad(&gap, 20, 0, 20, 0)?;
+        held_line(ui, &gap, 3)?;
+        ui.add(parent, &gap, MATCH, WRAP)?;
+        return super::measured_height(ui, &gap);
     }
     let top = ui.column()?;
-    let compact = ui.state.height < ui.dp(500);
-    let inline = compact && ui.state.width >= ui.dp(580);
     ui.pad(&top, 20, if compact { 6 } else { 24 }, 20, 8)?;
     let info = if inline { ui.row()? } else { ui.column()? };
     ui.gravity(&info, alignment(ui) | super::CENTER_VERTICAL)?;
@@ -185,19 +207,8 @@ pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
         actions(ui, &row, false)?;
         // Only the text takes taps, so double tap still works beside it.
         ui.add(&info, &row, WRAP, WRAP)?;
-        // Hidden until something waits in the quiet list. Like screen time,
-        // its height then takes part in the post-layout fit.
-        let held = ui.text("", 16.)?;
-        ui.set_id(&held, HELD)?;
-        ui.color(&held, ui.state.muted)?;
-        ui.env
-            .call_method(&held, "setVisibility", "(I)V", &[8.into()])?;
-        ui.pad(&held, if inline { 16 } else { 3 }, 8, 3, 8)?;
-        shadow(ui, &held)?;
-        ui.on_click(&held, |ui| ui.quiet())?;
-        pass_swipes(ui, &held)?;
-        ui.add(&info, &held, WRAP, WRAP)?;
     }
+    held_line(ui, &info, if inline { 16 } else { 3 })?;
     if role {
         let title = ui.s("make_parem_home");
         let text = ui.text(&title, 16.)?;
@@ -231,6 +242,8 @@ pub(super) struct Labels {
     pub(super) visible: bool,
     pub(super) show_time: bool,
     role_visible: bool,
+    pub(super) quiet: bool,
+    held_space: bool,
     date: Option<(i64, i32)>,
     date_text: String,
     zero: Option<u16>,
@@ -446,7 +459,7 @@ pub(crate) fn update_weather(ui: &mut Ui) -> Result {
 }
 
 pub(crate) fn refresh_held(ui: &mut Ui) -> Result {
-    if ui.state.page != Page::Home || !ui.state.home.labels.visible {
+    if ui.state.page != Page::Home {
         return Ok(());
     }
     let count = ui.held();
@@ -454,17 +467,28 @@ pub(crate) fn refresh_held(ui: &mut Ui) -> Result {
         return Ok(());
     }
     let view = ui.find(HELD)?;
+    show_held(ui, &view, count)?;
+    ui.state.home.labels.held = count;
+    Ok(())
+}
+
+fn show_held(ui: &mut Ui, view: &Obj, count: usize) -> Result {
     let zero = zero_digit(ui)?;
     let number = local_digits(count.to_string(), zero);
     let text = fill(&ui.s("quiet_held"), &[&number]);
-    let spoken = fill(&ui.s("quiet_held_description"), &[&number]);
-    ui.set_text(&view, &text)?;
-    ui.describe(&view, &spoken)?;
-    let visibility = if count > 0 { 0 } else { 8 };
+    ui.set_text(view, &text)?;
+    // Keep the height while Quiet notifications is on. A held notification
+    // must not move the shortcuts or push the last one off a full Home.
+    let visibility = if count > 0 {
+        0
+    } else if ui.state.home.labels.held_space {
+        4
+    } else {
+        8
+    };
     ui.env
-        .call_method(&view, "setVisibility", "(I)V", &[visibility.into()])?;
-    ui.state.home.labels.held = count;
-    Ok(())
+        .call_method(view, "setVisibility", "(I)V", &[visibility.into()])?
+        .v()
 }
 
 fn update_usage(ui: &mut Ui, granted: bool) -> Result {
@@ -535,6 +559,11 @@ fn refresh(ui: &mut Ui, reason: Refresh) -> Result {
         ui.state.home.labels.role_visible = false;
     }
     super::updates::observe(ui);
+    // An item its app withdrew leaves when its hold ends without telling the
+    // listener, so returning to Home always counts again.
+    if crate::services::held_changed() || matches!(reason, Refresh::Full) {
+        refresh_held(ui)?;
+    }
     // Hidden Home labels have no screen-time consumer. The drawer and
     // app-limit checks request their own readings when needed.
     if !ui.state.home.labels.visible {
@@ -542,11 +571,6 @@ fn refresh(ui: &mut Ui, reason: Refresh) -> Result {
     }
     let day = update_date(ui)?;
     update_weather(ui)?;
-    // An item its app withdrew leaves when its hold ends without telling the
-    // listener, so returning to Home always counts again.
-    if crate::services::held_changed() || matches!(reason, Refresh::Full) {
-        refresh_held(ui)?;
-    }
     // Some devices may refuse receiver registration. Only those need a timer.
     if ui.state.home.updates.is_none() && ui.state.resumed && !ui.state.home.clock_scheduled {
         ui.after(fallback_delay(now_ms()), |ui| {

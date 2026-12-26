@@ -1,5 +1,6 @@
 //! Android supplies date, time zone and battery changes only while Home
-//! is visible. Minute ticks keep the time and weather freshness current.
+//! is visible. Minute ticks keep the time, weather freshness and the number
+//! of held notifications current.
 use crate::{Obj, Page, Result, Ui, bridge};
 use jni::objects::GlobalRef;
 
@@ -202,7 +203,9 @@ pub(super) fn observe(ui: &mut Ui) {
     {
         bridge::report(ui.env, "wallpaper.colors", Some(&error));
     }
-    if !ui.state.resumed || !ui.state.home.labels.visible {
+    let labels = &ui.state.home.labels;
+    let live = labels.visible || labels.quiet;
+    if !ui.state.resumed || !live {
         stop_clock(ui);
         return;
     }
@@ -213,7 +216,7 @@ pub(super) fn observe(ui: &mut Ui) {
         // TIME_TICK and onResume also check the preference.
         bridge::report(ui.env, "clock.format", Some(&error));
     }
-    let show = !ui.boolean("STATUS_BAR", false);
+    let show = ui.state.home.labels.visible && !ui.boolean("STATUS_BAR", false);
     if ui
         .state
         .home
