@@ -1,1 +1,2 @@
-[{"name": "light31", "api": 31, "part": "grid", "theme": "light"}, {"name": "dark31", "api": 31, "part": "grid", "theme": "dark"}, {"name": "live34c", "api": 34, "part": "only_live"}]
+[{"name": "look29", "api": 29, "part": "look"}, {"name": "look31", "api": 31, "part": "look"}, {"name": "look34", "api": 34, "part": "look"},
+ {"name": "look36", "api": 36, "part": "look"}, {"name": "choice34", "api": 34, "part": "choice"}, {"name": "swap34", "api": 34, "part": "swap"}]
