@@ -8,5 +8,9 @@
       <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
       <meta-data android:name="android.appwidget.provider" android:resource="@xml/board"/>
     </receiver>
+    <receiver android:name=".Widget2" android:exported="true" android:label="Shopping">
+      <intent-filter><action android:name="android.appwidget.action.APPWIDGET_UPDATE"/></intent-filter>
+      <meta-data android:name="android.appwidget.provider" android:resource="@xml/board"/>
+    </receiver>
   </application>
 </manifest>

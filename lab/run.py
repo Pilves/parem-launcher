@@ -230,14 +230,56 @@ def sunrise():
     """The theme job turns the theme light in the morning while Home stays open."""
     start = time.time(); topic(AP); tap('Daily new wallpaper'); tap('Turn on', scroll=False); home(); time.sleep(6)
     topic(AP); tap('Theme mode'); tap('Automatic', scroll=False); time.sleep(0.6); shot('automatic', dump=True); tap('Sunrise/Sunset', scroll=False); time.sleep(1.5); home(); time.sleep(8); look('sunrise-night'); old = pref('DAILY_WALLPAPER_URL')
-    sh('settings put global auto_time 0'); sh('date @$(( ($(date +%s) / 86400 + 1) * 86400 + 36000 )) >/dev/null'); time.sleep(2); check('morning', None, sh('date')); home(1); shot('morning-home'); jobs('morning')
-    check('theme job', None, sh(f'cmd jobscheduler run -f {PKG} 2')); photo('morning', old, 60); time.sleep(2); shot('morning-live-home'); look('morning')
+    sh('settings put global auto_time 0'); sh('date @$(( ($(date +%s) / 86400 + 1) * 86400 + 36000 )) >/dev/null'); time.sleep(3); check('morning', None, sh('date')); shot('morning-before-job'); jobs('morning')
+    check('theme job', None, sh(f'cmd jobscheduler run -f {PKG} 2')); photo('morning', old, 60); time.sleep(4); shot('morning-live-home'); look('morning')
+
+
+def follow_system():
+    """Android's own dark mode switches while Home stays open."""
+    topic(AP); tap('Theme mode'); tap('Automatic', scroll=False); tap('System', scroll=False); time.sleep(1); home(3)
+    for mode, word in (('yes', 'dark'), ('no', 'light')):
+        old = pref('DAILY_WALLPAPER_URL'); sh('cmd uimode night ' + mode); time.sleep(1.2); shot('system-' + word + '-at-once'); photo('system ' + word, old, 45); time.sleep(4); shot('system-' + word + '-live')
+
+
+def widgets_old():
+    """Three real widgets, the first removed again, the last on Home."""
+    for w in ('old', 'old', 'shopping'): attempt(add_widget, w)
+    v = load(); s = lambda x: ('string', x); ids = v['WIDGET_IDS'][1].split(','); prov = dict(p.split(':', 1) for p in v['WIDGET_PROVIDERS'][1].split(',')); keep = ids[1:]
+    v |= dict(WIDGET_IDS=s(','.join(keep)), WIDGET_SPACE_IDS=s(','.join(keep[:-1])), WIDGET_PROVIDERS=s(','.join(f'{i}:{prov[i]}' for i in keep)), WIDGET_HEIGHTS=s(f'{keep[-1]}:120'), HOME_APPS_NUM=('int', '3'))
+    store(v); home(3); shot('old-home', dump=True); page('old-widgets'); show('old phone')
+
+
+def page(tag):
+    home(); w, h = size(); hold((int(w * 0.94), int(h * 0.87))); tap('Widgets', scroll=False); time.sleep(1.8); shot(tag, dump=True); home()
+
+
+def show(tag):
+    p = load(); check(tag + ' widgets', None, json.dumps(dict(stored={k: p.get(k, (0, None))[1] for k in ('WIDGET_IDS', 'WIDGET_SPACE_IDS', 'WIDGET_PROVIDERS')},
+          android=re.findall(r'id=(\d+)\s+hostId=HostId\{user:0, app:\d+, hostId:1024[^\n]*\n\s*provider=ProviderId\{[^\n]*?(Widget2?)\}', sh('dumpsys appwidget')), raw=[l.strip()[:150] for l in sh('dumpsys appwidget').split('\n') if 'id=' in l][:14])))
+
+
+def new_counter():
+    """A new phone numbers its widgets from the start: forget the numbers and restart Android."""
+    log(adb('uninstall', PKG)); time.sleep(1); sh('setprop sys.boot_completed 0; stop; rm -f /data/system/users/0/appwidgets.xml; start', timeout=90)
+    end = time.time() + 150
+    while time.time() < end and sh('getprop sys.boot_completed') != '1': time.sleep(2)
+    time.sleep(12); sh('input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard'); say('restarted')
+
+
+def widgets_new():
+    log(sh(f'bmgr enable true; bmgr transport {LOCAL}')); sh("settings put secure backup_local_transport_parameters 'is_device_transfer=true'"); time.sleep(1)
+    log(sh(f'bmgr init {LOCAL}', timeout=90)); time.sleep(4); rouse(); out = sh(f'bmgr backupnow {PKG}', timeout=180); check('backup', f'{PKG} with result: Success' in out, out)
+    new_counter(); install(); out = sh(f'bmgr restore 1 {PKG}', timeout=180); time.sleep(3); check('restore', 'restoreFinished: 0' in out, out); show('before the first start')
+    launch(); time.sleep(3); set_home(); home(3); shot('new-home', dump=True); page('new-widgets'); show('new phone')
+    for i in (1, 2, 3):
+        before = pref('WIDGET_IDS'); add_widget('old'); shot(f'added-{i}-home', dump=True); page(f'added-{i}-widgets'); show(f'after adding {i}')
+        check(f'widget {i} was added to the list', pref('WIDGET_IDS') != before, f"{before} then {pref('WIDGET_IDS')}")
 
 
 def list_blocked():
     """The list of photos cannot be reached, the photos can."""
     old = pref('DAILY_WALLPAPER_URL'); log(sh('iptables -I OUTPUT -d 185.199.108.0/22 -j REJECT; ip6tables -I OUTPUT -d 2606:50c0::/32 -j REJECT; iptables -L OUTPUT -n | head'))
-    check('forced without the list', None, sh(f'cmd jobscheduler run -f {PKG} 1')); time.sleep(20); new = pref('DAILY_WALLPAPER_URL')
+    check('forced without the list', None, sh(f'cmd jobscheduler run -f {PKG} 1')); time.sleep(45); new = pref('DAILY_WALLPAPER_URL')
     check('no list keeps the photo of the day', new == old, f'{old} then {new}'); look('no-list'); sh('iptables -F OUTPUT; ip6tables -F OUTPUT')
     check('forced with the list', None, sh(f'cmd jobscheduler run -f {PKG} 1')); time.sleep(12); check('list back', None, pref('DAILY_WALLPAPER_URL'))
 
@@ -254,4 +296,4 @@ def weather():
     net(True); home(5); check('online at once', None, dict(shown=temp(), stamp=stamp())); shot('weather-online'); later(11); time.sleep(4); check('online 11 min later', bool(temp()), dict(shown=temp(), stamp=stamp())); shot('weather-online-later')
 
 
-main({'files': [begin, export, bad_files, good_file, missing_good, big_valid], 'move': [begin, old_phone, move, new_phone, cloud], 'daily': [begin, daily, offline, weather], 'night': [begin, start_daily, natural, turn_off, sunrise, list_blocked]})
+main({'files': [begin, export, bad_files, good_file, missing_good, big_valid], 'move': [begin, old_phone, move, new_phone, cloud], 'daily': [begin, daily, offline, weather], 'night': [begin, start_daily, natural, turn_off, sunrise, follow_system, list_blocked], 'swap': [begin, widgets_old, widgets_new]})
