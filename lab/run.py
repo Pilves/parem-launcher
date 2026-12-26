@@ -553,17 +553,17 @@ def field(): return next((n.text for n in tree() if n.pkg == PKG and n.cls == 'E
 
 
 def typing():
-    seed({**NOFOCUS, **focus_kinds()['timer']}); clear_toast(); drawer(); end = time.time() + 5
+    seed({**NOFOCUS, **focus_kinds()['timer']}); clear_toast(); go_home(); drawer(); end = time.time() + 5
     while time.time() < end and not keyboard(): time.sleep(0.3)
     seen = []
     for c in 'target': sh(f'input text {c}'); time.sleep(0.9); seen.append((c, toast_up(), T in top()))
     f = field(); check('typing a blocked app is not interrupted', not any(a or b for _, a, b in seen) and f == 'target', f'{seen} field {f!r} [{shot("typed target", dump=True)}]')
     time.sleep(3); check('nothing opens or closes after a pause', field() == 'target' and T not in top(), f'{field()} {top()}')
     key('ENTER'); time.sleep(0.2); check('Enter says why', toast_up() and T not in top(), f'{top()} {page()} [{shot("enter blocked")}]')
-    clear_toast(); drawer(); typed('targ'); time.sleep(0.6); n = row('Lab Target'); check('row is there', bool(n), page())
+    clear_toast(); go_home(); drawer(); typed('targ'); time.sleep(0.6); n = row('Lab Target'); check('row is there', bool(n), page())
     if n: tap(n); check('a tap says why', toast_up() and T not in top(), f'{top()} {page()} [{shot("tap blocked")}]')
-    clear_toast(); drawer(); typed('targ'); time.sleep(0.5); [sh('input keyevent KEYCODE_DEL') or time.sleep(0.15) for _ in range(4)]; typed('plain'); time.sleep(1); check('an allowed app still opens by itself', 'lab.plain' in top(), f'{top()} {page()}')
-    drawer(); typed('zebra'); time.sleep(1); check('shortcut of a blocked app while typing', not toast_up() and T not in top(), f'{toast_up()} {page()} [{shot("typed zebra")}]'); key('ENTER'); time.sleep(0.3); check('Enter on its shortcut', T not in top(), f'toast {toast_up()} {top()} {page()}')
+    clear_toast(); go_home(); drawer(); typed('targ'); time.sleep(0.5); [sh('input keyevent KEYCODE_DEL') or time.sleep(0.15) for _ in range(4)]; typed('plain'); time.sleep(1); check('an allowed app still opens by itself', 'lab.plain' in top(), f'{top()} {page()}')
+    go_home(); drawer(); typed('zebra'); time.sleep(1); check('shortcut of a blocked app while typing', not toast_up() and T not in top(), f'{toast_up()} {page()} [{shot("typed zebra")}]'); key('ENTER'); time.sleep(0.3); check('Enter on its shortcut', T not in top(), f'toast {toast_up()} {top()} {page()}')
     seed(NOFOCUS)
 
 
@@ -632,11 +632,16 @@ def allowed_open(name, home=True):
 
 def leak(name):
     if not LEG.get('private') or USER.get('open'): return
-    bad = [x for x in texts() if 'ecret' in x]; check(f'{name}: no private name', not bad, bad)
+    bad = [n.text or n.desc for n in tree() if n.cls != 'EditText' and 'ecret' in n.text + n.desc and n.pkg == PKG]; check(f'{name}: no private name', not bad, bad)
 
 
 def tick(name, want=None):
-    typed(name); time.sleep(0.7); n = next((n for n in tree() if n.pkg == PKG and n.cls != 'EditText' and label(name) in (n.text or n.desc)), None); up = False
+    typed(name); time.sleep(0.7); up = False
+    for i in range(3):  # five ticked apps stay above the match and can push it under the keyboard
+        n = next((n for n in tree() if n.pkg == PKG and n.cls != 'EditText' and label(name) in (n.text or n.desc) and n.box[3] - n.box[1] > 60), None)
+        if n or i == 2: break
+        swipe(0.5, 0.5, 0.5, 0.33, 400)
+    if i and n: check(f'tick {name}: match only after scrolling', None, f'{i} [{shot("scrolled to " + name)}]')
     if n: tap(n); time.sleep(0.1); up = toast_up()
     s = shot('tick ' + name); leak('tick ' + name)
     if want is not None: check(f'tick {name}: ' + ('message' if want else 'no message'), bool(n) and up == want, f'toast {up} [{s}]')
@@ -737,6 +742,6 @@ main({'focus': [setup, quiet_on, widget_on, baseline, focus_start, focus_routes,
       'default': [plain, plain_free, plain_focus, expiry, plain_pause],
       'tablet': [turn_all, pause_on, tablet_pause, focus_end],
       'leave': [as_root, setup, pause_on, leaving, screen_off, rotation, kills, elsewhere, focus_end, package_changes, schedule_starts],
-      'message': [setup, narrow, messages, typing, lock_off],
+      'message': [setup, narrow, messages, typing, lock_off], 'typing': [setup, narrow, typing, lock_off],
       'allowed': [allowed_setup, allowed_private, freed_private] if LEG.get('private') else [allowed_setup, allowed_plain],
       'calm': [setup, pause_without_access, limit_back, screen_time_names, gray_for_app]})
