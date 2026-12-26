@@ -154,6 +154,12 @@ def through_setup(tag):
     set_home(); home(2)
 
 
+def next_widget():
+    raw_ = sh('abx2xml /data/system/users/0/appwidgets.xml - 2>/dev/null || cat /data/system/users/0/appwidgets.xml')
+    ids = [int(x, 16) for x in re.findall(r'<g [^>]*?\bid="([0-9a-f]+)"', raw_)]; log(raw_[:600])
+    m = re.search(r'nextId="?(\d+)', sh('dumpsys appwidget')); return m and int(m.group(1)), ids
+
+
 def add_widget(word):
     sh(f'appwidget grantbind --package {PKG} --user 0'); home(); w, h = size()
     hold((int(w * 0.94), int(h * 0.87))); tap('Widgets', scroll=False); time.sleep(1.2)
@@ -162,7 +168,7 @@ def add_widget(word):
     tap(n[-1]); time.sleep(1.5)
     for t in ('Create', 'CREATE', 'Allow'):
         if find(t): tap(t, scroll=False); time.sleep(1); break
-    time.sleep(1.5); home()
+    time.sleep(1.5); shot('widget-added-' + word, dump=True); home()
 
 
 # ---- the settings file ----
@@ -188,6 +194,8 @@ def choose(name, tag, seconds=6):
         if d: tap(d[-1]); time.sleep(1.5)
         n = wait(stem, 6, exact=False)
     shot(tag + '-picker', dump=True)
+    # The name itself: on newer versions the row also has a preview button with the name in its label.
+    n = next((x for x in tree() if x.text == name), None)
     if not n: check(tag + ' file listed', False, texts()[:30]); return False
     tap(n); return True
 

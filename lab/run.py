@@ -85,13 +85,23 @@ def old_phone():
     b = lambda v: ('boolean', str(v).lower()); s = lambda v: ('string', v)
     fill(WEATHER_ENABLED=b(True), WEATHER_LAT=s('59.44'), WEATHER_LNG=s('24.75'), WEATHER_CITY_NAME=s('Tallinn, Harju, Estonia'), DAILY_WALLPAPER=b(True), FONT_CHOICE=('int', '5'))
     time.sleep(3); home(); shot('old-home-before-widgets', dump=True)
-    attempt(add_widget, 'old'); attempt(add_widget, 'analog')
+    attempt(add_widget, 'old')
     home(); w, h = size(); hold((int(w * 0.94), int(h * 0.87))); tap('Widgets', scroll=False); time.sleep(1.5); shot('old-widgets', dump=True); home(3); shot('old-home', dump=True)
     # Something in every private file, so a leak would show.
-    values = load(); store(values | {'GRAYSCALE_MANUAL': b(False), 'FOCUS_MODE_ENABLED': b(True), 'FOCUS_MODE_END_TIME': ('long', str(int(time.time() * 1000) + 3600_000))})
+    values = load(); log(sh('dumpsys appwidget | head -60')); check('next widget number', None, next_widget())
+    # The old phone had two more widgets, one on Home. Their numbers are the next ones this phone will hand out.
+    real = int(values['WIDGET_IDS'][1].split(',')[-1]) if values.get('WIDGET_IDS', ('', ''))[1] else 1; a, c = real + 1, real + 2
+    clock = 'com.google.android.deskclock/com.android.alarmclock.DigitalAppWidgetProvider'
+    values |= dict(WIDGET_IDS=s(f'{real},{a},{c}'), WIDGET_SPACE_IDS=s(f'{real},{a}'), WIDGET_PROVIDERS=s(f'{real}:lab.bank/lab.bank.Widget,{a}:{clock},{c}:{clock}'), WIDGET_HEIGHTS=s(f'{c}:120'))
+    store(values | {'GRAYSCALE_MANUAL': b(False), 'FOCUS_MODE_ENABLED': b(True), 'FOCUS_MODE_END_TIME': ('long', str(int(time.time() * 1000) + 3600_000))})
     store({'OMNIBOX_HISTORY': ('string', 'a:com.android.settings|UserHandle{0}\nq:quiet meadow songs')}, HISTORY)
     store({'snoozed:0|lab.bank|1|null|10145': ('long', '1798238536541')}, QUIET)
-    check('files on the old phone', None, sh(f'run-as {PKG} find . -type f | grep -v code_cache'))
+    rouse(); check('files on the old phone', None, sh(f'run-as {PKG} find . -type f | grep -v code_cache'))
+
+
+def rouse():
+    """Android does not back up a force-stopped app, so open it once and leave."""
+    home(2.5); away()
 
 
 def carry(mode):
@@ -101,7 +111,7 @@ def carry(mode):
     sh("settings put secure backup_local_transport_parameters '%s'" % ('is_device_transfer=true' if mode == 'move' else 'is_encrypted=false')); time.sleep(1)
     log(sh(f'bmgr init {LOCAL}', timeout=90)); time.sleep(4)
     before = load(); hist = raw(HISTORY); quiet = raw(QUIET)
-    out = sh(f'bmgr backupnow {PKG}', timeout=180); check(mode + ' backup', 'Success' in out, out)
+    out = sh(f'bmgr backupnow {PKG}', timeout=180); check(mode + ' backup', f'{PKG} with result: Success' in out, out); check(mode + ' private files before', None, hist[-160:] + quiet[-160:])
     kept = sh('find /data/data/com.android.localtransport /cache/backup /data/cache -type f 2>/dev/null | grep -i parem')
     listing = '\n'.join(sh(f'tar tvf "{f}" 2>&1') for f in kept.split('\n')[:3] if f); check(mode + ' backup contents', None, kept + '\n' + listing)
     (OUT / f'{mode}-before.xml').write_text(raw()); fresh_install(mode); at_install = raw()
@@ -127,11 +137,14 @@ def new_phone():
     if API >= 31: attempt(missing, 'new')
     home(); w, h = size(); hold((int(w * 0.94), int(h * 0.87))); shot('new-home-menu', dump=True); tap('Widgets', scroll=False); time.sleep(1.5); shot('new-widgets', dump=True); home()
     attempt(pages, 'new')
+    install('apk/bank.apk'); before = load(); attempt(add_widget, 'old'); after = load()
+    check('settings after adding a widget on the new phone', None, {k: (before.get(k), after.get(k)) for k in ('WIDGET_IDS', 'WIDGET_SPACE_IDS', 'WIDGET_PROVIDERS')})
+    home(); w, h = size(); hold((int(w * 0.94), int(h * 0.87))); tap('Widgets', scroll=False); time.sleep(2); shot('new-widgets-after-adding', dump=True); home(); shot('new-home-after-adding')
 
 
 def cloud():
     old_phone_again = load() | {'HOME_APPS_NUM': ('int', '6')}; store(old_phone_again)
-    store({'OMNIBOX_HISTORY': ('string', 'q:quiet meadow songs')}, HISTORY); store({'snoozed:0|lab.bank|1|null|10145': ('long', '1798238536541')}, QUIET)
+    store({'OMNIBOX_HISTORY': ('string', 'q:quiet meadow songs')}, HISTORY); store({'snoozed:0|lab.bank|1|null|10145': ('long', '1798238536541')}, QUIET); rouse()
     before, after = carry('cloud')
     check('cloud brings no settings back', set(after) <= {'SCHEDULED_JOBS_STALE'}, sorted(after))
     through_setup('cloud'); shot('cloud-home', dump=True); check('settings after a cloud restore', None, json.dumps(flat(load())))
@@ -198,6 +211,37 @@ def offline():
     check('online', None, net(True)); photo('back online', light, 90); look('online-dark')
 
 
+def start_daily():
+    global dark, light
+    topic(AP); tap('Daily new wallpaper'); tap('Turn on', scroll=False); home(); dark = photo('first dark', ''); light = ''
+
+
+def natural():
+    """Offline while the theme changes, then online again. Nothing is forced."""
+    global light
+    net(False); set_theme('Light'); home(1); shot('offline-light-home'); time.sleep(5); walls('offline light'); net(True); light = photo('light after coming back online', dark, 100); look('back-light')
+
+
+def turn_off():
+    topic(AP); tap('Daily new wallpaper'); time.sleep(0.5); tap('Turn off', scroll=False); time.sleep(1); shot('off-page'); check('rows after turning off', None, vals()); look('off-light'); jobs('off')
+
+
+def sunrise():
+    """The theme job turns the theme light in the morning while Home stays open."""
+    start = time.time(); topic(AP); tap('Daily new wallpaper'); tap('Turn on', scroll=False); home(); time.sleep(6)
+    topic(AP); tap('Theme mode'); tap('Automatic', scroll=False); time.sleep(0.6); shot('automatic', dump=True); tap('Sunrise/Sunset', scroll=False); time.sleep(1.5); home(); time.sleep(8); look('sunrise-night'); old = pref('DAILY_WALLPAPER_URL')
+    sh('settings put global auto_time 0'); sh('date @$(( ($(date +%s) / 86400 + 1) * 86400 + 36000 )) >/dev/null'); time.sleep(2); check('morning', None, sh('date')); home(1); shot('morning-home'); jobs('morning')
+    check('theme job', None, sh(f'cmd jobscheduler run -f {PKG} 2')); photo('morning', old, 60); time.sleep(2); shot('morning-live-home'); look('morning')
+
+
+def list_blocked():
+    """The list of photos cannot be reached, the photos can."""
+    old = pref('DAILY_WALLPAPER_URL'); log(sh('iptables -I OUTPUT -d 185.199.108.0/22 -j REJECT; ip6tables -I OUTPUT -d 2606:50c0::/32 -j REJECT; iptables -L OUTPUT -n | head'))
+    check('forced without the list', None, sh(f'cmd jobscheduler run -f {PKG} 1')); time.sleep(20); new = pref('DAILY_WALLPAPER_URL')
+    check('no list keeps the photo of the day', new == old, f'{old} then {new}'); look('no-list'); sh('iptables -F OUTPUT; ip6tables -F OUTPUT')
+    check('forced with the list', None, sh(f'cmd jobscheduler run -f {PKG} 1')); time.sleep(12); check('list back', None, pref('DAILY_WALLPAPER_URL'))
+
+
 def weather():
     topic(HS); tap('Weather'); shot('weather-sheet', dump=True); tap('Search city', exact=False); type_text('Tartu'); time.sleep(4); shot('weather-results', dump=True)
     tap([x for x in tree() if x.pkg == PKG and x.text == 'Tartu' and x.cls == 'TextView'][0]); time.sleep(1); shot('weather-chosen'); home(5); shot('weather-home', dump=True)
@@ -210,4 +254,4 @@ def weather():
     net(True); home(5); check('online at once', None, dict(shown=temp(), stamp=stamp())); shot('weather-online'); later(11); time.sleep(4); check('online 11 min later', bool(temp()), dict(shown=temp(), stamp=stamp())); shot('weather-online-later')
 
 
-main({'files': [begin, export, bad_files, good_file, missing_good, big_valid], 'move': [begin, old_phone, move, new_phone, cloud], 'daily': [begin, daily, offline, weather]})
+main({'files': [begin, export, bad_files, good_file, missing_good, big_valid], 'move': [begin, old_phone, move, new_phone, cloud], 'daily': [begin, daily, offline, weather], 'night': [begin, start_daily, natural, turn_off, sunrise, list_blocked]})
