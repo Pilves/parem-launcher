@@ -15,3 +15,6 @@ keytool -genkeypair -keystore /tmp/ctl/k -storepass android -alias a -keyalg RSA
 ls -l apk/inj.jar apk/ctl.apk
 mkdir -p /tmp/loc; javac --release 11 -cp "$jar" -d /tmp/loc lab/loc/Loc.java
 "$tools/d8" --min-api 29 --lib "$jar" --output apk/loc.jar /tmp/loc/*.class
+gh release download v7.1.3 --repo Pilves/parem-launcher --pattern '*.apk' --dir /tmp/old
+sign() { "$tools/zipalign" -P 16 -f 4 "$1" /tmp/a.apk; "$tools/apksigner" sign --ks /tmp/ctl/k --ks-pass pass:android --out "apk/$2" /tmp/a.apk; }
+sign "$(ls /tmp/old/*v7.1.3.apk)" v713.apk; sign "$(find apk -name full.apk | head -1)" new.apk

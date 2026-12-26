@@ -1,3 +1,5 @@
+import json, os
+if json.loads(os.environ.get('LEG_JSON', '{}')).get('part') == 'films': os.environ['LAB_PKG'] = 'com.parem.launcher'
 from kit import *
 import kit
 
@@ -553,6 +555,21 @@ def flashes():
     home()
 
 
+def films():
+    """Many returns to Home on film, the finished build and 7.1.3 in turn."""
+    check('root', root()); install('apk/v713.apk'); launch(); tap('Not now'); tap('Done'); set_home(); key('HOME'); time.sleep(1)
+    f = f'/data/data/{PKG}/shared_prefs/com.parem.launcher.xml'; sh('am start -W -a android.settings.SETTINGS'); sh('am force-stop ' + PKG); time.sleep(.5)
+    sh(f"sed -i -e '/APP_THEME/d' -e 's#</map>#<int name=\"APP_THEME\" value=\"1\" /></map>#' {f}"); key('HOME'); time.sleep(3); shot('home light theme')
+    for turn in range(3):
+        for name, apk in (('v713', 'apk/v713.apk'), ('new', 'apk/new.apk')):
+            adb('install', '-r', '-d', apk, timeout=180); sh(f'cmd package compile -m speed -f {PKG}', timeout=180); key('HOME'); time.sleep(6)
+            for part in range(2):
+                rec = subprocess.Popen(['adb', 'shell', 'screenrecord --time-limit 24 --size 540x1200 --bit-rate 8000000 /data/local/tmp/r.mp4']); time.sleep(1)
+                for _ in range(8): sh('am start -a android.settings.SETTINGS'); time.sleep(1.2); key('HOME'); time.sleep(.6)
+                rec.wait(); adb('pull', '/data/local/tmp/r.mp4', OUT / f'{name}-{turn}-{part}.mp4')
+    check('films', True)
+
+
 def edges():
     kit.BACK = 'edge' if LEG.get('edge') else 'key'
 
@@ -561,7 +578,7 @@ def start():
     begin(); globals().update(W=kit.W, H=kit.H)
 
 
-main({'flashes': [start, flashes], 'dates': [start, dates], 'dates2': [start, no_bar, dates],
+main({'films': [films], 'flashes': [start, flashes], 'dates': [start, dates], 'dates2': [start, no_bar, dates],
       'hidden': [start, hidden_bar, hidden_time, hidden_other],
       'nav': [start, nav_light],
       'keyboard': [start, swipes, after_app, odd_starts, quick_home, quick_back],
