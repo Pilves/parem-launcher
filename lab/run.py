@@ -630,8 +630,165 @@ def rotate_pages():
     sh('am start -W -a android.settings.SETTINGS'); spin(1); shot('another app on its side'); home(); cap('home-from-landscape'); hold_home(); cap('home-menu-from-landscape'); spin(0); cap('home-menu-upright'); close_sheets(); home()
 
 
+# ---- retest 2: matches first, quick ticks again, sides of texts ----
+def heading():
+    """The numbers in "Selected (N)" on screen."""
+    return [int(m.group(1)) for n in nodes if n.pkg == PKG and (m := re.fullmatch(r'Selected \((\d+)\)', n.text))]
+
+
+def allowed_open(keep=False):
+    """Settings, Calm, Focus mode, Allowed apps. Hides the keyboard unless keep."""
+    settings_to('settings_calm_section', 'focus_mode'); n = next(n for n in nodes if T('focus_allowed_apps') in (n.text or n.desc)); sh('input tap %d %d' % n.centre); time.sleep(1.2)
+    back() if ime_top() and not keep else None; look()
+
+
+def launchers():
+    r = sh('cmd package query-activities --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER'); return [x.strip().split('/')[0] for x in r.split('\n') if '/' in x]
+
+
+FIVE = ['com.android.settings', 'com.google.android.apps.messaging', 'com.google.android.dialer', 'com.android.dialer', 'com.google.android.apps.photos', 'com.google.android.apps.maps', 'com.google.android.youtube', 'com.google.android.gm', 'com.google.android.documentsui', 'com.google.android.apps.docs']
+
+
+def five(n=5):
+    have = launchers(); got = [p for p in FIVE if p in have][:n]
+    if len(got) < n: check('walk: enough apps', False, have)
+    return got
+
+
+def quick_run(kind, rows_of):
+    """Sixteen taps at each pause, four rows four times. The number in the heading has to follow."""
+    def tapped(rows, gap): return inj(f' w {gap} '.join('t %d %d' % r[2].centre for r in rows)).replace('\n', ' ')
+    for gap in (360, 270, 220, 160):
+        lost, all_, wrong, heads = 0, 0, [], 0
+        for turn_ in range(4):
+            look(); before = {a for a, c, _ in boxes() if c}; rows = rows_of(); tapped(rows, gap); time.sleep(1.2); look(); got = {a for a, c, _ in boxes() if c}; all_ += len(rows); lost += sum((r[0] in before) == (r[0] in got) for r in rows); h = heading(); heads += len(h)
+            if h and h[0] != len(got): wrong.append((h[0], sorted(got)))
+        check(f'{TAG[0]} {kind}, {gap} ms: taps', None if lost else True, f'{lost} of {all_} lost'); check(f'{TAG[0]} {kind}, {gap} ms: the number in the heading', (not wrong) if heads else None, f'{heads} looks, wrong {wrong}')
+    rows = rows_of(); tapped(rows[:3], 160); time.sleep(0.12); shot(f'{TAG[0]}-{kind}-right-after'); time.sleep(1.1); look(); got = {a for a, c, _ in boxes() if c}; cap(f'{kind} at the end'); check(f'{TAG[0]} {kind}: heading at the end', heading()[0] == len(got) if heading() else None, f'{heading()} {sorted(got)}'); return got
+
+
+@part('quick again')
+def quick_again():
+    adb('push', next(pathlib.Path('apk').rglob('inj.jar')), '/data/local/tmp/inj.jar'); set_home(); one = five(1)[0]
+    def ticks_kept(kind, got):
+        """Scrolling away and back shows the same, and saving keeps exactly that."""
+        s = scroller(); drag(s); drag(s, up=False); drag(s, up=False); look(); now = {a for a, c, _ in boxes() if c}; check(f'{TAG[0]} {kind}: same after scrolling', now == got, f'{sorted(now)} was {sorted(got)}')
+        back() if ime_top() else None; look(); go('save'); time.sleep(1); raw = [x for x in (stored('FOCUS_MODE_WHITELIST') or '').split(',') if x]; allowed_open(); again = {a for a, c, _ in boxes() if c}; cap(f'{kind} reopened')
+        check(f'{TAG[0]} {kind}: saved what was ticked', len(raw) == len(got) and again == got, f'{raw}; reopened {sorted(again)}, ticked {sorted(got)}'); check(f'{TAG[0]} {kind}: reopened heading', heading() == ([len(got)] if got else []), heading()); close_sheets()
+    seed({'FOCUS_MODE_WHITELIST': ''}); allowed_open(); got = quick_run('list', lambda: boxes()[:4]); ticks_kept('list', got)
+    seed({'FOCUS_MODE_WHITELIST': one}); allowed_open(); check('one is ticked', heading() == [1], heading()); first = boxes()[0][0]; got = quick_run('list with a heading', lambda: [x for x in boxes() if x[0] != first][:4]); ticks_kept('list with a heading', got)
+    seed({'FOCUS_MODE_WHITELIST': one}); allowed_open(True); field('quick', 'c'); look(); cap('searched c'); top = ime_top() or 9999; got = quick_run('after a search', lambda: [x for x in boxes() if x[0] != first and inside(x[2], top)][:4]); ticks_kept('after a search', got)
+
+
+def below_field():
+    """Texts of the picker under its search field, from top to bottom, and the ones above the keyboard."""
+    e = edit(); top = ime_top() or size()[1]; r = [n for n in nodes if n.pkg == PKG and e and n.box[1] >= e.box[3] - 6 and n.text and n.cls in ('CheckBox', 'TextView')]
+    return [(n.text + (' +' if n.checked else '')) for n in r], [n.text for n in r if inside(n, top)]
+
+
+@part('five ticked')
+def five_ticked():
+    """Five ticked apps, a small screen and the keyboard."""
+    set_home(); seed({'FOCUS_MODE_WHITELIST': ','.join(five())}); allowed_open(True); cap('five opened'); all_, seen_ = below_field(); names = [x[:-2] for x in all_ if x.endswith(' +')]
+    check(f'{TAG[0]} opened: ticked ones first', all_[:1] == ['Selected (5)'] and all_[1:2] and all_[1].endswith('+'), all_[:8])
+    if not ime_top(): field('five'); 
+    def typed(text, name):
+        type_text(text); time.sleep(0.8); look(); a, b = below_field(); s = cap(name); return a, b, s
+    a, b, s = typed('c', 'five c'); m = [x for x in a if x.lower().startswith('c')]; check(f'{TAG[0]} typed c: matches first and above the keyboard', a[:1] == ['All apps'] and len(a) > 1 and not a[1].endswith('+') and any(x.lower().startswith('c') for x in b), f'{a[:8]} seen {b} keyboard {ime_top()} [{s}]')
+    for _ in range(3): d = scroller(); drag(d) if d else None; look()
+    a, b = below_field(); s = cap('five c scrolled'); check(f'{TAG[0]} ticked ones below the matches', heading() == [5] or any(x.endswith('+') for x in a), f'{a} [{s}]')
+    a, b, s = typed('a', 'five ca'); check(f'{TAG[0]} a new search starts at the top', a[:1] == ['All apps'] and b[1:2] and b[1].lower().startswith('ca'), f'{a[:6]} seen {b} [{s}]')
+    # Untick one below the matches, then tick a match: the number below follows
+    for _ in range(4):
+        look(); t = [x for x in boxes() if x[1] and inside(x[2], ime_top() or 9999)]
+        if t: break
+        drag(scroller())
+    off = t[-1][0]; sh('input tap %d %d' % t[-1][2].centre); time.sleep(1); look(); s = cap('five one less'); h = heading()
+    if not h: drag(scroller(), up=False); look(); h = heading(); s = cap('five one less heading')
+    check(f'{TAG[0]} one less below the matches', h == [4], f'{h}, unticked {off}, {below_field()[0]} [{s}]')
+    for _ in range(4): drag(scroller(), up=False)
+    look(); t = [x for x in boxes() if not x[1] and x[0].lower().startswith('ca') and inside(x[2], ime_top() or 9999)]; on = t[0][0]; sh('input tap %d %d' % t[0][2].centre); time.sleep(1); look(); s = cap('five a match ticked'); a, b = below_field(); check(f'{TAG[0]} the ticked match stays where it was', a[1:2] == [on + ' +'], f'{a[:6]} [{s}]')
+    for _ in range(3): drag(scroller()); look()
+    if not heading(): drag(scroller(), up=False); look()
+    s = cap('five again'); check(f'{TAG[0]} five again below the matches', heading() == [5], f'{heading()} {below_field()[0]} [{s}]')
+    sh('input keyevent KEYCODE_DEL; input keyevent KEYCODE_DEL'); time.sleep(0.8); look(); a, b = below_field(); s = cap('five cleared'); check(f'{TAG[0]} clearing brings the ticked ones back to the top', a[:1] == ['Selected (5)'] and a[1:2] and a[1].endswith('+'), f'{a[:8]} seen {b} [{s}]')
+    a, b, s = typed('zzz', 'five nothing'); check(f'{TAG[0]} nothing found: said first', any('No other apps match' in x for x in b), f'{a[:5]} seen {b} [{s}]')
+    n = pick('Clear')
+    if n: sh('input tap %d %d' % n.centre); time.sleep(0.8); look(); a, b = below_field(); s = cap('five Clear'); check(f'{TAG[0]} Clear brings the ticked ones back to the top', a[:1] == ['Selected (5)'], f'{a[:6]} [{s}]')
+    back() if ime_top() else None; look(); go('save'); time.sleep(1); raw = [x for x in stored('FOCUS_MODE_WHITELIST').split(',') if x]; allowed_open(); a, _ = below_field(); s = cap('five reopened'); now = {x[:-2] for x in a if x.endswith(' +')}; check(f'{TAG[0]} saved what was ticked', len(raw) == 5 and now == (set(names) - {off}) | {on} if len(names) == 5 else len(raw) == 5, f'{raw} now {sorted(now)}, opened with {names}, off {off}, on {on} [{s}]'); close_sheets(); home()
+
+
+def pixels():
+    raw = adb('exec-out', 'screencap', binary=True); w, h = size(); return raw[len(raw) - w * h * 4:], w, h
+
+
+def ink(box):
+    """Free space in dp left and right of what is drawn in this box, and whether a long line runs through it."""
+    data, w, h = pixels(); l, t, r, b = box; l, r = max(l, 0), min(r, w); d = SHAPES[TAG[0].split('-')[0]][2] / 160; count = {}
+    row_ = lambda y: [data[(y * w + x) * 4:(y * w + x) * 4 + 3] for x in range(l, r)]
+    rows_ = [row_(y) for y in range(max(t, 0), min(b, h))]
+    for x in rows_[len(rows_) // 2]: count[x] = count.get(x, 0) + 1
+    back_ = max(count, key=count.get); differs = lambda p: sum(abs(i - j) for i, j in zip(p, back_)) > 60
+    lines = [max(t, 0) + i for i, x in enumerate(rows_) if sum(map(differs, x)) > 0.6 * len(x)]; cols = [i for x in rows_ if sum(map(differs, x)) <= 0.6 * len(x) for i, p in enumerate(x) if differs(p)]
+    return dict(left=round(min(cols) / d) if cols else None, right=round((r - l - 1 - max(cols)) / d) if cols else None, line=bool(lines))
+
+
+NOTED = {}
+
+
+def note(name, rtl):
+    """Picture, places of all texts, and on which side the field's text stands."""
+    look(); s = cap(name); e = edit(); i = ink(e.box) if e else {}; NOTED[name] = ([(n.cls, n.text, n.box) for n in nodes if n.pkg == PKG and (n.text or n.cls in ('EditText', 'Button'))], i)
+    if e:
+        near = i.get('right') if rtl else i.get('left'); far = i.get('left') if rtl else i.get('right')
+        check(f'{TAG[0]} {name}: text starts on the {"right" if rtl else "left"}', near is not None and near < 40 and near <= far + 2, f'{e.text!r} {i} {e.box} [{s}]')
+    return s
+
+
+def words_side(name, rtl, *texts_):
+    """Where these texts are drawn, not only where their views are."""
+    for t in texts_:
+        n = next((n for n in nodes if n.pkg == PKG and (n.text or n.desc).startswith(t)), None)
+        if not n: check(f'{TAG[0]} {name}: {t}', None, 'not on screen'); continue
+        i = ink(n.box); l, _, r, _ = n.box; d = SHAPES[TAG[0].split('-')[0]][2] / 160; a, z = round(l / d) + (i['left'] or 0), round((size()[0] - r) / d) + (i['right'] or 0)
+        check(f'{TAG[0]} {name}: {t!r} starts on the {"right" if rtl else "left"}', (z < 60 and z <= a) if rtl else (a < 60 and a <= z), f'{a} dp from the left, {z} dp from the right, view {n.box}')
+
+
+ALIGN = {'start': 8388611, 'center': 17, 'end': 8388613}
+
+
+@part('sides')
+def sides():
+    rtl = L[0] in ('ar', 'he'); set_home()
+    for extra, name in (({}, 'schedule'), ({'FOCUS_SCHEDULE': '', 'FOCUS_SCHEDULE_ENABLED': False}, 'schedule empty')):
+        seed(shortcuts() | {'ONBOARDING_VERSION_SEEN': 3, 'HOME_GUIDANCE_SWIPE': False, 'HOME_GUIDANCE_LONG_PRESS': False} | extra); settings_to('settings_calm_section', 'focus_mode', 'focus_schedule'); note(name, rtl); words_side(name, rtl, 'Schedule', 'Add window'); close_sheets()
+    seed({'FOCUS_MODE_WHITELIST': ''}); allowed_open(True); field('x') if not ime_top() else None; note('picker hint', rtl); type_text('c'); time.sleep(0.8); note('picker typed', rtl); close_sheets()
+    settings_to('settings_calm_section', 'app_limits'); go('menu_add_app'); time.sleep(1); look(); note('limit hint', rtl); close_sheets()
+    settings_to('settings_calm_section', 'settings_quiet_notifications'); go('quiet_continue') if not edit() and pick(T('quiet_continue')) else None; time.sleep(0.8); look(); note('quiet hint', rtl) if edit() else None; close_sheets()
+    settings_to('home_screen', 'weather'); field('weather'); note('weather hint', rtl); type_text('Tartu'); time.sleep(5); note('weather typed', rtl); close_sheets(); home(); look()
+    hold(pick(APPS[L[0]][0])); look(); go('menu_replace'); look(); go('create_folder'); time.sleep(0.8); note('folder', rtl); close_sheets(); home(); look()
+    hold(pick(APPS[L[0]][0])); look(); go('menu_replace'); look(); go('add_website'); time.sleep(1); note('website', rtl); close_sheets(); home(); look()
+    hold(pick(APPS[L[0]][0])); look(); go('app_menu_rename_home'); time.sleep(1.2); look(); cap('rename'); NOTED['rename'] = ([(n.cls, n.text, n.box) for n in nodes if n.pkg == PKG and n.text], {}); close_sheets(); home()
+    hold_home(); look(); go('menu_widgets'); look(); go('add_widget'); time.sleep(2.8); s = note('widgets hint', rtl); check(f'{TAG[0]} no line under the widget search', not NOTED['widgets hint'][1].get('line') or None, f'{NOTED["widgets hint"][1]} [{s}]'); type_text('clock'); time.sleep(1.2); s = note('widgets typed', rtl); check(f'{TAG[0]} no line under the typed widget search', not NOTED['widgets typed'][1].get('line') or None, f'{NOTED["widgets typed"][1]} [{s}]'); close_sheets(); home()
+    for side, value in ALIGN.items():
+        seed({'APP_LABEL_ALIGNMENT': value, 'AUTO_LAUNCH_SINGLE_MATCH': False}); drawer(); look(); s = cap(f'list {side} empty'); e = edit(); a = ink(e.box); type_text('ca'); time.sleep(0.9); look(); s2 = cap(f'list {side} typed'); e = edit(); b = ink(e.box); NOTED[f'list {side}'] = ([(n.cls, n.text, n.box) for n in nodes if n.pkg == PKG and n.cls == 'EditText'], (a, b))
+        at = lambda i: 'none' if i['left'] is None else 'center' if abs(i['left'] - i['right']) < 24 else 'left' if i['left'] < i['right'] else 'right'
+        want = {'center': 'center', 'start': 'right' if rtl else 'left', 'end': 'left' if rtl else 'right'}[side]; check(f'{TAG[0]} app list field, {side}', at(a) == at(b) == want, f'hint {at(a)} {a}, typed {at(b)} {b}, wanted {want} [{s} {s2}]'); back(3)
+    home()
+
+
+@part('same places')
+def same_places():
+    """Everything of the sides walk in this build and in the one before."""
+    sides(); new = dict(NOTED); NOTED.clear(); check('uninstall', None, adb('uninstall', PKG)); install(str(next(pathlib.Path('before').rglob('rust-launcher-play-debug.apk')))); TAG[0] += '-before'; fresh(); sh(f'appops set {PKG} GET_USAGE_STATS allow'); sides()
+    for k in new:
+        o = NOTED.get(k); a, b = new[k], o or ([], {})
+        if k.startswith(('widgets', 'weather typed')): a, b = (a[0][:0] + [x for x in a[0] if x[0] == 'EditText'], {x: a[1].get(x) for x in ('left', 'right')}), ([x for x in b[0] if x[0] == 'EditText'], {x: b[1].get(x) for x in ('left', 'right')})
+        check(f'same as before: {k}', a == b, 'same' if a == b else f'new {[x for x in a[0] if x not in b[0]][:6]} {a[1]} | before {[x for x in b[0] if x not in a[0]][:6]} {b[1]}')
+
+
 EXTRA = {}
-EXTRA_PARTS = ('rotate_pages', 'pick_pages', 'small_fields', 'quick_ticks', 'look_pages', 'turn_pages', 'bar_time', 'toasts', 'default_home', 'sums', 'widget_pages', 'fold_pages', 'field_pages', 'bar_shift')
+EXTRA_PARTS = ('quick_again', 'five_ticked', 'sides', 'same_places', 'rotate_pages', 'pick_pages', 'small_fields', 'quick_ticks', 'look_pages', 'turn_pages', 'bar_time', 'toasts', 'default_home', 'sums', 'widget_pages', 'fold_pages', 'field_pages', 'bar_shift')
 
 
 def walk():

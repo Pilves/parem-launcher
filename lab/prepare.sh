@@ -10,3 +10,5 @@ cd ticks; work=$(mktemp -d); mkdir "$work/c"; keytool -genkeypair -keystore "$wo
 javac -nowarn --release 11 -cp "$jar" -d "$work/c" Ticks.java; "${bt}d8" --min-api 29 --lib "$jar" --output "$work" $(find "$work/c" -name '*.class')
 "${bt}aapt2" link -I "$jar" --manifest AndroidManifest.xml -o "$work/base.apk"; (cd "$work" && zip -q base.apk classes.dex)
 "${bt}zipalign" -f 4 "$work/base.apk" "$work/aligned.apk"; "${bt}apksigner" sign --ks "$work/key.jks" --ks-pass pass:android --out "$out/lab-ticks.apk" "$work/aligned.apk"
+# The build before, to compare the places of texts with.
+case "${LEG:-}" in *same*) cd "$out/.."; gh run download 51926831968 --repo "$GITHUB_REPOSITORY" --dir before; find before -name '*.apk';; esac
