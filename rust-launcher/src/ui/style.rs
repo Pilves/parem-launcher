@@ -298,7 +298,8 @@ impl<'j> Ui<'_, 'j> {
     }
 
     fn look(&self, hints: Option<i32>, main: &[f32]) -> Look {
-        let (light_text, veil) = home_rules::wallpaper_look(hints, main, self.state.dark);
+        let (light_text, veil) =
+            home_rules::wallpaper_look(self.state.sdk, hints, main, self.state.dark);
         let daily = self.boolean("DAILY_WALLPAPER", false);
         let layer = match home_rules::dim(settings::dim_choice(self), daily, veil) {
             0 => 0,
