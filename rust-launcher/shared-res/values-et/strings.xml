@@ -306,7 +306,6 @@
     <string name="weather_search_failed">Ilmateenusega ei saa praegu ühendust.</string>
     <string name="focus_schedule_pick_day">Vali vähemalt üks päev</string>
     <string name="private_space_open">Ava</string>
-    <string name="settings_screen_time_access">Juurdepääs ekraaniajale</string>
     <string name="settings_default_home">Vaikimisi avakuva rakendus</string>
     <string name="settings_set_default_home">Määra vaikimisi avakuvaks</string>
     <string name="settings_clock_date">Kell ja kuupäev</string>
