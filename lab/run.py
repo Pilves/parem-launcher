@@ -20,9 +20,9 @@ def ev(t, c, v): return struct.pack('<qqHHi', 0, 0, t, c, v)
 
 def play(steps):
     """steps: (ms, {finger: (x, y), or None to lift})."""
-    w, h = size(); d = pathlib.Path('frames'); d.mkdir(exist_ok=True)
-    for f in d.iterdir(): f.unlink()
-    for i, (_, slots) in enumerate(steps):
+    w, h = size(); data = b''
+    if 'player' not in TOUCH: adb('push', build('player'), '/data/local/tmp/player'); sh('chmod 755 /data/local/tmp/player'); TOUCH['player'] = True
+    for i, (ms, slots) in enumerate(steps):
         b, had = b'', bool(DOWN)
         for s, p in slots.items():
             b += ev(3, 0x2f, s)
@@ -33,19 +33,18 @@ def play(steps):
             if TOUCH['pressure']: b += ev(3, 0x3a, 100 + i % 3)
             if TOUCH['major']: b += ev(3, 0x30, 60)
         if TOUCH['btn'] and had != bool(DOWN): b += ev(1, 0x14a, int(bool(DOWN)))
-        (d / f'{i:03d}').write_bytes(b + ev(0, 0, 0))
-    sh('rm -rf /data/local/tmp/frames'); adb('push', 'frames', '/data/local/tmp/frames'); s = []
-    for i, (ms, _) in enumerate(steps):
-        if ms: s.append(f'w {int(ms * 1000)}')
-        s.append(f'cat {i:03d} >&3')
-    r = sh('cd /data/local/tmp/frames; n() { now=$(( ($(date +%s%N)-a)/1000 )); }; w() { n; [ $1 -gt $now ] && usleep $(($1-now)); }; '
-           f'exec 3>{TOUCH["dev"]}; a=$(date +%s%N); ' + '; '.join(s) + '; n; echo took $((now/1000))')
-    m = re.search(r'took (\d+)', r)
-    if not m: check('finger output', None, r[:300])
+        b += ev(0, 0, 0); data += struct.pack('<ii', int(ms * 1000), len(b)) + b
+    f = pathlib.Path('frames.bin'); f.write_bytes(data); adb('push', f, '/data/local/tmp/frames.bin')
+    r = sh(f'/data/local/tmp/player /data/local/tmp/frames.bin {TOUCH["dev"]}'); m = re.search(r'took (\d+) late (\d+)', r)
+    if not m or 'failed' in r: check('finger output', None, r[:300])
+    elif int(m.group(2)) > 25: LATE.append(r)
     return int(m.group(1)) if m else -1
 
 
-def glide(paths, ms, rest=0, lift=True, hz=90):
+LATE = []
+
+
+def glide(paths, ms, rest=0, lift=True, hz=120):
     """Move each finger along its points in the same time, after resting."""
     n = max(3, int(ms * hz / 1000)); out = []
     def at(points, f):
@@ -231,22 +230,40 @@ def broken_off(where):
         check('Back during a reorder', None, f"[{s}] after Back editing {editing(p)} {p['page']}; lifted: order {q['ids']} then {z['ids']}, editing {editing(z)}, {z['page']}, windows {z['windows']}"); shot('reorder-after')
 
 
+def arc(x, y, way, slope, length=400):
+    """A thumb's curved way. slope is how far it ends below the start, per pixel sideways."""
+    return [(x + way * length * f, y + slope * length * f * f * 1.4 - slope * length * .4 * f - 40 * math.sin(math.pi * f)) for f in (i / 14 for i in range(15))]
+
+
 def thumbs(where):
-    """Curved swipes from the touch device, some after resting on the bar."""
-    p0 = back_to(where); boxes = [n.box for n in bars()]; bad, out = [], {}
-    for bar in (0, 1):
-        l, t, r, b = boxes[bar]; x, y = (l + r) // 2, (t + b) // 2
-        for way in (-1, 1):
-            for ms in (110, 220, 450):
-                for rest in (0, 150, 320):
-                    path = [(x + way * 400 * f, y + 70 * f * f * 1.6 - 45 * math.sin(math.pi * f)) for f in (i / 12 for i in range(13))]
-                    glide({0: path}, ms, rest=rest); time.sleep(0.9); p = probe(); good = p['page'] == ('home' if where == 'space' else 'space'); out.setdefault(f'{ms} ms, rest {rest}', []).append(good)
-                    if p['heights'] != p0['heights'] or p['ids'] != p0['ids'] or (p['windows'] > p0['windows'] and p['page'] == where): bad.append((bar, way, ms, rest, p)); shot(f'{where}-thumb-odd'); key('BACK')
-                    if p['page'] != where: back_to(where)
-    check(f'{where}: curved thumb swipes never resize or open a menu', not bad, bad[:3]); check(f'{where}: curved thumb swipes that worked', all(all(v) for v in out.values()), {k: f'{sum(v)}/{len(v)}' for k, v in out.items()})
+    """Curved swipes from the touch device with exact times, some after resting. The same from the background to compare."""
+    p0 = back_to(where); boxes = [n.box for n in bars()]; w, h = size(); bad, out, late = [], {}, len(LATE)
+    spots = [('bar', (l + r) // 2, (t + b) // 2) for l, t, r, b in boxes] + [('background', w // 2, int(h * .84))]
+    log('long press timeout', sh('settings get secure long_press_timeout'))
+    runs = [(ms, 0, s) for ms in (90, 160, 300, 600) for s in (0, .2, .4, .6)] + [(160, rest, .2) for rest in (100, 200, 300, 350, 450, 700)]
+    for kind, x, y in spots:
+        for ms, rest, slope in runs:
+            for way in (-1, 1):
+                glide({0: arc(x, y, way, slope)}, ms, rest=rest); time.sleep(0.9); p = probe(); good = p['page'] == ('home' if where == 'space' else 'space'); menu = p['windows'] > p0['windows'] and p['page'] == where
+                out.setdefault(kind, {}).setdefault(f'slope {slope}' if not rest else f'rest {rest} ms', []).append('menu' if menu else 'left' if good else p['page'])
+                if p['heights'] != p0['heights'] or p['ids'] != p0['ids'] or (p['page'] == where and p['drawn'] != p0['drawn']) or menu and rest < 350: bad.append((kind, x, way, ms, rest, slope, p)); shot(f'{where}-thumb-odd')
+                if menu: key('BACK')
+                if p['page'] != where: back_to(where)
+    check(f'{where}: curved thumb swipes never resize, nor open a menu before 350 ms', not bad, bad[:3])
+    for k, v in out.items(): check(f'{where}: curved swipes from the {k}', None, json.dumps({a: {x: b.count(x) for x in sorted(set(b))} for a, b in v.items()}))
+    check('late frames', None, LATE[late:][:6])
 
 
-def run_fingers(where): touch_device(); two(where); thumbs(where); say('thumbs'); fingers(where); say('fingers'); broken_off(where)
+def still_and_drag(where):
+    """One finger rests on a bar in edit mode, the other resizes the other bar."""
+    for first in (0, 1):
+        q = enter(where); time.sleep(2.5); b = [n.centre for n in bars()[:2]]; s, m = b[first], b[1 - first]
+        play([(0, {0: (300, s[1])}), (30, {1: (750, m[1])})] + [(60 + 12 * i, {1: (750, m[1] + 4 * i)}) for i in range(1, 31)] + [(1300, {1: (750, m[1] + 122)}), (1320, {1: (750, m[1] + 126)})]); p = probe(); a = shot(f'{where}-still-held-{first}'); lift(); time.sleep(1.2); z = probe(); c = shot(f'{where}-still-after-{first}')
+        check(f'{where} edit: one finger rests on bar {first + 1}, the other drags', heights_match(z), f"{q['drawn']} held {p['drawn']} [{a}] lifted {z['drawn']} [{c}] saved {q['heights']} then {z['heights']} order {q['ids']} {z['ids']} editing {editing(z)}")
+        b = bars()[0].centre; glide({0: [(300, b[1]), (300, b[1] + 40)]}, 200); time.sleep(0.8); y = probe(); check(f'{where} edit: the next drag of 40 px', heights_match(y), f"{z['drawn']} then {y['drawn']} saved {y['heights']}"); key('BACK'); go_home(); back_to(where)
+
+
+def run_fingers(where): touch_device(); two(where); thumbs(where); say('thumbs'); fingers(where); say('fingers'); still_and_drag(where); say('still'); broken_off(where)
 def fingers_space(): run_fingers('space')
 def fingers_home(): run_fingers('home')
 

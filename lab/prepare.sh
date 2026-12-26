@@ -22,3 +22,4 @@ for n in one two; do
   "${bt}apksigner" sign --ks "$key" --ks-pass pass:android --out "$out/lab-$n.apk" "$d/aligned.apk"
 done
 ls -la "$out"/lab-*.apk
+"$(ls -d "${ANDROID_NDK_LATEST_HOME:-$ANDROID_HOME/ndk/$(ls "$ANDROID_HOME/ndk" | sort -V | tail -1)}")/toolchains/llvm/prebuilt/linux-x86_64/bin/x86_64-linux-android29-clang" -O2 -o "$out/player" ../player.c; file "$out/player"
