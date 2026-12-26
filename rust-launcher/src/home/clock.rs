@@ -383,12 +383,26 @@ fn short_date(ui: &mut Ui) -> Result<String> {
 }
 
 fn date_label(date: &str, battery: Option<(&str, i32, u16)>) -> String {
-    if let Some((template, level, zero)) = battery {
+    let text = if let Some((template, level, zero)) = battery {
         let value = local_digits(level.to_string(), zero);
-        fill(template, &[date, &value]).replace(".,", ",")
+        fill(template, &[date, &value])
     } else {
-        date.replace(".,", ",")
+        date.to_owned()
+    };
+    // An abbreviation loses its period before a comma. A day number keeps
+    // it, because some languages, such as Hungarian, write "25.,".
+    let mut label = String::with_capacity(text.len());
+    for ch in text.chars() {
+        if ch == ','
+            && label
+                .strip_suffix('.')
+                .is_some_and(|word| !word.ends_with(char::is_numeric))
+        {
+            label.pop();
+        }
+        label.push(ch);
     }
+    label
 }
 
 /// Return the same local day used for the date label, even across midnight.
@@ -646,6 +660,10 @@ mod tests {
         assert_eq!(
             date_label("الثلاثاء, 15 ديسمبر", Some((template, 81, 0x660))),
             "الثلاثاء, 15 ديسمبر, ٨١%"
+        );
+        assert_eq!(
+            date_label("dec. 25., P", Some((template, 75, 48))),
+            "dec. 25., P, 75%"
         );
     }
 
