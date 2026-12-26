@@ -1,7 +1,7 @@
 //! A searchable list of apps in a sheet of its own: tick several, or pick one.
 use super::{
-    Check, SIDE, Sheet, body, call, check_widget, configuration, feedback, heading, set_drawable,
-    widget,
+    Check, SIDE, Sheet, align_start, body, call, check_widget, configuration, feedback, heading,
+    list_height, set_drawable, widget,
 };
 use crate::{
     Obj, Result, Ui, WRAP, apps,
@@ -20,7 +20,7 @@ const LIST: i32 = 9010;
 const SEARCH: i32 = 9011;
 const CLEAR: i32 = 9012;
 const PRIVATE_CHECKLIST: i32 = 9013;
-/// A tick moves its row to the other group, so a double tap would hit whatever took its place.
+/// A double tap would undo its own tick.
 const DOUBLE_TAP: Duration = Duration::from_millis(400);
 
 type Done = Rc<dyn Fn(&mut Ui, Vec<String>) -> Result>;
@@ -155,7 +155,9 @@ impl Picker {
         self.typed = self.typed.wrapping_add(1);
         self.typed
     }
-    /// Ticked apps stay in sight while the search narrows down the rest.
+    /// Ticked apps stay in sight while the search narrows down the rest. A tick leaves its
+    /// row where it is until the next search, so that the row under the finger, the
+    /// keyboard's highlight or TalkBack's focus stays the same app.
     fn rebuild(&mut self) {
         let matches = |i: usize| match &self.ranks {
             Some(ranks) => ranks.get(i).is_some_and(|rank| *rank >= 0),
@@ -175,8 +177,10 @@ impl Picker {
         }
         self.lines.clear();
         if !self.single {
-            self.lines.push(Line::Ticked);
-            self.lines.append(&mut ticked);
+            if !ticked.is_empty() {
+                self.lines.push(Line::Ticked);
+                self.lines.append(&mut ticked);
+            }
             self.lines.push(Line::Others);
         }
         self.lines.append(&mut others);
@@ -207,7 +211,6 @@ impl Picker {
             self.ticked.push(id);
         }
         self.last = Some(now);
-        self.rebuild();
         Tap::Changed
     }
     fn shown(&self) -> usize {
@@ -247,6 +250,7 @@ fn line<'j>(
         }
         let size = body(ui);
         let view = widget(ui, "android/widget/TextView", &label, size)?;
+        align_start(ui, &view)?;
         ui.pad(&view, SIDE, 14, SIDE, 14)?;
         return Ok(view);
     }
@@ -259,6 +263,7 @@ fn line<'j>(
     // The list reports the tap. A check box that took it would flip by itself.
     let view = check_widget(ui, Check::Box(on), &label)?;
     ui.describe(&view, &label)?;
+    align_start(ui, &view)?;
     ui.pad(&view, SIDE, 14, SIDE, 14)?;
     for method in ["setClickable", "setFocusable"] {
         call(ui, &view, method, "(Z)V", &[false.into()])?;
@@ -283,6 +288,7 @@ fn caption<'j>(ui: &mut Ui<'_, 'j>, picker: &Shared, position: i32) -> Result<Ob
         _ => ui.s("no_apps_found"),
     };
     let view = ui.text(&text, 14.)?;
+    align_start(ui, &view)?;
     ui.color(&view, ui.state.muted)?;
     ui.pad(&view, SIDE, 12, SIDE, 8)?;
     if matches!(line, Some(Line::Ticked | Line::Others)) {
@@ -312,6 +318,45 @@ fn show(ui: &mut Ui, list: &Obj, picker: &Shared) -> Result {
     ui.update_adapter(list, count)?;
     let place = [first.min(count - 1).into(), top.into()];
     call(ui, list, "setSelectionFromTop", "(II)V", &place)
+}
+
+fn announce(ui: &mut Ui, view: &Obj, text: &str) -> Result {
+    let text = ui.js(text)?;
+    call(
+        ui,
+        view,
+        "announceForAccessibility",
+        "(Ljava/lang/CharSequence;)V",
+        &[(&text).into()],
+    )
+}
+
+/// Shows a tick in its place and says it, for example "Camera, On, Selected (1)".
+fn ticked(ui: &mut Ui, list: &Obj, picker: &Shared, position: i32) -> Result {
+    let (lines, count, app) = {
+        let picker = picker.borrow();
+        let app = picker
+            .app(position)
+            .map(|(id, label)| (label.clone(), picker.ticked.contains(id)));
+        (picker.lines.len() as i32, picker.ticked.len(), app)
+    };
+    ui.update_adapter(list, lines)?;
+    let Some((label, on)) = app else {
+        return Ok(());
+    };
+    let state = ui.s(if on { "on" } else { "off" });
+    let selected = ui
+        .s("picker_section_selected")
+        .replace("%1$d", &count.to_string());
+    let text = format!("{label}, {state}, {selected}");
+    // Android reports the tap itself only after this callback.
+    ui.after(100, move |ui| {
+        let list = ui.find(LIST)?;
+        if list.is_null() {
+            return Ok(());
+        }
+        announce(ui, &list, &text)
+    })
 }
 
 fn search_row<'j>(ui: &mut Ui<'_, 'j>, picker: &Shared) -> Result<Obj<'j>> {
@@ -369,6 +414,7 @@ fn search_changed(ui: &mut Ui, picker: &Shared, query: &str) -> Result {
     let visibility = if empty { 8 } else { 0 };
     call(ui, &clear, "setVisibility", "(I)V", &[visibility.into()])?;
     ui.pad(&edit, SIDE, 4, if empty { SIDE } else { 0 }, 8)?;
+    ui.show_below(&edit, list_height(ui))?;
     let picker = Rc::clone(picker);
     ui.after(400, move |ui| {
         let picker = picker.borrow();
@@ -378,14 +424,7 @@ fn search_changed(ui: &mut Ui, picker: &Shared, query: &str) -> Result {
         }
         let count = picker.shown().to_string();
         let text = ui.s("picker_result_count").replace("%1$d", &count);
-        let text = ui.js(&text)?;
-        call(
-            ui,
-            &edit,
-            "announceForAccessibility",
-            "(Ljava/lang/CharSequence;)V",
-            &[(&text).into()],
-        )
+        announce(ui, &edit, &text)
     })
 }
 
@@ -433,7 +472,7 @@ fn list<'j>(ui: &mut Ui<'_, 'j>, picker: &Shared, done: &Done) -> Result<Obj<'j>
                 if list.is_null() {
                     Ok(())
                 } else {
-                    show(ui, &list, &picker)
+                    ticked(ui, &list, &picker, position)
                 }
             }
         }
@@ -533,8 +572,8 @@ impl Ui<'_, '_> {
                 }
                 sheet.view(ui, &search)?;
                 let apps = self::list(ui, &picker, &done)?;
-                // All spare height goes to the list. Without any, it keeps one row and the
-                // whole sheet scrolls.
+                // All spare height goes to the list. Without any, it keeps a few rows and
+                // the whole sheet scrolls.
                 sheet.weighted(ui, &apps)?;
                 if !picker.borrow().single {
                     let actions = actions(ui, &picker, done, commit)?;
@@ -629,9 +668,26 @@ mod tests {
         let mut picker = picker(apps().selected(vec!["maps".into()]));
         let start = Instant::now();
         assert_eq!(picker.tap(4, start), Tap::Changed); // Camera
-        assert_eq!(picker.tap(4, later(start, 400)), Tap::Changed); // Books
+        assert_eq!(picker.tap(3, later(start, 400)), Tap::Changed); // Books
         assert_eq!(picker.ticked, ["maps", "camera", "books"]);
+        picker.search(None);
         assert_eq!(picker.lines.last(), Some(&Line::Nothing { besides: false }));
+    }
+
+    #[test]
+    fn a_tick_keeps_its_row_until_the_next_search() {
+        use Line::*;
+        let mut picker = picker(apps());
+        let start = Instant::now();
+        assert_eq!(picker.lines, [Others, App(0), App(1), App(2)]);
+        assert_eq!(picker.tap(2, start), Tap::Changed);
+        assert_eq!(picker.lines, [Others, App(0), App(1), App(2)]);
+        // The same place is still the same app, so another tap takes the tick back.
+        assert_eq!(picker.tap(2, later(start, 400)), Tap::Changed);
+        assert!(picker.ticked.is_empty());
+        assert_eq!(picker.tap(3, later(start, 800)), Tap::Changed);
+        picker.search(None);
+        assert_eq!(picker.lines, [Ticked, App(2), Others, App(0), App(1)]);
     }
 
     #[test]
@@ -641,7 +697,7 @@ mod tests {
         assert_eq!(picker.tap(0, start), Tap::Ignored);
         assert_eq!(picker.tap(99, start), Tap::Ignored);
         assert_eq!(picker.tap(-1, start), Tap::Ignored);
-        assert_eq!(picker.tap(2, start), Tap::Changed);
+        assert_eq!(picker.tap(1, start), Tap::Changed);
         assert_eq!(picker.tap(1, later(start, 399)), Tap::Ignored);
         assert_eq!(picker.ticked, ["books"]);
     }

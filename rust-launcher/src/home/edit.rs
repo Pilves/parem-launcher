@@ -180,7 +180,7 @@ fn rename(ui: &mut Ui, number: usize) -> Result {
             replace(ui, number, value)
         };
         ui.on_edit(&edit, commit.clone())?;
-        sheet.view(ui, &edit)?;
+        sheet.field(ui, &edit)?;
         let save = ui.s("save");
         sheet.row(ui, Row::new(&save).primary().keep_open(), commit)?;
         Ok(())
@@ -208,7 +208,7 @@ fn website(ui: &mut Ui, done: impl Fn(&mut Ui, Link) -> Result + 'static) -> Res
                 fields.borrow_mut()[index] = text;
                 Ok(())
             })?;
-            sheet.view(ui, &edit)?;
+            sheet.field(ui, &edit)?;
         }
         let save = ui.s("save");
         sheet.row(ui, Row::new(&save).primary().keep_open(), move |ui| {
@@ -269,7 +269,7 @@ fn folder_form(ui: &mut Ui, number: usize, initial: Folder) -> Result {
             draft.borrow_mut().name = text;
             Ok(())
         })?;
-        sheet.view(ui, &name)?;
+        sheet.field(ui, &name)?;
         let count = folder
             .borrow()
             .links
