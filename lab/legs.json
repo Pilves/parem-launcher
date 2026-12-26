@@ -1,2 +1,2 @@
-[{"name": "s36-wx", "api": 36, "part": "wx"}, {"name": "s33-wx", "api": 33, "part": "wx"},
- {"name": "s29-wx0", "api": 29, "part": "wx0"}, {"name": "s35-net", "api": 35, "part": "net"}]
+[{"name": "s36-stuck", "api": 36, "part": "stuck"}, {"name": "s35-stuck", "api": 35, "part": "stuck"},
+ {"name": "s33-stuck", "api": 33, "part": "stuck"}, {"name": "s29-stuck", "api": 29, "part": "stuck"}]

@@ -371,6 +371,24 @@ def weather_times():
         key('BACK'); key('BACK')
 
 
+def look_city(name, city):
+    """Watch one city search with pictures only, then with node lists."""
+    topic(HS); tap('Weather'); tap('Search city', exact=False); type_text(city); a = time.time(); stems = []
+    for i in range(5): stems.append(f'{time.time() - a:.0f}s {shot(f"{name} {i}")}'); time.sleep(1)
+    first = 'Searching…' in texts(pkg=PKG); f = time.time() - a
+    while time.time() - a < 32 and 'Searching…' in texts(pkg=PKG): time.sleep(0.5)
+    t = texts(pkg=PKG); check(f'{name}: answered by {f:.0f}s', not first, f'{first=} end {time.time() - a:.0f}s {t[-4:]} {stems[-1]}'); shot(name + ' end')
+    key('BACK'); key('BACK')
+
+
+def stuck():
+    look_city('1 fresh', 'Tartu'); look_city('2 again', 'Riga')
+    field(); type_text('100 eur in usd'); time.sleep(6); look_city('3 after rates', 'Oslo')
+    field(); type_text('100 eur in usd'); time.sleep(38); look_city('4 after a pause in the list', 'Tartu')
+    home(); time.sleep(40); look_city('5 after a pause on Home', 'Bergen')
+    home(); time.sleep(75); look_city('6 after a longer pause', 'Turku'); look_city('7 right after', 'Porto')
+
+
 def offline():
     if API >= 30: sh('cmd connectivity airplane-mode enable')
     sh('svc wifi disable; svc data disable'); time.sleep(3); sh(f'pm clear {PKG}'); launch(); tap('Not now') if find('Not now') else None; tap('Done'); set_home(); home()
@@ -384,7 +402,8 @@ main({
     'rest': [ready, swipe_rows, tap_rows, gestures_survive, list_rows, contacts, history, hidden, list_survives],
     'find-a': [ready, search_a], 'find-b': [ready, search_b, other_words],
     'bare': [ready, rates, web, bare, links, offline], 'look2': [ready, system_theme, icons_after_kill, font_file, daily],
-    'find': [ready, slow, search_a, search_b, other_words], 'more2': [ready, hidden, calm, calm_survives, backup], 'store': [ready, certificates, rates_twice, store], 'net': [ready, certificates, rates_twice, web],
+    'find': [ready, slow, search_a, search_b, other_words], 'more2': [ready, hidden, calm, calm_survives, backup], 'store': [ready, certificates, rates_twice, store], 'stuck': [ready, stuck],
+    'net': [ready, certificates, rates_twice, web],
     'wx': [ready, rates, weather_times, slow], 'wx0': [ready, weather_times],
     'more': [ready, calm, calm_survives, backup, about, about_survives],
 })
