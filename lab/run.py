@@ -551,7 +551,8 @@ def double():
 
 
 def by_gesture():
-    seed(DOUBLE_TAP_ACTION=9, GRAYSCALE_APPS=None); home(); double(); expect('double tap turns gray on', 'gray', pic=True); double(); expect('double tap turns gray off', BACK, pic=True); seed(DOUBLE_TAP_ACTION=None)
+    seed(SWIPE_LEFT_ACTION=9, SWIPE_LEFT_ENABLED=True, GRAYSCALE_APPS=None); home(); swipe(0.9, 0.7, 0.2, 0.7, 200); expect('swipe turns gray on', 'gray', pic=True); go(PLAIN); home(); swipe(0.9, 0.7, 0.2, 0.7, 200); expect('swipe turns gray off', BACK, pic=True)
+    seed(DOUBLE_TAP_ACTION=9); home(); double(); expect('double tap turns gray on', 'gray', pic=True); double(); expect('double tap turns gray off', BACK, pic=True); seed(DOUBLE_TAP_ACTION=None)
 
 
 def now_and_others():
@@ -559,6 +560,39 @@ def now_and_others():
     end = focus_for(30); switches(now=True)
     while left(end) > -3: time.sleep(1)
     home(); stays('Focus over, Now still on', 'gray', 3); go(MARK); home(); stays('marked app left, Now still on', 'gray', 3); switches(now=False); expect('Now off last', BACK)
+
+
+def pick_home():
+    """Choose the phone's own launcher the way a person does, from Parem's Settings."""
+    home(); home_menu(); tap('Settings', scroll=False); time.sleep(0.5); tap('Backup & Android'); time.sleep(0.5); tap('Default home app'); time.sleep(2.5)
+    n = next((find(x) for x in ('Pixel Launcher', 'Quickstep', 'Launcher3') if find(x)), None); shot('home-picker', dump=True)
+    if n: tap(n); time.sleep(1)
+    held = sh('cmd role get-role-holders android.app.role.HOME')
+    if PKG in held: check('walk: picker', None, texts()[:15]); other_home()
+    sh('input keyevent KEYCODE_HOME'); time.sleep(2.5); check('chosen Home', None, sh('cmd role get-role-holders android.app.role.HOME') + ' front ' + top())
+
+
+def leave():
+    seed(GRAYSCALE_APPS=MARK)
+    for i in (1, 2, 3):
+        set_home(); home(); expect(f'round {i}: own setting at Parem', BACK); pick_home(); start(MARK); time.sleep(3)
+        check(f'round {i}: marked app from the other Home', None, st() + ' ' + proc()); time.sleep(15); check(f'round {i}: 15 s later', None, st() + ' ' + proc())
+        start(PLAIN); ok = watch(f'round {i}: then an unmarked app', 90, BACK)
+        sh('input keyevent KEYCODE_HOME'); time.sleep(1.5); check(f'round {i}: at the other Home', None, f'{st()} {top()} {proc()} {g()}'); shot(f'round-{i}-other-home')
+        if not ok: key('SLEEP'); time.sleep(5); key('WAKEUP'); sh('wm dismiss-keyguard'); time.sleep(8); check(f'round {i}: after screen off and on', None, st())
+
+
+def leave_in_focus():
+    set_home(); end = focus_for(75, GRAYSCALE_APPS=None); expect('gray in Focus', 'gray'); pick_home(); start(PLAIN); check('still in Focus at the other Home', None, f'{st()} {left(end):.0f}s left')
+    end_in('Focus ends with another Home app', end, BACK, 120)
+
+
+def leave_after_limit():
+    set_home(); seed(FOCUS_MODE_ENABLED=False, GRAYSCALE_ON_FOCUS=False, GRAYSCALE_APPS=None, BAD_HABIT_APPS='lab.mark=1', GRAYSCALE_ON_LIMIT=True); home(); use(MARK); over(MARK); expect('gray past a limit', 'gray'); time.sleep(3)
+    sh('am start -a android.settings.HOME_SETTINGS'); time.sleep(2.5); n = next((find(x) for x in ('Pixel Launcher', 'Quickstep', 'Launcher3') if find(x)), None)
+    if n: tap(n); time.sleep(1)
+    if PKG in sh('cmd role get-role-holders android.app.role.HOME'): other_home()
+    sh('input keyevent KEYCODE_HOME'); time.sleep(3); start(PLAIN); watch('limit, then another Home app', 90, BACK); set_home(); home()
 
 
 # ---- reboot ----
@@ -601,6 +635,7 @@ PARTS = {
     'other': [base, home_in_marked, home_then_marked, home_after_limit, android_page],
     'peek': [base, peek, glass],
     'late': [base, late],
+    'leave': [base, leave, leave_in_focus, leave_after_limit],
     'more': [base, mark_ui, killed, by_gesture, now_and_others, focus_ui, focus_kill, schedule_end],
     'boot': [base, boot_app, boot_limit, boot_focus, boot_now],
 }

@@ -1,6 +1,6 @@
-[{"name": "api36-other", "api": 36, "part": "other", "own": "1/12"},
- {"name": "api34-peek", "api": 34, "part": "peek"},
- {"name": "api30-peek", "api": 30, "part": "peek"},
- {"name": "api30-boot", "api": 30, "part": "boot", "own": "1/11"},
- {"name": "api30-more", "api": 30, "part": "more", "own": "1/11"},
- {"name": "api36-pages", "api": 36, "part": "pages", "apk": "rust-launcher-full-debug.apk"}]
+[{"name": "api36-late", "api": 36, "part": "late", "own": "1/12"},
+ {"name": "api36-leave", "api": 36, "part": "leave", "own": "1/12"},
+ {"name": "api35-leave", "api": 35, "part": "leave"},
+ {"name": "api34-leave", "api": 34, "part": "leave", "own": "1/11"},
+ {"name": "api36-more", "api": 36, "part": "more", "own": "1/12"},
+ {"name": "api34-more", "api": 34, "part": "more", "own": "1/11"}]
