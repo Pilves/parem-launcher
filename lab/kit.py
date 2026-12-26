@@ -131,6 +131,8 @@ FOUR = [('deskclock', 'Clock'), ('contacts', 'Contacts'), ('documentsui', 'Files
 
 def ready(*parts):
     check('android', None, sh('getprop ro.build.version.release'))
+    n = find('Wait')
+    if n: tap(n)
     finish_setup(); shortcuts(*FOUR); time.sleep(1); shot('ready', dump=True)
 
 

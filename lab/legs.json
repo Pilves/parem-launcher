@@ -1,3 +1,2 @@
-[{"name": "s29-net", "api": 29, "part": "net"}, {"name": "s31-net", "api": 31, "part": "net"},
- {"name": "s33-net", "api": 33, "part": "net"}, {"name": "s34-store", "api": 34, "part": "store", "target": "google_apis_playstore"},
- {"name": "s35-net", "api": 35, "part": "net"}, {"name": "s36-net", "api": 36, "part": "net"}]
+[{"name": "s36-wx", "api": 36, "part": "wx"}, {"name": "s33-wx", "api": 33, "part": "wx"},
+ {"name": "s29-wx0", "api": 29, "part": "wx0"}, {"name": "s35-net", "api": 35, "part": "net"}]

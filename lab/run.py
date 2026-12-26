@@ -359,6 +359,18 @@ def rates_twice():
     topic(HS); tap('Weather'); tap('Search city', exact=False); type_text('Tartu'); time.sleep(4); check('weather search works here', any('Estonia' in x for x in texts(pkg=PKG)), texts(pkg=PKG)[-6:])
 
 
+def weather_times():
+    """How long a city search takes, over and over."""
+    for city in ('Tartu', 'Riga', 'Oslo', 'Lima', 'Tartu', 'Bergen', 'Turku', 'Porto'):
+        topic(HS); tap('Weather'); tap('Search city', exact=False); type_text(city); a = time.time(); t = []
+        while time.time() - a < 30:
+            t = texts(pkg=PKG)
+            if 'Searching…' not in t: break
+        left = 'Searching…' in t; stem = shot(f'city {city}')
+        check(f'{city} answered', not left, f'{time.time() - a:.1f}s [{stem}] {t[-4:]}')
+        key('BACK'); key('BACK')
+
+
 def offline():
     if API >= 30: sh('cmd connectivity airplane-mode enable')
     sh('svc wifi disable; svc data disable'); time.sleep(3); sh(f'pm clear {PKG}'); launch(); tap('Not now') if find('Not now') else None; tap('Done'); set_home(); home()
@@ -373,5 +385,6 @@ main({
     'find-a': [ready, search_a], 'find-b': [ready, search_b, other_words],
     'bare': [ready, rates, web, bare, links, offline], 'look2': [ready, system_theme, icons_after_kill, font_file, daily],
     'find': [ready, slow, search_a, search_b, other_words], 'more2': [ready, hidden, calm, calm_survives, backup], 'store': [ready, certificates, rates_twice, store], 'net': [ready, certificates, rates_twice, web],
+    'wx': [ready, rates, weather_times, slow], 'wx0': [ready, weather_times],
     'more': [ready, calm, calm_survives, backup, about, about_survives],
 })
