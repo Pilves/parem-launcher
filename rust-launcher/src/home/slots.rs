@@ -294,16 +294,6 @@ pub(crate) struct HomeCandidate {
 static SEEN: Mutex<BTreeSet<HomeCandidate>> = Mutex::new(BTreeSet::new());
 
 impl HomeCandidate {
-    /// For Focus, which allows an app in every profile: whether an app that is
-    /// missing here cannot be in another one.
-    pub(crate) fn tracking(ui: &Ui) -> bool {
-        ui.state.resumed
-            && ui.state.monitor.is_some()
-            && ui.state.default_home == Some(true)
-            && ui.state.profiles == [ui.state.user]
-            && !ui.boolean("SCHEDULED_JOBS_STALE", false)
-    }
-
     fn all() -> MutexGuard<'static, BTreeSet<Self>> {
         SEEN.lock().unwrap_or_else(|e| e.into_inner())
     }

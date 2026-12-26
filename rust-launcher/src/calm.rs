@@ -36,12 +36,14 @@ pub(crate) struct State {
     pause: u64,
     /// The grant sheet while it is open.
     grant: Option<Grant>,
-    /// The app whose grayscale setup sent the user to Android, and whether Android now
-    /// gives what that step asked for.
-    setup: Option<(String, fn(&mut Ui) -> bool)>,
+    /// The app whose grayscale setup sent the user to Android, and the step's check.
+    setup: Option<(String, Granted)>,
     serial: u64,
     last_pause: i64,
 }
+
+/// Whether Android now gives what a setup step asked for.
+type Granted = fn(&mut Ui) -> bool;
 
 struct Grant {
     sheet: u64,
