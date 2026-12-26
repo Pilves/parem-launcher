@@ -422,4 +422,104 @@ def toast():
     fresh(); time.sleep(2); tap('Not now'); tap('Set up Calm'); tap('Grayscale'); time.sleep(.8); tap('Check again', scroll=False); shot('check again toast')
 
 
-main({'busy': [refused, refused_busy], 'back': [guide_back, first_back, toast], 'switch': [give_away, large]})
+# --- the second round ---------------------------------------------------------
+import struct
+
+
+def edge(name):
+    """Colours down the left edge of the screen. One run means an even page."""
+    b = adb('exec-out', 'screencap', binary=True); w, h = struct.unpack('<II', b[:8]); p = b[len(b) - w * h * 4:]; out = []
+    for x in (6, w - 7):
+        runs = []
+        for y in range(0, h):
+            c = tuple(p[(y * w + x) * 4:(y * w + x) * 4 + 3])
+            if not runs or max(abs(a - b) for a, b in zip(c, runs[-1][0])) > 2: runs.append([c, y])
+        out.append([('%02x%02x%02x' % r[0], r[1]) for r in runs][:8])
+    shot(name); check('even background: ' + name, all(len(r) == 1 for r in out), out)
+
+
+def bright():
+    """A white picture shows any strip that lets the wallpaper through."""
+    sh('settings put system screen_brightness 200'); r = sh('cmd wallpaper --help 2>&1 | head -3'); return r
+
+
+def one_refusal(way, target):
+    """Refuse once by this way, and see that Android asks again. Then refuse again."""
+    fresh(); time.sleep(3)
+    if target != 'Set as home screen': tap('Not now'); tap('Done'); time.sleep(1)
+    def ask(i):
+        tap(target, scroll=False); time.sleep(2.5); n = tree(); shot(f'{way} ask {i}')
+        kind = 'prompt' if dialog() else 'settings' if 'ettings' in top() or 'ermission' in top() else 'nothing'
+        log(f'{way} ask {i}', kind, top(), [t for t in texts(n)][:8]); return kind, n
+    kinds = []
+    k, n = ask(1); kinds.append(k)
+    if way == 'home key': key('HOME'); time.sleep(1); icon()
+    elif way == 'back': key('BACK'); time.sleep(1.5)
+    else: tap('Cancel', scroll=False); time.sleep(1.5)
+    k, n = ask(2); kinds.append(k); box = next((x for x in n if 'ask again' in x.text), None)
+    if way == 'dont ask again' and box:
+        tap(box); time.sleep(.5); shot(f'{way} ticked'); ok = find('Set as default') or find('Cancel'); tap(ok, scroll=False); time.sleep(2.5); shot(f'{way} after the refusal'); kinds.append('then ' + where()[:40])
+        cancel(); time.sleep(1)
+    else: cancel(); time.sleep(1)
+    k, n = ask(3); kinds.append(k); see(f'{way} third', dump=True); cancel(); time.sleep(1); k, n = ask(4); kinds.append(k)
+    if k == 'settings': choose(); icon(); time.sleep(1); see(f'{way} chosen in settings'); check(f'{way}: Parem is Home', PKG in role(), role()[:120])
+    check(f'{way} from {target}', kinds[0] == 'prompt' and kinds[1] == 'prompt' and kinds[-1] == 'settings', (kinds, 'box' if box else 'no box', prefs().get('com.parem.launcher.xml', '')[-0:].count('HOME_REQUEST_REFUSED')))
+
+
+def refusing_setup(): one_refusal('cancel', 'Set as home screen')
+def refusing_box(): one_refusal('dont ask again', 'Set as home screen')
+def refusing_home(): one_refusal('back', 'Make Parem your home screen')
+def refusing_key(): one_refusal('home key', 'Set as home screen')
+
+
+def android(): check('android', None, sh('getprop ro.build.version.release'))
+
+
+def guide_then_leave():
+    install(); other_home(); icon(); time.sleep(2); edge('page one'); tap('Not now'); time.sleep(.8); edge('calm page')
+    tap('Feature guide (optional)'); time.sleep(.8)
+    for _ in range(3): swipe(.5, .8, .5, .3, 500)
+    edge('guide scrolled'); key('BACK'); time.sleep(1); n = see('one Back with the guide open', 'calm', True); check('the guide is closed', bool(find('Collapsed', n, exact=False)) and not find('Home, folders and widgets', n), texts(n)[:8])
+    tap('Feature guide (optional)'); time.sleep(.8); check('it opens again', bool(find('Home, folders and widgets')), ''); key('BACK'); time.sleep(.8)
+    tap('Set up Calm'); time.sleep(.8); edge('calm steps'); key('BACK'); time.sleep(.8); see('Back from the steps', 'calm'); key('BACK'); time.sleep(1.2); see('Back with the guide closed', 'home')
+    sh('cmd uimode night no'); seed_theme(1); edge('light page one'); tap('Not now'); time.sleep(.6); edge('light calm'); tap('Feature guide (optional)'); time.sleep(.6); edge('light guide')
+
+
+def seed_theme(n):
+    """A fresh setup in the light theme."""
+    adb('uninstall', PKG); install(); other_home(); icon(); time.sleep(1); sh('am force-stop ' + PKG)
+    f = f'/data/data/{PKG}/shared_prefs/com.parem.launcher.xml'
+    sh(f"run-as {PKG} sed -i -e '/APP_THEME/d' -e 's#</map>#<int name=\"APP_THEME\" value=\"{n}\" /></map>#' {f}"); icon(); time.sleep(1.5); check('theme', None, sh(f'run-as {PKG} grep APP_THEME {f}'))
+
+
+def big_text():
+    """200% text on a 360 dp wide phone, both a short and a tall one."""
+    for name, wh in (('short', '720x1280'), ('tall', '720x1600')):
+        sh(f'settings put system font_scale 2.0; wm size {wh}; wm density 320'); time.sleep(4); fresh(); time.sleep(3); see(name + ' page one', 'page1', True)
+        for _ in range(2): swipe(.5, .8, .5, .3, 500)
+        see(name + ' page one end', dump=True); tap('Not now'); time.sleep(1); see(name + ' calm', 'calm', True); tap('Set up Calm'); time.sleep(1); see(name + ' steps', dump=True)
+        for _ in range(2): swipe(.5, .8, .5, .3, 500)
+        see(name + ' steps end', dump=True); tap('Done'); time.sleep(2); see(name + ' home with the tip', 'home', True)
+        n = find('Swipe up from the middle', exact=False); check(name + ' tip', bool(n), n)
+        w, h = size(); hold((int(w * .9), int(h * .8))); time.sleep(.5); shot(name + ' home menu'); key('BACK'); see(name + ' after the menu', 'home')
+        swipe(.5, .75, .5, .3, 200); time.sleep(2); shot(name + ' app list'); key('BACK'); key('BACK'); icon(); see(name + ' after the first swipe', 'home', True)
+    sh('wm size reset; wm density reset; settings put system font_scale 1.0'); time.sleep(3)
+
+
+def hebrew():
+    check('root', root()); install(); sh('setprop persist.sys.locale he-IL; stop; start'); time.sleep(20)
+    for _ in range(60):
+        if sh('getprop sys.boot_completed') == '1' and 'Launcher' in top(): break
+        time.sleep(2)
+    boot_ready(); check('language', None, sh('getprop persist.sys.locale') + ' ' + sh('settings get system system_locales')); other_home(); icon(); time.sleep(3)
+    he = lambda n: [t for t in texts(n, PKG) if re.search('[\u0590-\u05ff]', t)]
+    n = tree(); shot('hebrew page one', True); check('Hebrew on page one', None, dict(hebrew=he(n), all=texts(n, PKG)))
+    b = [x for x in n if x.pkg == PKG and x.clickable]; tap(b[-1], scroll=False); time.sleep(1); n = tree(); shot('hebrew calm', True); check('Hebrew on the calm page', None, dict(hebrew=he(n), all=texts(n, PKG)))
+    b = [x for x in tree() if x.pkg == PKG and x.clickable]; tap(b[0], scroll=False); time.sleep(1.5); n = tree(); shot('hebrew home', True); check('Hebrew on Home', None, dict(hebrew=he(n), all=texts(n, PKG)))
+    home_menu(); n = tree(); shot('hebrew menu', True); check('Hebrew in the menu', None, dict(hebrew=he(n), all=texts(n, PKG))); rows = [x for x in n if x.pkg == PKG and x.clickable]
+    tap(rows[-1], scroll=False); time.sleep(1); n = tree(); shot('hebrew settings', True); check('Hebrew in Settings', None, dict(hebrew=he(n), all=texts(n, PKG)))
+    for i in range(3): swipe(.5, .8, .5, .3, 400); n = tree(); shot(f'hebrew settings {i}'); check(f'Hebrew in Settings {i}', None, dict(hebrew=he(n), all=texts(n, PKG)))
+
+
+main({'refuse': [android, refusing_setup, refusing_box], 'refuse2': [android, refusing_home, refusing_key], 'guide': [android, guide_then_leave, big_text],
+      'tablet': [android, rotation], 'accept': [android, accept, two_copies], 'hebrew': [hebrew]})
