@@ -2,6 +2,8 @@
 
 ## [Unreleased]
 
+## v7.2.0 — 2026-12-26
+
 - Quiet notifications brings a held notification back once. When its hold ends it stays in the shade. Before, one you had not opened came back with its sound every 8 hours and was hidden again.
 - Home shows how many notifications are held, as in “Held notifications: 3”, also with Clock and date off. Tap it to open the Quiet list. On a full Home it stands beside the date, so it never hides or moves a shortcut. It updates within seconds when held notifications return.
 - Quiet notifications › Rules › Bring back returns held notifications at a time of day you choose instead of after 8 hours (Android 11 or later). It follows the phone's 12- or 24-hour clock.
@@ -11,7 +13,7 @@
 - Typing three digits that match no app, such as 112 or 911, offers to call. During Focus this also works when Focus blocks the matching app.
 - Home no longer stays blank on Android 14 when you press Home while an app is starting.
 - Home uses dark text on pale wallpapers and light text on dark ones, whatever the theme. The theme decides on pictures in between.
-- Home dims a wallpaper only where its text would still be hard to read. Other pictures stay as they are. Settings › Appearance › Dim wallpaper offers Automatic, On and Off, and keeps the choice you had saved.
+- Home dims a wallpaper when its colours suggest that the text would still be hard to read. Other pictures stay as they are. Settings › Appearance › Dim wallpaper offers Automatic, On and Off, and keeps the choice you had saved.
 - Add widget stays under the last widget in Widget space until you have six.
 - New installs show the status bar. Existing installs keep their setting.
 - A comma before exactly three digits groups thousands in sums, as it already did in conversions: 1,200/3 gives 400, not 0.4.
