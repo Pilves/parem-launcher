@@ -155,12 +155,23 @@ pub(super) fn forget<'k>(
     write(env, &prefs, updates)
 }
 
-/// Records when a hold ends as that time minus the fixed hold. Versions before
-/// 7.2.0 stored the start of their fixed hold, which is the same number.
-pub(super) fn snoozed(env: &mut JNIEnv, ctx: &Obj, key: &str, hold: i64) -> Result {
+/// The time to store for a hold that starts now: when it ends, minus the fixed
+/// hold. Versions before 7.2.0 stored the start of their fixed hold, which is
+/// the same number.
+pub(super) fn time(hold: i64) -> i64 {
+    now_ms() + hold - policy::HOLD_MS
+}
+
+pub(super) fn snoozed<'k>(
+    env: &mut JNIEnv,
+    ctx: &Obj,
+    holds: impl IntoIterator<Item = (&'k str, i64)>,
+) -> Result {
     let prefs = prefs::open(env, ctx, FILE)?;
-    let at = now_ms() + hold - policy::HOLD_MS;
-    write(env, &prefs, [(format!("{SNOOZED}{key}"), Some(at))])
+    let updates = holds
+        .into_iter()
+        .map(|(key, at)| (format!("{SNOOZED}{key}"), Some(at)));
+    write(env, &prefs, updates)
 }
 
 pub(super) fn dismiss<'k>(

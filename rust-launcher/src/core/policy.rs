@@ -170,6 +170,66 @@ pub(crate) fn snooze_live(at: i64, now: i64, lifetime: i64) -> bool {
     now.wrapping_sub(at) <= lifetime
 }
 
+/// One notification in Android's snoozed list.
+pub(crate) struct Snoozed<'a> {
+    /// Android's group key. It starts with the profile and the package.
+    pub group: &'a str,
+    pub summary: bool,
+    /// The stored time of its hold. None when Parem did not hide it.
+    pub at: Option<i64>,
+}
+
+/// Android snoozes a group summary with its last child. Until an update of
+/// Android 14 it then snoozes every child that is posted or comes back while
+/// the summary is away, until the summary is due and without a word to
+/// listeners. Find those children, with the time to store for them.
+pub(crate) fn dragged(items: &[Snoozed], now: i64) -> Vec<(usize, i64)> {
+    let mut found = Vec::new();
+    for (i, item) in items.iter().enumerate() {
+        let on_time = |at: i64| now.wrapping_sub(at) <= HOLD_MS + HOLD_EARLY_MS;
+        if item.summary || item.at.is_some_and(on_time) {
+            continue;
+        }
+        let related = |other: &&Snoozed| other.group == item.group;
+        // The summary went with the child that was hidden last.
+        let last = items.iter().filter(related).filter_map(|other| other.at);
+        let last = last.max();
+        if let Some(at) = last
+            && item.at != last
+            && items.iter().filter(related).any(|other| other.summary)
+        {
+            found.push((i, at));
+        }
+    }
+    found
+}
+
+/// The snooze calls that give held items a new hold, as (index, hold). `hold`
+/// is None for an item that stays as it is. A summary goes before its children
+/// and is due with the first of them. If it were due later, Android could hide
+/// a returning child again with it, see `dragged`.
+pub(crate) fn rehold(items: &[Snoozed], hold: impl Fn(usize) -> Option<i64>) -> Vec<(usize, i64)> {
+    let mut children = Vec::new();
+    for (i, item) in items.iter().enumerate() {
+        if !item.summary
+            && let Some(hold) = hold(i)
+        {
+            children.push((i, hold));
+        }
+    }
+    let mut calls = Vec::new();
+    for (i, item) in items.iter().enumerate() {
+        let first = children
+            .iter()
+            .filter(|(child, _)| item.summary && items[*child].group == item.group)
+            .map(|&(_, hold)| hold)
+            .min();
+        calls.extend(first.map(|hold| (i, hold)));
+    }
+    calls.extend(children);
+    calls
+}
+
 /// One record per snoozed notification, including shade snoozes the user
 /// initiated. Only previously tracked keys can appear in the quiet list.
 pub(crate) fn waiting(records: &[i64]) -> Option<Vec<i32>> {
@@ -325,6 +385,52 @@ mod tests {
         assert_eq!(waiting(&rows), Some(vec![3, 4, 1]));
         assert_eq!(waiting(&[0]), None);
         assert_eq!(waiting(&[3, 0, 0, 1]), None);
+    }
+
+    fn snoozed(group: &str, summary: bool, at: Option<i64>) -> Snoozed<'_> {
+        Snoozed { group, summary, at }
+    }
+
+    #[test]
+    fn summaries_move_first_and_with_their_earliest_child() {
+        let items = [
+            snoozed("chat", false, Some(0)),
+            snoozed("mail", true, None),
+            snoozed("chat", true, None),
+            snoozed("chat", false, Some(0)),
+            snoozed("shop", false, Some(0)),
+            // Snoozed from the shade, with nothing of ours in the group.
+            snoozed("news", true, None),
+            snoozed("mail", false, Some(0)),
+        ];
+        let holds = [Some(50), None, None, Some(20), Some(5), None, None];
+        assert_eq!(
+            rehold(&items, |i| holds[i]),
+            [(2, 20), (0, 50), (3, 20), (4, 5)]
+        );
+        assert!(rehold(&items, |_| None).is_empty());
+    }
+
+    #[test]
+    fn children_hidden_with_their_summary_take_its_time() {
+        let late = HOLD_MS + HOLD_EARLY_MS;
+        let items = [
+            snoozed("chat", true, None),
+            snoozed("chat", false, Some(100)),
+            // Posted while the summary was away, so Parem never heard of it.
+            snoozed("chat", false, None),
+            snoozed("chat", false, Some(10)),
+            // Nothing of ours, or no summary: the user snoozed these.
+            snoozed("news", true, None),
+            snoozed("news", false, None),
+            snoozed("shop", false, Some(100)),
+            snoozed("shop", false, None),
+        ];
+        assert_eq!(dragged(&items, late + 10), [(2, 100)]);
+        // The first child was due a minute ago and is still hidden.
+        assert_eq!(dragged(&items, late + 11), [(2, 100), (3, 100)]);
+        // Nothing in the group is due later than an overdue item.
+        assert!(dragged(&items[..2], i64::MAX).is_empty());
     }
 
     #[test]
