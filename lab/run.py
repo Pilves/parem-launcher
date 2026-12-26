@@ -72,6 +72,8 @@ def bench(name):
 def setup():
     check('root', root()); check('android', None, sh('getprop ro.build.version.release') + ' ' + sh('cat /proc/meminfo | head -1'))
     boot_ready(); install(build('full.apk') if REL else APK); launch(); shot('setup')
+    for _ in range(3):
+        if find('Wait'): tap('Wait', scroll=False); time.sleep(3); launch()
     tap('Not now'); tap('Done'); set_home(); key('HOME'); time.sleep(1); shot('home')
     sh(f'appwidget grantbind --package {PKG} --user 0'); adb('install', '-t', 'stubs/widget.apk', timeout=120)
 
@@ -408,10 +410,11 @@ def heap():
     from hprof import globals_by_class
     def take(name):
         for _ in range(2): sh(f'kill -10 {pid()}'); time.sleep(1.5)
-        sh(f'am dumpheap {PKG} /data/local/tmp/h.hprof', timeout=120); time.sleep(6); adb('pull', '/data/local/tmp/h.hprof', 'h.hprof', timeout=120); return globals_by_class('h.hprof')
+        sh(f'am dumpheap {PKG} /data/local/tmp/h.hprof', timeout=120); time.sleep(6); f = OUT / f'{name}.hprof'; adb('pull', '/data/local/tmp/h.hprof', f, timeout=120); return globals_by_class(f)
     w, h = size(); x = w // 2; key('HOME'); before = take('before')
     loop('open list', 150, f'input swipe {x} {int(h * .8)} {x} {int(h * .3)} 150; sleep 0.4; input keyevent KEYCODE_HOME; sleep 0.2')
-    after = take('after'); after.subtract(before); check('references added by 150 openings', None, ', '.join(f'{v} {k}' for k, v in after.most_common(20) if v))
+    sh('am dumpheap ' + PKG + ' /data/local/tmp/h.hprof', timeout=120); time.sleep(6); adb('pull', '/data/local/tmp/h.hprof', OUT / 'after.hprof', timeout=120)
+    after = take('later'); after.subtract(before); check('references added by 150 openings', None, ', '.join(f'{v} {k}' for k, v in after.most_common(20) if v))
 
 
 def refs():

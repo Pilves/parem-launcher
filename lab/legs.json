@@ -1,5 +1,4 @@
-[{"name": "pin36a", "api": 36, "part": "pin", "pkg": "com.parem.launcher"},
- {"name": "pin36b", "api": 36, "part": "pin", "pkg": "com.parem.launcher"},
- {"name": "pin36c", "api": 36, "part": "pin", "pkg": "com.parem.launcher"},
+[{"name": "heap30", "api": 30, "part": "heap", "ram": "2048M", "pkg": "com.parem.launcher"},
+ {"name": "heap36", "api": 36, "part": "heap", "pkg": "com.parem.launcher"},
  {"name": "pin35", "api": 35, "part": "pin", "pkg": "com.parem.launcher"},
- {"name": "heap30", "api": 30, "part": "heap", "ram": "2048M", "pkg": "com.parem.launcher"}]
+ {"name": "pin36d", "api": 36, "part": "pin", "pkg": "com.parem.launcher"}]

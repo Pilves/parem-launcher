@@ -24,8 +24,6 @@ def globals_by_class(path):
                     q += 7 * n + 8
                     c = struct.unpack_from('>H', d, q)[0]; q += 2; assert not c, 'constant pool'
                     c = struct.unpack_from('>H', d, q)[0]; q += 2
-                    for _ in range(c): q += 3 + size[d[q + 2]]
-                    c = struct.unpack_from('>H', d, q)[0]; q += 2
                     for _ in range(c): q += n + 1 + size[d[q + n]]
                     c = struct.unpack_from('>H', d, q)[0]; q += 2 + c * (n + 1)
                 elif t == 0x21: kind[ident(q)] = ident(q + n + 4); q += 2 * n + 4; q += 4 + struct.unpack_from('>I', d, q)[0]
