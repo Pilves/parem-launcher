@@ -19,15 +19,32 @@ fn uninstallable(ui: &mut Ui, app: &App) -> Result<bool> {
         )?
         .l()?;
     let package = ui.js(&app.package)?;
-    let info = ui
-        .env
-        .call_method(
+    let info = if ui.state.sdk >= 35 {
+        const MATCH_ARCHIVED_PACKAGES: i64 = 1 << 32;
+        let flags = ui
+            .env
+            .call_static_method(
+                "android/content/pm/PackageManager$ApplicationInfoFlags",
+                "of",
+                "(J)Landroid/content/pm/PackageManager$ApplicationInfoFlags;",
+                &[JValue::Long(MATCH_ARCHIVED_PACKAGES)],
+            )?
+            .l()?;
+        ui.env.call_method(
+            pm,
+            "getApplicationInfo",
+            "(Ljava/lang/String;Landroid/content/pm/PackageManager$ApplicationInfoFlags;)Landroid/content/pm/ApplicationInfo;",
+            &[JValue::Object(&package), JValue::Object(&flags)],
+        )
+    } else {
+        ui.env.call_method(
             pm,
             "getApplicationInfo",
             "(Ljava/lang/String;I)Landroid/content/pm/ApplicationInfo;",
             &[JValue::Object(&package), JValue::Int(0)],
-        )?
-        .l()?;
+        )
+    }?
+    .l()?;
     let flags = ui.env.get_field(info, "flags", "I")?.i()?;
     Ok(flags & (1 | 128) == 0) // FLAG_SYSTEM | FLAG_UPDATED_SYSTEM_APP
 }

@@ -700,26 +700,11 @@ fn prompt<'j>(ui: &mut Ui<'_, 'j>) -> Result<Option<Obj<'j>>> {
             ui.s("app_menu_removed").replace("%1$s", before.title())
         };
         let label = format!("{removed}  ·  {}", ui.s("app_menu_undo"));
-        ui.after(6000, move |ui| {
-            if ui
-                .state
-                .home
-                .undo
-                .as_ref()
-                .is_some_and(|(id, _)| *id == number)
-            {
-                ui.state.home.undo = None;
-                if ui.state.dialogs.is_empty() {
-                    ui.refresh()?;
-                } else {
-                    ui.state.refresh_pending = true;
-                }
-            }
-            Ok(())
-        })?;
         let text = ui.text(&label, 17.)?;
         ui.gravity(&text, CENTER)?;
         ui.on_click(&text, move |ui| edit::undo(ui, number))?;
+        edit::land_on(ui, &text)?;
+        edit::expire_undo(ui, number, &text)?;
         return Ok(Some(text));
     }
     if accessibility::enabled(ui) {

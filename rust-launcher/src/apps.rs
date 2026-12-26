@@ -227,6 +227,15 @@ impl<'j> Ui<'_, 'j> {
         }
         app.label.clone()
     }
+    /// The name to show for an app that a setting saved.
+    pub(crate) fn saved_label(&self, package: &str, user: &str) -> Option<String> {
+        let app = if user.is_empty() {
+            self.app(package)
+        } else {
+            self.app(&format!("{package}|{user}"))
+        };
+        app.map(|app| self.label(&app))
+    }
     /// The string key for a profile that is not the user's own.
     pub(crate) fn profile_name(&self, user: i32) -> &'static str {
         if self.state.private_users.contains(&user) {

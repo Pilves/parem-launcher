@@ -593,7 +593,10 @@ fn letters(ui: &mut Ui) -> Result {
                 })?;
                 continue;
             };
-            let app = system::app_label(ui, package)?.unwrap_or_else(|| package.clone());
+            let app = match ui.saved_label(package, user) {
+                Some(name) => name,
+                None => system::app_label(ui, package)?.unwrap_or_else(|| package.clone()),
+            };
             let text = format!("{letter}  →  {app}");
             let saved = Selection::new(package.clone(), activity.clone(), user.clone());
             sheet.row(ui, Item::new(&text).keep_open(), move |ui| {

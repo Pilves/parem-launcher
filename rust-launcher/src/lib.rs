@@ -403,6 +403,13 @@ impl Ui<'_, '_> {
         }
         let page = self.state.page;
         match page {
+            // Only the Home app is the end of the way back. Opened as an app
+            // from another launcher, Parem returns there.
+            Page::Home if self.state.default_home == Some(false) => {
+                self.env
+                    .call_method(self.activity, "moveTaskToBack", "(Z)Z", &[true.into()])?;
+                return Ok(());
+            }
             Page::Home => return Ok(()),
             Page::Settings if settings::back(self)? => return Ok(()),
             Page::Picker => self.state.picker = None,
