@@ -387,6 +387,12 @@ pub(super) fn hint(ui: &mut Ui, text: &str, term: &Term, empty: bool) -> Result<
             Mode::Setting(key),
         ));
     }
+    // Before the web search, which Focus or a hidden app can refuse. The
+    // dialer only gets the number filled in.
+    if empty && omnibox::short_number(&normalized) {
+        let hint = format_hint(&ui.s("call_hint"), &[&normalized]);
+        return Ok((hint, Mode::Dial(normalized.into_owned())));
+    }
     let bang = text.starts_with('!');
     if ui.state.apps_ready && (empty || bang) {
         if protects_hidden(&ui.state.drawer.hidden_labels, term) {

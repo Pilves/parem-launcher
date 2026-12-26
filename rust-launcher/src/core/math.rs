@@ -149,6 +149,8 @@ fn phone(text: &str) -> bool {
             ')' if opened && !closed && in_group => closed = true,
             // One separator at a time: a spaced minus belongs to a sum.
             ' ' | '-' | '.' if opened == closed && (in_group || last == ')') => {}
+            // A German area code, as in 030/1234567. A second slash is a date.
+            '/' if in_group && !opened && groups.len() == 1 && body.starts_with('0') => {}
             _ => return false,
         }
         last = ch;
@@ -157,12 +159,13 @@ fn phone(text: &str) -> bool {
     if !last.is_ascii_digit() || opened != closed || !(7..=15).contains(&digits) {
         return false;
     }
-    // Without a + the shape has to rule out a sum: nobody subtracts from 06,
-    // 555-123-4567 could only come out negative, and the calculator rejects
-    // a digit next to a bracket.
+    // Without a + the shape has to rule out a sum: nobody subtracts from or
+    // divides 06, 555-1234 and 555-123-4567 could only come out negative, and
+    // the calculator rejects a digit next to a bracket.
     text.starts_with('+')
         || (digits >= 9 && groups[0] > 1 && body.trim_start_matches('(').starts_with('0'))
         || matches!(groups.as_slice(), [3, 3, 4] | [1, 3, 3, 4])
+        || matches!(groups.as_slice(), [3, 4] if body.contains('-'))
         || (closed && evaluate(text).is_none())
 }
 
@@ -468,6 +471,8 @@ mod tests {
             "06-12-34-56-78",
             "020-7946-0958",
             "030-1234567",
+            "030/1234567",
+            "555-1234",
             "(11) 91234-5678",
             "0612 3456",
         ] {
@@ -483,13 +488,25 @@ mod tests {
             "(1000)-200-300",
             "2026-12-25",
             "05-12-2026",
+            "05/12/2026",
+            "300/1234567",
+            "0/123456789",
+            "030/1234567*2",
+            "555 - 1234",
+            "1000-1234",
             "555-123-",
             "555--123-4567",
             "555-123-4567*2",
         ] {
             assert_eq!(classify(text, false), Expression, "{text}");
         }
-        for text in ["192.168.100.100", "01.12.2026", "1.234.567", "(555) 123"] {
+        for text in [
+            "192.168.100.100",
+            "01.12.2026",
+            "1.234.567",
+            "(555) 123",
+            "555.1234",
+        ] {
             assert_eq!(classify(text, false), Partial, "{text}");
         }
     }

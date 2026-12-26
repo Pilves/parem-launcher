@@ -177,6 +177,12 @@ fn number(value: f64, units: bool) -> String {
     number
 }
 
+/// A phone number has at least four digits, so that 100 can still become
+/// 100+5. With no matching app, 112 or 911 must offer a call as well.
+pub(crate) fn short_number(text: &str) -> bool {
+    text.len() == 3 && text.bytes().all(|b| b.is_ascii_digit())
+}
+
 /// The digits to dial. In +44 (0)20 the bracketed zero is only for calls
 /// from inside the country.
 fn tel(number: &str) -> String {
@@ -186,6 +192,11 @@ fn tel(number: &str) -> String {
     }
     tel.retain(|c| c == '+' || c.is_ascii_digit());
     tel
+}
+
+/// A contact's number can hold a #, which would otherwise start a fragment.
+fn tel_uri(number: &str) -> String {
+    format!("tel:{}", number.replace(' ', "").replace('#', "%23"))
 }
 
 #[derive(Debug, PartialEq)]
@@ -333,10 +344,9 @@ impl Mode {
     pub(crate) fn run(self, ui: &mut Ui, text: &str) -> Result {
         match self {
             Self::Copy(value) => copy(ui, &value),
-            Self::Dial(phone) | Self::Contact(phone) => ui.start_action(
-                "android.intent.action.DIAL",
-                Some(&format!("tel:{}", phone.replace(' ', ""))),
-            ),
+            Self::Dial(phone) | Self::Contact(phone) => {
+                ui.start_action("android.intent.action.DIAL", Some(&tel_uri(&phone)))
+            }
             Self::Quick(action) => action.fire(ui),
             Self::Web => ui.open_url(&format!(
                 "https://www.google.com/search?q={}",
@@ -423,6 +433,23 @@ mod tests {
             assert_eq!(resolve_number(text), Some(Numeric::Dial(text.into())));
             assert_eq!(tel(text), number);
         }
+    }
+
+    #[test]
+    fn three_digits_alone_can_be_an_emergency_number() {
+        for text in ["112", "911", "١١٢"] {
+            assert_eq!(resolve_number(text), None);
+            assert!(short_number(&digits(text)), "{text}");
+        }
+        for text in ["", "11", "1123", "1+1", "1.2", "11a", "!112"] {
+            assert!(!short_number(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_contact_keeps_every_character_of_its_number() {
+        assert_eq!(tel_uri("*100#"), "tel:*100%23");
+        assert_eq!(tel_uri("+372 555 1234,,12#"), "tel:+3725551234,,12%23");
     }
 
     #[test]
