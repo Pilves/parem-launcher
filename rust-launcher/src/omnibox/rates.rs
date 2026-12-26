@@ -143,6 +143,18 @@ mod tests {
     }
 
     #[test]
+    fn the_bundled_root_serves_only_the_feed_host() {
+        let config = include_str!("../../res/xml/network_security_config.xml");
+        let host = FEED.split('/').nth(2).unwrap();
+        assert_eq!(config.matches("<domain>").count(), 1);
+        assert!(config.contains(&format!("<domain>{host}</domain>")));
+        assert!(config.contains(r#"src="system""#));
+        for wider in ["<base-config", "includeSubdomains", "cleartextTraffic"] {
+            assert!(!config.contains(wider), "{wider}");
+        }
+    }
+
+    #[test]
     fn rates_and_retry_windows() {
         let feed = "<Cube time='2026-01-02'><Cube currency='USD' rate='1.20'/><Cube currency='JPY' rate='0'/></Cube>";
         let rates = Rates::parse(feed, true).unwrap();
