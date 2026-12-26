@@ -1,6 +1,6 @@
-[{"name": "api30-app", "api": 30, "part": "app", "own": "1/11"},
- {"name": "api36-app", "api": 36, "part": "app", "own": "1/12"},
- {"name": "api34-back", "api": 34, "part": "back", "own": "1/11"},
- {"name": "api36-mix", "api": 36, "part": "mix"},
- {"name": "api35-stay", "api": 35, "part": "stay"},
- {"name": "api30-now", "api": 30, "part": "now", "own": "0/11"}]
+[{"name": "api30-boot", "api": 30, "part": "boot", "own": "1/11"},
+ {"name": "api36-boot", "api": 36, "part": "boot", "own": "1/12"},
+ {"name": "api34-stay", "api": 34, "part": "stay", "own": "1/11"},
+ {"name": "api36-more", "api": 36, "part": "more"},
+ {"name": "api30-back", "api": 30, "part": "back", "own": "1/12"},
+ {"name": "api34-peek", "api": 34, "part": "peek"}]
