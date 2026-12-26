@@ -6,7 +6,7 @@
      whether the ECB has changed its certificate provider. -->
 <network-security-config>
     <domain-config>
-        <domain>www.ecb.europa.eu</domain>
+        <domain includeSubdomains="false">www.ecb.europa.eu</domain>
         <trust-anchors>
             <certificates src="system" />
             <certificates src="@raw/sectigo_e46" />

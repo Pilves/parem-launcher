@@ -146,10 +146,16 @@ mod tests {
     fn the_bundled_root_serves_only_the_feed_host() {
         let config = include_str!("../../res/xml/network_security_config.xml");
         let host = FEED.split('/').nth(2).unwrap();
-        assert_eq!(config.matches("<domain>").count(), 1);
-        assert!(config.contains(&format!("<domain>{host}</domain>")));
+        assert_eq!(config.matches("<domain ").count(), 1);
+        assert!(config.contains(&format!(
+            r#"<domain includeSubdomains="false">{host}</domain>"#
+        )));
         assert!(config.contains(r#"src="system""#));
-        for wider in ["<base-config", "includeSubdomains", "cleartextTraffic"] {
+        for wider in [
+            "<base-config",
+            r#"includeSubdomains="true""#,
+            "cleartextTraffic",
+        ] {
             assert!(!config.contains(wider), "{wider}");
         }
     }
