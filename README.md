@@ -179,7 +179,7 @@ Parem is in closed testing on Google Play. **Join the group first, then open the
 2. **Then open the test.** On your Android phone, open the [Play test link](https://play.google.com/apps/testing/com.parem.launcher) with that same account and tap Become a tester.
 3. **Install Parem** from Google Play.
 
-Then keep it as your home app for a while. A few things to try: move a widget to Widget space, type `5 km to mi` or `timer 10m` in the search field, and hold the Home background for a 25-minute Focus. Please stay in the test for at least 14 days.
+Then keep it as your home app for a while. A few things to try: add a widget to Widget space, type `5 km to mi` or `timer 10m` in the search field, and hold the Home background for a 25-minute Focus. Please stay in the test for at least 14 days.
 
 To report a problem or an idea, use **Settings › About Parem Launcher › Send feedback**. It opens Parem on Google Play, where you can leave private feedback for the developer.
 
