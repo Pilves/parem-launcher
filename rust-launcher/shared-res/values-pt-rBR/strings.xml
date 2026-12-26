@@ -2,7 +2,6 @@
 <resources>
     <string name="app">Aplicativo</string>
     <string name="set_as_default_launcher">Definir como launcher padrão</string>
-    <string name="set_as_default_launcher_first">Definir como launcher padrão</string>
     <string name="off">Desligado</string>
     <string name="on">Ligado</string>
     <string name="change_default_launcher">Alterar launcher padrão</string>

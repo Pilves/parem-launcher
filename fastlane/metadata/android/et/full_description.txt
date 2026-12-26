@@ -26,7 +26,7 @@ Kõik on väljas, kuni need sisse lülitad.
 • Rakenduste piirangud: päevane limiit, seejärel hoiatus, millest saad mööda minna.
 • Teadlik paus: vali rakendus ja oota pärast küsimust viis sekundit. Kaks esimest vajavad juurdepääsu kasutusele.
 • Fookusrežiim: taimeriga või nädala ajakava järgi. Lubada saad kuni 5 rakendust, telefonirakendust ei blokeerita kunagi.
-• Vaiksed märguanded: lubamata rakenduste märguanded liiguvad märguandealalt vaiksesse nimekirja. Kõned, äratused, meedia, navigeerimine ja hädaolukorra teated jäävad nähtavale. Heli või värin võib tulla, kui sa pole valinud Make silent. Vajab juurdepääsu märguannetele.
+• Vaiksed märguanded: lubamata rakenduste märguanded liiguvad märguandealalt vaiksesse nimekirja ja tulevad hiljem tagasi. Kõned, äratused, meedia, navigeerimine ja hädaolukorra teated jäävad nähtavale. Heli või värin võib tulla, kui sa pole valinud Make silent. Vajab juurdepääsu märguannetele.
 • Halltoonid: kohe, fookuse ajal, pärast piirangut või rakenduse kaupa. Vajab ühekordset luba arendaja tööriistade kaudu, arvuti abil.
 
 Otse öeldes: piirangud, paus ja fookus kehtivad ainult rakendustele, mis avatakse Parem Launcheri kaudu. Need aeglustavad, aga ei lukusta.
@@ -35,7 +35,7 @@ Otse öeldes: piirangud, paus ja fookus kehtivad ainult rakendustele, mis avatak
 Kontot pole, oma serverit pole ning analüütika-, reklaami- ega jälgimiskoodi pole. Lähtekood on avalik, nii et ära usu mind sõnapealt. Kontaktiotsing (valikuline), märguanded ja rakenduste otsing töödeldakse telefonis ning asukohaluba ei küsita kunagi.
 
 Võrku läheb see:
-• Ilm, vaikimisi väljas: otsitud ja valitud linn läheb teenusele Open-Meteo.
+• Ilm, vaikimisi väljas: otsitud ja valitud linn ning sinu keel lähevad teenusele Open-Meteo.
 • Igapäevane taustapilt, vaikimisi väljas: nimekiri GitHubist ja pildid kolmandatelt osapooltelt.
 • Valuuta, kui kirjutad teisenduse: kuni kord päevas Euroopa Keskpanga kursifail, ilma sinu päringuta.
 

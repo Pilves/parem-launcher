@@ -2,7 +2,6 @@
 <resources>
     <string name="app">Додаток</string>
     <string name="set_as_default_launcher">Зробити лаунчером за замовчування</string>
-    <string name="set_as_default_launcher_first">Зробити лаунчером за замовчування</string>
     <string name="off">Викл</string>
     <string name="on">Вкл</string>
     <string name="change_default_launcher">Змінити лаунчер за замовчуванням</string>

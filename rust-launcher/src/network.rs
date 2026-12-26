@@ -80,7 +80,7 @@ pub(crate) fn theme(ui: &mut Ui) -> Result<Option<bool>> {
     }
     // The daily photo on screen was chosen for the other theme.
     if switched && ui.boolean("DAILY_WALLPAPER", false) {
-        ui.update_jobs(false, true, None)?;
+        ui.update_jobs(false, true, false)?;
     }
     Ok(match stored {
         theme::DARK => Some(true),
@@ -129,15 +129,10 @@ impl Ui<'_, '_> {
     /// to retry. An older success cannot clear a newer import's stale flag.
     /// Replace the wallpaper job with every theme change: the waiting one may
     /// not fetch the matching photo for another eight hours.
-    fn update_jobs(
-        &mut self,
-        replace_theme: bool,
-        replace_wallpaper: bool,
-        plain: Option<wallpaper::Plain>,
-    ) -> Result {
-        // The plain colour takes the photo's place. Otherwise the job would
-        // find today's photo already applied and leave the plain one up.
-        if plain.is_some() {
+    fn update_jobs(&mut self, replace_theme: bool, replace_wallpaper: bool, black: bool) -> Result {
+        // Black takes the photo's place. Otherwise the job would find today's
+        // photo already applied and leave the screen black.
+        if black {
             self.set_string("DAILY_WALLPAPER_URL", "")?;
         }
         let stale = self.boolean(STALE, false);
@@ -147,8 +142,8 @@ impl Ui<'_, '_> {
         self.persistent(|ui| {
             ui.background_work(
                 move |env, context| {
-                    if let Some(request) = plain {
-                        wallpaper::set_plain(env, context, request, revision);
+                    if black {
+                        wallpaper::set_black(env, context, revision);
                     }
                     jobs::reconcile(
                         env,
@@ -194,7 +189,7 @@ impl Ui<'_, '_> {
             }
         }
         if stale || !RECONCILED.load(Ordering::Relaxed) {
-            self.update_jobs(false, false, None)?;
+            self.update_jobs(false, false, false)?;
         }
         if self.state.page == Page::Home {
             self.refresh_weather()?;
@@ -241,11 +236,11 @@ impl Ui<'_, '_> {
         if self.boolean("DAILY_WALLPAPER", false) {
             wallpaper::invalidate();
             self.clear_daily_wallpaper()?;
-            self.update_jobs(false, false, None)?;
+            self.update_jobs(false, false, false)?;
             return self.refresh();
         }
         if !self.is_default_home() {
-            let text = self.s("set_as_default_launcher_first");
+            let text = self.s("please_set_parem_as_default_first");
             return self.toast(&text);
         }
         let title = self.s("daily_wallpaper_update");
@@ -258,7 +253,7 @@ impl Ui<'_, '_> {
             sheet.row(ui, Row::new(&turn_on).primary(), |ui| {
                 wallpaper::invalidate();
                 ui.set_boolean("DAILY_WALLPAPER", true)?;
-                ui.update_jobs(false, false, None)?;
+                ui.update_jobs(false, false, false)?;
                 let text = ui.s("your_wallpaper_will_update_shortly");
                 ui.toast(&text)?;
                 ui.refresh()
@@ -275,19 +270,19 @@ impl Ui<'_, '_> {
         if daily {
             self.clear_daily_wallpaper()?;
         }
-        self.update_jobs(false, false, Some(wallpaper::Plain::Remove))?;
+        self.update_jobs(false, false, true)?;
         if daily {
             self.refresh()?;
         }
         Ok(())
     }
 
-    /// With a daily wallpaper, put up a plain one in the new mode until
-    /// the next photo is ready.
-    pub(crate) fn night_mode_changed(&mut self, dark: bool) -> Result {
+    /// The daily photo was chosen for the other mode. It stays up until the job
+    /// has the next one, which can wait for a network or a charged battery.
+    pub(crate) fn night_mode_changed(&mut self) -> Result {
         if self.boolean("DAILY_WALLPAPER", false) {
             wallpaper::invalidate();
-            self.update_jobs(false, true, Some(wallpaper::Plain::Theme(dark)))?;
+            self.update_jobs(false, true, false)?;
         }
         Ok(())
     }

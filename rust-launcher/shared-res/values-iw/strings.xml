@@ -1,7 +1,6 @@
 <resources>
     <string name="app">יישום</string>
     <string name="set_as_default_launcher">הגדרה בתור משגר ברירת המחדל</string>
-    <string name="set_as_default_launcher_first"><u>הגדר תחילה את Parem Launcher כברירת מחדל</u></string>
     <string name="off">כבוי</string>
     <string name="on">מופעל</string>
     <string name="change_default_launcher">שינוי משגר ברירת המחדל</string>
@@ -32,7 +31,7 @@
     <string name="search">חיפוש</string>
     <string name="notifications">התראות</string>
     <string name="double_tap_lock">לחיצה כפולה לנעילת המסך</string>
-    <string name="disable">השבתהe</string>
+    <string name="disable">השבתה</string>
     <string name="text_size">גודל הטקסט</string>
     <string name="enabled">מופעל</string>
     <string name="disabled">מושבת</string>

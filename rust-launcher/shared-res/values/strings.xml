@@ -7,7 +7,6 @@
 
     <string name="app">App</string>
     <string name="set_as_default_launcher">Set as default launcher</string>
-    <string name="set_as_default_launcher_first">Set Parem as default home first</string>
     <string name="admin_permission_message">Parem uses this only to lock the screen when its accessibility service can\'t. After each such lock, your next unlock needs your PIN, pattern or password: fingerprint and face unlock won\'t work for it. Parem uses no other device admin power, and locking reads and sends nothing. To uninstall Parem, first turn this off in Parem\'s Settings › Gestures.</string>
     <string name="off">Off</string>
     <string name="on">On</string>
@@ -58,7 +57,7 @@
     <string name="search_history_query" translatable="false">“%1$s”</string>
     <string name="crash_reports">Crash reports</string>
     <string name="crash_report_title">Parem hit an internal error</string>
-    <string name="crash_report_body">Parem saves a report when its own code hits an internal error. It can keep running afterwards, so you may not have noticed. The report is on this phone and nothing has been sent.\n\nSend report opens an app you choose with the full report, so you can read it before it goes anywhere.\n\nIt includes technical details about the error, the Parem version and the time. Reports from older versions may also include the Android version, the phone model and an error message that names an app or a web address. It includes no app list, contacts or settings.</string>
+    <string name="crash_report_body">Parem saves a report when its own code hits an internal error. It can keep running afterwards, so you may not have noticed. The report is on this phone and nothing has been sent. Closing this deletes it.\n\nSend report opens an app you choose with the full report, so you can read it before it goes anywhere.\n\nIt includes technical details about the error, the Parem version and the time. Reports from older versions may also include the Android version, the phone model and an error message that names an app or a web address. It includes no app list, contacts or settings.</string>
     <string name="crash_report_send">Send report</string>
     <string name="crash_report_copy">Copy report</string>
     <string name="crash_report_discard">Discard</string>
@@ -148,7 +147,7 @@
     <string name="settings_exported">Settings exported to Downloads</string>
     <string name="settings_imported">Settings imported</string>
     <string name="import_settings_confirm">Overwrite your current settings?</string>
-    <string name="import_settings_note">Exports leave out weather, daily wallpaper, widgets and a custom font file. After a new install, set them up again.</string>
+    <string name="import_settings_note">An import doesn\'t turn on weather or daily wallpaper, and the file has no widgets or custom font. After a new install, set them up again. The file does include your weather city and its coordinates.</string>
     <string name="confirm">Confirm</string>
     <string name="cancel">Cancel</string>
     <string name="checking_hidden_apps">Checking hidden apps…</string>
@@ -413,13 +412,13 @@
     <string name="onboarding_guide_gestures">Swipes, letters and keyboard</string>
     <string name="onboarding_guide_gestures_body">Choose Settings › Gestures to set swipes and double tap. Assign an app or an action or choose None. The quiet list is available once its filter is on.\n\nEnable gesture letters there and assign an app. Draw its letter on Home in one stroke.\n\nType on a hardware keyboard to search from Home. TalkBack adds an All apps row.</string>
     <string name="onboarding_guide_calm">Screen time, limits and focus</string>
-    <string name="onboarding_guide_calm_body">Screen time: with usage access, Parem counts app time on this phone. Tap the total on home for daily use, the 7-day graph and a weekly comparison.\n\nApp limits: a warning when an app passes its daily limit. Open anyway overrides it. Set one by holding an app in the app list and choosing Calm, or in Settings › Calm › App limits.\n\nMindful pause: choose Pause only for a 5-second wait and a question before the app opens.\n\nFocus mode: blocks launches from Parem except your allowed apps and calls. Start a session or set weekly windows in Settings › Calm › Focus mode.\n\nAll of these guard launches through Parem. They do not close an open app or stop Android and other apps from opening it.</string>
+    <string name="onboarding_guide_calm_body">Screen time: with usage access, Parem counts app time on this phone. Tap the total on home for daily use, the 7-day graph and a weekly comparison.\n\nApp limits: a warning when an app passes its daily limit. Open anyway overrides it. Set one by holding an app in the app list and choosing Calm, or in Settings › Calm › App limits.\n\nMindful pause: a question and a 5-second wait before an app opens. Hold the app in the app list, choose Calm, then Mindful pause. It needs no usage access.\n\nFocus mode: blocks launches from Parem except your allowed apps and calls. Start a session or set weekly windows in Settings › Calm › Focus mode.\n\nAll of these guard launches through Parem. They do not close an open app or stop Android and other apps from opening it.</string>
     <string name="onboarding_guide_quiet">Quiet notifications, grayscale and lock</string>
     <string name="onboarding_guide_quiet_body">Quiet notifications: eligible notifications from apps you have not allowed can move out of the shade into a quiet list. A sound or vibration may still happen. Setup explains notification access before you grant it.\n\nGrayscale: removes color from the screen. It needs a one-time developer-tools permission. Setup shows the steps. To get color back without Parem: Android Settings › Accessibility › Color correction.\n\nDouble tap to lock: uses Android’s accessibility service after your consent. It cannot read your screen. The device-admin alternative in Settings › Gestures needs your PIN after each lock.</string>
     <string name="onboarding_guide_appearance">Appearance and accessibility</string>
     <string name="onboarding_guide_appearance_body">Open Settings › Appearance to change the theme, wallpaper, text or icons. Automatic themes can follow Android, a schedule or sunrise and sunset.\n\nUse Home screen to change the layout, clock, weather, status bar or widget placement.\n\nText follows the Android font size. Parem reduces motion when Android animations are off.</string>
     <string name="onboarding_guide_data">Backup, privacy and switching back</string>
-    <string name="onboarding_guide_data_body">Backup: Android cloud backup leaves Parem out. Under Settings › Backup &amp; Android, use Export settings before you move phones, then Import settings. Import replaces your settings. Weather, daily wallpaper, widgets, a custom font file, access grants and search history do not transfer.\n\nCrash reports: off by default, in Settings › About Parem Launcher. If on, Parem saves a report when its own code hits an internal error. It stays on this phone until you send or discard it.\n\nPrivacy: app usage, contact matching and notification filtering happen on this phone. Weather, currency rates and daily wallpaper make network requests. Web searches open your browser.\n\nSwitching back: your apps stay installed. Pick another home app in Android Settings › Apps › Default apps › Home app. Names vary by phone.</string>
+    <string name="onboarding_guide_data_body">Backup: Android cloud backup leaves Parem out. Under Settings › Backup &amp; Android, use Export settings before you move phones, then Import settings. Import replaces your settings. Widgets, a custom font file, access grants and search history do not transfer, and weather and daily wallpaper have to be turned on again. The file includes your weather city and its coordinates.\n\nCrash reports: off by default, in Settings › About Parem Launcher. If on, Parem saves a report when its own code hits an internal error. It stays on this phone until you send, discard or close it.\n\nPrivacy: app usage, contact matching and notification filtering happen on this phone. Weather, currency rates and daily wallpaper make network requests. Web searches open your browser.\n\nSwitching back: your apps stay installed. Pick another home app in Android Settings › Apps › Default apps › Home app. Names vary by phone.</string>
     <string name="weather_disclosure">Your search, your language and the chosen place\'s rounded coordinates are sent to Open-Meteo.</string>
     <string name="daily_wallpaper_disclosure">The day\'s photo replaces the wallpaper on your home and lock screens. Turning this off leaves the last photo in place.\n\nYour phone regularly downloads a list of photos from GitHub Pages and the day\'s photo from Unsplash or Pexels. These sites see your IP address.</string>
     <string name="turn_on">Turn on</string>
@@ -443,6 +442,7 @@
     <string name="app_limits_empty">No app use recorded today yet.</string>
     <string name="settings_export_failed_plain">Couldn\'t save the settings file</string>
     <string name="settings_import_failed_plain">Couldn\'t read that file as Parem settings</string>
+    <string name="settings_import_newer">That file comes from a newer Parem. Update Parem and try again.</string>
     <string name="widget_add_failed">Couldn\'t add this widget</string>
     <string name="weather_search_failed">Can\'t reach the weather service right now.</string>
     <string name="focus_schedule_pick_day">Pick at least one day</string>

@@ -366,10 +366,11 @@ impl<'j> Ui<'_, 'j> {
     }
     pub fn show(&mut self, content: &Obj) -> Result {
         let root = self.view("android/widget/FrameLayout")?;
-        let bg = if self.state.page == Page::Home {
-            self.wallpaper_background()
-        } else {
-            self.state.bg
+        let bg = match self.state.page {
+            Page::Home => self.wallpaper_background(),
+            // Solid up to the edges: the root pads its content by the bars.
+            Page::Onboarding => self.state.surface,
+            _ => self.state.bg,
         };
         self.background(&root, bg)?;
         let listener = self.listener(0)?;

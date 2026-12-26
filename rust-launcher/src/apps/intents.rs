@@ -10,7 +10,21 @@ const MATCH_DEFAULT_ONLY: i32 = 0x10000;
 
 /// After "Don't ask again" Android cancels every request without showing its
 /// dialog. Nobody reads and refuses a visible one this fast.
-const UNSEEN: Duration = Duration::from_millis(750);
+const UNSEEN: Duration = Duration::from_secs(1);
+
+/// Refused requests. The time above cannot tell a slow phone's unseen refusal
+/// from the user's own, so once one may have been final, taps skip the request.
+/// Android offers "Don't ask again" from the second request on.
+const REFUSED: &str = "HOME_REQUEST_REFUSED";
+const FINAL: i32 = 2;
+
+fn refusals(before: i32, waited: Option<Duration>) -> i32 {
+    if waited.is_some_and(|time| time < UNSEEN) {
+        FINAL
+    } else {
+        before.saturating_add(1).min(FINAL)
+    }
+}
 
 /// Cancellation is final if the user saw the dialog. A few systems report
 /// success without changing Home, so that also needs the settings page.
@@ -196,7 +210,14 @@ impl<'j> Ui<'_, 'j> {
     }
     pub fn home_result(&mut self, result: i32) -> Result {
         let waited = self.state.home_asked.take().map(|asked| asked.elapsed());
-        if needs_home_settings(result, waited) && !self.is_default_home() {
+        if self.is_default_home() {
+            return Ok(());
+        }
+        if result != -1 {
+            let refused = refusals(self.int(REFUSED, 0), waited);
+            self.set_int(REFUSED, refused)?;
+        }
+        if needs_home_settings(result, waited) {
             self.home_fallback(false)?;
         }
         Ok(())
@@ -207,6 +228,9 @@ impl<'j> Ui<'_, 'j> {
             return self.toast(&msg);
         }
         if !self.is_default_home() {
+            if self.int(REFUSED, 0) >= FINAL {
+                return self.retry_home();
+            }
             if matches!(self.request_home_role(), Ok(true)) {
                 return Ok(());
             }
@@ -521,6 +545,17 @@ mod tests {
         for waited in [after(120), after(2000), None] {
             assert!(needs_home_settings(-1, waited));
         }
+    }
+
+    #[test]
+    fn one_refusal_the_user_made_keeps_androids_prompt() {
+        let after = |ms| Some(Duration::from_millis(ms));
+        for waited in [after(2000), None] {
+            assert!(refusals(0, waited) < FINAL);
+            assert_eq!(refusals(1, waited), FINAL);
+            assert_eq!(refusals(FINAL, waited), FINAL);
+        }
+        assert_eq!(refusals(0, after(120)), FINAL);
     }
 
     #[test]

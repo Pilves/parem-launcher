@@ -27,12 +27,12 @@ The same search field handles small jobs.
 
 These tools are optional. Limits, pauses and Focus only affect launches through Parem. You can override them. Screen time and limits need usage access.
 
-With notification access, Quiet notifications snoozes eligible alerts from apps outside your allowed list. You can check them in a list. A sound or vibration may still get through. Grayscale needs a one-time permission from a computer on this edition.
+With notification access, Quiet notifications snoozes eligible alerts from apps outside your allowed list. You can check them in a list. They return after 8 hours or at a time you choose, and Home shows how many are held. A sound or vibration may still get through. Grayscale needs a one-time permission from a computer on this edition.
 
 <b>What goes online?</b>
 Parem has no analytics or ad tracking. App search stays on your phone. Contact search is optional.
 
-Weather and daily wallpaper are off by default. Weather sends place searches and rounded forecast coordinates to Open-Meteo. Wallpaper gets a list from GitHub and images from Unsplash or Pexels. For currency conversions, Parem downloads European Central Bank rates without sending your query. These services see your IP address. Web searches go to your browser or search app. You decide whether to share a crash report.
+Weather and daily wallpaper are off by default. Weather sends place searches, your language and rounded forecast coordinates to Open-Meteo. Wallpaper gets a list from GitHub and images from Unsplash or Pexels. For currency conversions, Parem downloads European Central Bank rates without sending your query. These services see your IP address. Web searches go to your browser or search app. You decide whether to share a crash report.
 
 <b>Double tap to lock</b>
 This gesture is optional. With your consent, Parem uses Android’s accessibility service only to lock the screen. It can’t read your screen. The device admin alternative requires your PIN after locking. Turn it off in gesture settings before uninstalling.
