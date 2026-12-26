@@ -741,7 +741,117 @@ def own_clock():
     go_home(); sh('pm uninstall lab.extra'); time.sleep(2); go_home(); tap(time_()); shot('chosen clock gone'); check('chosen clock gone: look at the message', PKG in top(), opened()); check('clock pref', None, {k: v for k, v in pref_all().items() if 'CLOCK' in k})
 
 
-main({'updates': [keep_updates, keep_states], 'paused2': [keep_paused, keep_role, keep_import], 'restart': [keep_paused, keep_reboot], 'both': [keep_paused, keep_role, keep_import, keep_reboot], 'signer': [keep_updates], 'alone': [alone], 'cloneonly': [alone_clone], 'imports': [people, keep_import, pins], 'leavepin': [people, gone_profiles], 'gone': [gone_apps, gone_corners], 'profiles': [people, gone_profiles], 'clock2': [bare_make, own_clock],
+
+# ================================================================ Private Space after the change: Android 15 shows a locked one only to a search
+HINT = 'Private space is locked. Search for “Private” to find it.'
+HIDDEN = ('Extra', P)
+
+
+def film(name, act, seconds=6):
+    rec = subprocess.Popen(['adb', 'shell', f'screenrecord --time-limit {seconds} --size 540x1200 --bit-rate 4000000 /data/local/tmp/f.mp4']); time.sleep(1.2); act(); rec.wait(); adb('pull', '/data/local/tmp/f.mp4', OUT / (re.sub(r'[^A-Za-z0-9]+', '-', name) + '.mp4'))
+
+
+def lines(): return [t for t, _ in rows()]
+def end_of_list(): go_home(); drawer(); key('BACK'); drawer(); scroll_end(); return lines()
+def headers(r): return [t for t in r if t.startswith(P + ' ·')]
+def leaks(r): return [t for t in r if 'Extra' in t or (P in t and not t.startswith(P + ' ·'))]
+
+
+def whole_list():
+    """Every row of the app list from top to end."""
+    drawer(); out = []
+    for _ in range(14):
+        r = lines(); new = [t for t in r if t not in out]; out += new
+        if not new and _ > 1: break
+        swipe(0.5, 0.6, 0.5, 0.25, 500)
+    return out
+
+
+def lock_from_list(name, wait_=0.35):
+    """Tap Lock at the end of the open list and catch the message."""
+    r = end_of_list(); n = next((n for t, n in rows() if t.startswith(P + ' · Lock')), None)
+    if not n: check(f'{name}: Lock in the list', False, r); return
+    x, y = n.centre; sh(f'input tap {x} {y}'); time.sleep(wait_); a = shot(name + ' message'); time.sleep(.9); b = shot(name + ' message later'); time.sleep(2.2); s = shot(name + ' after'); return a, b, s
+
+
+def space_open():
+    private_make(); u = USERS['private']; r = end_of_list(); shot('open, end of list', True); check('an open space is in the list', headers(r) == [f'{P} · Lock'], r)
+    s = lock_from_list('first lock'); check('locked', 'true' in prof('state', u), s); r = lines(); check('list right after the lock', None, r)
+    r = whole_list(); shot('locked, end of list', True)
+    if API == 35: check('a locked space is not in the list', not headers(r) and not leaks(r), r)
+    else: check('16: a locked space is at the end of the list', headers(r) == [f'{P} · Unlock'] and not leaks(r), r)
+
+
+def space_search():
+    u = USERS['private']
+    for q in ('p', 'priv', 'privat', ' private', 'space', 'private', 'Private', 'private space', 'private s', 'private x'):
+        drawer(q); r = lines(); shot(f'locked search {q}'); want = q.lower() in ('private', 'private space', 'private s'); check(f'locked search "{q}"', bool(headers(r)) == want and not leaks(r), r or texts(pkg=PKG)[:8])
+    for q in ('lab', 'extra', 'lab e'): drawer(q); r = lines(); check(f'nothing private in "{q}" while locked', not leaks(r), r or texts(pkg=PKG)[:8])
+    drawer('private'); tap(space('Unlock')); pin(True); shot('PIN refused'); check('PIN refused', None, opened()); r = end_of_list(); check('still hidden after a refused PIN' if API == 35 else 'after a refused PIN', API != 35 or not headers(r), r)
+    drawer('private'); tap(space('Unlock')); pin(); check('found by search and unlocked', 'false' in prof('state', u), prof('state', u)); shot('after unlock'); r = end_of_list(); shot('open again, end of list'); check('open again: in the list', headers(r) == [f'{P} · Lock'], r)
+    drawer('private'); r = lines(); check('open: search finds it', headers(r) == [f'{P} · Open'], r); tap(space('Open')); time.sleep(1); shot('opened from search'); check('Open shows the space in the list', bool(headers(lines())), lines())
+
+
+def unlock():
+    u = USERS['private']; prof('quiet', u, 'off'); time.sleep(2.5)
+    if 'ConfirmDevice' in top(): type_text('1234'); key('ENTER'); time.sleep(4)
+    if 'true' in prof('state', u): drawer('private'); tap(space('Unlock')); pin()
+    if 'true' in prof('state', u): check('unlock for the next step', False, opened())
+    go_home()
+
+
+def space_texts():
+    """The message at other text sizes, and in other languages of the app."""
+    for scale in ('1.3', '1.5', '2.0'):
+        if 'true' in prof('state', USERS['private']): drawer('private'); tap(space('Unlock')); pin()
+        sh(f'settings put system font_scale {scale}'); time.sleep(3); lock_from_list(f'text {scale}')
+    sh('settings put system font_scale 1.0'); time.sleep(3)
+    if API != 35: return
+    for lang in ('et', 'de', 'he', 'ar', 'ja'):
+        if 'true' in prof('state', USERS['private']): sh(f'cmd locale set-app-locales {PKG} --user 0 --locales en'); time.sleep(3); drawer('private'); tap(space('Unlock')); pin()
+        sh(f'cmd locale set-app-locales {PKG} --user 0 --locales {lang}'); time.sleep(3); go_home(); drawer(); key('BACK'); drawer(); scroll_end(); n = rows()
+        own = [(t, x) for t, x in n if ' · ' in t and not any(t.endswith(' · ' + y) for y in [t.split(' · ')[-1]] if sum(z.endswith(' · ' + y) for z, _ in n) > 1)]
+        head = next(((t, x) for t, x in n if ' · ' in t and '✦' not in t and 'Lab' not in t), None); check(f'{lang}: the row', bool(head), head and head[0])
+        if not head: shot(f'{lang} no row', True); continue
+        sh('input tap %d %d' % head[1].centre); time.sleep(.4); shot(f'{lang} message'); time.sleep(3); r = lines(); check(f'{lang}: gone from the list', not any(t.startswith(head[0].split(' · ')[0] + ' ·') for t in r), r[-3:])
+    sh(f'cmd locale set-app-locales {PKG} --user 0 --locales en'); time.sleep(3)
+
+
+# ---- what other places tell ----
+def space_recent():
+    """Recent rows and everything saved, with search history on."""
+    ready(); [put(a) for a in ('note', 'memo', 'extra')]; check('pin', None, sh('locksettings set-pin 1234')); go_home(); u = create('private'); also('note', u); also('extra', u); sh('pm uninstall --user 0 lab.extra'); time.sleep(2)
+    sh(f'appops set {PKG} GET_USAGE_STATS allow'); seed({'OMNIBOX_HISTORY_ENABLED': True}); drawer('memo'); time.sleep(1); check('own app opens', None, opened()); drawer('lab'); tap(pick('Lab Extra', P)); check('private app opens', 'lab.extra as user' in opened(), opened()); drawer('lab'); tap(pick('Lab Note', P)); check('private copy opens', None, opened())
+    drawer(); r = lines(); shot('recent while open'); check('Recent while open names no private app', 'Recent' in ' '.join(texts(pkg=PKG)) and not leaks(r[:4]), (texts(pkg=PKG)[:6], r[:6])); raw = json.dumps(pref_all()); check('nothing private is saved', 'lab.extra' not in raw, [k for k, v in pref_all().items() if 'lab.extra' in str(v) or f'/{u}' in str(v) or f'{{{u}}}' in str(v)])
+    lock_from_list('lock with history'); drawer(); r = lines(); shot('recent while locked', True); check('Recent while locked', not leaks(r) and (API != 35 or not headers(r)), r)
+    seed({'APP_DRAWER_SORT_BY_USAGE': True}); r = whole_list(); shot('by usage while locked'); check('sorted by use: nothing private', not leaks(r) and (API != 35 or not headers(r)), r); seed({'APP_DRAWER_SORT_BY_USAGE': False})
+    go_home(); tap('Add shortcut', scroll=False); time.sleep(.6); tap('App'); time.sleep(1); type_text('lab'); time.sleep(.9); t = texts(pkg=PKG); shot('picker while locked'); check('picker names nothing private', not any('Extra' in x or P in x for x in t), t[:10]); key('BACK'); key('BACK')
+
+
+def space_outside():
+    """Locked by Android while the list is open, while away, and by the screen lock."""
+    u = USERS['private']; unlock(); r = end_of_list(); check('open before', bool(headers(r)), r)
+    prof('quiet', u, 'on'); time.sleep(2.5); r = lines(); shot('locked by Android with the list open', True); check('locked by Android with the list open', not leaks(r) and (API != 35 or not headers(r)), r)
+    unlock(); drawer('lab'); r = lines(); check('open: private rows in a search', bool(leaks(r)), r); prof('quiet', u, 'on'); time.sleep(2.5); r = lines(); shot('locked by Android during a search'); check('locked by Android during a search', not leaks(r), r)
+    unlock(); go_home(); sh('am start -W -a android.settings.SETTINGS'); prof('quiet', u, 'on'); time.sleep(2); r = whole_list(); shot('locked by Android while away'); check('locked by Android while away', not leaks(r) and (API != 35 or not headers(r)), r)
+    unlock(); check('auto lock setting', None, sh('settings put --user 0 secure private_space_auto_lock 0; settings get --user 0 secure private_space_auto_lock')); r = end_of_list(); check('open before the screen lock', bool(headers(r)), r)
+    sh('svc power stayon false; input keyevent 223'); time.sleep(6); st = prof('state', u); sh('input keyevent 224'); time.sleep(1.5); shot('lock screen'); swipe(.5, .8, .5, .2); time.sleep(2); type_text('1234'); key('ENTER'); time.sleep(3); shot('list after the screen lock', True)
+    check('the screen lock locked the space', 'true' in st, (st, prof('state', u))); r = lines(); check('after the screen lock the open list', not leaks(r) and (API != 35 or not headers(r)), (opened()[:80], r)); r = whole_list(); shot('list after the screen lock again'); check('after the screen lock', not leaks(r) and (API != 35 or not headers(r)), r)
+    sh('svc power stayon true'); drawer('private'); r = lines(); check('and a search finds it', bool(headers(r)), r)
+
+
+def space_setting():
+    """Android's own hide setting: 16 follows it, 15 does not tell launchers."""
+    u = USERS['private']
+    for value in (1, 0):
+        sh(f'settings put --user 0 secure hide_privatespace_entry_point {value}'); time.sleep(1.5); prof('quiet', u, 'on') if 'false' in prof('state', u) else None; time.sleep(1); a = end_of_list(); shot(f'hide {value} list'); drawer('private'); b = lines(); shot(f'hide {value} search')
+        want = [API == 36 and value == 0, API == 35 or value == 0]; check(f'hide={value}, locked: in the list, in a search', [bool(headers(a)), bool(headers(b))] == want, (want, a[-3:], b or texts(pkg=PKG)[:4]))
+        unlock(); a = end_of_list(); drawer('private'); b = lines(); check(f'hide={value}, open: in the list, in a search', bool(headers(a)) and bool(headers(b)), (a[-3:], b)); prof('quiet', u, 'on'); time.sleep(2)
+    go_home(); check('remove private', None, sh(f'pm remove-user {u}')); time.sleep(5); drawer('private'); r = lines(); check('entry gone with the space', not headers(r), r or texts(pkg=PKG)[:4])
+
+
+main({'space': [space_open, space_search, space_texts], 'recent': [space_recent, space_outside, space_setting],
+      'updates': [keep_updates, keep_states], 'paused2': [keep_paused, keep_role, keep_import], 'restart': [keep_paused, keep_reboot], 'both': [keep_paused, keep_role, keep_import, keep_reboot], 'signer': [keep_updates], 'alone': [alone], 'cloneonly': [alone_clone], 'imports': [people, keep_import, pins], 'leavepin': [people, gone_profiles], 'gone': [gone_apps, gone_corners], 'profiles': [people, gone_profiles], 'clock2': [bare_make, own_clock],
       'work': [work_make, work_list, work_menus, work_rules, work_hide],
       'paused': [paused_make, paused_use, paused_remove],
       'clone': [clone_make, clone_widgets, clone_and_work], 'boot': [boot_walk], 'away': [away_walk], 'clock': [bare_make],
