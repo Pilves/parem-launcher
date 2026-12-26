@@ -546,6 +546,7 @@ fn refresh(ui: &mut Ui, reason: Refresh) -> Result {
     // listener, so returning to Home always counts again.
     if crate::services::held_changed() || matches!(reason, Refresh::Full) {
         refresh_held(ui)?;
+        ui.recount_held();
     }
     // Some devices may refuse receiver registration. Only those need a timer.
     if ui.state.home.updates.is_none() && ui.state.resumed && !ui.state.home.clock_scheduled {

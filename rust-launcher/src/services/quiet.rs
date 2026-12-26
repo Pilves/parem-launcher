@@ -5,6 +5,7 @@ use super::{component, keys, listener};
 use crate::{
     App, Obj, Page, Result, Ui, bridge,
     calm::fill,
+    now_ms,
     sheet::{Checklist, Row},
 };
 use jni::JNIEnv;
@@ -353,7 +354,7 @@ fn open_item(ui: &mut Ui, app: &App, key: &str) -> Result {
         {
             item.open(ui)?;
             // The tap action need not leave Home.
-            crate::home::refresh_held(ui)?;
+            ui.recount_held();
         }
         Ok(())
     })
@@ -369,7 +370,8 @@ fn dismiss_all(ui: &mut Ui) -> Result {
         active.as_obj(),
         items.iter().map(|item| (item.key.as_str(), item.when)),
     )?;
-    crate::home::refresh_held(ui)
+    ui.recount_held();
+    Ok(())
 }
 
 fn return_label(ui: &mut Ui) -> String {
@@ -418,6 +420,31 @@ fn pick_return(ui: &mut Ui) -> Result {
             ui.pick_time(&title, start, true, save_return)
         })?;
         Ok(())
+    })
+}
+
+/// Items leave at the end of their hold, which for a set time is just after a
+/// minute tick. An idle Home would show the old count for the rest of it.
+fn recount_later(ui: &mut Ui, first: Option<i64>) -> Result {
+    let Some(first) = first else {
+        return Ok(());
+    };
+    let wait = first - now_ms() + REPOST_MS;
+    if wait <= 0 || ui.state.services.recount == Some(first) {
+        return Ok(());
+    }
+    ui.state.services.recount = Some(first);
+    ui.persistent(|ui| {
+        ui.after(wait, move |ui| {
+            if ui.state.services.recount == Some(first) {
+                ui.state.services.recount = None;
+                // Coming back to Home counts anyway.
+                if ui.state.resumed && ui.state.page == Page::Home {
+                    ui.recount_held();
+                }
+            }
+            Ok(())
+        })
     })
 }
 
@@ -471,17 +498,32 @@ fn show_list(ui: &mut Ui) -> Result {
 }
 
 impl Ui<'_, '_> {
-    /// How many items wait in the quiet list. Zero while the filter is off.
-    pub(crate) fn held(&mut self) -> usize {
+    /// How many items waited in the quiet list when they were last counted.
+    /// Zero while the filter is off.
+    pub(crate) fn held(&self) -> usize {
+        listener::last_count()
+    }
+
+    /// Android hands over every held notification in full, so count them away
+    /// from the main thread. Home shows the last count until the answer.
+    pub(crate) fn recount_held(&mut self) {
         let Some(active) = listener::connected() else {
-            return 0;
+            return;
         };
-        match listener::waiting(self.env, active.as_obj()) {
-            Ok(items) => items.len(),
-            Err(error) => {
-                bridge::report(self.env, "quiet.count", Some(&error));
-                0
-            }
+        let asked = listener::ask();
+        if let Err(error) = self.persistent(|ui| {
+            ui.background_work(
+                move |env, _| listener::count(env, active.as_obj()),
+                move |ui, (count, first)| {
+                    if !listener::answer(asked, count) {
+                        return Ok(());
+                    }
+                    crate::home::refresh_held(ui)?;
+                    recount_later(ui, first)
+                },
+            )
+        }) {
+            bridge::report(self.env, "quiet.count", Some(&error));
         }
     }
 

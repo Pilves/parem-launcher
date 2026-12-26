@@ -36,8 +36,10 @@ struct Connection {
     // the listener connected. Chat apps post their unchanged items again with
     // every new message, which must not hide them.
     returned: HashMap<String, i64>,
-    // Home shows how many items wait. It asks again only after a change.
+    // Home shows how many items wait. It asks again after a change or a visit.
     changed: bool,
+    count: usize,
+    asked: u32,
 }
 thread_local! {
     static CONNECTION: RefCell<Connection> = RefCell::default();
@@ -90,6 +92,29 @@ pub(super) fn wind_down(ending: bool) {
 
 pub(super) fn take_changed() -> bool {
     CONNECTION.with_borrow_mut(|c| std::mem::take(&mut c.changed))
+}
+
+/// How many items waited when they were last counted.
+pub(super) fn last_count() -> usize {
+    CONNECTION.with_borrow(|c| if c.ending { 0 } else { c.count })
+}
+
+/// Numbers a count, so that a slow one cannot replace a later answer.
+pub(super) fn ask() -> u32 {
+    CONNECTION.with_borrow_mut(|c| {
+        c.asked = c.asked.wrapping_add(1);
+        c.asked
+    })
+}
+
+pub(super) fn answer(asked: u32, count: usize) -> bool {
+    CONNECTION.with_borrow_mut(|c| {
+        let latest = c.asked == asked;
+        if latest {
+            c.count = count;
+        }
+        latest
+    })
 }
 
 fn hold(env: &mut JNIEnv, context: &Obj) -> Result<i64> {
@@ -365,7 +390,10 @@ pub extern "system" fn posted<'j>(
             3 => {
                 CONNECTION.with_borrow_mut(|c| {
                     c.returned.insert(key.clone(), when);
-                    c.changed |= stored.hold_ended;
+                    if stored.hold_ended {
+                        c.changed = true;
+                        c.count = c.count.saturating_sub(1);
+                    }
                 });
                 if !stored.hold_ended {
                     return Ok(());
@@ -609,6 +637,17 @@ pub(super) fn waiting(env: &mut JNIEnv, listener: &Obj) -> Result<Vec<Item>> {
     Ok(ours(env, listener)?.waiting())
 }
 
+/// How many items wait and when the first of them is due. Runs on a worker, so
+/// it leaves old keys alone: the main thread may just be storing one again.
+pub(super) fn count(env: &mut JNIEnv, listener: &Obj) -> Result<(usize, Option<i64>)> {
+    let items = held(env, listener)?.waiting();
+    let first = items.iter().filter_map(|item| item.at).min();
+    Ok((
+        items.len(),
+        first.map(|at| at.saturating_add(policy::HOLD_MS)),
+    ))
+}
+
 fn snooze(env: &mut JNIEnv, listener: &Obj, key: &str, hold: i64) -> Result {
     let key = env.new_string(key)?;
     let key = env.auto_local(key);
@@ -667,6 +706,7 @@ pub(super) fn release(
             }
         }
     }
+    CONNECTION.with_borrow_mut(|c| c.count = c.count.saturating_sub(released.len()));
     keys::forget(env, listener, released.into_iter())?;
     Ok(result)
 }
