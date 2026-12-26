@@ -294,23 +294,28 @@ def shown(name):
 TINY = LEG['name'].startswith('tiny')
 
 
-def restart():
-    adb('reboot'); time.sleep(12); adb('wait-for-device', timeout=180)
+def restart(how):
+    """Restart while the system bars crash or the processor is busy, as on a slow start."""
+    sh('setprop persist.logd.size 16M'); adb('logcat', '-c'); adb('reboot'); time.sleep(10); adb('wait-for-device', timeout=180)
+    if how == 'busy': sh("su 0 sh -c 'for i in 1 2 3 4 5 6; do (timeout 45 sh -c \"while :; do :; done\") >/dev/null 2>&1 & done'")
+    else: log('kill', sh(f"su 0 sh -c 'until pidof com.android.systemui; do sleep 0.2; done; sleep {how}; kill -9 $(pidof com.android.systemui)'", timeout=120))
     end = time.time() + 180
     while time.time() < end and sh('getprop sys.boot_completed') != '1': time.sleep(2)
-    adb('logcat', '-G', '16M'); time.sleep(20); shot('boot plus 20'); time.sleep(25)
-    log(adb('logcat', '-d', '-b', 'events', '-s', 'am_anr', 'am_crash', 'am_proc_died', 'am_kill')[-3000:])
+    adb('logcat', '-G', '16M'); time.sleep(50); key('WAKEUP'); sh('wm dismiss-keyguard'); time.sleep(2)
+    ok = shown(f'home after restart {how}')
+    bad = sh('logcat -d -b all | grep -E "am_anr|am_crash|am_proc_died" | grep -i -E "systemui|parem|lab.home|launcher"')
+    slow = sh('logcat -d | grep -E "Finish Transition" | grep -c -E "sent=(5[0-9]{3}|49[0-9]{2})"')
+    check(f'failures {how}', None, f'slow transitions {slow} | {bad[:900]}')
+    if not ok: windows(f'blank-{how}'); (OUT / f'surfaces-{how}.txt').write_text(sh('dumpsys SurfaceFlinger')); (OUT / f'logcat-{how}.txt').write_text(adb('logcat', '-d', timeout=120))
+    go_home(); time.sleep(3); shown(f'home pressed {how}'); sh('am start -W -a android.settings.SETTINGS'); time.sleep(3); go_home(); time.sleep(3); shown(f'home after another app {how}'); check(f'in front {how}', None, opened())
 
 
 def boot_walk():
     ready(); put('note'); go_home(); u = create('work'); also('note', u); time.sleep(2)
     if TINY: put('home'); check('tiny home', None, sh('cmd package set-home-activity lab.home/lab.Main'))
     else: seed({**slot(1, 'note', u), **slot(2, 'note'), 'SHOW_ICONS': True})
-    quiet('work', True); go_home(); shown('before restart'); sh('setprop persist.logd.size 16M'); restart()
-    key('WAKEUP'); sh('wm dismiss-keyguard'); time.sleep(2); ok = shown('home after restart'); windows('boot')
-    (OUT / 'surfaces.txt').write_text(sh('dumpsys SurfaceFlinger'))
-    sh_ = sh('logcat -d -b all | grep -E "am_anr|am_crash|ANR in|has died|am_proc_died|FATAL EXCEPTION" | grep -i -E "systemui|parem|lab.home|launcher"'); check('failures at boot', None, sh_[:1500])
-    go_home(); time.sleep(2); shown('home pressed'); sh('am start -W -a android.settings.SETTINGS'); time.sleep(3); go_home(); time.sleep(3); shown('home after another app'); check('in front', None, opened())
+    quiet('work', True); go_home(); shown('before restart')
+    for how in ('busy', 4, 10, 'busy'): restart(how)
 
 
 # ================================================================ a profile is removed while another app is in front
