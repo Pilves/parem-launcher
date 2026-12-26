@@ -96,6 +96,22 @@ app on `release/6.3`.
   is full, which reverses that part of v7.1.1. New installs show the status
   bar. A comma before exactly three digits groups thousands in sums too, which
   reverses the calculator's rule from v6.
+- **Second audit (2026-12-26).** Widgets resize only in an edit mode that is never
+  saved (owner): a swipe that starts on a widget's bar is always a swipe. Lock
+  home layout covers the widgets on Home. After a transfer to another phone Parem
+  starts without widgets, because Android gives them new numbers. Home text
+  follows the wallpaper only when Android calls it clearly light or dark; the
+  theme decides on mixed pictures. Three digits offer the dialer before web
+  search, hidden apps and Focus. Letters in the middle of a name never open an app
+  by themselves. A Home shortcut is cleared only for an app this process has
+  listed and Android confirms is gone from that profile. Ticked rows stay in place
+  until the next search. Gray after a limit needs the Home role. Android 10 keeps
+  the fixed 8 h hold and offers no time of day, because it ignores a new end for a
+  running hold. Snoozed group summaries are released before their children, and on
+  Android 11 to 14 children that Android hid with a summary count as held. After
+  Quiet is turned off the listener may stay up to 2 s, only to clear items the user
+  had dismissed. The ECB feed also trusts a bundled Sectigo Root E46, which Android
+  10 to 14 can lack; check it if the ECB changes its certificate provider.
 - **Weather unit (2026-12-25).** Regions that use Fahrenheit see it with its
   letter; everyone else sees the number and a degree sign. Android's own
   regional preference wins where it exists. There is no setting of our own.
