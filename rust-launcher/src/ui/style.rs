@@ -204,7 +204,9 @@ impl<'j> Ui<'_, 'j> {
                 .env
                 .call_method(&window, "getDecorView", "()Landroid/view/View;", &[])?
                 .l()?;
-            let flags = 0x700 | if hide { 4 } else { 0 } | if dark { 0 } else { 0x2010 };
+            // FULLSCREEN alone is cleared for good when the shade or another
+            // window shows the bar. IMMERSIVE_STICKY hides it again.
+            let flags = 0x700 | if hide { 0x1004 } else { 0 } | if dark { 0 } else { 0x2010 };
             self.env
                 .call_method(&decor, "setSystemUiVisibility", "(I)V", &[flags.into()])?;
         }

@@ -925,6 +925,9 @@ impl<'j> Ui<'_, 'j> {
         let mode = if fill { 0x13 } else { 0x10 }.into();
         call(self, &window, "setSoftInputMode", "(I)V", &[mode])?;
         let dark = self.state.dark;
+        // Otherwise Android shows the bar for this window and the page behind
+        // it moves down.
+        let hide = !self.boolean("STATUS_BAR", false);
         if self.state.sdk >= 30 {
             call(
                 self,
@@ -949,10 +952,14 @@ impl<'j> Ui<'_, 'j> {
                     "(II)V",
                     &[light, 0x10.into()],
                 )?;
+                if hide {
+                    call(self, &bars, "hide", "(I)V", &[1.into()])?;
+                    call(self, &bars, "setSystemBarsBehavior", "(I)V", &[2.into()])?;
+                }
             }
         } else {
             let decor = get(self, &window, "getDecorView", "()Landroid/view/View;", &[])?;
-            let flags = 0x700 | if dark { 0 } else { 0x10 };
+            let flags = 0x700 | if hide { 0x1004 } else { 0 } | if dark { 0 } else { 0x10 };
             call(
                 self,
                 &decor,
