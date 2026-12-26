@@ -509,6 +509,20 @@ def tb_swipes():
     F.right(); time.sleep(0.6); events(); F.flick(dy=-0.4); time.sleep(1); check('a swipe up in TalkBack', None, spoken(events()))
 
 
+def lines_(): return [('v ' if 'checked' in n['flags'].split() else '') + (n['desc'] or n['text']) for n in nodes() if n['class'].endswith(('CheckBox', 'TextView')) and (n['desc'] or n['text'])]
+
+
+def tb_search():
+    """Tick while searching, among the matches and among the ticked apps below them."""
+    go_home(); calm(); go_on('Focus mode', 'Focus mode'); go_on('Allowed apps', 'Allowed apps', wait=2.2); check('opened with one ticked', None, lines_()[:8])
+    ev = heard('typed c', lambda: act('', 'settext', cls='EditText', value='c', wait=0.5), 2.5); a = lines_(); check('matches come first', 'Selected (1)' in a and 'All apps' in a and a.index('All apps') < a.index('Selected (1)'), a); shot('tb typed c')
+    tick('Camera', True, 2, left=False); a = lines_(); check('the number below the matches', 'Selected (2)' in a, a); tick('Clock', True, 3); tick('Camera', False, 2, left=True)
+    tick('Settings', False, 1); a = lines_(); check('the number after an untick below', 'Selected (1)' in a and 'v Clock' in a, a); shot('tb unticked below'); tick('Settings', True, 2)
+    ev = heard('typed cl', lambda: act('', 'settext', cls='EditText', value='cl', wait=0.5), 2.5); a = lines_(); check('a new search starts at the top', a.index('All apps') < a.index('Selected (2)') if 'Selected (2)' in a and 'All apps' in a else False, a); where('focus after typing on', '') if False else check('focus after typing on', None, say(at()))
+    act('Clear', 'a11yfocus'); heard('Clear', lambda: F.double(), 2.5); a = lines_(); check('cleared: ticked ones first', [x for x in a if x in ('Selected (2)', 'All apps')] == ['Selected (2)', 'All apps'] and a.index('v Clock') < a.index('All apps'), a); check('focus after Clear', None, say(at())); shot('tb cleared')
+    act('Save', 'a11yfocus'); heard('Save', lambda: F.double(), 2); check('saved two', any('2 selected' in w for w in [n['text'] for n in nodes()]), [n['text'] for n in nodes() if 'selected' in n['text']]); where('focus after saving', 'Allowed apps')
+
+
 # ---- keyboard only ----
 def k_folder_touch():
     """The folder sheet opened by hand and by keys: is it above the on-screen keyboard?"""
@@ -560,7 +574,7 @@ def k_shortcuts():
 
 
 main({
-    'tb-ticks': [tb_home_ready, tb_ticks2], 'tb-short': [tb_home_ready, tb_shortcuts2], 'tb-setup': [tb_setup2, tb_swipes], 'k-all': [k_ticks, k_shortcuts], 'k-folder': [k_folder_touch, k_ticks], 'k-sink': [k_sink], 'tb-swipes': [tb_home_ready, tb_swipes],
+    'tb-ticks': [tb_home_ready, tb_ticks2, tb_search], 'tb-short': [tb_home_ready, tb_shortcuts2], 'tb-setup': [tb_setup2, tb_swipes], 'k-all': [k_ticks, k_shortcuts], 'k-folder': [k_folder_touch, k_ticks], 'k-sink': [k_sink], 'tb-swipes': [tb_home_ready, tb_swipes],
     'tb1': [tb_on, tb_setup, tb_home, tb_drawer, tb_typing],
     'tb2': [tb_home_ready, tb_shortcuts, tb_undo, tb_settings],
     'tb3': [tb_home_ready, tb_focus, tb_limits, tb_pause, tb_graph, tb_widgets],

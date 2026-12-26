@@ -38,7 +38,7 @@ jobs:
           persist-credentials: false
       - name: Fetch the finished builds
         run: |
-          gh run download 51926831968 --repo "$GITHUB_REPOSITORY" --dir apk
+          gh run download 51942448848 --repo "$GITHUB_REPOSITORY" --dir apk
           find apk -type f
           if [ -x lab/prepare.sh ]; then lab/prepare.sh; fi
       - name: Enable KVM
