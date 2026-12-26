@@ -35,7 +35,7 @@ pub const SETTINGS: &[(&str, &[&str])] = &[
     ("search_history", &[]),
     ("auto_launch_single_match", &[]),
     ("widget_placement", &["menu_widgets"]),
-    ("theme_mode", &[]),
+    ("theme_mode", &["dark"]),
     ("text_size", &[]),
     ("font", &[]),
     ("daily_wallpaper_update", &[]),
