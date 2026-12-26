@@ -601,6 +601,10 @@ def keep_states():
 
 def file_pick(name):
     time.sleep(2.5)
+    if find('Just once'):  # with a work profile Android asks whose files to open
+        shot('whose files'); f = next((n for n in tree() if n.text == 'Files'), None); tap(f) if f else None
+        if find('Just once'): tap('Just once')
+        time.sleep(2.5)
     n = next((x for x in tree() if x.text.startswith(name)), None)
     if not n:
         for t in ('Show roots', 'Show Roots'):
