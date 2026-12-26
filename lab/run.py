@@ -144,7 +144,13 @@ def reuse():
 
 
 def reboot():
-    adb('reboot'); time.sleep(8); adb('wait-for-device', timeout=240); end = time.time() + 240
+    """Android's own restart, which saves its usage log. adb reboot does not."""
+    try: adb('shell', 'svc power reboot', timeout=25)
+    except subprocess.TimeoutExpired: pass
+    for _ in range(40):
+        if 'device' not in adb('get-state'): break
+        time.sleep(1)
+    time.sleep(6); adb('wait-for-device', timeout=240); end = time.time() + 240
     while time.time() < end and sh('getprop sys.boot_completed') != '1': time.sleep(1)
     time.sleep(6); root(); sh('input keyevent KEYCODE_WAKEUP; wm dismiss-keyguard; svc power stayon true; settings put global hide_error_dialogs 1'); time.sleep(8)
 
@@ -278,8 +284,14 @@ def usage_midnight():
     swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1.5); shot('drawer after midnight', dump=True); check('app rows', None, texts(pkg=PKG)[:14]); home()
 
 
+def fresh_log():
+    """Android 16 moves its usage log twice after a jump of more than a day, so start a new log at the new date."""
+    clock(2027, 1, 14, 23, 55, 20); sh('appops write-settings; setprop sys.boot_completed 0; stop'); time.sleep(3)
+    sh('rm -rf /data/system_ce/0/usagestats/*'); sh('start'); up()
+
+
 def usage_day_change_on_home():
-    clock(2027, 1, 15, 23, 59, 35); home(); time.sleep(2); check('before the day changes', None, seen()); shot('before the day changes')
+    clock(2027, 1, 15, 23, *((56, 0) if API >= 35 else (59, 35))); home(); time.sleep(2); check('before the day changes', None, seen()); shot('before the day changes')
     until(0, 0, 6); s = seen(); shot('day changed on Home'); check('Home starts at zero', minutes(s['usage']) == 0 and 'Sat' in s['date'], s)
     graph('graph on the new day'); store('after')
 
@@ -385,4 +397,5 @@ def usage_revoke():
 main({'focus': [ready, focus_normal, focus_night, focus_end_early, focus_timer, focus_dst, focus_gap, focus_ui],
       'reboot': [ready, reboot_inside], 'theme': [ready, theme_ui, theme_times, theme_job, theme_sun, theme_newyork, hours, focus_gap],
       'usage': [ready, usage_midnight, usage_day_change_on_home, usage_steps, usage_zones, usage_revoke],
+      'usage36': [ready, fresh_log, usage_midnight, usage_day_change_on_home, usage_zones, usage_revoke],
       'week': [ready, week, week_zones, week_limit], 'zones': [ready, week, week_zone_change], 'gray': [ready, gray_end], 'reuse': [ready, reuse]})
