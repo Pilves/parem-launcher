@@ -1,5 +1,6 @@
 //! Android supplies date, time zone and battery changes only while Home
-//! is visible. Minute ticks keep the time and weather freshness current.
+//! is visible. Minute ticks keep the time, weather freshness and the number
+//! of held notifications current.
 use crate::{Obj, Page, Result, Ui, bridge};
 use jni::objects::GlobalRef;
 
@@ -132,8 +133,41 @@ fn watch_format(ui: &mut Ui) -> Result {
     Ok(())
 }
 
+// Android reports colours only once it has worked them out, also for a live
+// wallpaper. Asking after WALLPAPER_CHANGED could hold up Home until the new
+// picture is cropped and decoded.
+fn watch_colors(ui: &mut Ui) -> Result {
+    let manager = ui.service("wallpaper")?;
+    if manager.is_null() {
+        return Ok(());
+    }
+    let listener = ui.listener(0)?;
+    let listener = ui.env.new_global_ref(listener)?;
+    let handler = ui.handler()?;
+    ui.env.call_method(
+        manager,
+        "addOnColorsChangedListener",
+        "(Landroid/app/WallpaperManager$OnColorsChangedListener;Landroid/os/Handler;)V",
+        &[listener.as_obj().into(), handler.as_obj().into()],
+    )?;
+    ui.state.home.colors = Some(listener);
+    Ok(())
+}
+
 pub(crate) fn release_clock(ui: &mut Ui) {
     stop_clock(ui);
+    if let Some(listener) = ui.state.home.colors.take()
+        && let Err(error) = ui.service("wallpaper").and_then(|manager| {
+            ui.env.call_method(
+                manager,
+                "removeOnColorsChangedListener",
+                "(Landroid/app/WallpaperManager$OnColorsChangedListener;)V",
+                &[listener.as_obj().into()],
+            )
+        })
+    {
+        bridge::report(ui.env, "wallpaper.release", Some(&error));
+    }
     if let Some(observer) = ui.state.home.format.take()
         && let Err(error) = resolver(ui).and_then(|resolver| {
             ui.env.call_method(
@@ -161,7 +195,17 @@ pub(crate) fn format_changed(ui: &mut Ui, observer: &Obj) -> Result {
 }
 
 pub(super) fn observe(ui: &mut Ui) {
-    if !ui.state.resumed || !ui.state.home.labels.visible {
+    // One listener per Activity, like the time format. Resume also checks.
+    if ui.state.resumed
+        && !ui.state.eink
+        && ui.state.home.colors.is_none()
+        && let Err(error) = watch_colors(ui)
+    {
+        bridge::report(ui.env, "wallpaper.colors", Some(&error));
+    }
+    let labels = &ui.state.home.labels;
+    let live = labels.visible || labels.quiet;
+    if !ui.state.resumed || !live {
         stop_clock(ui);
         return;
     }
@@ -172,7 +216,7 @@ pub(super) fn observe(ui: &mut Ui) {
         // TIME_TICK and onResume also check the preference.
         bridge::report(ui.env, "clock.format", Some(&error));
     }
-    let show = !ui.boolean("STATUS_BAR", false);
+    let show = ui.state.home.labels.visible && !ui.boolean("STATUS_BAR", false);
     if ui
         .state
         .home

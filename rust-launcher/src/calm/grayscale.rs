@@ -46,6 +46,8 @@ const CLEAR_SUPPRESSION: i32 = 3;
 
 const FOCUS_END_SLACK_MS: i64 = 100;
 const POLL_MS: i64 = 2_000;
+/// How long Parem has to stay in front before that counts as a return to it.
+const RETURN_MS: i64 = 1_000;
 const RELEASE_PACKAGE: &str = "com.parem.launcher";
 
 /// Two planners must never act on the same reads: both would RESTORE, or one would
@@ -63,6 +65,10 @@ struct Screen {
 impl Screen {
     fn grey(self) -> bool {
         self.enabled && self.mode == MONOCHROMACY
+    }
+    /// Switching grey off in Android leaves its mode behind.
+    fn leftover(self) -> bool {
+        !self.enabled && self.mode == MONOCHROMACY
     }
 }
 
@@ -114,6 +120,13 @@ impl Triggers {
             self.limit_override,
             self.app,
         )
+    }
+    /// The user brought colour back in Android. "Now" ends with that. Back off
+    /// only while another trigger still wants grey, or the next one is skipped.
+    fn overridden(&mut self, focus_active: bool) -> bool {
+        self.manual = false;
+        self.suppressed = self.desired(focus_active);
+        self.suppressed
     }
     fn needs_screen(&self, focus_active: bool) -> bool {
         self.desired(focus_active) || self.applied || self.suppressed
@@ -205,6 +218,14 @@ fn clear_applied() -> [(&'static str, Option<Value>); 3] {
     ]
 }
 
+/// The colour correction mode Android had before Parem's grey.
+fn saved_mode(raw: &mut Raw) -> Result<i32> {
+    Ok(match raw.read_int(PREV_MODE, MODE_UNSET)? {
+        MODE_UNSET => DEFAULT_MODE,
+        mode => mode,
+    })
+}
+
 fn focus_active(env: &mut JNIEnv, context: &Obj) -> Result<bool> {
     let f = focus::Focus::read(&mut Raw::open(env, context)?)?;
     f.active(env)
@@ -265,12 +286,7 @@ fn reconcile_locked(
         }
         RESTORE => {
             let enabled = raw.read_bool(PREV_ENABLED, false)?;
-            let mode = raw.read_int(PREV_MODE, MODE_UNSET)?;
-            let mode = if mode == MODE_UNSET {
-                DEFAULT_MODE
-            } else {
-                mode
-            };
+            let mode = saved_mode(&mut raw)?;
             // Keep the saved state when this fails: it can be retried once access returns
             if !write_screen(raw.env, context, Screen { enabled, mode })? {
                 return Ok((t, false));
@@ -278,11 +294,19 @@ fn reconcile_locked(
             raw.write(&clear_applied(), true)?;
         }
         USER_OVERRIDE => {
+            let suppressed = t.overridden(active);
+            if current.leftover() {
+                // Or the user's own correction turns grey the next time it is switched on
+                let own = Screen {
+                    enabled: false,
+                    mode: saved_mode(&mut raw)?,
+                };
+                write_screen(raw.env, context, own)?;
+            }
             let mut edits = clear_applied().to_vec();
             edits.push((MANUAL, Some(Value::Boolean(false))));
-            edits.push((SUPPRESSED, Some(Value::Boolean(true))));
+            edits.push((SUPPRESSED, Some(Value::Boolean(suppressed))));
             raw.write(&edits, true)?;
-            t.manual = false;
         }
         CLEAR_SUPPRESSION => raw.write(&[(SUPPRESSED, Some(Value::Boolean(false)))], true)?,
         _ => {}
@@ -291,23 +315,40 @@ fn reconcile_locked(
     Ok((t, needed))
 }
 
-fn reconcile_env(env: &mut JNIEnv, context: &Obj, foreground: Option<bool>) -> Result<Triggers> {
+/// Also returns the milliseconds until Focus ends if this scheduled a job for it.
+fn reconcile_env(
+    env: &mut JNIEnv,
+    context: &Obj,
+    foreground: Option<bool>,
+) -> Result<(Triggers, Option<i64>)> {
     let (t, needed) = {
         let _lock = RECONCILE.lock().unwrap_or_else(|e| e.into_inner());
         reconcile_locked(env, context, foreground)?
     };
     // Outside the lock, so scheduling never holds up the next plan
-    if needed {
-        schedule_focus_end(env, context)?;
-    }
-    Ok(t)
+    let focus_end = if needed {
+        schedule_focus_end(env, context)?
+    } else {
+        None
+    };
+    Ok((t, focus_end))
 }
 
 /// On the main thread: reconcile, then bring the Ui snapshot up to date with what
 /// this and the other writers stored.
+fn reconcile_ui(ui: &mut Ui, foreground: Option<bool>) -> Result<Triggers> {
+    let (t, focus_end) = reconcile_env(ui.env, ui.activity, foreground)?;
+    t.sync_choices(ui);
+    if let Some(delay) = focus_end {
+        // Android runs the job up to minutes late. As the Home app Parem stays alive
+        // and can be on time itself. The job remains for a process that died.
+        ui.persistent(|ui| ui.after(delay, reconcile))?;
+    }
+    Ok(t)
+}
+
 pub(super) fn reconcile(ui: &mut Ui) -> Result {
-    reconcile_env(ui.env, ui.activity, None)?.sync_choices(ui);
-    Ok(())
+    reconcile_ui(ui, None).map(|_| ())
 }
 
 fn write(ui: &mut Ui, edits: &[(&str, Option<Value>)], commit: bool) -> Result {
@@ -342,29 +383,30 @@ fn same_focus_end_target(scheduled: Option<i64>, target: i64) -> bool {
     scheduled.is_some_and(|s| (s - target).abs() < FOCUS_END_SLACK_MS)
 }
 
-fn schedule_focus_end(env: &mut JNIEnv, context: &Obj) -> Result {
+/// The delay of a newly scheduled job. None if there is no end or its job is waiting.
+fn schedule_focus_end(env: &mut JNIEnv, context: &Obj) -> Result<Option<i64>> {
     let f = focus::Focus::read(&mut Raw::open(env, context)?)?;
     let end = match focus::label_env(env, f)? {
         Some(focus::Label::Timed(_)) => {
             let end = Raw::open(env, context)?.read_long("FOCUS_MODE_END_TIME", -1)?;
             if end <= 0 {
-                return Ok(());
+                return Ok(None);
             }
             end
         }
         Some(focus::Label::ScheduledUntil(epoch)) => epoch,
-        _ => return Ok(()),
+        _ => return Ok(None),
     };
     let elapsed = super::elapsed(env)?;
     let target = focus_end_target(end, crate::now_ms(), elapsed);
     let mut scheduled = FOCUS_END.lock().unwrap_or_else(|e| e.into_inner());
     if same_focus_end_target(*scheduled, target) {
-        return Ok(());
+        return Ok(None);
     }
     // Replaces any pending run, so re-enabling focus never leaves two
     network::schedule_once(env, context, Job::FocusEnd, target - elapsed)?;
     *scheduled = Some(target);
-    Ok(())
+    Ok(Some(target - elapsed))
 }
 
 pub(super) fn cancel_focus_end(env: &mut JNIEnv, context: &Obj) -> Result {
@@ -421,6 +463,8 @@ fn toggle_manual_if_granted(ui: &mut Ui) -> Result<bool> {
 }
 
 pub(super) fn quick(ui: &mut Ui) -> Result {
+    // Opening the shade does not pause Parem: colour may be back without it knowing
+    reconcile(ui)?;
     let key = if !toggle_manual_if_granted(ui)? {
         "quick_grayscale_needs_access"
     } else if bool_raw(ui, MANUAL)? {
@@ -503,11 +547,14 @@ fn finish_grant(ui: &mut Ui, turn_on_if_fresh: bool) -> Result<bool> {
     Ok(fresh)
 }
 
-/// "Open anyway" past a limit: grey until Parem is left and returned to.
+/// "Open anyway" past a limit: grey until Parem is left and returned to. Only as the
+/// Home app, where every way out of the app leads back here.
 pub(super) fn on_limit_override(ui: &mut Ui) -> Result {
-    if !bool_raw(ui, ON_LIMIT)? {
+    if !bool_raw(ui, ON_LIMIT)? || !ui.is_default_home() {
         return Ok(());
     }
+    // As in `quick`: an override from the shade is about what was grey before
+    reconcile(ui)?;
     write(
         ui,
         &[
@@ -554,17 +601,31 @@ pub(super) fn resume(ui: &mut Ui) -> Result {
     if ui.state.page == crate::Page::Home {
         focus::check_and_expire(ui)?;
     }
-    reconcile_env(ui.env, ui.activity, Some(false))?.sync_choices(ui);
+    if reconcile_ui(ui, Some(false))?.limit_override {
+        // A translucent app or a very short visit only pauses Parem, so `started` does
+        // not see this return. A launch can bring Parem back for a moment as well.
+        let paused = ui.state.calm.last_pause;
+        ui.persistent(|ui| {
+            ui.after(RETURN_MS, move |ui| {
+                if ui.state.resumed && ui.state.calm.last_pause == paused {
+                    end_limit(ui)
+                } else {
+                    Ok(())
+                }
+            })
+        })?;
+    }
+    // Back from the access that setting up an app asked for: carry on with that app
+    if let Some((package, met)) = ui.state.calm.setup.take()
+        && met(ui)
+    {
+        return set_up_app(ui, &package);
+    }
     // The grant can land from the computer page or adb while the grant sheet is up
     poll(ui)
 }
 
-/// onStart. Not the Home page's entry: returning from the drawer mid-launch is no return.
-pub(super) fn started(ui: &mut Ui) -> Result {
-    let mut raw = Raw::open(ui.env, ui.activity)?;
-    if !raw.read_bool(LIMIT_OVERRIDE, false)? || !raw.read_bool(LEFT_SINCE_OVERRIDE, false)? {
-        return Ok(());
-    }
+fn end_limit(ui: &mut Ui) -> Result {
     write(
         ui,
         &[
@@ -576,18 +637,37 @@ pub(super) fn started(ui: &mut Ui) -> Result {
     reconcile(ui)
 }
 
+/// onStart. Not the Home page's entry: returning from the drawer mid-launch is no return.
+pub(super) fn started(ui: &mut Ui) -> Result {
+    let mut raw = Raw::open(ui.env, ui.activity)?;
+    if !raw.read_bool(LIMIT_OVERRIDE, false)? || !raw.read_bool(LEFT_SINCE_OVERRIDE, false)? {
+        return Ok(());
+    }
+    end_limit(ui)
+}
+
 /// onStop. In prefs, not memory, so leaving survives process death.
 pub(super) fn stopped(ui: &mut Ui) -> Result {
-    if bool_raw(ui, LIMIT_OVERRIDE)? {
+    let over = bool_raw(ui, LIMIT_OVERRIDE)?;
+    if over {
         write(
             ui,
             &[(LEFT_SINCE_OVERRIDE, Some(Value::Boolean(true)))],
             false,
         )?;
     }
-    if has_marked(ui)? && app_mode_ready(ui)? {
+    let apps = has_marked(ui)? && app_mode_ready(ui)?;
+    if !apps && bool_raw(ui, APP_FG)? {
+        // The app just opened turned grey, and then the Home role or an access went
+        set_app_foreground(ui.env, ui.activity, false)?;
+    }
+    let limit = over && bool_raw(ui, APPLIED)?;
+    if limit && !ui.is_default_home() {
+        return end_limit(ui);
+    }
+    if apps || limit {
         let since = ui.state.calm.last_pause;
-        watch::start(ui, since)?;
+        watch::start(ui, since, apps, limit)?;
     }
     Ok(())
 }
@@ -614,7 +694,7 @@ fn toggle_mark(ui: &mut Ui, package: &str) -> Result {
 }
 
 /// The grant, usage access to see app switches, and Parem as home so pressing Home
-/// resets it. Nothing sets APP_FG while this is false, so there is nothing to undo.
+/// resets it. Nothing sets APP_FG while this is false.
 fn app_mode_ready(ui: &mut Ui) -> Result<bool> {
     Ok(granted(ui.env, ui.activity)? && ui.usage_granted() && ui.is_default_home())
 }
@@ -623,24 +703,43 @@ fn set_app_foreground(env: &mut JNIEnv, context: &Obj, on: bool) -> Result {
     reconcile_env(env, context, Some(on)).map(|_| ())
 }
 
+/// The watch gave up, so nobody is left to see the app switch or the return to Parem
+/// that would bring colour back.
+fn release(env: &mut JNIEnv, context: &Obj) -> Result {
+    let mut raw = Raw::open(env, context)?;
+    if raw.read_bool(LIMIT_OVERRIDE, false)? {
+        raw.write(
+            &[
+                (LIMIT_OVERRIDE, Some(Value::Boolean(false))),
+                (LEFT_SINCE_OVERRIDE, Some(Value::Boolean(false))),
+            ],
+            true,
+        )?;
+    }
+    set_app_foreground(env, context, false)
+}
+
 /// Grey before the app draws, so there is no colour flash.
 pub(super) fn app_started(ui: &mut Ui, package: &str) -> Result {
     if is_marked(&mut Raw::open(ui.env, ui.activity)?, package)? && app_mode_ready(ui)? {
-        reconcile_env(ui.env, ui.activity, Some(true))?.sync_choices(ui);
+        // As in `quick`: an override from the shade is about what was grey before
+        reconcile(ui)?;
+        reconcile_ui(ui, Some(true))?;
     }
     Ok(())
 }
 
 pub(super) fn app_label(ui: &mut Ui, package: &str) -> String {
-    let marked = Raw::open(ui.env, ui.activity).and_then(|mut raw| is_marked(&mut raw, package));
-    if super::or_clear(ui.env, marked, false) {
-        return ui.s("on");
-    }
+    // A mark does nothing while a requirement is missing
     let ready = app_mode_ready(ui);
-    let key = if super::or_clear(ui.env, ready, false) {
-        "off"
+    if !super::or_clear(ui.env, ready, false) {
+        return ui.s("grayscale_set_up");
+    }
+    let marked = Raw::open(ui.env, ui.activity).and_then(|mut raw| is_marked(&mut raw, package));
+    let key = if super::or_clear(ui.env, marked, false) {
+        "on"
     } else {
-        "grayscale_set_up"
+        "off"
     };
     ui.s(key)
 }
@@ -650,46 +749,102 @@ pub(super) fn app_label(ui: &mut Ui, package: &str) -> String {
 /// The settings row: the grant sheet while the permission is missing, the toggles once
 /// it is there.
 pub(super) fn sheet(ui: &mut Ui) -> Result {
+    reconcile(ui)?;
     if granted(ui.env, ui.activity)? {
         toggles(ui, false)
     } else if restoration_pending_without_access(ui)? {
         restore_warning(ui, false)
     } else {
         let recovery = has_existing_state(ui.env, ui.activity)?;
-        grant(ui, recovery)
+        grant(ui, recovery, None)
     }
 }
 
-/// The app menu's row. Marking walks through what the feature needs, one step per
-/// tap: the grant, usage access, Parem as home. Unmarking never asks.
+/// The app menu's row. An import or lost access can leave a mark that does nothing.
+/// Offer the missing step then, and let the mark go without finishing setup.
 pub(super) fn toggle_app(ui: &mut Ui, package: &str) -> Result {
-    if is_marked(&mut Raw::open(ui.env, ui.activity)?, package)? {
+    if app_mode_ready(ui)? {
         return toggle_mark(ui, package);
     }
+    if !is_marked(&mut Raw::open(ui.env, ui.activity)?, package)? {
+        return set_up_app(ui, package);
+    }
+    let title = ui.s("grayscale");
+    let message = ui.s("grayscale_app_unfinished");
+    let set_up = ui.s("grayscale_set_up");
+    let off = ui.s("menu_off");
+    ui.sheet(|ui, sheet| {
+        sheet.title(ui, &title)?;
+        sheet.message(ui, &message)?;
+        let p = package.to_owned();
+        sheet.row(ui, Row::new(&set_up), move |ui| set_up_app(ui, &p))?;
+        let p = package.to_owned();
+        sheet.row(ui, Row::new(&off).dimmed(), move |ui| toggle_mark(ui, &p))?;
+        Ok(())
+    })
+}
+
+/// Walks through what the feature needs: the grant, usage access, Parem as home. Then
+/// marks the app. Each step that was granted continues here by itself.
+fn set_up_app(ui: &mut Ui, package: &str) -> Result {
     if !granted(ui.env, ui.activity)? {
         // A repair: the grant is for this app's mark, never a request for full-time grey
-        return grant(ui, true);
+        return grant(ui, true, Some(package.to_owned()));
     }
     if !ui.usage_granted() {
         let message = ui.s("grayscale_app_needs_usage");
         let agree = ui.s("agree");
-        return needs(ui, message, agree, super::open_usage_settings);
+        return needs(
+            ui,
+            package,
+            message,
+            agree,
+            super::open_usage_settings,
+            |ui| ui.usage_granted(),
+        );
     }
     if !ui.is_default_home() {
         let message = ui.s("grayscale_app_needs_default");
         let set = ui.s("set_as_default_launcher");
-        return needs(ui, message, set, |ui| ui.set_default_home());
+        return needs(
+            ui,
+            package,
+            message,
+            set,
+            |ui| ui.set_default_home(),
+            |ui| ui.is_default_home(),
+        );
     }
-    toggle_mark(ui, package)
+    if !is_marked(&mut Raw::open(ui.env, ui.activity)?, package)? {
+        toggle_mark(ui, package)?;
+    }
+    let name = ui
+        .app(package)
+        .map_or_else(|| package.to_owned(), |app| ui.label(&app));
+    let name = super::bidi(ui, &name)?;
+    let text = super::fill(&ui.s("grayscale_app_ready"), &[&name]);
+    ui.toast(&text)
 }
 
-fn needs(ui: &mut Ui, message: String, action: String, go: fn(&mut Ui) -> Result) -> Result {
+/// `met` tells on the way back whether the user gave what `go` asks for.
+fn needs(
+    ui: &mut Ui,
+    package: &str,
+    message: String,
+    action: String,
+    go: fn(&mut Ui) -> Result,
+    met: fn(&mut Ui) -> bool,
+) -> Result {
     let title = ui.s("grayscale");
     let later = ui.s("not_now");
+    let package = package.to_owned();
     ui.sheet(|ui, sheet| {
         sheet.title(ui, &title)?;
         sheet.message(ui, &message)?;
-        sheet.row(ui, Row::new(&action), go)?;
+        sheet.row(ui, Row::new(&action), move |ui| {
+            ui.state.calm.setup = Some((package.clone(), met));
+            go(ui)
+        })?;
         sheet.row(ui, Row::new(&later).dimmed(), |_| Ok(()))?;
         Ok(())
     })
@@ -697,6 +852,7 @@ fn needs(ui: &mut Ui, message: String, action: String, go: fn(&mut Ui) -> Result
 
 fn toggles(ui: &mut Ui, over_parent: bool) -> Result {
     let title = ui.s("grayscale");
+    let needs_home = (!ui.is_default_home()).then(|| ui.s("grayscale_limit_needs_default"));
     let hint = ui.s("grayscale_toggles_hint");
     let rows = [
         ("grayscale_now", MANUAL),
@@ -730,6 +886,9 @@ fn toggles(ui: &mut Ui, over_parent: bool) -> Result {
             })?;
             ui.set_id(&row, id)?;
         }
+        if let Some(text) = &needs_home {
+            sheet.message(ui, text)?;
+        }
         sheet.message(ui, &hint)?;
         Ok(())
     })
@@ -744,7 +903,7 @@ fn restore_warning(ui: &mut Ui, over_parent: bool) -> Result {
     super::open_sheet(ui, over_parent, |ui, sheet| {
         sheet.title(ui, &title)?;
         sheet.message(ui, &message)?;
-        sheet.row(ui, Row::new(&restore), |ui| grant(ui, true))?;
+        sheet.row(ui, Row::new(&restore), |ui| grant(ui, true, None))?;
         sheet.row(ui, Row::new(&settings), |ui| {
             super::open_settings_screen(
                 ui,
@@ -837,7 +996,7 @@ fn computer_page(package: &str, host: String) -> Option<String> {
 
 /// The one-time grant. Polls while shown and resumed: the computer page and the adb
 /// command land with Parem in front, so resume alone would miss them.
-fn grant(ui: &mut Ui, recovery: bool) -> Result {
+fn grant(ui: &mut Ui, recovery: bool, app: Option<String>) -> Result {
     if ui.state.package == "com.parem.launcher.rust.isolated" {
         let message = ui.s("grayscale_isolated");
         return ui.toast(&message);
@@ -929,8 +1088,9 @@ fn grant(ui: &mut Ui, recovery: bool) -> Result {
             }
         })?;
         sheet.on_dismiss(move |ui| {
-            if ui.state.calm.grant.is_some_and(|g| g.sheet == serial) {
-                ui.state.calm.grant = None;
+            let grant = &mut ui.state.calm.grant;
+            if grant.as_ref().is_some_and(|g| g.sheet == serial) {
+                *grant = None;
             }
             Ok(())
         });
@@ -940,23 +1100,25 @@ fn grant(ui: &mut Ui, recovery: bool) -> Result {
         sheet: serial,
         tick: serial,
         recovery,
+        app,
     });
     poll(ui)
 }
 
 /// Checks the grant now and, while it is missing and Parem is in front, again in 2 s.
 fn poll(ui: &mut Ui) -> Result {
-    let Some(mut g) = ui.state.calm.grant else {
+    let calm = &mut ui.state.calm;
+    let Some(g) = &mut calm.grant else {
         return Ok(());
     };
-    ui.state.calm.serial += 1;
-    g.tick = ui.state.calm.serial;
-    ui.state.calm.grant = Some(g);
+    calm.serial += 1;
+    let tick = calm.serial;
+    g.tick = tick;
     if !granted(ui.env, ui.activity)? {
         if ui.state.resumed {
-            let tick = g.tick;
             ui.after(POLL_MS, move |ui| {
-                if ui.state.calm.grant.is_some_and(|g| g.tick == tick) {
+                let grant = &ui.state.calm.grant;
+                if grant.as_ref().is_some_and(|g| g.tick == tick) {
                     poll(ui)?;
                 }
                 Ok(())
@@ -964,14 +1126,23 @@ fn poll(ui: &mut Ui) -> Result {
         }
         return Ok(());
     }
-    let recovery = g.recovery;
-    ui.state.calm.grant = None;
+    let Some(g) = ui.state.calm.grant.take() else {
+        return Ok(());
+    };
     ui.dismiss()?;
-    if finish_grant(ui, !recovery)? {
+    if finish_grant(ui, !g.recovery)? {
         let text = ui.s("grayscale_ready");
         ui.toast(&text)?;
     }
-    toggles(ui, false)
+    if let Some(package) = g.app {
+        // The computer steps are a second sheet over the grant sheet
+        ui.dismiss()?;
+        return set_up_app(ui, &package);
+    }
+    // The Settings row synced with the sheet just closed, before "Now" was stored
+    crate::settings::resume(ui)?;
+    toggles(ui, false)?;
+    ui.after_dismiss(crate::settings::resume)
 }
 
 #[cfg(test)]
@@ -1084,6 +1255,33 @@ mod tests {
         assert!(needs(&[ON_FOCUS], true));
         assert!(!needs(&[LIMIT_OVERRIDE], false));
         assert!(needs(&[ON_LIMIT, LIMIT_OVERRIDE], false));
+    }
+
+    #[test]
+    fn only_grey_switched_off_in_android_leaves_a_mode_to_put_back() {
+        let screen = |enabled, mode| Screen { enabled, mode };
+        assert!(screen(false, MONOCHROMACY).leftover());
+        assert!(!screen(true, MONOCHROMACY).leftover());
+        // Another mode, picked on Android's own page
+        assert!(!screen(true, 11).leftover());
+        assert!(!screen(false, 11).leftover());
+        assert!(!screen(false, MODE_UNSET).leftover());
+    }
+
+    #[test]
+    fn an_override_backs_off_only_while_another_trigger_wants_grey() {
+        let mut now = triggers(true, true, false);
+        assert!(!now.overridden(false));
+        assert!(!now.manual && !now.suppressed);
+        let mut focus = triggers(true, true, false);
+        focus.on_focus = true;
+        assert!(focus.overridden(true));
+        assert!(!focus.overridden(false));
+        let mut app = triggers(false, true, false);
+        app.app = true;
+        assert!(app.overridden(false));
+        app.app = false;
+        assert!(!app.overridden(false));
     }
 
     #[test]

@@ -2,7 +2,6 @@
 <resources>
     <string name="app">Alkalmazás</string>
     <string name="set_as_default_launcher">Beállítás alapért. indítóként</string>
-    <string name="set_as_default_launcher_first">Beállítás alapértelmezett indítóként</string>
     <string name="off">Ki</string>
     <string name="on">Be</string>
     <string name="change_default_launcher">Alapértelmezett indító módosítása</string>
@@ -26,7 +25,6 @@
     <string name="light">Világos</string>
     <string name="close">Bezárás</string>
     <string name="not_now">Később</string>
-    <string name="date">Dátum</string>
     <string name="date_only">Csak dátum</string>
     <string name="please_set_parem_as_default_first">Kérjük, állítsa be az Parem Launcher-t alapértelmezett indítóként</string>
     <string name="swipe_down_for">Simítson lefelé a következőért</string>
@@ -39,7 +37,6 @@
     <string name="disabled">Letiltva</string>
     <string name="please_turn_on_double_tap_to_unlock">Kérjük, kapcsolja be a dupla koppintást a lezáráshoz</string>
     <string name="long_press_to_select_app">Hosszan nyomva tartás az alkalmazás kiválasztásához</string>
-    <string name="unable_to_open_app">Nem lehet megnyitni az alkalmazás infóit</string>
     <string name="copied">Másolva</string>
     <string name="type_a_new_app_name_first">Először írjon be egy új alkalmazásnevet</string>
     <string name="app_not_found">Alkalmazás nem található</string>

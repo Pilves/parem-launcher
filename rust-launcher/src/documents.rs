@@ -309,10 +309,12 @@ impl<'j> Ui<'_, 'j> {
 
     pub(crate) fn import_settings(&mut self) -> Result {
         let message = self.s("import_settings_confirm");
+        let note = self.s("import_settings_note");
         let confirm = self.s("confirm");
         let cancel = self.s("cancel");
         self.sheet(|ui, sheet| {
             sheet.message(ui, &message)?;
+            sheet.message(ui, &note)?;
             sheet.row(ui, Row::new(&confirm), |ui| {
                 let intent = ui.intent("android.intent.action.OPEN_DOCUMENT")?;
                 let openable = ui.js("android.intent.category.OPENABLE")?;
@@ -329,7 +331,7 @@ impl<'j> Ui<'_, 'j> {
                     "(Ljava/lang/String;)Landroid/content/Intent;",
                     &[(&json).into()],
                 )?;
-                ui.start_for_result(&intent, IMPORT_REQUEST)
+                ui.open_document(&intent, IMPORT_REQUEST)
             })?;
             sheet.row(ui, Row::new(&cancel).dimmed(), |_| Ok(()))?;
             Ok(())
@@ -345,12 +347,20 @@ impl<'j> Ui<'_, 'j> {
                 move |env, context| {
                     let bytes = read_bounded(env, context, uri.as_obj(), settings::MAX_BYTES);
                     clear(env);
-                    Ok(bytes.ok().flatten().and_then(|b| settings::parse(&b)))
+                    let bytes = bytes.ok().flatten().unwrap_or_default();
+                    Ok(settings::parse(&bytes).ok_or_else(|| settings::newer(&bytes)))
                 },
                 |ui, imported| {
-                    let Some(imported) = imported else {
-                        let text = ui.s("settings_import_failed_plain");
-                        return ui.toast(&text);
+                    let imported = match imported {
+                        Ok(values) => values,
+                        Err(newer) => {
+                            let text = ui.s(if newer {
+                                "settings_import_newer"
+                            } else {
+                                "settings_import_failed_plain"
+                            });
+                            return ui.toast(&text);
+                        }
                     };
                     // Mid-session the file must not loosen Focus: ending it early goes through the countdown.
                     let focus = ui.focus_active();
@@ -448,7 +458,7 @@ impl<'j> Ui<'_, 'j> {
                     "(Ljava/lang/String;[Ljava/lang/String;)Landroid/content/Intent;",
                     &[(&key).into(), (&types).into()],
                 )?;
-                ui.start_for_result(&intent, FONT_REQUEST)
+                ui.open_document(&intent, FONT_REQUEST)
             })?;
             Ok(())
         })
@@ -479,6 +489,7 @@ impl<'j> Ui<'_, 'j> {
                             &[(&key).into(), font::CUSTOM.into()],
                         )?;
                         env.call_method(&editor, "apply", "()V", &[])?;
+                        crate::prefs::count_write();
                     }
                     Ok(installed)
                 },

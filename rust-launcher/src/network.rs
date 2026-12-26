@@ -13,10 +13,16 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 #[derive(Default)]
 pub(crate) struct State {
-    /// MainViewModel.lastWeatherFetch: home resumes ask at most every 30 minutes.
+    /// When the running forecast request started, so that going Home again
+    /// does not send a second one. Zero once it has failed.
     weather_checked: i64,
-    /// The latest place search; an older reply is dropped.
-    search: u64,
+}
+
+impl State {
+    /// The stored fetch time still limits how often a request goes out.
+    pub(crate) fn recheck_weather(&mut self) {
+        self.weather_checked = 0;
+    }
 }
 
 /// Work that runs without the activity. The number is its JobScheduler id.
@@ -58,10 +64,10 @@ pub(crate) fn theme(ui: &mut Ui) -> Result<Option<bool>> {
         return Ok(None);
     }
     let prefs = store::Prefs::open(ui.env, ui.activity)?;
-    let stored = if ui.state.page == Page::Home || !ui.state.initialized {
+    let (stored, switched) = if ui.state.page == Page::Home || !ui.state.initialized {
         theme::apply_if_due(ui.env, &prefs, None)?
     } else {
-        prefs.int(ui.env, "APP_THEME", theme::DARK)?
+        (prefs.int(ui.env, "APP_THEME", theme::DARK)?, false)
     };
     if stored != ui.int("APP_THEME", theme::DARK) {
         // The live preference already holds this value.
@@ -69,6 +75,10 @@ pub(crate) fn theme(ui: &mut Ui) -> Result<Option<bool>> {
             .prefs
             .values
             .insert("APP_THEME".into(), crate::prefs::Value::Int(stored));
+    }
+    // The daily photo on screen was chosen for the other theme.
+    if switched && ui.boolean("DAILY_WALLPAPER", false) {
+        ui.update_jobs(false, true, false)?;
     }
     Ok(match stored {
         theme::DARK => Some(true),
@@ -82,9 +92,9 @@ pub(crate) fn wallpaper_url(ui: &mut Ui) -> Result<String> {
     store::Prefs::open(ui.env, ui.activity)?.string(ui.env, "DAILY_WALLPAPER_URL", "")
 }
 
-/// For home's date line: the cached temperature, and whether to dim it as
+/// For home's date line: the saved temperature, and whether to dim it as
 /// stale. None when there is none or it is older than a day.
-pub(crate) fn weather_reading(ui: &Ui) -> Option<(String, bool)> {
+pub(crate) fn weather_reading(ui: &mut Ui) -> Option<(String, bool)> {
     weather::reading(ui)
 }
 
@@ -115,7 +125,14 @@ impl Ui<'_, '_> {
     /// Mark the current settings reconciled only after both jobs succeed.
     /// A failed submission or a dropped callback leaves the next resume free
     /// to retry. An older success cannot clear a newer import's stale flag.
-    fn update_jobs(&mut self, replace_theme: bool, plain: Option<wallpaper::Plain>) -> Result {
+    /// Replace the wallpaper job with every theme change: the waiting one may
+    /// not fetch the matching photo for another eight hours.
+    fn update_jobs(&mut self, replace_theme: bool, replace_wallpaper: bool, black: bool) -> Result {
+        // Black takes the photo's place. Otherwise the job would find today's
+        // photo already applied and leave the screen black.
+        if black {
+            self.set_string("DAILY_WALLPAPER_URL", "")?;
+        }
         let stale = self.boolean(STALE, false);
         let request = REQUEST.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
         RECONCILED.store(false, Ordering::Relaxed);
@@ -123,10 +140,15 @@ impl Ui<'_, '_> {
         self.persistent(|ui| {
             ui.background_work(
                 move |env, context| {
-                    if let Some(request) = plain {
-                        wallpaper::set_plain(env, context, request, revision);
+                    if black {
+                        wallpaper::set_black(env, context, revision);
                     }
-                    jobs::reconcile(env, context, replace_theme || stale)
+                    jobs::reconcile(
+                        env,
+                        context,
+                        replace_theme || stale,
+                        replace_wallpaper || stale,
+                    )
                 },
                 move |ui, ()| {
                     if request == REQUEST.load(Ordering::Relaxed) {
@@ -148,16 +170,12 @@ impl Ui<'_, '_> {
             return Ok(false);
         }
         let daily = self.boolean("DAILY_WALLPAPER", false);
-        let bottom = self.boolean("HOME_BOTTOM_ALIGNMENT", false);
         if daily {
             wallpaper::invalidate();
             self.clear_daily_wallpaper()?;
             RECONCILED.store(false, Ordering::Relaxed);
         }
-        if bottom {
-            self.set_boolean("HOME_BOTTOM_ALIGNMENT", false)?;
-        }
-        Ok(daily || bottom)
+        Ok(daily)
     }
 
     pub(crate) fn resume_network(&mut self) -> Result {
@@ -169,7 +187,7 @@ impl Ui<'_, '_> {
             }
         }
         if stale || !RECONCILED.load(Ordering::Relaxed) {
-            self.update_jobs(false, None)?;
+            self.update_jobs(false, false, false)?;
         }
         if self.state.page == Page::Home {
             self.refresh_weather()?;
@@ -216,11 +234,11 @@ impl Ui<'_, '_> {
         if self.boolean("DAILY_WALLPAPER", false) {
             wallpaper::invalidate();
             self.clear_daily_wallpaper()?;
-            self.update_jobs(false, None)?;
+            self.update_jobs(false, false, false)?;
             return self.refresh();
         }
         if !self.is_default_home() {
-            let text = self.s("set_as_default_launcher_first");
+            let text = self.s("please_set_parem_as_default_first");
             return self.toast(&text);
         }
         let title = self.s("daily_wallpaper_update");
@@ -233,7 +251,7 @@ impl Ui<'_, '_> {
             sheet.row(ui, Row::new(&turn_on).primary(), |ui| {
                 wallpaper::invalidate();
                 ui.set_boolean("DAILY_WALLPAPER", true)?;
-                ui.update_jobs(false, None)?;
+                ui.update_jobs(false, false, false)?;
                 let text = ui.s("your_wallpaper_will_update_shortly");
                 ui.toast(&text)?;
                 ui.refresh()
@@ -250,19 +268,19 @@ impl Ui<'_, '_> {
         if daily {
             self.clear_daily_wallpaper()?;
         }
-        self.update_jobs(false, Some(wallpaper::Plain::Remove))?;
+        self.update_jobs(false, false, true)?;
         if daily {
             self.refresh()?;
         }
         Ok(())
     }
 
-    /// With a daily wallpaper, put up a plain one in the new mode until
-    /// the next photo is ready.
-    pub(crate) fn night_mode_changed(&mut self, dark: bool) -> Result {
+    /// The daily photo was chosen for the other mode. It stays up until the job
+    /// has the next one, which can wait for a network or a charged battery.
+    pub(crate) fn night_mode_changed(&mut self) -> Result {
         if self.boolean("DAILY_WALLPAPER", false) {
             wallpaper::invalidate();
-            self.update_jobs(false, Some(wallpaper::Plain::Theme(dark)))?;
+            self.update_jobs(false, true, false)?;
         }
         Ok(())
     }

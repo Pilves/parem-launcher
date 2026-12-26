@@ -19,20 +19,37 @@ fn uninstallable(ui: &mut Ui, app: &App) -> Result<bool> {
         )?
         .l()?;
     let package = ui.js(&app.package)?;
-    let info = ui
-        .env
-        .call_method(
+    let info = if ui.state.sdk >= 35 {
+        const MATCH_ARCHIVED_PACKAGES: i64 = 1 << 32;
+        let flags = ui
+            .env
+            .call_static_method(
+                "android/content/pm/PackageManager$ApplicationInfoFlags",
+                "of",
+                "(J)Landroid/content/pm/PackageManager$ApplicationInfoFlags;",
+                &[JValue::Long(MATCH_ARCHIVED_PACKAGES)],
+            )?
+            .l()?;
+        ui.env.call_method(
+            pm,
+            "getApplicationInfo",
+            "(Ljava/lang/String;Landroid/content/pm/PackageManager$ApplicationInfoFlags;)Landroid/content/pm/ApplicationInfo;",
+            &[JValue::Object(&package), JValue::Object(&flags)],
+        )
+    } else {
+        ui.env.call_method(
             pm,
             "getApplicationInfo",
             "(Ljava/lang/String;I)Landroid/content/pm/ApplicationInfo;",
             &[JValue::Object(&package), JValue::Int(0)],
-        )?
-        .l()?;
+        )
+    }?
+    .l()?;
     let flags = ui.env.get_field(info, "flags", "I")?.i()?;
     Ok(flags & (1 | 128) == 0) // FLAG_SYSTEM | FLAG_UPDATED_SYSTEM_APP
 }
 
-fn show_info(ui: &mut Ui, target: &App) -> Result {
+pub(crate) fn show_info(ui: &mut Ui, target: &App) -> Result {
     if app_info(ui, target).is_err() {
         ui.env.exception_clear()?;
         let message = ui.s("unable_to_open_app");
@@ -122,10 +139,13 @@ pub(crate) fn activity_result(ui: &mut Ui, request: i32, result: i32) -> Result<
     }
     if result == -1 {
         ui.state.drawer.auto_launch = false;
-        // Some installers omit the package-changed callback. Invalidate
-        // the same caches even if the result arrives before onResume.
+        // Some installers omit the package-changed callback, so mark the list
+        // stale. The result arrives before onResume, which then rescans.
         ui.invalidate_apps()?;
-        ui.reload_apps()?;
+        // The first resume of a recreated activity does not rescan.
+        if !ui.state.initialized {
+            ui.reload_apps()?;
+        }
     }
     Ok(true)
 }
@@ -166,7 +186,7 @@ fn rename(ui: &mut Ui, app: &App) -> Result {
         let edit = ui.rename_field(RENAME, &name)?;
         let target = app.clone();
         ui.on_edit(&edit, move |ui| save(ui, &target))?;
-        sheet.view(ui, &edit)?;
+        sheet.field(ui, &edit)?;
         let target = app.clone();
         let label = ui.s("save");
         sheet.row(ui, Row::new(&label).primary().keep_open(), move |ui| {
@@ -203,13 +223,7 @@ fn rows<'j>(ui: &mut Ui<'_, 'j>, sheet: &mut Sheet<'j>, app: &App, group: Group)
             let _ = ui.env.exception_clear();
             false
         });
-    let mask = policy::menu(
-        group,
-        personal,
-        in_hidden,
-        personal && ui.gated(app),
-        removable,
-    );
+    let mask = policy::menu(group, personal, in_hidden, removable);
     if mask & policy::OPEN != 0 {
         let target = app.clone();
         let open = ui.s("open_app");

@@ -3,6 +3,7 @@
 mod dialog;
 mod motion;
 mod style;
+pub(crate) use style::Look;
 
 use crate::{MATCH, Obj, Page, Result, Ui, WRAP, bridge};
 use jni::{
@@ -187,6 +188,7 @@ impl<'j> Ui<'_, 'j> {
                 .call_method(&v, "setInputType", "(I)V", &[kind.into()])?;
         }
         self.apply_type(&v, sp)?;
+        crate::sheet::align_start(self, &v)?;
         self.env
             .call_method(&v, "setSingleLine", "(Z)V", &[true.into()])?;
         if !hint.is_empty() {
@@ -366,10 +368,11 @@ impl<'j> Ui<'_, 'j> {
     }
     pub fn show(&mut self, content: &Obj) -> Result {
         let root = self.view("android/widget/FrameLayout")?;
-        let bg = if self.state.page == Page::Home {
-            self.wallpaper_background()
-        } else {
-            self.state.bg
+        let bg = match self.state.page {
+            Page::Home => self.wallpaper_background(),
+            // Solid up to the edges: the root pads its content by the bars.
+            Page::Onboarding => self.state.surface,
+            _ => self.state.bg,
         };
         self.background(&root, bg)?;
         let listener = self.listener(0)?;
@@ -439,6 +442,10 @@ impl<'j> Ui<'_, 'j> {
     pub(crate) fn window_focused(&mut self) -> Result {
         if let Some(view) = self.state.pending_keyboard.take() {
             self.post_keyboard(view, 0)?;
+        }
+        // Android 10 forgets the hidden status bar while another window has focus.
+        if self.state.sdk < 30 {
+            self.system_bars()?;
         }
         Ok(())
     }

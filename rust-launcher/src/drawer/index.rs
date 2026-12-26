@@ -17,7 +17,7 @@ mod routes;
 /// or visibility change cannot silently bind a match to another entry.
 #[derive(Default)]
 pub(crate) struct SearchCache {
-    settings: Option<(bool, Rc<Settings>)>,
+    settings: Option<Rc<Settings>>,
     apps: Option<AppLabels>,
 }
 
@@ -264,7 +264,7 @@ impl Index {
         let mut fallback = |index: usize| {
             let start = if index == 0 { 0 } else { self.ends[index - 1] };
             if result[index] < 0 && self.folded[start..self.ends[index]].contains(&query.raw) {
-                result[index] = 2;
+                result[index] = 3;
             }
         };
         if query.cross_ascii {
@@ -283,24 +283,19 @@ pub(super) struct Settings {
     titles: Vec<(&'static str, String)>,
     keys: Index,
     owners: Vec<usize>,
-    // A row hidden by permission is withheld from suggestions but can
-    // still protect a setting-like query from auto-launch.
-    unavailable: Index,
 }
 
 impl Settings {
-    pub(super) fn cached(ui: &mut Ui, usage: bool) -> Result<Rc<Self>> {
-        if let Some((granted, settings)) = &ui.state.drawer_search.settings
-            && usage == *granted
-        {
+    pub(super) fn cached(ui: &mut Ui) -> Result<Rc<Self>> {
+        if let Some(settings) = &ui.state.drawer_search.settings {
             return Ok(settings.clone());
         }
-        let settings = Rc::new(Self::load(ui, usage)?);
-        ui.state.drawer_search.settings = Some((usage, settings.clone()));
+        let settings = Rc::new(Self::load(ui)?);
+        ui.state.drawer_search.settings = Some(settings.clone());
         Ok(settings)
     }
 
-    fn load(ui: &mut Ui, usage: bool) -> Result<Self> {
+    fn load(ui: &mut Ui) -> Result<Self> {
         let mut list = Self::default();
         let mut nfd = Normalizer::default();
         if let Err(error) = ui.cache_strings(routes::ARRAY, routes::keys) {
@@ -314,12 +309,8 @@ impl Settings {
                 labels.extend(["wellbeing".to_owned(), "digital wellbeing".to_owned()]);
             }
             for label in labels.iter().filter(|s| !s.is_empty()) {
-                if *name == "sort_apps_by_usage" && !usage {
-                    append(ui.env, &mut nfd, &mut list.unavailable.data, label)?;
-                } else {
-                    append(ui.env, &mut nfd, &mut list.keys.data, label)?;
-                    list.owners.push(list.titles.len());
-                }
+                append(ui.env, &mut nfd, &mut list.keys.data, label)?;
+                list.owners.push(list.titles.len());
             }
             list.titles.push((name, title));
         }
@@ -327,9 +318,7 @@ impl Settings {
     }
 
     pub(super) fn protects(&self, query: &Term) -> bool {
-        query.length() > 0
-            && (search::setting(&self.keys.data, &query.data) >= 0
-                || search::setting(&self.unavailable.data, &query.data) >= 0)
+        query.length() > 0 && search::setting(&self.keys.data, &query.data) >= 0
     }
 
     pub(super) fn best(&self, query: &Term) -> Option<(&'static str, String)> {
@@ -385,9 +374,9 @@ mod tests {
         assert_eq!(fold("Σςσı"), "σσσi");
         assert_ne!(fold("ß"), fold("ss"));
         let labels = Index::plain(&["Notes", "Mail", "Φως"]);
-        assert_eq!(labels.ranks(&term("ſ")), [2, -1, -1]);
-        assert_eq!(labels.ranks(&term("maıl")), [-1, 2, -1]);
-        assert_eq!(labels.ranks(&term("σ")), [-1, -1, 2]);
+        assert_eq!(labels.ranks(&term("ſ")), [3, -1, -1]);
+        assert_eq!(labels.ranks(&term("maıl")), [-1, 3, -1]);
+        assert_eq!(labels.ranks(&term("σ")), [-1, -1, 3]);
     }
     #[test]
     fn packed_ascii_matches_utf16_including_empty_words_and_control_chars() {
@@ -412,8 +401,8 @@ mod tests {
     #[test]
     fn raw_fallback_stops_at_each_label_boundary() {
         let labels = Index::plain(&["Ma", "", "Il", "Mail", "Φως", "Σ", "😀"]);
-        assert_eq!(labels.ranks(&term("maıl")), [-1, -1, -1, 2, -1, -1, -1]);
-        assert_eq!(labels.ranks(&term("σ")), [-1, -1, -1, -1, 2, 0, -1]);
+        assert_eq!(labels.ranks(&term("maıl")), [-1, -1, -1, 3, -1, -1, -1]);
+        assert_eq!(labels.ranks(&term("σ")), [-1, -1, -1, -1, 3, 0, -1]);
         assert_eq!(labels.ranks(&term("σσ")), [-1; 7]);
     }
 
@@ -443,19 +432,45 @@ mod tests {
     }
 
     #[test]
-    fn settings_guard_includes_hidden_and_short_prefixes() {
+    fn mindful_pause_and_the_settings_pages_are_found_by_name() {
+        let strings = include_str!("../../shared-res/values/strings.xml");
+        let mut settings = Settings::default();
+        for (name, aliases) in routes::SETTINGS {
+            for key in std::iter::once(name).chain(*aliases) {
+                let Some((_, rest)) = strings.split_once(&format!("name=\"{key}\">")) else {
+                    continue;
+                };
+                let (label, _) = rest.split_once('<').unwrap();
+                pack(&mut settings.keys.data, label);
+                settings.owners.push(settings.titles.len());
+            }
+            settings.titles.push((name, String::new()));
+        }
+        for (query, key) in [
+            ("mindful", "app_limits"),
+            ("pause", "app_limits"),
+            ("Mindful pause", "app_limits"),
+            ("appearance", "appearance"),
+            ("gesture", "gesture_letters"),
+            ("gestures", "gestures"),
+            ("backup", "settings_backup_android"),
+            ("widgets", "widget_placement"),
+        ] {
+            assert_eq!(settings.best(&term(query)).unwrap().0, key, "{query}");
+        }
+    }
+
+    #[test]
+    fn settings_guard_includes_short_prefixes() {
         let mut settings = Settings::default();
         pack(&mut settings.keys.data, "Auto show keyboard");
         pack(&mut settings.keys.data, "Auto open");
-        pack(&mut settings.unavailable.data, "Sort by usage");
         settings.titles = vec![("keyboard", "Keys".into()), ("auto", "Apps".into())];
         settings.owners = vec![0, 1];
         assert_eq!(settings.best(&term("key")).unwrap().0, "keyboard");
         assert_eq!(settings.best(&term("auto")).unwrap().0, "keyboard");
         assert!(settings.protects(&term("a")));
-        assert!(settings.protects(&term("sort")));
-        assert!(settings.best(&term("so")).is_none());
-        assert!(settings.best(&term("sort")).is_none());
+        assert!(settings.best(&term("au")).is_none());
         assert!(!settings.protects(&term(" ")));
     }
 }

@@ -1,4 +1,4 @@
-use super::{Entry, Index, Item, Mode, Row, Term, index::Normalizer, private, providers};
+use super::{Entry, Index, Item, Mode, Row, Term, history, index::Normalizer, private, providers};
 use crate::{
     App, Page, Result, Ui, home_rules, now_ms,
     omnibox::{self, format_hint},
@@ -192,16 +192,27 @@ fn recent(entries: &[Entry], apps: &[Item]) -> Vec<Row> {
     for entry in entries {
         let row = match entry {
             Entry::App(key) => {
-                let Some(i) = apps
-                    .iter()
-                    .rposition(|item| !item.app.private && matches_key(&item.app, key))
-                else {
+                // One package can have several icons. Entries saved before
+                // 7.2.0 do not name one, and an update can rename it.
+                let (key, activity) = history::split(key);
+                let find = |exact: bool| {
+                    apps.iter().rposition(|item| {
+                        !item.app.private
+                            && matches_key(&item.app, key)
+                            && (!exact || item.app.activity == activity)
+                    })
+                };
+                let Some(i) = find(true).or_else(|| find(false)) else {
                     continue;
                 };
                 Row::App(i)
             }
             Entry::Query(text) => Row::Query(text.clone()),
         };
+        // The same app can be saved in the old and the new form.
+        if rows.contains(&row) {
+            continue;
+        }
         if rows.is_empty() {
             rows.push(Row::Recent);
         }
@@ -246,12 +257,23 @@ fn project(
             })
         });
     }
+    if let Some(hits) = &hits {
+        // Enter opens the first row, so a name that starts with the text
+        // comes before one that only contains it. Ties keep their order.
+        apps.sort_by_key(|&i| hits[i]);
+    }
     let automatic = match (apps.as_slice(), hits) {
         ([i], Some(hits))
             if launch
                 && header.is_none()
                 && omnibox::may_launch(text)
-                && (hits[*i] <= 1 || !drawer.settings.protects(term)) =>
+                && match hits[*i] {
+                    0 | 1 => true,
+                    2 => !drawer.settings.protects(term),
+                    // Letters inside a name are more likely the start of
+                    // something else, such as a setting or a web search.
+                    _ => false,
+                } =>
         {
             Some(*i)
         }
@@ -325,6 +347,32 @@ pub(crate) fn implicit_allowed(ui: &mut Ui, text: &str) -> Result<bool> {
     Ok(!protects_hidden(&drawer.hidden_labels, &query))
 }
 
+/// The package of the first row, which is the one Enter opens.
+fn first_package(drawer: &super::State) -> Option<&str> {
+    match drawer.rows.first()? {
+        Row::App(app) | Row::Shortcut { app, .. } => {
+            Some(drawer.apps.get(*app)?.app.package.as_str())
+        }
+        _ => None,
+    }
+}
+
+/// Three digits can be an emergency number. An app with the same digits in
+/// its name wins Enter only if Focus lets it open.
+fn offers_call(
+    digits: &str,
+    first: Option<&str>,
+    allowed: impl FnOnce(&str) -> Result<bool>,
+) -> Result<bool> {
+    if !omnibox::short_number(digits) {
+        return Ok(false);
+    }
+    match first {
+        Some(package) => Ok(!allowed(package)?),
+        None => Ok(true),
+    }
+}
+
 pub(super) fn hint(ui: &mut Ui, text: &str, term: &Term, empty: bool) -> Result<(String, Mode)> {
     let trimmed = text.trim();
     if ui.state.page != Page::Drawer {
@@ -360,20 +408,31 @@ pub(super) fn hint(ui: &mut Ui, text: &str, term: &Term, empty: bool) -> Result<
         normalized_term = Term::new(ui.env, &normalized)?;
         &normalized_term
     };
-    if let Some((name, number)) = ui.state.drawer.people.best(suggestion, &normalized)
+    if let Some((name, number, typed)) = ui.state.drawer.people.best(suggestion, &normalized)
         && providers::contains_letter(ui.env, &normalized)?
         && providers::active(ui)?
     {
-        return Ok((
-            format_hint(&ui.s("contact_hint"), &[&name, &number]),
-            Mode::Contact(number),
-        ));
+        let mut hint = format_hint(&ui.s("contact_hint"), &[&name, &number]);
+        if !empty {
+            // Enter opens the first row, and only a tap on this line calls.
+            hint = hint.trim_start_matches(['↵', ' ']).to_owned();
+        }
+        ui.state.drawer.contact_typed = typed;
+        return Ok((hint, Mode::Contact(number)));
     }
     if let Some((key, title)) = ui.state.drawer.settings.best(suggestion) {
         return Ok((
             format_hint(&ui.s("setting_hint"), &[&title]),
             Mode::Setting(key),
         ));
+    }
+    // Before the web search, which Focus or a hidden app can refuse. The
+    // dialer only gets the number filled in.
+    let first = first_package(&ui.state.drawer).map(str::to_owned);
+    let call = offers_call(&normalized, first.as_deref(), |p| ui.focus_allows(p))?;
+    if call {
+        let hint = format_hint(&ui.s("call_hint"), &[&normalized]);
+        return Ok((hint, Mode::Dial(normalized.into_owned())));
     }
     let bang = text.starts_with('!');
     if ui.state.apps_ready && (empty || bang) {
@@ -488,6 +547,34 @@ mod tests {
     }
 
     #[test]
+    fn history_tells_the_icons_of_one_package_apart() {
+        let mut maps = app(0, false);
+        maps.activity = "Maps".into();
+        let mut notes = app(0, false);
+        notes.activity = "Notes".into();
+        let old = Entry::App(maps.key());
+        let saved = Entry::App(history::app_key(&maps));
+        let rows = [maps, notes].map(|app| Item {
+            app,
+            title: String::new(),
+            detail: None,
+            weight: 0,
+            opens: 0,
+            recent_install: false,
+        });
+        assert_eq!(
+            recent(std::slice::from_ref(&saved), &rows),
+            [Row::Recent, Row::App(0)]
+        );
+        // An entry without an icon, or with one that is gone, keeps the app.
+        let gone = Entry::App(format!("{}|Old", rows[0].app.key()));
+        assert_eq!(
+            recent(&[old, gone, saved], &rows),
+            [Row::Recent, Row::App(1), Row::App(0)]
+        );
+    }
+
+    #[test]
     fn unchanged_matches_do_not_rebind_or_hide_an_explicit_snapshot_refresh() {
         let mut drawer = super::super::State::default();
         let names = ["Calendar", "Calculator"];
@@ -514,6 +601,83 @@ mod tests {
         assert!(drawer.dirty);
         project(&mut drawer, "Cale", &Term::plain("Cale"), true, None);
         assert!(drawer.dirty);
+    }
+
+    fn listed(names: &[&str]) -> super::super::State {
+        super::super::State {
+            labels: Index::plain(names).into(),
+            apps: names
+                .iter()
+                .map(|&name| Item {
+                    app: app(0, false),
+                    title: name.into(),
+                    detail: None,
+                    weight: 0,
+                    opens: 0,
+                    recent_install: false,
+                })
+                .collect(),
+            ..Default::default()
+        }
+    }
+
+    #[test]
+    fn better_matches_come_first_and_ties_keep_the_list_or_usage_order() {
+        let mut drawer = listed(&["Gmail", "Google Maps", "Magnifier", "Maps"]);
+        let ordered = [2, 3, 1, 0].map(Row::App);
+        project(&mut drawer, "ma", &Term::plain("ma"), true, None);
+        assert_eq!(drawer.rows, ordered);
+        drawer.by_usage = true;
+        drawer.apps[0].opens = 9;
+        drawer.apps[3].opens = 5;
+        project(&mut drawer, "ma", &Term::plain("ma"), true, None);
+        assert_eq!(drawer.rows, [3, 2, 1, 0].map(Row::App));
+    }
+
+    #[test]
+    fn letters_inside_a_name_never_open_it() {
+        let mut drawer = listed(&["Amazon", "Play Store"]);
+        for (query, row, automatic) in [
+            ("z", 0, false),
+            ("zo", 0, false),
+            ("zon", 0, false),
+            ("lay", 1, false),
+            ("am", 0, true),
+            ("st", 1, true),
+            ("ps", 1, true),
+        ] {
+            let result = project(&mut drawer, query, &Term::plain(query), true, None);
+            assert_eq!(drawer.rows, [Row::App(row)], "{query}");
+            assert_eq!(result.automatic, automatic.then_some(row), "{query}");
+        }
+    }
+
+    #[test]
+    fn an_app_that_focus_blocks_never_takes_the_place_of_an_emergency_call() {
+        let mut drawer = listed(&["112 Suomi", "Radio 112", "Notes"]);
+        for (item, package) in drawer.apps.iter_mut().zip(["suomi", "radio", "notes"]) {
+            item.app.package = package.into();
+        }
+        let every = ["suomi", "radio", "notes"];
+        let cases: [(&str, &[&str], bool); 9] = [
+            ("112", &every, false),
+            ("112", &[], true),
+            ("112", &["suomi"], false),
+            // Enter opens the first row, never the allowed one below it.
+            ("112", &["radio"], true),
+            ("911", &every, true),
+            ("911", &[], true),
+            ("11", &[], false),
+            ("112 s", &[], false),
+            ("notes", &[], false),
+        ];
+        for (query, allowed, call) in cases {
+            project(&mut drawer, query, &Term::plain(query), true, None);
+            let offered = offers_call(query, first_package(&drawer), |package| {
+                Ok(allowed.contains(&package))
+            });
+            assert_eq!(offered.unwrap(), call, "{query} {allowed:?}");
+        }
     }
 
     #[test]

@@ -5,8 +5,12 @@ mod actions;
 mod system;
 mod table;
 
-use crate::{MATCH, Obj, Page, Result, Ui, WRAP, documents};
+use crate::{
+    MATCH, Obj, Page, Result, Ui, WRAP, documents,
+    sheet::{align_start, set_summary},
+};
 
+pub(crate) use table::action_label;
 use table::{Facts, Kind, Prefs, ROWS, Row, Shown, Sizes, Target, Text};
 
 // View ids. A row is ROW + its table index, its value view VALUE + index.
@@ -28,6 +32,8 @@ pub(crate) struct State {
     restore_focus: Option<usize>,
     /// The scroll offset when a row opened another page, restored on return.
     scroll: Option<i32>,
+    /// The level on screen, or behind the page a row opened.
+    shown: Option<usize>,
     /// An omnibox destination, consumed by the next render.
     anchor: Option<Target>,
     /// removeActiveAdmin finishes later, so isAdminActive can still say true.
@@ -46,6 +52,10 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
     ui.state.picker_include_hidden = false;
     ui.state.settings.admin_removed = false;
     // A restyle keeps the place; a return from a picker restores it
+    let level = ui.state.settings.level;
+    if ui.state.settings.shown.replace(level) == Some(level) {
+        save_scroll(ui)?;
+    }
     let scroll = ui.state.settings.scroll.take().unwrap_or_default();
     let layout = Layout::read(ui)?;
     let page = page(ui, &layout)?;
@@ -80,15 +90,18 @@ pub(crate) fn resume(ui: &mut Ui) -> Result {
 }
 
 impl<'j> Ui<'_, 'j> {
-    /// Opens settings at the row an omnibox search named. A key this page
-    /// has no row for leaves it at the top.
+    /// Opens settings at the topic or the row an omnibox search named. A key
+    /// this page has neither for leaves it at the top.
     pub(crate) fn open_setting(&mut self, key: &str) -> Result {
-        let (level, anchor) = if key == "settings_calm_section" {
-            (navigation::index(key), None)
-        } else {
-            table::target(key)
+        // The one row that is a report. Back from it returns to the search.
+        if key == "menu_week" {
+            return self.screen_time();
+        }
+        let (level, anchor) = match navigation::topic(key) {
+            Some(level) => (level, None),
+            None => table::target(key)
                 .map(navigation::destination)
-                .unwrap_or_default()
+                .unwrap_or_default(),
         };
         let return_search = (self.state.page == Page::Drawer).then(|| {
             let (open, query) = self.state.drawer.saved_search();
@@ -123,7 +136,12 @@ pub(super) fn back(ui: &mut Ui) -> Result<bool> {
 fn facts(ui: &mut Ui) -> Result<Facts> {
     let double_tap_app = if ui.int("DOUBLE_TAP_ACTION", table::LOCK_SCREEN) == table::OPEN_APP {
         let package = ui.string("DOUBLE_TAP_APP_PACKAGE");
-        system::app_label(ui, &package)?
+        let name = ui.saved_label(&package, &ui.string("DOUBLE_TAP_APP_USER"));
+        if name.is_some() {
+            name
+        } else {
+            system::app_label(ui, &package)?
+        }
     } else {
         None
     };
@@ -202,6 +220,11 @@ impl Binding {
             text: shown.map(|s| resolve(ui, &s.text)),
         })
     }
+}
+
+/// The saved Dim wallpaper choice. None is Automatic.
+pub(crate) fn dim_choice(ui: &Ui) -> Option<bool> {
+    table::dim_choice(Prefs(&ui.state.prefs.values))
 }
 
 fn sync(ui: &mut Ui) -> Result {
@@ -346,8 +369,12 @@ fn scroll_to(ui: &mut Ui, scroll: &Obj, y: i32) -> Result {
 }
 
 fn reveal(ui: &mut Ui, scroll: &Obj, target: Target) -> Result {
-    let Target::Row(mut row) = target else {
-        return actions::quiet_control(ui, target);
+    let mut row = match target {
+        Target::Row(row) => row,
+        _ if system::quiet_on(ui)? => return actions::quiet_control(ui, target),
+        // Both controls belong to the filter. While it is off, point at the
+        // row that turns it on instead of starting its setup unannounced.
+        _ => Row::Quiet,
     };
     if row == Row::SetDefault {
         let top = ui.find(ROW + table::index(Row::SetDefaultTop) as i32)?;
@@ -372,6 +399,7 @@ fn reveal(ui: &mut Ui, scroll: &Obj, target: Target) -> Result {
             | Row::HomeApps
             | Row::WidgetPlacement
             | Row::DateTime
+            | Row::DimWallpaper
             | Row::SwipeLeft
             | Row::SwipeRight
             | Row::SwipeDown
@@ -456,11 +484,12 @@ fn page<'j>(ui: &mut Ui<'_, 'j>, layout: &Layout) -> Result<Obj<'j>> {
                 let label = ui.s(key);
                 let view = ui.button(&label, layout.sizes.small)?;
                 ui.gravity(&view, table::START | CENTER_VERTICAL)?;
+                align_start(ui, &view)?;
                 ui.pad(&view, 8, 14, 8, 14)?;
                 if let Entry::Group(name) = entry {
                     if let Some(hint) = navigation::hint(name) {
                         let hint = ui.s(hint);
-                        crate::sheet::set_summary(ui, &view, &label, &hint)?;
+                        set_summary(ui, &view, &label, &hint)?;
                     }
                     ui.set_id(&view, 4300 + navigation::index(name) as i32)?;
                 }
@@ -521,6 +550,7 @@ fn value_row(ui: &mut Ui, parent: &Obj, row: Row, layout: &Layout) -> Result {
     }
 
     let label = ui.text(&title, sizes.small)?;
+    align_start(ui, &label)?;
     ui.pad(&label, 0, 8, 0, 8)?;
     silent(ui, &label)?;
     let gap = match row {
@@ -546,14 +576,26 @@ fn value_row(ui: &mut Ui, parent: &Obj, row: Row, layout: &Layout) -> Result {
     bold(ui, &value)?;
     silent(ui, &value)?;
     ui.gravity(&value, END_CENTER)?;
+    const VIEW_END: i32 = 6;
+    ui.env
+        .call_method(&value, "setTextAlignment", "(I)V", &[VIEW_END.into()])?;
     ui.pad(&value, 8, 8, 8, 8)?;
-    place(ui, &view, &value, 0, WRAP, 1.0, [0, 0, 4, 0])?;
+    // A short value leaves its space to the label. A long one gets half of
+    // the row: the page less its padding and the margins in the row.
+    let half = (ui.state.width - ui.dp(2 * (layout.side + 20) + 12)) / 2;
+    ui.env
+        .call_method(&value, "setMaxWidth", "(I)V", &[half.into()])?;
+    place(ui, &view, &value, WRAP, WRAP, 0.0, [0, 0, 4, 0])?;
     ui.on_click(&view, move |ui| {
         save_scroll(ui)?;
+        // Sorting without usage access would do nothing
+        if row == Row::SortByUsage && !ui.usage_granted() {
+            return ui.usage_access_sheet();
+        }
         actions::click(ui, row)
     })?;
-    let (start, top, bottom) = table::margins(row);
-    place(ui, parent, &view, MATCH, WRAP, 0.0, [start, top, 0, bottom])?;
+    let (top, bottom) = table::margins(row);
+    place(ui, parent, &view, MATCH, WRAP, 0.0, [0, top, 0, bottom])?;
     ui.state.settings.rows.push((i as usize, binding));
     // Built once per row of the page; the views live on in the hierarchy
     for local in [view, label, value] {
@@ -577,6 +619,7 @@ fn link(ui: &mut Ui, parent: &Obj, row: Row, layout: &Layout) -> Result {
     let i = table::index(row);
     ui.set_id(&view, ROW + i as i32)?;
     ui.gravity(&view, table::START | CENTER_VERTICAL)?;
+    align_start(ui, &view)?;
     if row == Row::LockMethod {
         ui.pad(&view, 0, 8, 0, 8)?;
     }

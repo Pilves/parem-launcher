@@ -32,15 +32,11 @@ pub(crate) struct Amount {
 /// is a connector. In "5 cm in", "in" is the destination unit.
 pub(crate) fn amount(text: &str) -> Option<Amount> {
     let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
-    let mut rest = unsigned.trim_start_matches(|c: char| c.is_ascii_digit());
-    if rest.len() == unsigned.len() {
+    let rest = unsigned.trim_start_matches(|c: char| matches!(c, '0'..='9' | '.' | ','));
+    let figure = &unsigned[..unsigned.len() - rest.len()];
+    let digit = |c: char| c.is_ascii_digit();
+    if !figure.starts_with(digit) || !figure.ends_with(digit) || number(figure).is_none() {
         return None;
-    }
-    if let Some(decimal) = rest.strip_prefix(['.', ',']) {
-        rest = decimal.trim_start_matches(|c: char| c.is_ascii_digit());
-        if rest.len() == decimal.len() {
-            return None;
-        }
     }
     let end = text.len() - rest.len(); // number and sign are ASCII
     let space = |c: char| matches!(c, ' ' | '\t'..='\r');
@@ -61,7 +57,9 @@ pub(crate) fn amount(text: &str) -> Option<Amount> {
     // Kotlin's case-insensitive [a-zA-Z] on Android (ICU) also matched the
     // long s and the Kelvin sign. Other scripts must not block auto-launch.
     let latin = |c: char| c.is_ascii_alphabetic() || matches!(c, '\u{17f}' | '\u{212a}');
-    if !from.chars().chain(to.chars()).all(latin) {
+    // Symbols such as km/h and °C count only as a whole.
+    let named = |word: &str| word.chars().all(latin) || unit(word).is_some();
+    if !named(from) || !named(to) {
         return None;
     }
     let start = end + rest.len() - rest.trim_start_matches(space).len();
@@ -78,7 +76,10 @@ pub(crate) fn amount(text: &str) -> Option<Amount> {
 pub(crate) fn classify(text: &str, unicode_spaces: bool) -> NumericQuery {
     use NumericQuery::*;
     let unsigned = text.strip_prefix('+').unwrap_or(text);
-    let mut partial = unsigned.starts_with(|c: char| c.is_ascii_digit());
+    // A sum can also open with a bracket, a minus or a decimal point.
+    let mut partial = unsigned.starts_with(|c: char| {
+        c.is_ascii_digit() || matches!(c, '(' | '-' | '\u{2212}' | '.' | ',')
+    });
     let mut dial = partial && unsigned.ends_with(|c: char| c.is_ascii_digit());
     let mut digits = 0;
     let mut operator = false;
@@ -88,10 +89,12 @@ pub(crate) fn classify(text: &str, unicode_spaces: bool) -> NumericQuery {
             '0'..='9' => digits += 1,
             ' ' => {}
             '+' if i == 0 => {}
-            '+' | '-' | '*' | '/' | '%' | '^' => {
+            '+' | '-' | '*' | '/' | '%' | '^' | '×' | '÷' | '\u{2212}' => {
                 dial = false;
-                operator |= after_char || !matches!(ch, '+' | '-');
+                operator |= after_char || !matches!(ch, '+' | '-' | '\u{2212}');
             }
+            // Many people end a sum the way a pocket calculator needs it.
+            '=' if operator && i + 1 == text.len() => {}
             '(' | ')' | '.' | ',' => dial = false,
             '\t'..='\r' => {
                 dial = false;
@@ -106,15 +109,62 @@ pub(crate) fn classify(text: &str, unicode_spaces: bool) -> NumericQuery {
         // A sign following a line terminator didn't match the Java lookbehind.
         after_char = !matches!(ch, '\n' | '\r' | '\u{85}' | '\u{2028}' | '\u{2029}');
     }
-    if operator && digits > 0 && text.chars().take(3).count() == 3 {
+    if phone(text) {
+        Dial
+    } else if operator && digits > 0 && text.chars().take(3).count() == 3 {
         Expression
     } else if dial && digits >= 4 {
         Dial
-    } else if partial {
+    } else if partial && digits > 0 {
         Partial
     } else {
         None
     }
+}
+
+/// A phone number with its usual punctuation, such as +1 (555) 123-4567.
+/// The same characters write sums, so 100-200-300 and 12.50-3.75 stay sums.
+fn phone(text: &str) -> bool {
+    let body = text.strip_prefix('+').unwrap_or(text);
+    if body.contains('-') && body.contains('.') {
+        return false;
+    }
+    let mut groups: Vec<usize> = Vec::new();
+    let (mut opened, mut closed) = (false, false);
+    let mut last = '+';
+    for ch in body.chars() {
+        let in_group = last.is_ascii_digit();
+        match ch {
+            '0'..='9' => {
+                if !in_group {
+                    groups.push(0);
+                }
+                if let Some(size) = groups.last_mut() {
+                    *size += 1;
+                }
+            }
+            '(' if !opened => opened = true,
+            ')' if opened && !closed && in_group => closed = true,
+            // One separator at a time: a spaced minus belongs to a sum.
+            ' ' | '-' | '.' if opened == closed && (in_group || last == ')') => {}
+            // A German area code, as in 030/1234567. A second slash is a date.
+            '/' if in_group && !opened && groups.len() == 1 && body.starts_with('0') => {}
+            _ => return false,
+        }
+        last = ch;
+    }
+    let digits: usize = groups.iter().sum();
+    if !last.is_ascii_digit() || opened != closed || !(7..=15).contains(&digits) {
+        return false;
+    }
+    // Without a + the shape has to rule out a sum: nobody subtracts from or
+    // divides 06, 555-1234 and 555-123-4567 could only come out negative, and
+    // the calculator rejects a digit next to a bracket.
+    text.starts_with('+')
+        || (digits >= 9 && groups[0] > 1 && body.trim_start_matches('(').starts_with('0'))
+        || matches!(groups.as_slice(), [3, 3, 4] | [1, 3, 3, 4])
+        || matches!(groups.as_slice(), [3, 4] if body.contains('-'))
+        || (closed && evaluate(text).is_none())
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -173,7 +223,7 @@ pub(crate) fn evaluate(input: &str) -> Option<f64> {
     let mut values = Vec::new();
     let mut ops: Vec<Op> = Vec::new();
     let mut need_value = true;
-    let mut rest = input;
+    let mut rest = input.strip_suffix('=').unwrap_or(input);
     while let Some(ch) = rest.chars().next() {
         let token = rest;
         rest = &rest[ch.len_utf8()..];
@@ -184,14 +234,14 @@ pub(crate) fn evaluate(input: &str) -> Option<f64> {
         match (need_value, ch) {
             (true, '(') => ops.push(Open),
             (true, '+') => {}
-            (true, '-') => ops.push(Negate),
+            (true, '-' | '\u{2212}') => ops.push(Negate),
             (true, '0'..='9' | '.' | ',') => {
                 let len = token
                     .bytes()
                     .take_while(|b| matches!(b, b'0'..=b'9' | b'.' | b','))
                     .count();
                 let (literal, tail) = token.split_at(len);
-                values.push(decimal(literal)?);
+                values.push(number(literal)?);
                 rest = tail;
                 need_value = false;
             }
@@ -205,9 +255,9 @@ pub(crate) fn evaluate(input: &str) -> Option<f64> {
             (false, _) => {
                 let op = match ch {
                     '+' => Add,
-                    '-' => Subtract,
-                    '*' => Multiply,
-                    '/' => Divide,
+                    '-' | '\u{2212}' => Subtract,
+                    '*' | '×' => Multiply,
+                    '/' | '÷' => Divide,
                     '%' => Remainder,
                     '^' => Power,
                     _ => return None,
@@ -243,21 +293,23 @@ fn decimal(text: &str) -> Option<f64> {
     }
 }
 
-/// Only an amount before a unit or currency can contain a grouping comma.
-/// A leading zero or more than three digits before the comma makes it decimal.
+/// A comma followed by exactly three digits groups thousands: 1,200 or
+/// 1,234,567.8. A leading zero or more than three digits before the first
+/// comma makes it a decimal comma. Sums and conversions read amounts alike.
 pub(crate) fn number(text: &str) -> Option<f64> {
-    if let Some((whole, fraction)) = text.split_once(',') {
-        let digits = whole.strip_prefix(['+', '-']).unwrap_or(whole);
-        if (1..=3).contains(&digits.len())
-            && !digits.starts_with('0')
-            && fraction.len() == 3
-            && digits
-                .bytes()
-                .chain(fraction.bytes())
-                .all(|b| b.is_ascii_digit())
-        {
-            return text.replace(',', "").parse().ok();
-        }
+    let digits = |part: &str| part.bytes().all(|b| b.is_ascii_digit());
+    let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
+    let (whole, fraction) = unsigned.split_once('.').unwrap_or((unsigned, ""));
+    if let Some((first, groups)) = whole.split_once(',')
+        && (1..=3).contains(&first.len())
+        && !first.starts_with('0')
+        && digits(first)
+        && digits(fraction)
+        && groups
+            .split(',')
+            .all(|part| part.len() == 3 && digits(part))
+    {
+        return text.replace(',', "").parse().ok();
     }
     decimal(text)
 }
@@ -284,8 +336,8 @@ fn unit(name: &str) -> Option<Unit> {
     use Category::*;
     use Unit::*;
     Some(match name.to_lowercase().as_str() {
-        "c" | "celsius" | "centigrade" => Celsius,
-        "f" | "fahrenheit" => Fahrenheit,
+        "c" | "°c" | "celsius" | "centigrade" => Celsius,
+        "f" | "°f" | "fahrenheit" => Fahrenheit,
         "k" | "kelvin" => Kelvin,
         "m" | "meter" | "meters" | "metre" | "metres" => Linear(Length, "m", 1.0),
         "km" | "kilometer" | "kilometers" | "kilometre" | "kilometres" => {
@@ -319,8 +371,8 @@ fn unit(name: &str) -> Option<Unit> {
         "pt" | "pint" | "pints" => Linear(Volume, "pt", 473.176),
         "cup" | "cups" => Linear(Volume, "cup", 236.588),
 
-        "ms" | "mps" => Linear(Speed, "m/s", 1.0),
-        "kmh" | "kph" | "kmph" => Linear(Speed, "km/h", 0.277778),
+        "ms" | "mps" | "m/s" => Linear(Speed, "m/s", 1.0),
+        "kmh" | "km/h" | "kph" | "kmph" => Linear(Speed, "km/h", 0.277778),
         "mph" => Linear(Speed, "mph", 0.44704),
         "knot" | "knots" => Linear(Speed, "knot", 0.514444),
 
@@ -370,7 +422,13 @@ mod tests {
         for (text, mode) in [
             ("", None),
             ("1p", None),
-            ("-5", None),
+            ("(", None),
+            ("-", None),
+            ("-5", Partial),
+            ("(1", Partial),
+            (".5", Partial),
+            (",5", Partial),
+            ("(18+6)/3", Expression),
             ("-5-3", Expression),
             ("2+", Partial),
             ("+372", Partial),
@@ -381,10 +439,74 @@ mod tests {
             ("1\t+2", Expression),
             ("1\u{a0}+2", None),
             ("*12", Expression),
+            ("6×7", Expression),
+            ("84÷2", Expression),
+            ("\u{2212}5", Partial),
+            ("9\u{2212}5", Expression),
+            ("2+2=", Expression),
+            ("2+2=4", None),
+            ("5=", None),
+            ("=", None),
         ] {
             assert_eq!(classify(text, false), mode, "{text}");
         }
         assert_eq!(classify("1\u{a0}+2", true), Expression);
+    }
+
+    #[test]
+    fn punctuated_phone_numbers_dial_and_sums_stay_sums() {
+        use NumericQuery::*;
+        for text in [
+            "555-123-4567",
+            "555.123.4567",
+            "(555) 123-4567",
+            "(555)-123-4567",
+            "1-800-555-0199",
+            "+1 (555) 123-4567",
+            "+44 (0)20 7946 0958",
+            "+372 555-1234",
+            "06.12.34.56.78",
+            "06-12-34-56-78",
+            "020-7946-0958",
+            "030-1234567",
+            "030/1234567",
+            "555-1234",
+            "(11) 91234-5678",
+            "0612 3456",
+        ] {
+            assert_eq!(classify(text, false), Dial, "{text}");
+        }
+        for text in [
+            "100-200-300",
+            "1000-200-300",
+            "555 - 123 - 4567",
+            "12.50-3.75-1.25",
+            "555-123.4567",
+            "0.5-0.25-0.125",
+            "(1000)-200-300",
+            "2026-12-25",
+            "05-12-2026",
+            "05/12/2026",
+            "300/1234567",
+            "0/123456789",
+            "030/1234567*2",
+            "555 - 1234",
+            "1000-1234",
+            "555-123-",
+            "555--123-4567",
+            "555-123-4567*2",
+        ] {
+            assert_eq!(classify(text, false), Expression, "{text}");
+        }
+        for text in [
+            "192.168.100.100",
+            "01.12.2026",
+            "1.234.567",
+            "(555) 123",
+            "555.1234",
+        ] {
+            assert_eq!(classify(text, false), Partial, "{text}");
+        }
     }
 
     #[test]
@@ -402,10 +524,14 @@ mod tests {
             ("+-(-3+4)", -1.0),
             ("24/3/2-1-2", 1.0),
             ("-10%3", -1.0),
-            (" 2,375 * 4 ", 9.5),
+            (" 2,75 * 4 ", 11.0),
             ("\u{a0}.5\u{1e}+\t1.\n", 1.5),
             ("1/(1/0)", 0.0),
             ("(0/0)^0", 1.0),
+            ("6×7", 42.0),
+            ("84÷2\u{2212}2", 40.0),
+            ("\u{2212}5+3", -2.0),
+            ("2+2 =", 4.0),
         ] {
             assert_eq!(evaluate(input), Some(expected), "{input}");
         }
@@ -414,8 +540,9 @@ mod tests {
     #[test]
     fn rejects_bad_syntax_and_nonfinite_answers() {
         for input in [
-            "", "()", "(2+3", "2+3)", "2(3)", "(2)3", "1 2", "2++", "*2", "1**2", ".", "1,2.3",
-            "1e2", "2🦀3", "2/0", "0%0", "(-2)^0.5", "1^(1/0)", "1^(0/0)", "9^999",
+            "", "=", "2+2==", "2+=", "()", "(2+3", "2+3)", "2(3)", "(2)3", "1 2", "2++", "*2",
+            "1**2", ".", "1,2.3", "1e2", "2🦀3", "2/0", "0%0", "(-2)^0.5", "1^(1/0)", "1^(0/0)",
+            "9^999",
         ] {
             assert_eq!(evaluate(input), None, "{input}");
         }
@@ -436,8 +563,12 @@ mod tests {
     }
 
     #[test]
-    fn amounts_and_calculations_treat_grouping_differently() {
-        assert_eq!(evaluate("1,500+1"), Some(2.5));
+    fn amounts_and_calculations_read_a_grouping_comma_alike() {
+        assert_eq!(evaluate("1,200/3"), Some(400.0));
+        assert_eq!(evaluate("1,500+1"), Some(1501.0));
+        assert_eq!(evaluate("1,5+1"), Some(2.5));
+        assert_eq!(evaluate("0,125*8"), Some(1.0));
+        assert_eq!(evaluate("1,234.5*2"), Some(2469.0));
         for (text, expected) in [
             ("1,500", 1500.0),
             ("-12,500", -12500.0),
@@ -450,7 +581,10 @@ mod tests {
         ] {
             assert_eq!(number(text), Some(expected), "{text}");
         }
-        assert_eq!(number("1,234,567"), None);
+        assert_eq!(number("1,234,567"), Some(1_234_567.0));
+        assert_eq!(number("1,234.56"), Some(1234.56));
+        assert_eq!(number("1,23,456"), None);
+        assert_eq!(number("1,234.5.6"), None);
         assert_eq!(number("--1,000"), None);
     }
 
@@ -496,6 +630,32 @@ mod tests {
         for text in ["5 km mi", "5 eur in usd", "10u\u{17f}d EUR", "5\u{212a} c"] {
             assert!(amount(text).is_some(), "{text}");
         }
+    }
+
+    #[test]
+    fn conversions_take_grouped_amounts_and_the_symbols_results_show() {
+        for (text, end) in [
+            ("1,234.56 usd to eur", 8),
+            ("1,000,000 krw to usd", 9),
+            ("-1,234.5 km mi", 8),
+            ("100 km/h in mph", 3),
+            ("20 °C in F", 2),
+            ("20°F c", 2),
+            ("5 m/s kmh", 1),
+        ] {
+            assert_eq!(amount(text).unwrap().spans[0], end, "{text}");
+        }
+        for text in [
+            "1,23,456 km m",
+            "1.2.3 km m",
+            "1, km m",
+            ",5 km m",
+            "9 a/b c",
+        ] {
+            assert!(amount(text).is_none(), "{text}");
+        }
+        assert_eq!(convert(20.0, "°C", "F"), Some((68.0, "°F")));
+        assert_eq!(convert(3.6, "KM/H", "km/h").unwrap().1, "km/h");
     }
 
     #[test]

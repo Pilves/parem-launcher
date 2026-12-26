@@ -8,8 +8,7 @@ const FILE: &str = "com.parem.launcher.quiet_keys";
 const LEGACY: &str = "SNOOZED_KEYS";
 const SNOOZED: &str = "snoozed:";
 const DISMISSED: &str = "dismissed:";
-pub(super) const SNOOZE_MS: i64 = 8 * 60 * 60_000;
-const LIFETIME_MS: i64 = SNOOZE_MS + 10 * 60_000;
+pub(super) const LIFETIME_MS: i64 = policy::HOLD_MS + 10 * 60_000;
 
 #[derive(Default)]
 pub(super) struct Tracked {
@@ -156,9 +155,23 @@ pub(super) fn forget<'k>(
     write(env, &prefs, updates)
 }
 
-pub(super) fn snoozed(env: &mut JNIEnv, ctx: &Obj, key: &str) -> Result {
+/// The time to store for a hold that starts now: when it ends, minus the fixed
+/// hold. Versions before 7.2.0 stored the start of their fixed hold, which is
+/// the same number.
+pub(super) fn time(hold: i64) -> i64 {
+    now_ms() + hold - policy::HOLD_MS
+}
+
+pub(super) fn snoozed<'k>(
+    env: &mut JNIEnv,
+    ctx: &Obj,
+    holds: impl IntoIterator<Item = (&'k str, i64)>,
+) -> Result {
     let prefs = prefs::open(env, ctx, FILE)?;
-    write(env, &prefs, [(format!("{SNOOZED}{key}"), Some(now_ms()))])
+    let updates = holds
+        .into_iter()
+        .map(|(key, at)| (format!("{SNOOZED}{key}"), Some(at)));
+    write(env, &prefs, updates)
 }
 
 pub(super) fn dismiss<'k>(
@@ -174,9 +187,15 @@ pub(super) fn dismiss<'k>(
     )
 }
 
-/// Read only this post's mark. A full getAll() on every notification would
-/// copy the entire preference map even when no key has been dismissed.
-pub(super) fn take_mark(env: &mut JNIEnv, ctx: &Obj, key: &str) -> Result<Option<i64>> {
+/// What the file knows about one post.
+pub(super) struct Stored {
+    pub mark: Option<i64>,
+    pub hold_ended: bool,
+}
+
+/// Read only this post's entries and use up its mark. A full getAll() on every
+/// notification would copy the entire preference map.
+pub(super) fn take(env: &mut JNIEnv, ctx: &Obj, key: &str) -> Result<Stored> {
     let prefs = prefs::open(env, ctx, FILE)?;
     let mut entry = |prefix| -> Result<Option<i64>> {
         let name = env.new_string(format!("{prefix}{key}"))?;
@@ -201,12 +220,17 @@ pub(super) fn take_mark(env: &mut JNIEnv, ctx: &Obj, key: &str) -> Result<Option
             .j()?;
         Ok(Some(value))
     };
-    let Some(mark) = entry(DISMISSED)? else {
-        return Ok(None);
-    };
-    let live = entry(SNOOZED)?.is_some_and(|at| policy::snooze_live(at, now_ms(), LIFETIME_MS));
-    write(env, &prefs, [(format!("{DISMISSED}{key}"), None)])?;
-    Ok(live.then_some(mark))
+    let mark = entry(DISMISSED)?;
+    let at = entry(SNOOZED)?;
+    if mark.is_some() {
+        write(env, &prefs, [(format!("{DISMISSED}{key}"), None)])?;
+    }
+    let now = now_ms();
+    let live = at.is_some_and(|at| policy::snooze_live(at, now, LIFETIME_MS));
+    Ok(Stored {
+        mark: mark.filter(|_| live),
+        hold_ended: at.is_some_and(|at| policy::hold_ended(at, now, LIFETIME_MS)),
+    })
 }
 
 #[cfg(test)]

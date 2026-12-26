@@ -42,14 +42,14 @@ Swipe up and type. Initials and partial names work. A single app match can open 
 
 | Type | You get |
 |---|---|
-| `gm` | Google Maps, by initials |
+| `ps` | Play Store, by initials |
 | `s ki` | Shaurmas Kitchen, by word prefixes |
-| `2+2` | A live result, with `+ - * / % ^` and parentheses. Tap it or press Enter to copy it |
+| `2+2` | A live result, with `+ - * / % ^`, `×`, `÷` and parentheses. Tap it or press Enter to copy it |
 | `5 km to mi` | A unit conversion |
 | `100 eur in usd` | A currency conversion at European Central Bank rates |
 | `alarm 7:30`, `timer 10m` | The details passed to your Clock app |
 | `event friday 3pm dentist` | The details passed to your Calendar app |
-| `0612 3456` | Enter opens the dialer with that number |
+| `0612 3456` or `555-123-4567` | Enter opens the dialer with that number |
 | A leading space, then your query | Enter searches Google |
 | `!w query` | A DuckDuckGo bang search, also `!yt` and others |
 
@@ -62,13 +62,13 @@ It also finds app shortcuts and Parem's own settings, and your contacts if you o
 If you open an app out of habit, try adding a pause to just that app. Every Calm tool is optional.
 
 - **Mindful pause:** add a question and a five-second wait before opening a configured app.
-- **Quiet notifications:** eligible notifications from apps you haven't allowed move out of the shade into a quiet list. Parem excludes some system apps and categories, including notifications identified as calls, alarms, media, navigation or system alerts; apps can label notifications differently. Eligible items are snoozed for 8 hours and may be hidden again while the filter remains on. A sound or vibration may still occur. Make silent opens Android notification settings; notifications made silent may remain in the shade.
+- **Quiet notifications:** eligible notifications from apps you haven't allowed move out of the shade into a quiet list. Parem excludes some system apps and categories, including notifications identified as calls, alarms, media, navigation or system alerts; apps can label notifications differently. Eligible items are held for 8 hours, or until a time of day you choose, and then return to the shade. Home shows how many are held. A sound or vibration may still occur. Make silent opens Android notification settings; notifications made silent may remain in the shade.
 - **Focus mode:** timed sessions or weekly schedules. Up to 5 allowed apps; the default phone app is allowed when Android identifies it.
 - **Screen time:** today's total on home, a 7-day graph and a weekly review.
 - **App limits:** a daily allowance per app, then a warning you can override.
 - **Grayscale** can run now, during Focus, after a limit or per app. Grant the one-time permission from a computer. The GitHub APK also offers setup on the phone.
 
-Screen time, app limits and initial pause-only setup need usage access. A configured pause can run without it. Quiet notifications need notification access.
+Screen time and app limits need usage access. Mindful pause works without it. Quiet notifications need notification access.
 
 Limits, pause and focus cover apps opened through Parem. They are speed bumps, not a lock, and you can always get past them.
 
@@ -87,13 +87,13 @@ Limits, pause and focus cover apps opened through Parem. They are speed bumps, n
 
 ### Widgets
 
-- Hold the Home background and choose **Widgets**. Tap **Add widget** to put one there, or select **On Home** before choosing the widget. Once Widget space has a widget, hold the empty page for **Add widget**, **Move from Home…** and **Settings**; holding a widget opens its own options
-- Tap the bar under a widget to choose its height or move it between pages. You can have six widgets in total
+- Hold the Home background and choose **Widgets**. Tap **Add widget** to put one there, or select **Add to Home instead** before choosing the widget. **Add widget** stays under the last one until you have six. Hold the empty part of the page for **Move from Home…**, **Resize widgets** and **Settings**; holding a widget opens its own options
+- Tap the bar under a widget to resize it, choose its height from a list or move it between pages. You can have six widgets in total, Home included
+- Choose **Resize widgets** in that menu to drag the bars up or down. In Widget space, hold a bar before dragging to reorder. Tap a widget or press Back when you are done. Until you choose it, a swipe that starts on a bar works like any other swipe
 - If a transparent widget blends into the page, tap its bar and choose **Edit widget › Widget background** to put a light or dark background behind it
-- In Widget space, drag the bar to resize or hold it before dragging to reorder. With animations off, use the bar’s menu to reorder
+- With animations off, use the bar’s menu to reorder
 - Choose **Open widget space** for either horizontal swipe in Settings. Press Back or swipe across the page background to return to Home
-- Drag the handle under a widget to resize it
-- Swap, remove, reorder or place widgets above or below your app list
+- Swap, remove, reorder or place widgets above or below your app list. **Lock home layout** in Settings also locks the widgets on Home and stops you adding any there
 - Search in the widget picker
 
 ### Digital wellbeing
@@ -136,11 +136,11 @@ Parem has no account, no server of its own, and no analytics, ad or tracking cod
 
 | Feature | When | What happens |
 |---|---|---|
-| Weather | Off by default | The place name you type, then the rounded coordinates of the one you pick, go to Open-Meteo |
+| Weather | Off by default | The place name you type and your languages, then the rounded coordinates of the one you pick, go to Open-Meteo |
 | Daily wallpaper | Off by default | A list from GitHub, then images from third-party hosts |
 | Currency | When you type a conversion | A fixed download of European Central Bank rates, at most daily. Your query isn't in it |
 
-Like any connection, these show the service your IP address and the time, and Android's standard header adds your Android version and phone model. Web searches open in your browser (Google after a leading space, DuckDuckGo for `!bangs`), or in your phone's search app when no app matches.
+Like any connection, these show the service your IP address and the time, and Android's standard header adds your Android version and phone model. Web searches open in your browser (Google after a leading space, DuckDuckGo for `!bangs`), or in your phone's search app when no app matches. Without a search app, those go to Google in your browser too.
 
 Parem's crash reports are off by default and sent only by you. On the Play build, Android can also report crashes to Google if your phone shares diagnostics.
 
@@ -179,13 +179,17 @@ Parem is in closed testing on Google Play. **Join the group first, then open the
 2. **Then open the test.** On your Android phone, open the [Play test link](https://play.google.com/apps/testing/com.parem.launcher) with that same account and tap Become a tester.
 3. **Install Parem** from Google Play.
 
+Then keep it as your home app for a while. A few things to try: add a widget to Widget space, type `5 km to mi` or `timer 10m` in the search field, and hold the Home background for a 25-minute Focus. Please stay in the test for at least 14 days.
+
+To report a problem or an idea, use **Settings › About Parem Launcher › Send feedback**. It opens Parem on Google Play, where you can leave private feedback for the developer.
+
 Already using the GitHub APK? Export your settings and uninstall it before step 3. If you turned on device admin locking, turn it off first in Parem's Settings › Gestures (Settings › Backup and about › Android in 7.0.x), or Android won't let you uninstall. The two builds are signed differently, so moving between them means uninstalling, which erases Parem's data.
 
 The GitHub APK can also grant grayscale by pairing over wireless debugging on the phone. The Play build grants it from a computer only.
 
 ### Feedback
 
-Send bugs and ideas to [info@chaidla.ee](mailto:info@chaidla.ee) or open an [issue](https://github.com/Pilves/parem-launcher/issues). To include a crash report, turn on Settings > About Parem Launcher > Crash reports (Settings > Backup and about > Crash reports in 7.0.x). After a crash, Parem offers the report the next time it starts, and you choose whether to send it.
+Send bugs and ideas to [info@chaidla.ee](mailto:info@chaidla.ee) or open an [issue](https://github.com/Pilves/parem-launcher/issues). To include a crash report, turn on Settings > About Parem Launcher > Crash reports (Settings > Backup and about > Crash reports in 7.0.x). Parem saves a report when its own code hits an internal error and offers it the next time it starts. You choose whether to send it. It does not record other crashes, so tell us what you were doing when one happened.
 
 ## Development
 

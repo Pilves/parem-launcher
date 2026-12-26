@@ -2,7 +2,6 @@
 <resources>
     <string name="app">Додаток</string>
     <string name="set_as_default_launcher">Зробити лаунчером за замовчування</string>
-    <string name="set_as_default_launcher_first">Зробити лаунчером за замовчування</string>
     <string name="off">Викл</string>
     <string name="on">Вкл</string>
     <string name="change_default_launcher">Змінити лаунчер за замовчуванням</string>
@@ -27,7 +26,6 @@
     <string name="light">Світла</string>
     <string name="close">Закрити</string>
     <string name="not_now">Не зараз</string>
-    <string name="date">Дата</string>
     <string name="date_only">Толільки дата</string>
     <string name="please_set_parem_as_default_first">Спочатку встановіть Parem Launcher як стандартний лаунчер.</string>
     <string name="swipe_down_for">Проведіть вниз для</string>
@@ -40,7 +38,6 @@
     <string name="disabled">Виключено</string>
     <string name="please_turn_on_double_tap_to_unlock">Будь ласка, увімкніть подвійний дотик для блокування</string>
     <string name="long_press_to_select_app">Тривале натискання для вибору програми</string>
-    <string name="unable_to_open_app">Неможливо відкрити інформацію про програму</string>
     <string name="copied">Скопійовано</string>
     <string name="type_a_new_app_name_first">Спочатку введіть нове ім\'я програми</string>
     <string name="app_not_found">Додаток не знайдено</string>

@@ -11,7 +11,7 @@ use jni::{
     objects::{JObject, JString},
 };
 use reader::Reader;
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 pub(crate) type Usage = BTreeMap<String, i64>;
@@ -21,7 +21,8 @@ pub(crate) type SharedUsage = Arc<Usage>;
 
 #[derive(Default)]
 pub(crate) struct State {
-    /// The last reading this activity received. NoAccess and Failed read as empty.
+    /// The last reading this activity received. NoAccess reads as empty. Failed keeps
+    /// an earlier reading of the same day.
     today: Option<SharedUsage>,
     scanned: Option<ScanTime>,
     // Only the Home/drawer refresh owns the saved sort weights. A launch
@@ -33,6 +34,7 @@ pub(crate) struct State {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct ScanTime {
     at: i64,
+    /// Start of the local day. In another zone the same date starts at another moment.
     day: i64,
 }
 
@@ -40,6 +42,18 @@ impl ScanTime {
     fn fresh(self, now: i64, day: i64) -> bool {
         !wellbeing::stale_reading(now, self.at, true, self.day == day)
     }
+}
+
+/// A failed read is not a day without use: what the last one found today still holds.
+fn after_failure(
+    kept: Option<SharedUsage>,
+    last: Option<ScanTime>,
+    failed: Option<ScanTime>,
+) -> Option<SharedUsage> {
+    kept.filter(|_| {
+        last.zip(failed)
+            .is_some_and(|(last, failed)| last.day == failed.day)
+    })
 }
 
 /// "No access", "could not read" and "no usage" are different answers for a launch gate.
@@ -86,6 +100,8 @@ struct Sessions {
     packages: HashMap<String, Package>,
     names: Vec<String>,
     records: Vec<i64>,
+    // The (package, component) pairs still waiting for a close.
+    open: HashSet<(usize, usize)>,
 }
 
 struct Package {
@@ -93,6 +109,9 @@ struct Package {
     // A class keeps its ID across closes until the next startup. Empty means the
     // package has not been opened since the last startup.
     classes: HashMap<Option<String>, usize>,
+    // Classes that closed without an open since the last startup. Android logs both
+    // a pause and a stop, and only the first ends the time since the query start.
+    carried: HashSet<Option<String>>,
 }
 
 impl Sessions {
@@ -103,6 +122,7 @@ impl Sessions {
             packages: HashMap::new(),
             names: Vec::new(),
             records: Vec::with_capacity(1024),
+            open: HashSet::new(),
         }
     }
 
@@ -113,6 +133,7 @@ impl Sessions {
             Package {
                 id,
                 classes: HashMap::new(),
+                carried: HashSet::new(),
             }
         })
     }
@@ -125,7 +146,7 @@ impl Sessions {
         package: String,
         class: Option<String>,
         time: i64,
-        unmatched: impl FnOnce(&str, i64) -> Result<bool>,
+        unmatched: impl FnOnce(&str, Option<&str>, i64) -> Result<bool>,
     ) -> Result {
         match kind {
             RESUMED | CONTINUE_PREVIOUS_DAY => {
@@ -133,30 +154,36 @@ impl Sessions {
                 let next = app.classes.len();
                 let component = *app.classes.entry(class).or_insert(next);
                 let id = app.id;
+                self.open.insert((id, component));
                 self.record(1, id, component, time);
             }
             PAUSED | STOPPED | END_OF_DAY => match self.packages.get(&package) {
                 Some(app) if !app.classes.is_empty() => {
                     if let Some(&component) = app.classes.get(&class) {
                         let id = app.id;
+                        self.open.remove(&(id, component));
                         self.record(2, id, component, time);
                     }
                 }
-                known => {
-                    let known = known.map(|app| app.id);
-                    if unmatched(&package, self.query_start)? {
-                        let id = match known {
-                            Some(id) => id,
-                            None => self.register(package).id,
-                        };
-                        self.record(3, id, 0, time);
+                _ => {
+                    if unmatched(&package, class.as_deref(), self.query_start)? {
+                        let app = self.register(package);
+                        let id = app.id;
+                        if app.carried.insert(class) {
+                            self.record(3, id, 0, time);
+                        }
                     }
                 }
             },
-            SHUTDOWN => self.record(4, 0, 0, time),
+            SHUTDOWN => {
+                self.open.clear();
+                self.record(4, 0, 0, time);
+            }
             STARTUP => {
+                self.open.clear();
                 for app in self.packages.values_mut() {
                     app.classes.clear();
+                    app.carried.clear();
                 }
                 self.query_start = time;
                 self.record(5, 0, 0, time);
@@ -164,6 +191,24 @@ impl Sessions {
             _ => {}
         }
         Ok(())
+    }
+
+    /// Take one event logged after a finished day for the opens it left behind. A
+    /// close first means the app stayed open over midnight, so its time counts up to
+    /// `end`. A reopen or a boot first means the close was lost, and the open is
+    /// dropped. True while any open is undecided.
+    fn settle(&mut self, kind: i32, package: &str, class: &Option<String>, end: i64) -> bool {
+        if kind == STARTUP {
+            self.open.clear();
+        } else if let Some(app) = self.packages.get(package)
+            && let Some(&component) = app.classes.get(class)
+        {
+            let id = app.id;
+            if self.open.remove(&(id, component)) && matches!(kind, PAUSED | STOPPED | END_OF_DAY) {
+                self.record(2, id, component, end);
+            }
+        }
+        !self.open.is_empty()
     }
 
     fn record(&mut self, kind: i64, package: usize, component: usize, time: i64) {
@@ -185,9 +230,11 @@ impl Sessions {
     }
 }
 
-/// The guardian's 24 h lookback, folded per package by crate::lookback.
+/// The guardian's 24 h lookback, folded by crate::lookback. Each screen has its own
+/// answer: Android stops the one left behind only after the next one has opened.
 struct Lookback {
-    packages: HashMap<Option<String>, i64>,
+    /// IDs by package and class.
+    screens: HashMap<(Option<String>, Option<String>), i64>,
     records: Vec<i64>,
     capacity: usize,
     pending: bool,
@@ -200,7 +247,7 @@ impl Lookback {
 
     fn new() -> Self {
         Self {
-            packages: HashMap::new(),
+            screens: HashMap::new(),
             records: Vec::new(),
             capacity: 1024,
             pending: false,
@@ -211,16 +258,16 @@ impl Lookback {
         &mut self,
         kind: i32,
         package: Option<String>,
-        class: Option<&str>,
+        class: Option<String>,
         time: i64,
     ) -> Result {
-        if is_dream(class) {
+        if is_dream(class.as_deref()) {
             return Ok(());
         }
         let tag = match kind {
             STARTUP => {
                 // Only events since the most recent non-dream startup count.
-                self.packages.clear();
+                self.screens.clear();
                 self.records.clear();
                 self.pending = false;
                 return Ok(());
@@ -232,8 +279,8 @@ impl Lookback {
         if self.records.len() >= self.capacity {
             self.compact()?;
         }
-        let next = self.packages.len() as i64;
-        let id = *self.packages.entry(package).or_insert(next);
+        let next = self.screens.len() as i64;
+        let id = *self.screens.entry((package, class)).or_insert(next);
         self.records.extend([(id << 2) | tag, time]);
         self.pending = true;
         Ok(())
@@ -246,11 +293,11 @@ impl Lookback {
         let size = lookback::compact(&mut self.records)
             .map(<[i64]>::len)
             .ok_or(missing("usage lookback"))?;
-        if size != self.packages.len() * 2 {
+        if size != self.screens.len() * 2 {
             return Err(missing("usage lookback"));
         }
         self.records.truncate(size);
-        // Keep at least half the batch free for new events, even with many packages.
+        // Keep at least half the batch free for new events, even with many screens.
         if size > self.capacity / 2 {
             self.capacity *= 2;
         }
@@ -258,9 +305,10 @@ impl Lookback {
         Ok(())
     }
 
-    /// Whether `package` was left open, not counting closes stamped `time`.
-    fn was_open(&mut self, package: Option<&str>, time: i64) -> Result<bool> {
-        let Some(&id) = self.packages.get(&package.map(str::to_owned)) else {
+    /// Whether this screen was left open, not counting closes stamped `time`.
+    fn was_open(&mut self, package: Option<&str>, class: Option<&str>, time: i64) -> Result<bool> {
+        let screen = (package.map(str::to_owned), class.map(str::to_owned));
+        let Some(&id) = self.screens.get(&screen) else {
             return Ok(false);
         };
         self.compact()?;
@@ -289,7 +337,7 @@ impl Guardian {
         env: &mut JNIEnv,
         manager: &Obj,
         require: bool,
-        package: &str,
+        (package, class): (&str, Option<&str>),
         time: i64,
         query_start: i64,
     ) -> Result<bool> {
@@ -311,7 +359,7 @@ impl Guardian {
             .iter_mut()
             .find(|(start, _)| *start == query_start)
         {
-            Some((_, lookback)) => lookback.was_open(Some(package), time),
+            Some((_, lookback)) => lookback.was_open(Some(package), class, time),
             None => Ok(false),
         }
     }
@@ -341,9 +389,25 @@ fn read_lookback(
     };
     let mut lookback = Lookback::new();
     while let Some(e) = events.next(env)? {
-        lookback.add(e.kind, e.package, e.class.as_deref(), e.time)?;
+        lookback.add(e.kind, e.package, e.class, e.time)?;
     }
     Ok(Some(lookback))
+}
+
+/// Reads the day after `end` until every open left at `end` is settled.
+fn settle_opens(env: &mut JNIEnv, manager: &Obj, sessions: &mut Sessions, end: i64) -> Result {
+    let Some(mut events) = Reader::query(env, manager, end, end + DAY_MS)? else {
+        return Ok(());
+    };
+    while let Some(e) = events.next(env)? {
+        if is_dream(e.class.as_deref()) {
+            continue;
+        }
+        if !sessions.settle(e.kind, &e.package.unwrap_or_default(), &e.class, end) {
+            break;
+        }
+    }
+    Ok(())
 }
 
 struct Event {
@@ -435,9 +499,13 @@ impl EventLog {
                 continue;
             }
             let (guardian, require) = (&mut self.guardian, self.require);
-            sessions.add(e.kind, package, e.class, e.time, |package, query_start| {
-                guardian.test(env, &manager, require, package, e.time, query_start)
+            sessions.add(e.kind, package, e.class, e.time, |package, class, start| {
+                guardian.test(env, &manager, require, (package, class), e.time, start)
             })?;
+        }
+        // An open left at the end of a finished day may close in the next day's log.
+        if end <= now_ms() && !sessions.open.is_empty() {
+            env.with_local_frame(8, |env| settle_opens(env, &manager, &mut sessions, end))?;
         }
         // Opens still unmatched here are dropped, still open or lost alike.
         Ok(sessions.usage())
@@ -591,14 +659,15 @@ pub(super) fn read_today(env: &mut JNIEnv, context: &Obj, packages: i64) -> Read
 fn timed_today(env: &mut JNIEnv, context: &Obj, packages: i64) -> (Reading, Option<ScanTime>) {
     let mut today = TODAY.lock().unwrap_or_else(PoisonError::into_inner);
     let Today { cache, scan } = &mut *today;
-    let Ok(day) = epoch_day(env) else {
+    let now = now_ms();
+    let Ok(day) = day(env, now, 0, false) else {
         clear(env);
         return (Reading::Failed, None);
     };
     let reading = cache.read(
         env,
-        now_ms(),
-        day,
+        now,
+        day.start,
         |env| granted(env, context),
         |env| {
             scan.today(env, context, packages)
@@ -613,8 +682,27 @@ fn timed_today(env: &mut JNIEnv, context: &Obj, packages: i64) -> (Reading, Opti
     (reading, Some(cache.scanned()))
 }
 
+struct Completed {
+    /// The wall clock less the time since boot, as of the last report.
+    clock: i64,
+    days: BTreeMap<i64, SharedUsage>,
+}
+
 // Completed days do not change, so the screen-time sheet keeps them for the process.
-static COMPLETED: Mutex<BTreeMap<i64, SharedUsage>> = Mutex::new(BTreeMap::new());
+static COMPLETED: Mutex<Completed> = Mutex::new(Completed {
+    clock: 0,
+    days: BTreeMap::new(),
+});
+
+/// Android moves its usage log along with a changed clock, so the kept days no longer
+/// match it. The clock's own small corrections do not count.
+pub(super) fn check_clock(clock: i64) {
+    let mut kept = COMPLETED.lock().unwrap_or_else(PoisonError::into_inner);
+    if (clock - kept.clock).abs() > 1_000 {
+        kept.days.clear();
+    }
+    kept.clock = clock;
+}
 
 pub(super) fn completed_day(
     day_start: i64,
@@ -624,6 +712,7 @@ pub(super) fn completed_day(
     if let Some(day) = COMPLETED
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
+        .days
         .get(&day_start)
     {
         return Ok(Some(day.clone()));
@@ -632,7 +721,8 @@ pub(super) fn completed_day(
     let Some(scanned) = scan()? else {
         return Ok(None);
     };
-    let mut days = COMPLETED.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut kept = COMPLETED.lock().unwrap_or_else(PoisonError::into_inner);
+    let days = &mut kept.days;
     let result = days
         .entry(day_start)
         .or_insert_with(|| Arc::new(scanned))
@@ -803,6 +893,13 @@ fn cached_csv(usage: &Usage) -> String {
     super::numbers_csv(usage.iter().map(|(k, v)| (k, *v)))
 }
 
+/// The saved weights' total, while they are from today.
+fn saved_total(csv: &str, updated: i64, day_start: i64, now: i64) -> Option<i64> {
+    (day_start..=now)
+        .contains(&updated)
+        .then(|| super::graph::sum(&parse_cached(csv)))
+}
+
 // Preserve the Kotlin CSV order on disk when it already holds these
 // totals. Subsequent unchanged scans compare shared snapshots directly.
 fn weights_changed(saved: Option<&SharedUsage>, csv: &str, today: &SharedUsage) -> bool {
@@ -817,11 +914,14 @@ pub(super) fn usage_access(ui: &mut Ui, over_parent: bool) -> Result {
     use crate::sheet::Row;
     let granted = ui.usage_granted();
     let title = ui.s("usage_access");
-    let body = ui.s(if granted {
-        "usage_access_granted_body"
+    let body = if granted {
+        ui.s("usage_access_granted_body")
+    } else if ui.state.sdk >= 35 {
+        // Android 15 also blocks this switch for an APK from a browser.
+        crate::services::access_text(ui, "usage_access_limits_body", "\n\n")
     } else {
-        "usage_access_limits_body"
-    });
+        ui.s("usage_access_limits_body")
+    };
     let open = ui.s("usage_access_open_settings");
     let later = ui.s("not_now");
     super::open_sheet(ui, over_parent, |ui, sheet| {
@@ -866,12 +966,12 @@ impl<'j> Ui<'_, 'j> {
                 } else {
                     reading
                 };
-                let usage = match &reading {
-                    Reading::Available(usage) => usage.clone(),
-                    _ => SharedUsage::default(),
-                };
                 let state = &mut ui.state.calm.usage;
-                state.today = Some(usage);
+                state.today = match &reading {
+                    Reading::Available(usage) => Some(usage.clone()),
+                    Reading::NoAccess => Some(SharedUsage::default()),
+                    Reading::Failed => after_failure(state.today.take(), state.scanned, scanned),
+                };
                 state.scanned = if reading == Reading::NoAccess {
                     None
                 } else {
@@ -886,10 +986,23 @@ impl<'j> Ui<'_, 'j> {
         granted(self.env, self.activity)
     }
 
-    /// Home's total for today from the last reading. None until one has landed.
-    pub(crate) fn usage_total(&self) -> Option<i64> {
-        let today = self.state.calm.usage.today.as_ref()?;
-        Some(today.values().fold(0, |sum, &ms| sum.wrapping_add(ms)))
+    /// Home's total for today from the last reading, or from the one saved earlier
+    /// today while a restarted launcher waits for its first scan. None without either.
+    pub(crate) fn usage_total(&mut self) -> Option<i64> {
+        use crate::prefs::Value;
+        if let Some(today) = &self.state.calm.usage.today {
+            return Some(super::graph::sum(today));
+        }
+        let now = now_ms();
+        let today = day(self.env, now, 0, false)
+            .inspect_err(|_| clear(self.env))
+            .ok()?;
+        let Some(Value::Long(updated)) = self.state.prefs.values.get("SCREEN_TIME_LAST_UPDATED")
+        else {
+            return None;
+        };
+        let csv = super::saved_csv(self, "CACHED_USAGE_STATS");
+        saved_total(csv, *updated, today.start, now)
     }
 
     /// Reuse the grant check from this render. The worker and its delivery still
@@ -905,30 +1018,34 @@ impl<'j> Ui<'_, 'j> {
         let now = now_ms();
         let state = &self.state.calm.usage;
         if let Some(scanned) = state.scanned
-            && scanned.fresh(now, epoch_day(self.env)?)
+            && scanned.fresh(now, day(self.env, now, 0, false)?.start)
         {
             return Ok(());
         }
         let before = state.today.clone();
-        self.read_usage(move |ui, _| {
+        self.read_usage(move |ui, reading| {
             use crate::prefs::Value;
-            let today = ui.state.calm.usage.today.clone().unwrap_or_default();
-            // Keep the persisted timestamp with the weights it describes.
-            // Idle Home ticks need no disk writes.
-            let state = &ui.state.calm.usage;
-            if weights_changed(
-                state.saved.as_ref(),
-                super::saved_csv(ui, "CACHED_USAGE_STATS"),
-                &today,
-            ) {
-                let timestamp = state.scanned.map_or(now, |scan| scan.at);
-                ui.set_group([
-                    ("SCREEN_TIME_LAST_UPDATED", Value::Long(timestamp)),
-                    ("CACHED_USAGE_STATS", Value::String(cached_csv(&today))),
-                ])?;
+            let today = ui.state.calm.usage.today.clone();
+            // A failed read has no weights to save.
+            if reading != Reading::Failed {
+                let today = today.clone().unwrap_or_default();
+                // Keep the persisted timestamp with the weights it describes.
+                // Idle Home ticks need no disk writes.
+                let state = &ui.state.calm.usage;
+                if weights_changed(
+                    state.saved.as_ref(),
+                    super::saved_csv(ui, "CACHED_USAGE_STATS"),
+                    &today,
+                ) {
+                    let timestamp = state.scanned.map_or(now, |scan| scan.at);
+                    ui.set_group([
+                        ("SCREEN_TIME_LAST_UPDATED", Value::Long(timestamp)),
+                        ("CACHED_USAGE_STATS", Value::String(cached_csv(&today))),
+                    ])?;
+                }
+                ui.state.calm.usage.saved = Some(today);
             }
-            ui.state.calm.usage.saved = Some(today.clone());
-            if before.as_ref() == Some(&today) {
+            if before == today {
                 return Ok(());
             }
             done(ui)
@@ -948,7 +1065,7 @@ impl<'j> Ui<'_, 'j> {
 
     /// What TalkBack reads for Home's screen-time total: "1m" reads as one metre.
     pub(crate) fn screen_time_description(&mut self, ms: i64) -> Result<String> {
-        let [hours, minutes] = wellbeing::spoken_time(ms, true);
+        let [hours, minutes] = wellbeing::spoken_time(ms);
         if hours < 0 && minutes < 0 {
             return Ok(self.s("a11y_screen_time_under_minute"));
         }
@@ -962,8 +1079,16 @@ impl<'j> Ui<'_, 'j> {
         self.format("a11y_screen_time_today", &[Arg::Text(&duration)])
     }
 
-    /// BadHabitDialogs.showUsageAccessSheet. Without the grant it says what limits
-    /// need, with it what revoking in Android switches off.
+    /// The same for one day of the graph.
+    pub(super) fn spoken_day(&mut self, ms: i64) -> Result<String> {
+        match spent_parts(ms) {
+            None => Ok(self.s("screen_time_a11y_under_minute")),
+            Some(parts) => self.measures(true, parts),
+        }
+    }
+
+    /// BadHabitDialogs.showUsageAccessSheet. Without the grant it says what the access
+    /// is for, with it what revoking in Android switches off.
     pub(crate) fn usage_access_sheet(&mut self) -> Result {
         usage_access(self, false)
     }
@@ -1106,7 +1231,7 @@ mod tests {
                     package.into(),
                     class.map(str::to_owned),
                     time,
-                    |_, _| Ok(guardian),
+                    |_, _, _| Ok(guardian),
                 )
                 .unwrap();
         }
@@ -1162,6 +1287,215 @@ mod tests {
     }
 
     #[test]
+    fn an_app_open_over_midnight_counts_once_when_it_pauses_and_stops() {
+        let film = Some("a.Film");
+        assert_eq!(
+            replay_log(
+                1000,
+                &[(PAUSED, "a", film, 3700), (STOPPED, "a", film, 3750)],
+                true
+            ),
+            map(&[("a", 2700)])
+        );
+        // The time after a reopen is added as usual.
+        assert_eq!(
+            replay_log(
+                1000,
+                &[
+                    (PAUSED, "a", film, 3700),
+                    (STOPPED, "a", film, 3750),
+                    (RESUMED, "a", film, 5000),
+                    (PAUSED, "a", film, 5100),
+                    (STOPPED, "a", film, 5150),
+                ],
+                true
+            ),
+            map(&[("a", 2800)])
+        );
+        // The screen left just before midnight stops just after it, under the film.
+        assert_eq!(
+            replay_log(
+                1000,
+                &[
+                    (STOPPED, "a", Some("a.List"), 1010),
+                    (PAUSED, "a", film, 3700),
+                    (STOPPED, "a", film, 3750),
+                ],
+                true
+            ),
+            map(&[("a", 2700)])
+        );
+        // Each app and each boot starts again.
+        assert_eq!(
+            replay_log(
+                1000,
+                &[
+                    (PAUSED, "a", film, 1100),
+                    (PAUSED, "b", film, 1200),
+                    (STOPPED, "a", film, 1300),
+                    (STARTUP, "android", None, 2000),
+                    (PAUSED, "a", film, 2050),
+                    (STOPPED, "a", film, 2060),
+                ],
+                true
+            ),
+            map(&[("a", 150), ("b", 200)])
+        );
+    }
+
+    #[test]
+    fn a_second_screen_open_over_midnight_counts_from_midnight() {
+        // Today starts at 1000. The real lookback answers for what came before.
+        let today = |before: &[(i32, &str, i64)], after: &[(i32, &str, i64)]| {
+            let mut lookback = Lookback::new();
+            for &(kind, class, time) in before {
+                lookback
+                    .add(kind, Some("a".into()), Some(class.into()), time)
+                    .unwrap();
+            }
+            let mut sessions = Sessions::new(1000);
+            for &(kind, class, time) in after {
+                sessions
+                    .add(
+                        kind,
+                        "a".into(),
+                        Some(class.into()),
+                        time,
+                        |package, class, _| lookback.was_open(Some(package), class, time),
+                    )
+                    .unwrap();
+            }
+            sessions.usage()
+        };
+        // Android stops the list only once the chat over it is open.
+        let to_chat = [
+            (RESUMED, "List", 800),
+            (PAUSED, "List", 900),
+            (RESUMED, "Chat", 901),
+            (STOPPED, "List", 910),
+        ];
+        let leave_chat = [(PAUSED, "Chat", 1200), (STOPPED, "Chat", 1210)];
+        assert_eq!(today(&to_chat, &leave_chat), map(&[("a", 200)]));
+        // The list stops after midnight, which ends nothing.
+        assert_eq!(
+            today(
+                &to_chat[..3],
+                &[(STOPPED, "List", 1005), leave_chat[0], leave_chat[1]]
+            ),
+            map(&[("a", 200)])
+        );
+        // Back on the list before midnight.
+        let mut back = to_chat.to_vec();
+        back.extend([(PAUSED, "Chat", 950), (RESUMED, "List", 951)]);
+        assert_eq!(
+            today(
+                &back,
+                &[
+                    (STOPPED, "Chat", 1005),
+                    (PAUSED, "List", 1100),
+                    (STOPPED, "List", 1105)
+                ]
+            ),
+            map(&[("a", 100)])
+        );
+        // Left before midnight, with only the stop after it.
+        let mut left = to_chat.to_vec();
+        left.push((PAUSED, "Chat", 990));
+        assert_eq!(today(&left, &leave_chat[1..]), map(&[]));
+    }
+
+    /// A finished day from 1000 to 2000, then the start of the next one.
+    fn settled_log(
+        today: &[(i32, &str, Option<&str>, i64)],
+        next: &[(i32, &str, Option<&str>)],
+    ) -> (Usage, usize) {
+        let mut sessions = Sessions::new(1000);
+        for &(kind, package, class, time) in today {
+            sessions
+                .add(
+                    kind,
+                    package.into(),
+                    class.map(str::to_owned),
+                    time,
+                    |_, _, _| Ok(false),
+                )
+                .unwrap();
+        }
+        let mut read = 0;
+        if !sessions.open.is_empty() {
+            for &(kind, package, class) in next {
+                read += 1;
+                if !sessions.settle(kind, package, &class.map(str::to_owned), 2000) {
+                    break;
+                }
+            }
+        }
+        (sessions.usage(), read)
+    }
+
+    #[test]
+    fn a_finished_day_keeps_the_evening_of_an_app_open_over_midnight() {
+        let film = Some("a.Film");
+        let evening = [(RESUMED, "a", film, 1400)];
+        // Other apps say nothing about it, and nothing is read past its close.
+        assert_eq!(
+            settled_log(
+                &evening,
+                &[
+                    (RESUMED, "b", film),
+                    (PAUSED, "a", film),
+                    (STOPPED, "a", film)
+                ]
+            ),
+            (map(&[("a", 600)]), 2)
+        );
+        // A reopen or a boot first: the close was lost.
+        assert_eq!(
+            settled_log(&evening, &[(RESUMED, "a", film), (PAUSED, "a", film)]),
+            (map(&[]), 1)
+        );
+        assert_eq!(
+            settled_log(&evening, &[(STARTUP, "android", None), (PAUSED, "a", film)]),
+            (map(&[]), 1)
+        );
+        // Never closed in the log.
+        assert_eq!(
+            settled_log(&evening, &[(RESUMED, "b", film)]),
+            (map(&[]), 1)
+        );
+        // The screen under it stops late, and both add up to one evening.
+        assert_eq!(
+            settled_log(
+                &[
+                    (RESUMED, "a", Some("a.List"), 1200),
+                    (PAUSED, "a", Some("a.List"), 1400),
+                    (RESUMED, "a", film, 1400),
+                ],
+                &[(STOPPED, "a", Some("a.List")), (PAUSED, "a", film)]
+            ),
+            (map(&[("a", 800)]), 2)
+        );
+        // Two screens side by side share the time.
+        assert_eq!(
+            settled_log(
+                &[
+                    (RESUMED, "a", film, 1400),
+                    (RESUMED, "a", Some("a.Chat"), 1500)
+                ],
+                &[(PAUSED, "a", film), (PAUSED, "a", Some("a.Chat"))]
+            ),
+            (map(&[("a", 600)]), 2)
+        );
+        // Closed, or cut by a shutdown: the next day is not read at all.
+        for last in [(PAUSED, "a", film, 1700), (SHUTDOWN, "android", None, 1700)] {
+            assert_eq!(
+                settled_log(&[evening[0], last], &[(PAUSED, "a", film)]),
+                (map(&[("a", 300)]), 0)
+            );
+        }
+    }
+
+    #[test]
     fn repeated_apps_keep_their_ids_and_distinguish_missing_and_empty_classes() {
         let usage = replay_log(
             1_000,
@@ -1186,7 +1520,7 @@ mod tests {
         let mut asked = Vec::new();
         for (kind, time) in [(PAUSED, 1050), (STARTUP, 1100), (PAUSED, 1200)] {
             sessions
-                .add(kind, "a".into(), None, time, |package, start| {
+                .add(kind, "a".into(), None, time, |package, _, start| {
                     assert_eq!(package, "a");
                     asked.push(start);
                     Ok(false)
@@ -1216,8 +1550,8 @@ mod tests {
         }
         for i in 0..1200 {
             let p = format!("p{i}");
-            assert_eq!(lookback.was_open(Some(&p), 2).unwrap(), i >= 400);
-            assert_eq!(lookback.was_open(Some(&p), 3).unwrap(), i >= 800);
+            assert_eq!(lookback.was_open(Some(&p), None, 2).unwrap(), i >= 400);
+            assert_eq!(lookback.was_open(Some(&p), None, 3).unwrap(), i >= 800);
         }
     }
 
@@ -1229,17 +1563,17 @@ mod tests {
             .add(
                 STARTUP,
                 Some("android".into()),
-                Some("android.service.dreams.DreamActivity"),
+                Some("android.service.dreams.DreamActivity".into()),
                 2,
             )
             .unwrap();
-        assert!(lookback.was_open(Some("a"), 5).unwrap());
+        assert!(lookback.was_open(Some("a"), None, 5).unwrap());
         lookback
             .add(STARTUP, Some("android".into()), None, 3)
             .unwrap();
-        assert!(!lookback.was_open(Some("a"), 5).unwrap());
+        assert!(!lookback.was_open(Some("a"), None, 5).unwrap());
         lookback.add(RESUMED, None, None, 4).unwrap();
-        assert!(lookback.was_open(None, 5).unwrap());
+        assert!(lookback.was_open(None, None, 5).unwrap());
     }
 
     #[test]
@@ -1339,6 +1673,33 @@ mod tests {
         let next = cache.read(&mut calls, 59_102, 8, granted, |_| Ok(map(&[("a", 30)])));
         assert_eq!(next, Reading::Available(Arc::new(map(&[("a", 30)]))));
         assert_eq!(calls, 5);
+    }
+
+    #[test]
+    fn a_failed_read_keeps_only_a_reading_of_the_same_day() {
+        let reading = Some(Arc::new(map(&[("a", 9)])));
+        let at = |at, day| Some(ScanTime { at, day });
+        assert_eq!(
+            after_failure(reading.clone(), at(100, 2), at(70_000, 2)),
+            reading
+        );
+        assert_eq!(
+            after_failure(reading.clone(), at(100, 2), at(70_000, 3)),
+            None
+        );
+        assert_eq!(after_failure(reading.clone(), None, at(70_000, 2)), None);
+        assert_eq!(after_failure(reading, at(100, 2), None), None);
+        assert_eq!(after_failure(None, at(100, 2), at(70_000, 2)), None);
+    }
+
+    #[test]
+    fn a_saved_total_stands_in_only_on_its_own_day() {
+        let saved = |updated| saved_total("a=5,b=9", updated, 1000, 3000);
+        assert_eq!(saved(1000), Some(14));
+        assert_eq!(saved(3000), Some(14));
+        assert_eq!(saved(999), None);
+        // The clock moved back since.
+        assert_eq!(saved(3001), None);
     }
 
     #[test]
@@ -1447,8 +1808,15 @@ mod tests {
         })
         .unwrap();
         assert!(rescanned);
-        let days = COMPLETED.lock().unwrap();
-        assert!(days.contains_key(&base) && !days.contains_key(&(base + 13)));
+        let kept = |day: i64| COMPLETED.lock().unwrap().days.contains_key(&day);
+        assert!(kept(base) && !kept(base + 13));
+        // A clock set to another day moves Android's log, unlike a small correction.
+        check_clock(5 * DAY_MS);
+        completed_day(base, base + 13, scan(base)).unwrap();
+        check_clock(5 * DAY_MS + 900);
+        assert!(kept(base));
+        check_clock(4 * DAY_MS);
+        assert!(!kept(base));
     }
 
     #[test]

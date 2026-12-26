@@ -7,6 +7,7 @@ mod input;
 mod slots;
 mod torch;
 mod updates;
+pub(crate) use edit::unlock;
 pub(crate) use input::{adopt, dispatch};
 pub(crate) use updates::{clock_changed, format_changed, release_clock, stop_clock};
 mod trail;
@@ -15,7 +16,7 @@ pub(crate) use torch::torch_changed;
 
 use crate::sheet::{Row, Sheet};
 use crate::{MATCH, Obj, Page, Result, Ui, WRAP, home_rules, widgets};
-pub(crate) use clock::{pick_clock, refresh_clock, update_weather};
+pub(crate) use clock::{pick_clock, refresh_clock, refresh_held, update_weather};
 use jni::objects::JValue;
 use slots::Slot;
 pub(crate) use slots::{HomeCandidate, checked_url};
@@ -43,6 +44,9 @@ pub(crate) struct State {
     // Widget space moves widgets to Home without a laid out Home. Keep the
     // last portrait fit for this window size.
     widget_budget: Option<(i32, i32, i32)>,
+    // How far the last first estimate was above the measured height, mostly
+    // the system bars. It keeps the held line from moving after each redraw.
+    overlap: i32,
     undo: Option<(usize, Slot)>,
     touch: input::Tracker,
     torch: torch::State,
@@ -51,6 +55,7 @@ pub(crate) struct State {
     labels: clock::Labels,
     updates: Option<updates::Updates>,
     format: Option<jni::objects::GlobalRef>,
+    colors: Option<jni::objects::GlobalRef>,
 }
 
 pub(crate) fn reset(ui: &mut Ui) -> Result<bool> {
@@ -98,11 +103,9 @@ pub(crate) fn option<'j>(
 fn home_menu(ui: &mut Ui) -> Result {
     if ui.boolean("HOME_GUIDANCE_LONG_PRESS", false) {
         ui.set_boolean("HOME_GUIDANCE_LONG_PRESS", false)?;
-        // Only a visible tip changes Home's available height. Refit after
-        // the menu closes, including Back or a repeat Home intent.
-        if !ui.state.home.labels.role_visible {
-            ui.state.refresh_pending = true;
-        }
+        // The tip takes height from Home. Refit after the menu closes,
+        // including Back or a repeat Home intent.
+        ui.state.refresh_pending = true;
     }
     ui.sheet(|ui, sheet| {
         option(ui, sheet, "menu_widgets", |ui| ui.open_widgets())?;
@@ -137,7 +140,7 @@ pub(crate) fn has_shortcut(ui: &Ui, app: &crate::App) -> bool {
     })
 }
 
-fn locked(ui: &Ui) -> bool {
+pub(crate) fn locked(ui: &Ui) -> bool {
     ui.boolean("HOME_LAYOUT_LOCKED", false)
 }
 
@@ -146,7 +149,7 @@ fn alignment(ui: &Ui) -> i32 {
     ui.int("HOME_ALIGNMENT", START) & 0x0080_0007
 }
 
-fn shadow(ui: &mut Ui, view: &Obj) -> Result {
+pub(crate) fn shadow(ui: &mut Ui, view: &Obj) -> Result {
     if ui.state.eink {
         return Ok(());
     }
@@ -179,6 +182,14 @@ fn shortcut<'j>(
             "menu_add_shortcut"
         });
         ui.title(&label, sp)?
+    } else if item.folder.is_none()
+        && let Some(user) = item.link.profile(ui.state.user)
+    {
+        // The dot and the words that mark a work app in the app list.
+        let text = ui.title(&format!("• {}", item.title()), sp)?;
+        let profile = ui.s(ui.profile_name(user));
+        ui.describe(&text, &format!("{} · {profile}", item.title()))?;
+        text
     } else {
         ui.title(item.title(), sp)?
     };
@@ -347,6 +358,21 @@ impl Space {
         }
     }
 
+    /// Whether the number of held notifications gets a line of its own. The
+    /// fit never counts that line. It only takes what the shortcuts and
+    /// widgets leave, held or not, so it cannot hide a shortcut.
+    fn held_below(self, available: i32, line: i32) -> bool {
+        let fit = self.fitted(available);
+        let shown = (fit.capacity as usize).min(self.rows);
+        let rows = shown as i32 * self.row + self.extra[..shown].iter().sum::<i32>();
+        let used = if self.landscape {
+            rows.max(self.widgets)
+        } else {
+            rows + fit.widget_height
+        };
+        line > 0 && used.max(self.minimum()) + line <= available
+    }
+
     fn widget_room(self, available: i32) -> Option<i32> {
         (!self.landscape).then(|| {
             home_rules::widget_room(available - self.widgets, self.row, self.rows as i32)
@@ -372,6 +398,8 @@ pub(crate) struct Fitter {
     titles: Vec<String>,
     last: Cell<Option<i32>>,
     initial: i32,
+    // Height of the line for held notifications, or 0 without one.
+    held: i32,
     queued: Cell<bool>,
 }
 
@@ -396,8 +424,8 @@ impl Fitter {
         if root.is_null() || content.is_null() {
             return Ok(());
         }
-        // ROOT is inside the parent's inset padding. CONTENT starts just
-        // below the header even when a small window needs the outer scroll.
+        // ROOT is inside the parent's inset padding. The header is the first
+        // child of the screen, also when a small window needs the outer scroll.
         let viewport = ui.env.call_method(&root, "getHeight", "()I", &[])?.i()?;
         if viewport <= 0 {
             return Ok(());
@@ -408,7 +436,12 @@ impl Fitter {
         {
             crate::bridge::report(ui.env, "measure widget width", Some(&error));
         }
-        let header = ui.env.call_method(&content, "getTop", "()I", &[])?.i()?;
+        let screen = ui.find(input::BACKGROUND)?;
+        let header = ui
+            .env
+            .call_method(&screen, "getChildAt", "(I)Landroid/view/View;", &[0.into()])?
+            .l()?;
+        let header = ui.env.call_method(&header, "getBottom", "()I", &[])?.i()?;
         let available = space.available(viewport, header);
         let last = self.last.get();
         if last == Some(available) {
@@ -435,6 +468,7 @@ impl Fitter {
         }
         self.apply(ui, space.fitted(before), available, last.is_none())?;
         self.last.set(Some(available));
+        ui.state.home.overlap = self.initial - available;
         if last.is_none() && space.widgets == 0 {
             widgets::sweep_once(ui)?;
         }
@@ -477,6 +511,9 @@ impl Fitter {
     fn apply(&self, ui: &mut Ui, old: Layout, available: i32, announce: bool) -> Result {
         let space = self.space.get();
         let new = space.fitted(available);
+        if self.held > 0 {
+            clock::place_held(ui, space.held_below(available, self.held))?;
+        }
         if old.widget_height != new.widget_height {
             let widget = ui.find(WIDGETS)?;
             set_height(ui, &widget, new.widget_height, None)?;
@@ -650,14 +687,15 @@ fn overflow_notice(ui: &mut Ui, capacity: i32, hidden: Vec<String>) -> Result {
     let params = ui.env.new_object(
         "android/widget/FrameLayout$LayoutParams",
         "(III)V",
-        &[MATCH.into(), WRAP.into(), 81.into()],
+        // At the top it covers the clock for a moment, not the shortcuts that fit.
+        &[MATCH.into(), WRAP.into(), 49.into()],
     )?;
     let gap = ui.dp(8);
     ui.env.call_method(
         &params,
         "setMargins",
         "(IIII)V",
-        &[gap.into(), 0.into(), gap.into(), gap.into()],
+        &[gap.into(), gap.into(), gap.into(), gap.into()],
     )?;
     ui.env.call_method(
         root,
@@ -694,26 +732,11 @@ fn prompt<'j>(ui: &mut Ui<'_, 'j>) -> Result<Option<Obj<'j>>> {
             ui.s("app_menu_removed").replace("%1$s", before.title())
         };
         let label = format!("{removed}  ·  {}", ui.s("app_menu_undo"));
-        ui.after(6000, move |ui| {
-            if ui
-                .state
-                .home
-                .undo
-                .as_ref()
-                .is_some_and(|(id, _)| *id == number)
-            {
-                ui.state.home.undo = None;
-                if ui.state.dialogs.is_empty() {
-                    ui.refresh()?;
-                } else {
-                    ui.state.refresh_pending = true;
-                }
-            }
-            Ok(())
-        })?;
         let text = ui.text(&label, 17.)?;
         ui.gravity(&text, CENTER)?;
         ui.on_click(&text, move |ui| edit::undo(ui, number))?;
+        edit::land_on(ui, &text)?;
+        edit::expire_undo(ui, number, &text)?;
         return Ok(Some(text));
     }
     if accessibility::enabled(ui) {
@@ -724,12 +747,10 @@ fn prompt<'j>(ui: &mut Ui<'_, 'j>) -> Result<Option<Obj<'j>>> {
         ui.on_long(&view, home_menu)?;
         return Ok(Some(view));
     }
-    // As in the original Home, give the default-launcher prompt priority.
-    if ui.state.home.labels.role_visible {
-        return Ok(None);
-    }
     let mut hints = Vec::new();
     if ui.boolean("HOME_GUIDANCE_SWIPE", false) {
+        // Android takes a swipe that starts on its gesture bar, right below
+        // this tip, so the words say to start higher.
         hints.push(ui.s("home_guidance_swipe"));
     }
     if hints.is_empty() && ui.boolean("HOME_GUIDANCE_LONG_PRESS", false) {
@@ -759,6 +780,30 @@ fn shortcut_rows(slots: &[Slot], locked: bool) -> [i32; slots::MAX_SLOTS] {
 }
 
 pub(crate) fn render(ui: &mut Ui) -> Result {
+    ui.state.wallpaper = ui.wallpaper_look();
+    ui.on_wallpaper(draw)
+}
+
+/// Redraws only when a new wallpaper needs the other text colour or another layer.
+pub(crate) fn wallpaper_changed(ui: &mut Ui, colors: &Obj, which: i32) -> Result {
+    const HOME: i32 = 1;
+    // Null only means that Android does not know the new colours yet.
+    if which & HOME == 0
+        || colors.is_null()
+        || !ui.state.resumed
+        || ui.state.page != Page::Home
+        || ui.color_look(colors)? == ui.state.wallpaper
+    {
+        return Ok(());
+    }
+    if ui.state.dialogs.is_empty() {
+        return ui.refresh();
+    }
+    ui.state.refresh_pending = true;
+    Ok(())
+}
+
+fn draw(ui: &mut Ui) -> Result {
     ui.state.home.touch.reset();
     input::configure(ui)?;
     // Returning from Settings does not start a new Activity. Reconcile
@@ -788,8 +833,14 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
     ui.env
         .call_method(&root, "setFocusableInTouchMode", "(Z)V", &[true.into()])?;
     let screen = ui.column()?;
+    // Only the line for held notifications is narrower than the screen.
+    ui.gravity(&screen, alignment(ui))?;
     input::attach(ui, &screen, None)?;
-    let clock_height = clock::render(ui, &screen)?;
+    let (clock_height, held) = clock::render(ui, &screen)?;
+    let held_height = match &held {
+        Some(line) => measured_height(ui, line)?,
+        None => 0,
+    };
     let footer = prompt(ui)?;
     let footer_height = match &footer {
         Some(view) => (measured_height(ui, view)? + ui.dp(12)).max(ui.dp(48)),
@@ -880,6 +931,10 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
     let layout = space.fitted(initial);
     ui.state.home.capacity = Some(layout.capacity.clamp(1, 8));
     ui.state.home.widget_room = None;
+    if let Some(line) = &held {
+        let below = space.held_below(initial - ui.state.home.overlap, held_height);
+        clock::add_held(ui, &screen, line, WRAP, below)?;
+    }
     ui.weight(&screen, &content, MATCH, 0, 1.)?;
     let mut fitted = rows;
     home_rules::fit_slots(&mut fitted, layout.capacity);
@@ -894,6 +949,7 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
             .collect(),
         last: Cell::new(None),
         initial,
+        held: held_height,
         queued: Cell::new(false),
     });
     let widgets = if widget_height > 0 {
@@ -932,6 +988,7 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
         ui.add(&column, widget, MATCH, layout.widget_height)?;
     }
     if let Some(footer) = &footer {
+        input::pass_swipes(ui, footer)?;
         ui.add(&screen, footer, MATCH, footer_height)?;
     }
     ui.add(&root, &screen, MATCH, MATCH)?;
@@ -1008,6 +1065,56 @@ mod tests {
         let taller = space.available(734, 180);
         assert_eq!(space.fitted(taller).capacity, 4);
         assert_eq!(space.widget_room(taller), Some(69));
+    }
+
+    #[test]
+    fn the_held_line_never_costs_a_shortcut_or_widget_space() {
+        let line = 38;
+        let space = column();
+        let full = 4 * 71 + 133;
+        for available in [167, full, full + line - 1] {
+            assert!(!space.held_below(available, line));
+        }
+        assert!(space.held_below(full + line, line));
+        assert!(!space.held_below(2 * full, 0));
+        let mut wrapped = space;
+        wrapped.extra[2] = 31;
+        for space in [
+            space,
+            wrapped,
+            Space {
+                widgets: 0,
+                ..space
+            },
+            // The one-row minimum reserves more than a small widget needs.
+            Space {
+                widgets: 50,
+                ..space
+            },
+            Space { rows: 0, ..space },
+            Space {
+                landscape: true,
+                ..space
+            },
+            Space {
+                widgets: 900,
+                landscape: true,
+                ..space
+            },
+        ] {
+            for available in -50..1200 {
+                if !space.held_below(available, line) {
+                    continue;
+                }
+                // What shows on the whole height still shows above the line.
+                assert!(available - line >= space.minimum());
+                let [whole, rest] = [available, available - line].map(|px| space.fitted(px));
+                let rows = space.rows as i32;
+                assert_eq!(whole.capacity.min(rows), rest.capacity.min(rows));
+                assert_eq!(whole.widget_height, rest.widget_height);
+                assert!(!space.landscape || space.widgets <= available - line);
+            }
+        }
     }
 
     #[test]

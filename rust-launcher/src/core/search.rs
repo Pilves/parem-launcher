@@ -62,13 +62,15 @@ impl<'a> Key<'a> {
         let initials = q.len() >= 2
             && q.len() <= self.lengths.len()
             && self.words().zip(q).all(|(word, &c)| word[0] == c);
-        if initials
-            || (query.lengths.len() >= 2 && self.ordered_prefixes(query))
-            || contains(self.text, q, failure)
-        {
+        if initials || (query.lengths.len() >= 2 && self.ordered_prefixes(query)) {
             return 2;
         }
-        -1
+        // Last, so letters inside one name never outrank another's initials.
+        if contains(self.text, q, failure) {
+            3
+        } else {
+            -1
+        }
     }
 }
 
@@ -158,7 +160,7 @@ pub(crate) fn contacts(ranks: &[i32], order: &[i32], limit: i32) -> Option<Vec<i
     if limit == 0 {
         return Some(matches);
     }
-    for wanted in 0..=2 {
+    for wanted in 0..=3 {
         for &i in order {
             if *ranks.get(i as usize)? == wanted {
                 matches.push(i);
@@ -224,13 +226,13 @@ mod tests {
 
     #[test]
     fn contacts_use_rank_then_display_order_and_never_reserve_an_untrusted_limit() {
-        let ranks = [1, 0, -1, 2, 0, 0];
-        let order = [2, 3, 4, 1, 0, 5];
+        let ranks = [1, 0, -1, 3, 0, 0, 2];
+        let order = [2, 3, 4, 1, 0, 5, 6];
         assert_eq!(contacts(&ranks, &order, 0), Some(vec![]));
         assert_eq!(contacts(&ranks, &order, 1), Some(vec![4]));
         assert_eq!(
             contacts(&ranks, &order, i32::MAX),
-            Some(vec![4, 1, 5, 0, 3])
+            Some(vec![4, 1, 5, 0, 6, 3])
         );
         assert_eq!(contacts(&ranks, &order[..2], 1), None);
         assert_eq!(contacts(&[1], &[-1], 1), None);
@@ -252,7 +254,7 @@ mod tests {
     #[test]
     fn keeps_rank_order_duplicates_and_empty_keys() {
         let labels = rows(&["roadmap", "maps", "google maps", "", "maps", "remap"]);
-        assert_eq!(ranks(&labels, &key("map"), false), [2, 0, 1, -1, 0, 2]);
+        assert_eq!(ranks(&labels, &key("map"), false), [3, 0, 1, -1, 0, 3]);
         assert_eq!(ranks(&labels, &key("map"), true), [-1, 0, 1, -1, 0, -1]);
         for settings in [false, true] {
             assert_eq!(ranks(&labels, &key(""), settings), [0; 6]);
@@ -267,6 +269,8 @@ mod tests {
         assert_eq!(ranks(&labels, &key("gm"), true), [-1, -1, -1, 0]);
         assert_eq!(ranks(&labels, &key("g m"), false), [2, 2, 2, 0]);
         assert_eq!(ranks(&labels, &key("g m"), true), [1, 1, 1, 0]);
+        let labels = rows(&["maps", "play store"]);
+        assert_eq!(ranks(&labels, &key("ps"), false), [3, 2]);
     }
 
     #[test]
@@ -287,8 +291,8 @@ mod tests {
     #[test]
     fn matches_utf16_code_units_including_nul_and_unpaired_surrogates() {
         let labels = rows(&["微信", "a\0b", "😎 alpha"]);
-        assert_eq!(ranks(&labels, &key("信"), false), [2, -1, -1]);
-        assert_eq!(ranks(&labels, &key("\0"), false), [-1, 2, -1]);
+        assert_eq!(ranks(&labels, &key("信"), false), [3, -1, -1]);
+        assert_eq!(ranks(&labels, &key("\0"), false), [-1, 3, -1]);
         assert_eq!(ranks(&labels, &key("😎"), false), [-1, -1, 0]);
         // Kotlin takes each word's first Char, even for a surrogate pair.
         let initials = [2, 1, 2, 0xd83d, 97];
@@ -331,7 +335,7 @@ mod tests {
         let repeats = "ab".repeat(32_768);
         let labels = rows(&[&repeats, &format!("{repeats}c"), &format!("c{repeats}b")]);
         let needle = key(&format!("{}c", "ab".repeat(4096)));
-        assert_eq!(ranks(&labels, &needle, false), [-1, 2, -1]);
+        assert_eq!(ranks(&labels, &needle, false), [-1, 3, -1]);
         assert_eq!(ranks(&labels, &needle, true), [-1; 3]);
     }
 }

@@ -45,6 +45,8 @@ struct App {
     // Scanning a few slots costs less than maintaining a tree for the
     // common case of one or two activities. Index larger apps once.
     active: BTreeSet<(i64, usize)>,
+    // How far closes without an open have counted since the query start.
+    counted: i64,
 }
 
 impl App {
@@ -118,7 +120,14 @@ fn replay(mut start: i64, events: &[i64], mut emit: impl FnMut(i64, i64, usize))
                     emit(begin, end, pkg);
                 }
             }
-            UNMATCHED_CLOSE if pkg < apps.len() => emit(start, time.max(start), pkg),
+            UNMATCHED_CLOSE => {
+                if let Some(app) = apps.get_mut(pkg) {
+                    // Two screens of one app can both be open at the query start.
+                    let begin = app.counted.max(start);
+                    app.counted = time.max(begin);
+                    emit(begin, app.counted, pkg);
+                }
+            }
             SHUTDOWN => {
                 // Even closed components retain their first insertion order.
                 // Shutdown uses the raw timestamp even if the clock moved backwards.
@@ -275,6 +284,21 @@ mod tests {
                 100, 100, 0, 100, 110, 0, 120, 130, 0, 140, 150, 1, 145, 150, 0
             ]
         );
+    }
+
+    #[test]
+    fn unmatched_closes_of_one_app_never_count_the_same_time_twice() {
+        let events = [
+            [UNMATCHED_CLOSE, 0, 0, 130],
+            [UNMATCHED_CLOSE, 1, 0, 140],
+            [UNMATCHED_CLOSE, 0, 0, 150],
+            [UNMATCHED_CLOSE, 0, 0, 145],
+        ];
+        assert_eq!(
+            sessions(100, &records(&events)),
+            [100, 130, 0, 100, 140, 1, 130, 150, 0, 150, 150, 0]
+        );
+        assert_eq!(totals(100, &records(&events)), [0, 50, 1, 40]);
     }
 
     #[test]

@@ -147,7 +147,7 @@ macro_rules! activity{
 }
 activity!(create(ui,state:Obj<'j>)->(){ui.create(&state)});
 activity!(save(ui,state:Obj<'j>)->(){crate::saved::save(ui,&state)});
-activity!(start(ui)->(){ui.state.started=true; ui.start_calm()?; crate::home::start(ui)?; widgets::start(ui)});
+activity!(start(ui)->(){ui.state.started=true; ui.sync_settings()?; ui.start_calm()?; crate::home::start(ui)?; widgets::start(ui)});
 activity!(resume(ui)->(){ui.resume()});
 activity!(windowFocus(ui,focused:jboolean)->(){
     if focused != 0 { ui.window_focused()?; }
@@ -249,6 +249,9 @@ listener!(onEditorAction(ui,t,_text:Obj<'j>,_id:i32,key:Obj<'j>)->jboolean{
     Ok(ui.run_event(t,Event::Action,false)?.into())
 });
 listener!(run(ui,t)->(){ui.run_event(t,Event::Action,true)?;Ok(())});
+listener!(onColorsChanged(ui,_t,colors:Obj<'j>,which:i32)->(){
+    crate::home::wallpaper_changed(ui,&colors,which)
+});
 listener!(onDismiss(ui,_t,dialog:Obj<'j>)->(){
     if let Some(current)=ui.state.dialogs.last() && ui.env.is_same_object(current.as_obj(),&dialog)?{
         ui.dismissed()?;
@@ -330,10 +333,10 @@ pub extern "system" fn profiles_changed<'j>(
     env: JNIEnv<'j>,
     receiver: Obj<'j>,
     _context: Obj<'j>,
-    _intent: Obj<'j>,
+    intent: Obj<'j>,
 ) {
     owned(env, &receiver, "profiles changed", |ui| {
-        ui.invalidate_profiles()
+        ui.profiles_changed(&intent)
     })
 }
 

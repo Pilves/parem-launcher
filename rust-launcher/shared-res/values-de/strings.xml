@@ -2,7 +2,6 @@
 <resources>
     <string name="app">App</string>
     <string name="set_as_default_launcher">Als Standard-Launcher festlegen</string>
-    <string name="set_as_default_launcher_first">Als Standard-Launcher festlegen</string>
     <string name="_8">8</string>
     <string name="app_drawer_tips">Tipp: Beginnen Sie mit der Eingabe eines App-Namens, um sie automatisch zu starten</string>
     <string name="your_wallpaper_will_update_shortly">Ihr Hintergrundbild wird in Kürze aktualisiert</string>
@@ -19,7 +18,6 @@
     <string name="disabled">Deaktiviert</string>
     <string name="please_turn_on_double_tap_to_unlock">Zum Sperren bitte Doppeltippen aktivieren</string>
     <string name="long_press_to_select_app">Lange drücken, um die App auszuwählen</string>
-    <string name="unable_to_open_app">App-Informationen können nicht geöffnet werden</string>
     <string name="copied">Kopiert</string>
     <string name="type_a_new_app_name_first">Geben Sie zuerst einen neuen App-Namen ein</string>
     <string name="off">Aus</string>
@@ -44,7 +42,6 @@
     <string name="light">Hell</string>
     <string name="close">Schließen</string>
     <string name="not_now">Nicht jetzt</string>
-    <string name="date">Datum</string>
     <string name="date_only">Nur Datum</string>
     <string name="please_set_parem_as_default_first">Bitte legen Sie zunächst Parem Launcher als Ihren Standard-Launcher fest</string>
     <string name="app_not_found">App nicht gefunden</string>

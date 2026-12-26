@@ -11,6 +11,19 @@ pub(super) enum Entry {
     Query(String),
 }
 
+/// package|UserHandle{n}|activity, where v7.1.3 saved only the first two.
+pub(super) fn app_key(app: &App) -> String {
+    format!("{}|{}", app.key(), app.activity)
+}
+
+/// The profile key and the activity, which is empty in an old entry.
+pub(super) fn split(key: &str) -> (&str, &str) {
+    match key.match_indices('|').nth(1) {
+        Some((at, _)) => (&key[..at], &key[at + 1..]),
+        None => (key, ""),
+    }
+}
+
 fn decode(text: &str) -> Vec<Entry> {
     let raw: Vec<u16> = text.encode_utf16().collect();
     query::history(&raw)
@@ -87,7 +100,7 @@ pub fn record_launch(ui: &mut Ui, app: &App) -> Result {
     // Avoid copying the hidden set and building a profile key on the
     // default path where history is off.
     if !app.private && !app.package.is_empty() && enabled(ui) && !super::hidden(ui, app) {
-        save(ui, Entry::App(app.key()))?;
+        save(ui, Entry::App(app_key(app)))?;
     }
     Ok(())
 }

@@ -5,7 +5,6 @@ import java.io.File
 import androidx.test.ext.junit.runners.AndroidJUnit4
 import androidx.test.platform.app.InstrumentationRegistry
 import androidx.test.uiautomator.By
-import androidx.test.uiautomator.BySelector
 import androidx.test.uiautomator.StaleObjectException
 import androidx.test.uiautomator.UiDevice
 import androidx.test.uiautomator.UiScrollable
@@ -30,7 +29,7 @@ class ReleaseSmokeTest {
     private fun scroll() = UiScrollable(UiSelector().packageName(pkg).className("android.widget.ScrollView"))
     private fun wallpaper() = By.pkg(pkg).desc("Daily new wallpaper")
     // DIM_WALLPAPER is exported and imported, unlike the device-only daily switch.
-    private fun dim() = By.pkg(pkg).desc("Dim wallpaper")
+    private fun dim(choice: String) = By.pkg(pkg).desc("Dim wallpaper").hasDescendant(By.text(choice))
 
     @Test
     fun releaseLauncherAndSettingsRoundTrip() {
@@ -55,7 +54,7 @@ class ReleaseSmokeTest {
         // Rust slots span the whole screen width. Wait for the first-run tips
         // and later long press the second one instead of the center, where an
         // empty slot can open its own menu.
-        val swipeTip = if (rust) By.pkg(pkg).textContains("Swipe up for apps")
+        val swipeTip = if (rust) By.pkg(pkg).textContains("Swipe up from the middle for apps")
                        else By.res(pkg, "homeAppsLayout")
         assertTrue("release home not visible", device.wait(Until.hasObject(swipeTip), 15_000))
         device.waitForIdle()
@@ -85,10 +84,7 @@ class ReleaseSmokeTest {
         settings!!.click()
 
         openSettings(device, *wallpaperPage)
-        // Unset, Dim wallpaper follows the daily switch, which is off. It is
-        // the last row on Appearance, so it can start below the screen.
-        assertTrue(scroll().scrollIntoView(UiSelector().description("Dim wallpaper")))
-        setSwitch(device, dim(), true)
+        setDim(device, "On")
         setWallpaper(device, true)
         openSettings(device, *backupPage, "Export settings")
         val deadline = SystemClock.elapsedRealtime() + 15_000
@@ -99,8 +95,7 @@ class ReleaseSmokeTest {
         assertEquals("settings export missing", "/sdcard/Download/parem_settings.json", device.executeShellCommand("ls /sdcard/Download/parem_settings.json").trim())
         openSettings(device, *wallpaperPage)
         setWallpaper(device, false)
-        assertTrue(scroll().scrollIntoView(UiSelector().description("Dim wallpaper")))
-        setSwitch(device, dim(), false)
+        setDim(device, "Automatic")
         openSettings(device, *backupPage, "Import settings")
         assertTrue("import warning missing", device.wait(
             Until.hasObject(By.pkg(pkg).text("Overwrite your current settings?")), 10_000))
@@ -121,7 +116,7 @@ class ReleaseSmokeTest {
         openSettings(device, *wallpaperPage)
         assertTrue(scroll().scrollIntoView(UiSelector().description("Dim wallpaper")))
         assertTrue("import did not restore Dim wallpaper", device.wait(
-            Until.hasObject(dim().checked(true)), 15_000))
+            Until.hasObject(dim("On")), 15_000))
         // The daily wallpaper is a choice made on this phone: import keeps it off.
         assertTrue("import changed the device-only daily wallpaper", device.wait(
             Until.hasObject(wallpaper().checked(false)), 5_000))
@@ -169,11 +164,17 @@ class ReleaseSmokeTest {
         }
     }
 
-    private fun setSwitch(device: UiDevice, selector: BySelector, enabled: Boolean) {
-        val row = device.wait(Until.findObject(selector), 10_000)
-        assertNotNull("$selector missing", row)
+    private fun setDim(device: UiDevice, choice: String) {
+        // The last row on Appearance can start below the screen.
+        assertTrue(scroll().scrollIntoView(UiSelector().description("Dim wallpaper")))
+        val row = device.wait(Until.findObject(By.pkg(pkg).desc("Dim wallpaper")), 10_000)
+        assertNotNull("Dim wallpaper row missing", row)
         row.click()
-        assertTrue("$selector did not change", device.wait(Until.hasObject(selector.checked(enabled)), 10_000))
+        // Automatic continues with its explanation. The page behind the sheet shows On and Off too.
+        val option = device.wait(Until.findObject(By.pkg(pkg).checkable(true).textStartsWith(choice)), 10_000)
+        assertNotNull("Dim wallpaper choice $choice missing", option)
+        option.click()
+        assertTrue("Dim wallpaper did not change", device.wait(Until.hasObject(dim(choice)), 10_000))
     }
 
     private fun setWallpaper(device: UiDevice, enabled: Boolean) {

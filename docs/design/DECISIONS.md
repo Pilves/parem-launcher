@@ -21,6 +21,9 @@ app on `release/6.3`.
   sheet directly is out of scope for 6.0.
 - **M4-WP6 Private Space.** Keep `includePrivate` (default false) on
   `getAppsList`. Hide "time limit" on private rows.
+  On Android 15 (2026-12-26, owner) a locked space shows only in a search for
+  its name, because that version does not tell launchers about Android's
+  "hide when locked" setting. From Android 16 Parem follows the setting.
 - **M4-WP7 website shortcuts.** Originally chose the first whitelisted browser
   without a chooser and no globe icon. M4-WP36 later changed the routing: use
   the default handler when present; with no default, use the system chooser
@@ -83,6 +86,40 @@ app on `release/6.3`.
   "Dismiss all" no longer cancels or forgets the key: Parem records the item's
   `Notification.when`, hides it until the app posts a newer one under that key,
   and attempts to cancel the unchanged item when it comes back at expiry.
+- **Held notifications come back once (2026-12-25, owner).** Overrides the
+  re-hiding part of the entry above, for GitHub issue #162. An unopened item
+  used to return with sound every 8 h and be snoozed again. A post on a tracked
+  key as its hold ends is now left in the shade and its key forgotten. The hold
+  is 8 h or until a daily time, and Home shows the count under the date. A
+  permanent notification for the count was rejected: it would fill the shade
+  that Quiet clears.
+- **Audit decisions (2026-12-25, owner).** Home text and the system bar icons on
+  Home follow the wallpaper (`wallpaper_tone` in `ui/style.rs`), not the theme;
+  sheets and pages keep the theme. Add widget stays visible until Widget space
+  is full, which reverses that part of v7.1.1. New installs show the status
+  bar. A comma before exactly three digits groups thousands in sums too, which
+  reverses the calculator's rule from v6.
+- **Second audit (2026-12-26).** Widgets resize only in an edit mode that is never
+  saved (owner): a swipe that starts on a widget's bar is always a swipe. Lock
+  home layout covers the widgets on Home. After a transfer to another phone Parem
+  starts without widgets, because Android gives them new numbers. Home first
+  takes the text colour that reads well on the untouched wallpaper and adds a layer
+  only where neither does (owner). It is judged from Android's public main colours
+  and hints alone; the theme decides on pictures that are neither dark nor clearly
+  pale. The daily photo and Dim wallpaper On keep their 40% layer. Three digits offer the dialer before web
+  search, hidden apps and Focus. Letters in the middle of a name never open an app
+  by themselves. A Home shortcut is cleared only for an app this process has
+  listed and Android confirms is gone from that profile. Ticked rows stay in place
+  until the next search. Gray after a limit needs the Home role. Android 10 keeps
+  the fixed 8 h hold and offers no time of day, because it ignores a new end for a
+  running hold. Snoozed group summaries are released before their children, and on
+  Android 11 to 14 children that Android hid with a summary count as held. After
+  Quiet is turned off the listener may stay up to 2 s, only to clear items the user
+  had dismissed. The ECB feed also trusts a bundled Sectigo Root E46, which Android
+  10 to 14 can lack; check it if the ECB changes its certificate provider.
+- **Weather unit (2026-12-25).** Regions that use Fahrenheit see it with its
+  letter; everyone else sees the number and a degree sign. Android's own
+  regional preference wins where it exists. There is no setting of our own.
 - **Languages (2026-12-09, owner).** English is the only language kept complete.
   Every other locale, Estonian and German included, is a community translation:
   it is welcome, it needs a native speaker's review, and no change waits for it.

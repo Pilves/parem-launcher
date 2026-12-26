@@ -367,14 +367,17 @@ fn system<'j>(env: &mut JNIEnv<'j>, ctx: &Obj, owner: i32, key: &Key) -> Result<
                 &[],
             )?
             .l()?;
-        return env
-            .call_method(
-                &pm,
-                "getActivityIcon",
-                "(Landroid/content/ComponentName;)Landroid/graphics/drawable/Drawable;",
-                &[(&component).into()],
-            )?
-            .l();
+        let icon = env.call_method(
+            &pm,
+            "getActivityIcon",
+            "(Landroid/content/ComponentName;)Landroid/graphics/drawable/Drawable;",
+            &[(&component).into()],
+        );
+        match icon {
+            Ok(icon) => return icon.l(),
+            // An archived app has no activity. LauncherApps still has its icon.
+            Err(_) => env.exception_clear()?,
+        }
     }
     let uid = key
         .user

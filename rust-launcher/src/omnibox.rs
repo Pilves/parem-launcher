@@ -177,6 +177,28 @@ fn number(value: f64, units: bool) -> String {
     number
 }
 
+/// A phone number has at least four digits, so that 100 can still become
+/// 100+5. With no matching app, 112 or 911 must offer a call as well.
+pub(crate) fn short_number(text: &str) -> bool {
+    text.len() == 3 && text.bytes().all(|b| b.is_ascii_digit())
+}
+
+/// The digits to dial. In +44 (0)20 the bracketed zero is only for calls
+/// from inside the country.
+fn tel(number: &str) -> String {
+    let mut tel = number.to_owned();
+    if tel.starts_with('+') {
+        tel = tel.replace("(0)", "");
+    }
+    tel.retain(|c| c == '+' || c.is_ascii_digit());
+    tel
+}
+
+/// A contact's number can hold a #, which would otherwise start a fragment.
+fn tel_uri(number: &str) -> String {
+    format!("tel:{}", number.replace(' ', "").replace('#', "%23"))
+}
+
 #[derive(Debug, PartialEq)]
 enum Numeric {
     Value(String),
@@ -239,7 +261,7 @@ pub(crate) fn resolve(ui: &mut Ui, raw: &str, text: &str) -> Result<Option<(Stri
         Some(Numeric::Dial(n)) => {
             return Ok(Some((
                 format_hint(&ui.s("call_hint"), &[&n]),
-                Mode::Dial(n),
+                Mode::Dial(tel(&n)),
             )));
         }
         Some(Numeric::Currency { amount, from, to }) => {
@@ -296,6 +318,10 @@ pub(crate) fn encode(text: &str) -> String {
     encoded
 }
 
+pub(crate) fn google(text: &str) -> String {
+    format!("https://www.google.com/search?q={}", encode(text))
+}
+
 fn copy(ui: &mut Ui, value: &str) -> Result {
     let clipboard = ui.service("clipboard")?;
     let text = ui.js(value)?;
@@ -314,6 +340,10 @@ fn copy(ui: &mut Ui, value: &str) -> Result {
         "(Landroid/content/ClipData;)V",
         &[JValue::Object(&clip)],
     )?;
+    // Android 13 shows what was copied by itself, in the same place.
+    if ui.state.sdk >= 33 {
+        return Ok(());
+    }
     let message = ui.s("copied");
     ui.toast(&message)
 }
@@ -322,15 +352,11 @@ impl Mode {
     pub(crate) fn run(self, ui: &mut Ui, text: &str) -> Result {
         match self {
             Self::Copy(value) => copy(ui, &value),
-            Self::Dial(phone) | Self::Contact(phone) => ui.start_action(
-                "android.intent.action.DIAL",
-                Some(&format!("tel:{}", phone.replace(' ', ""))),
-            ),
+            Self::Dial(phone) | Self::Contact(phone) => {
+                ui.start_action("android.intent.action.DIAL", Some(&tel_uri(&phone)))
+            }
             Self::Quick(action) => action.fire(ui),
-            Self::Web => ui.open_url(&format!(
-                "https://www.google.com/search?q={}",
-                encode(text.trim())
-            )),
+            Self::Web => ui.open_url(&google(text.trim())),
             Self::Duck => {
                 ui.open_implicit_url(&format!("https://duckduckgo.com/?q={}", encode(text)), text)
             }
@@ -379,6 +405,10 @@ mod tests {
             "t",
             "1 +",
             "+372",
+            "(1",
+            "-5",
+            ".5",
+            "2+2=",
             "12 eur to usd",
         ] {
             assert!(!may_launch(text), "{text}");
@@ -387,6 +417,64 @@ mod tests {
         assert!(!may_launch("a"));
         assert!(may_launch("a "));
         assert!(!may_launch("ALARM  8"));
+    }
+
+    #[test]
+    fn keyboard_operators_and_a_trailing_equals_calculate() {
+        for (text, result) in [("6×7", "42"), ("٨÷٢", "4"), ("2+2=", "4")] {
+            assert_eq!(resolve_number(text), Some(Numeric::Value(result.into())));
+        }
+    }
+
+    #[test]
+    fn a_call_uses_the_digits_and_drops_the_domestic_zero() {
+        for (text, number) in [
+            ("555-123-4567", "5551234567"),
+            ("06.12.34.56.78", "0612345678"),
+            ("+1 (555) 123-4567", "+15551234567"),
+            ("+44 (0)20 7946 0958", "+442079460958"),
+            ("(0)20 7946 0958", "02079460958"),
+        ] {
+            assert_eq!(resolve_number(text), Some(Numeric::Dial(text.into())));
+            assert_eq!(tel(text), number);
+        }
+    }
+
+    #[test]
+    fn three_digits_alone_can_be_an_emergency_number() {
+        for text in ["112", "911", "١١٢"] {
+            assert_eq!(resolve_number(text), None);
+            assert!(short_number(&digits(text)), "{text}");
+        }
+        for text in ["", "11", "1123", "1+1", "1.2", "11a", "!112"] {
+            assert!(!short_number(text), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_contact_keeps_every_character_of_its_number() {
+        assert_eq!(tel_uri("*100#"), "tel:*100%23");
+        assert_eq!(tel_uri("+372 555 1234,,12#"), "tel:+3725551234,,12%23");
+    }
+
+    #[test]
+    fn grouped_amounts_and_unit_symbols_convert() {
+        assert_eq!(
+            resolve_number("1,234.56 usd to eur"),
+            Some(Numeric::Currency {
+                amount: 1234.56,
+                from: "USD".into(),
+                to: "EUR".into()
+            })
+        );
+        assert_eq!(
+            resolve_number("20 °C in F"),
+            Some(Numeric::Value("68 °F".into()))
+        );
+        assert_eq!(
+            resolve_number("5 m/s in m/s"),
+            Some(Numeric::Value("5 m/s".into()))
+        );
     }
 
     #[test]

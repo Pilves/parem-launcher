@@ -2,7 +2,6 @@
 <resources>
     <string name="app">App</string>
     <string name="set_as_default_launcher">Définir comme lanceur par défaut</string>
-    <string name="set_as_default_launcher_first">Définir comme lanceur par défaut</string>
     <string name="off">Désactivé</string>
     <string name="on">Activé</string>
     <string name="change_default_launcher">Changer le lanceur par défaut</string>
@@ -27,7 +26,6 @@
     <string name="light">Clair</string>
     <string name="close">Fermer</string>
     <string name="not_now">Plus tard</string>
-    <string name="date">Date</string>
     <string name="date_only">Date uniquement</string>
     <string name="please_set_parem_as_default_first">Veuillez d\'abord définir Parem Launcher comme lanceur par défaut.</string>
     <string name="swipe_down_for">Balayer vers le bas pour</string>
@@ -40,7 +38,6 @@
     <string name="disabled">Désactivé</string>
     <string name="please_turn_on_double_tap_to_unlock">Veuillez appuyer deux fois pour verrouiller.</string>
     <string name="long_press_to_select_app">Appuyez longuement pour sélectionner une application.</string>
-    <string name="unable_to_open_app">Impossible d\'ouvrir les informations sur l\'application</string>
     <string name="copied">Copié</string>
     <string name="type_a_new_app_name_first">Tapez d\'abord un nouveau nom d\'application.</string>
     <string name="app_not_found">Application introuvable</string>

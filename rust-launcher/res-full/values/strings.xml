@@ -18,6 +18,5 @@
     <string name="grayscale_pair_err_generic">Pairing failed. Try again with a new code.</string>
     <string name="lock_consent_restricted">If the switch is greyed out: App info › menu › Allow restricted settings.</string>
     <!--main carries the wording for builds whose only grant route is a computer-->
-    <string name="grayscale_grant_computer">Or with a computer: turn on USB debugging, plug the phone in, and open this page in Chrome or Edge:</string>
     <string name="onboarding_row_grayscale_caption">One-time setup, about 2 min</string>
 </resources>

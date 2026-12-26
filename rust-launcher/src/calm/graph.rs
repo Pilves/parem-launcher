@@ -58,10 +58,10 @@ struct Week {
     days: Vec<(String, i64)>,
     top: Vec<Top>,
     per_day: Vec<Vec<Top>>,
-    total: i64,
+    average: i64,
     review: Option<Review>,
-    riser: Option<(String, i64)>,
-    faller: Option<(String, i64)>,
+    riser: Option<Top>,
+    faller: Option<Top>,
 }
 
 #[derive(Debug, PartialEq)]
@@ -144,27 +144,20 @@ fn pack<'a>(
     records
 }
 
-/// Most used first; equal times keep the map's order.
+/// Most used first; equal times keep the map's order. A log can hold an app that was
+/// never in front.
 fn ranked(usage: &Usage) -> Vec<(&String, i64)> {
-    let mut entries: Vec<_> = usage.iter().map(|(p, &ms)| (p, ms)).collect();
+    let mut entries: Vec<_> = usage
+        .iter()
+        .map(|(p, &ms)| (p, ms))
+        .filter(|&(_, ms)| ms > 0)
+        .collect();
     entries.sort_by(|a, b| b.1.cmp(&a.1));
     entries
 }
 
-fn sum(usage: &Usage) -> i64 {
+pub(super) fn sum(usage: &Usage) -> i64 {
     usage.values().fold(0, |total, &ms| total.wrapping_add(ms))
-}
-
-/// The resource and numbers TalkBack reads for one day's total.
-fn spoken(ms: i64) -> (&'static str, Vec<i64>) {
-    let [hours, minutes] = wellbeing::spoken_time(ms, false);
-    if hours > 0 && minutes > 0 {
-        ("screen_time_a11y_hours_minutes", vec![hours, minutes])
-    } else if hours > 0 {
-        ("screen_time_a11y_hours", vec![hours])
-    } else {
-        ("screen_time_a11y_minutes", vec![minutes])
-    }
 }
 
 fn label_of(env: &mut JNIEnv, context: &Obj, package: &str) -> Option<String> {
@@ -208,6 +201,7 @@ fn load_week(env: &mut JNIEnv, context: &Obj, packages: i64) -> Result<Option<We
         return Ok(None);
     };
     let now = now_ms();
+    usage::check_clock(now - super::elapsed(env)?);
     let current = usage::day(env, now, 0, true)?;
     let mut log = EventLog::new(false);
     let mut days = Vec::new();
@@ -278,16 +272,19 @@ fn load_week(env: &mut JNIEnv, context: &Obj, packages: i64) -> Result<Option<We
     let review = compare(&day_maps, &last_week, today_fraction);
     // The first change with a label wins, so an uninstalled app never shows as a package.
     let mut first_named = |env: &mut JNIEnv, changes: Option<&Vec<(String, i64)>>| {
-        changes?
-            .iter()
-            .find_map(|(package, delta)| Some((label(env, package)?, delta.wrapping_abs())))
+        changes?.iter().find_map(|(package, delta)| {
+            Some(Top {
+                package: package.clone(),
+                label: label(env, package)?,
+                ms: delta.wrapping_abs(),
+            })
+        })
     };
     let riser = first_named(env, review.as_ref().map(|r| &r.risers));
     let faller = first_named(env, review.as_ref().map(|r| &r.fallers));
+    let totals: Vec<_> = days.iter().map(|day| day.1).collect();
     Ok(Some(Week {
-        total: days
-            .iter()
-            .fold(0, |total: i64, day| total.wrapping_add(day.1)),
+        average: wellbeing::daily_average(&totals, today_fraction),
         days,
         top: week_top,
         per_day,
@@ -299,6 +296,9 @@ fn load_week(env: &mut JNIEnv, context: &Obj, packages: i64) -> Result<Option<We
 
 /// ScreenTimeGraphText.barLabel: "2.3h" through Java's default-locale formatter, or "35m".
 fn bar_label(ui: &mut Ui, ms: i64) -> Result<String> {
+    if (1..60_000).contains(&ms) {
+        return Ok("<1m".to_owned());
+    }
     if ms < 3_600_000 {
         return Ok(format!("{}m", ms / 60_000));
     }
@@ -393,6 +393,9 @@ impl<'j> Ui<'_, 'j> {
             let columns = ui.row()?;
             ui.set_id(&columns, COLUMNS)?;
             ui.pad(&columns, 12, 0, 12, 0)?;
+            // The picture always runs left to right, so its tap targets must too.
+            ui.env
+                .call_method(&columns, "setLayoutDirection", "(I)V", &[0.into()])?;
             ui.add(&frame, &columns, MATCH, MATCH)?;
             let height = ui.dp(200);
             ui.add(&graph, &frame, MATCH, height)?;
@@ -455,7 +458,7 @@ fn show_week(ui: &mut Ui, generation: u64, week: Option<Week>) -> Result {
     };
     resize(ui)?;
 
-    let average = ui.time_spent(week.total / DAYS as i64)?;
+    let average = ui.time_spent(week.average)?;
     let average = ui.format("daily_average", &[Arg::Text(&average)])?;
     let view = ui.find(AVERAGE)?;
     ui.set_text(&view, &average)?;
@@ -496,6 +499,12 @@ fn header<'j>(ui: &mut Ui<'_, 'j>, text: &str, bottom: i32) -> Result<Obj<'j>> {
     Ok(view)
 }
 
+/// The name the user sees elsewhere. The worker behind the sheet knows only Android's.
+fn name(ui: &Ui, app: &Top) -> String {
+    ui.app(&app.package)
+        .map_or_else(|| app.label.clone(), |installed| ui.label(&installed))
+}
+
 fn show_review(ui: &mut Ui, week: &Week) -> Result {
     let column = ui.find(REVIEW)?;
     if column.is_null() {
@@ -527,9 +536,10 @@ fn show_review(ui: &mut Ui, week: &Week) -> Result {
         ("weekly_review_riser", &week.riser),
         ("weekly_review_faller", &week.faller),
     ] {
-        if let Some((label, delta)) = change {
-            let label = super::bidi(ui, label)?;
-            let delta = ui.time_spent(*delta)?;
+        if let Some(app) = change {
+            let label = name(ui, app);
+            let label = super::bidi(ui, &label)?;
+            let delta = ui.time_spent(app.ms)?;
             lines.push(ui.format(key, &[Arg::Text(&label), Arg::Text(&delta)])?);
         }
     }
@@ -558,20 +568,37 @@ fn show_top(ui: &mut Ui, week: &Week, selected: Option<usize>) -> Result {
     let title = header(ui, &title, 8)?;
     ui.add(&column, &title, MATCH, crate::WRAP)?;
     let (fg, muted, icon_size) = (ui.state.fg, ui.state.muted, ui.dp(20));
+    let end = ui
+        .env
+        .get_static_field(
+            "android/text/TextUtils$TruncateAt",
+            "END",
+            "Landroid/text/TextUtils$TruncateAt;",
+        )?
+        .l()?;
     for app in apps {
         let row = ui.row()?;
         ui.gravity(&row, 16)?; // CENTER_VERTICAL
         ui.pad(&row, 24, 8, 24, 8)?;
-        let name = ui.text(&app.label, 16.0)?;
+        let name = name(ui, app);
+        let name = ui.text(&name, 16.0)?;
+        let mut start = 0;
         if let Some(installed) = ui.app(&app.package) {
             let icon = ui.view("android/widget/ImageView")?;
             ui.icon(&icon, &installed)?;
             ui.add(&row, &icon, icon_size, icon_size)?;
-            ui.pad(&name, 12, 0, 0, 0)?;
+            start = 12;
         }
+        ui.pad(&name, start, 0, 8, 0)?;
         ui.color(&name, fg)?;
         ui.env
             .call_method(&name, "setSingleLine", "(Z)V", &[true.into()])?;
+        ui.env.call_method(
+            &name,
+            "setEllipsize",
+            "(Landroid/text/TextUtils$TruncateAt;)V",
+            &[(&end).into()],
+        )?;
         ui.weight(&row, &name, 0, crate::WRAP, 1.0)?;
         let time = ui.time_spent(app.ms)?;
         let time = ui.text(&time, 14.0)?;
@@ -592,9 +619,7 @@ fn show_columns(ui: &mut Ui, week: &Week) -> Result {
     ui.clear(&columns)?;
     let today = week.days.len().saturating_sub(1);
     for (i, (label, ms)) in week.days.iter().enumerate() {
-        let (key, numbers) = spoken(*ms);
-        let numbers: Vec<_> = numbers.into_iter().map(Arg::Number).collect();
-        let duration = ui.format(key, &numbers)?;
+        let duration = ui.spoken_day(*ms)?;
         let key = if i == today {
             "screen_time_a11y_day_today"
         } else {
@@ -667,6 +692,15 @@ fn paint<'j>(env: &mut JNIEnv<'j>, color: i32) -> Result<JObject<'j>> {
     let paint = env.new_object("android/graphics/Paint", "(I)V", &[1.into()])?; // ANTI_ALIAS_FLAG
     env.call_method(&paint, "setColor", "(I)V", &[color.into()])?;
     Ok(paint)
+}
+
+/// The size at which the widest text fits its column, so that neighbours never touch.
+fn fitted(size: f32, widest: f32, column: f32) -> f32 {
+    if widest > column {
+        size * column / widest
+    } else {
+        size
+    }
 }
 
 fn draw(ui: &mut Ui, image: &Obj, width: i32) -> Result {
@@ -772,6 +806,27 @@ fn draw(ui: &mut Ui, image: &Obj, width: i32) -> Result {
     let available_height = h - top - bottom;
     let count = week.days.len();
     let slot = available_width / count as f32;
+    let days: Vec<_> = week.days.iter().map(|day| day.0.clone()).collect();
+    for (p, size, texts) in [(&text_paint, small, &labels), (&label_paint, large, &days)] {
+        // The emphasised day is bold, and so the widest
+        env.call_method(
+            p,
+            "setTypeface",
+            "(Landroid/graphics/Typeface;)Landroid/graphics/Typeface;",
+            &[(&bold).into()],
+        )?;
+        let mut widest = 0_f32;
+        for text in texts {
+            let text = env.new_string(text)?;
+            let width = env
+                .call_method(p, "measureText", "(Ljava/lang/String;)F", &[(&text).into()])?
+                .f()?;
+            env.delete_local_ref(text)?;
+            widest = widest.max(width);
+        }
+        let size = fitted(size, widest, slot - px(4.0));
+        env.call_method(p, "setTextSize", "(F)V", &[size.into()])?;
+    }
     let bar_width = (slot * 0.5).min(px(32.0));
     let radius = bar_width / 2.0;
     let max = week.days.iter().map(|d| d.1).max().unwrap_or(0).max(1);
@@ -1037,19 +1092,18 @@ mod tests {
     }
 
     #[test]
-    fn ranking_and_spoken_days() {
-        let usage = day(&[("a", 5), ("b", 9), ("c", 5)]);
+    fn ranking_puts_the_most_used_first_and_leaves_out_unused_apps() {
+        let usage = day(&[("a", 5), ("b", 9), ("c", 5), ("setup", 0)]);
         let order: Vec<_> = ranked(&usage)
             .into_iter()
             .map(|(p, _)| p.as_str())
             .collect();
         assert_eq!(order, ["b", "a", "c"]);
-        assert_eq!(spoken(30_000), ("screen_time_a11y_minutes", vec![0]));
-        assert_eq!(spoken(35 * MIN), ("screen_time_a11y_minutes", vec![35]));
-        assert_eq!(
-            spoken(2 * HOUR + 18 * MIN),
-            ("screen_time_a11y_hours_minutes", vec![2, 18])
-        );
-        assert_eq!(spoken(2 * HOUR), ("screen_time_a11y_hours", vec![2]));
+    }
+
+    #[test]
+    fn only_text_wider_than_its_column_shrinks() {
+        assert_eq!(fitted(24.0, 40.0, 40.0), 24.0);
+        assert_eq!(fitted(24.0, 60.0, 40.0), 16.0);
     }
 }

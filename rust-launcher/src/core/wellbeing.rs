@@ -163,16 +163,16 @@ pub(crate) fn guardian_clocks(
 }
 
 /// Home omits zero-valued parts (-1) and has a distinct "under a minute"
-/// reading (both parts omitted). Graph nodes always receive both numbers.
-pub(crate) fn spoken_time(millis: i64, home: bool) -> [i64; 2] {
-    if home && (1..MINUTE).contains(&millis) {
+/// reading (both parts omitted).
+pub(crate) fn spoken_time(millis: i64) -> [i64; 2] {
+    if (1..MINUTE).contains(&millis) {
         return [-1, -1];
     }
-    let total = if home { millis.max(0) } else { millis } / MINUTE;
+    let total = millis.max(0) / MINUTE;
     let (hours, minutes) = (total / 60, total % 60);
     [
-        if home && hours == 0 { -1 } else { hours },
-        if home && hours > 0 && minutes == 0 {
+        if hours == 0 { -1 } else { hours },
+        if hours > 0 && minutes == 0 {
             -1
         } else {
             minutes
@@ -240,9 +240,39 @@ pub(crate) fn weekly_days(
     Some(review)
 }
 
+/// The week's daily average over the days since the first one with any use: a new
+/// phone has nothing before it. Today, the last entry, counts as its elapsed part,
+/// as in the review, and less than one day counts as a whole one.
+pub(crate) fn daily_average(days: &[i64], today: f64) -> i64 {
+    let recorded = days.iter().skip_while(|&&millis| millis <= 0).count();
+    let elapsed = (recorded as f64 - 1.0 + today.clamp(0.0, 1.0)).max(1.0);
+    let total = days.iter().copied().fold(0_i64, i64::wrapping_add);
+    (total as f64 / elapsed) as i64
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn daily_average_covers_recorded_days_and_the_elapsed_part_of_today() {
+        let hour = 60 * MINUTE;
+        let mut week = [3 * hour; 7];
+        assert_eq!(daily_average(&week, 1.0), 3 * hour);
+        // Noon after half a usual day, the same divisor as the weekly review.
+        week[6] = 3 * hour / 2;
+        assert_eq!(daily_average(&week, 0.5), 3 * hour);
+        // The first day on a new phone, then its second morning.
+        assert_eq!(daily_average(&[0, 0, 0, 0, 0, 0, 2 * hour], 0.4), 2 * hour);
+        assert_eq!(
+            daily_average(&[0, 0, 0, 0, 0, 2 * hour, hour], 0.5),
+            2 * hour
+        );
+        // An unused day after the first one still counts.
+        assert_eq!(daily_average(&[0, 0, 0, 0, 3 * hour, 0, 0], 1.0), hour);
+        assert_eq!(daily_average(&[0; 7], 0.5), 0);
+        assert_eq!(daily_average(&[], 0.5), 0);
+    }
 
     #[test]
     fn permission_and_manual_overrides_take_priority_in_settings() {
@@ -324,13 +354,11 @@ mod tests {
     }
 
     #[test]
-    fn speech_and_graph_preserve_their_different_zero_rules() {
-        assert_eq!(spoken_time(-100, true), [-1, 0]);
-        assert_eq!(spoken_time(59_999, true), [-1, -1]);
-        assert_eq!(spoken_time(59_999, false), [0, 0]);
-        assert_eq!(spoken_time(3_600_000, true), [1, -1]);
-        assert_eq!(spoken_time(3_600_000, false), [1, 0]);
-        assert_eq!(spoken_time(-3_660_000, false), [-1, -1]);
+    fn speech_leaves_out_zero_parts_but_not_a_zero_total() {
+        assert_eq!(spoken_time(-100), [-1, 0]);
+        assert_eq!(spoken_time(59_999), [-1, -1]);
+        assert_eq!(spoken_time(3_600_000), [1, -1]);
+        assert_eq!(spoken_time(3_660_000), [1, 1]);
     }
 
     #[test]

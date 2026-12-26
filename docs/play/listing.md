@@ -98,7 +98,7 @@ printed on the image. The last column is for Play Console.
 | File | Caption | Alt text |
 |---|---|---|
 | `01.png` | Keep Home short. | Dark Home with the time, date and four text shortcuts for Phone, Messages, Camera and Calendar. |
-| `02.png` | Give widgets space. | Widget space shows a sample agenda and shopping list with a resize handle under each and Add widget below. |
+| `02.png` | Give widgets space. | Widget space shows a sample agenda and shopping list with a bar under each and Add widget below. |
 | `03.png` | Convert as you type. | The search field shows 5 km to mi and the result, 3.106856 miles, above the keyboard. |
 | `04.png` | Hold for the menu. | Holding the Home background brings up Widgets, Focus for 25 min and Settings. |
 | `05.png` | Pause for five seconds. | Mindful pause asks why you are opening Feed and offers Go back while the countdown runs. |
