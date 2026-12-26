@@ -1,3 +1,2 @@
-[{"name": "boot35a", "api": 35, "part": "boot"}, {"name": "tiny35a", "api": 35, "part": "boot"},
- {"name": "boot35b", "api": 35, "part": "boot"}, {"name": "tiny35b", "api": 35, "part": "boot"},
- {"name": "boot35c", "api": 35, "part": "boot"}, {"name": "tiny35c", "api": 35, "part": "boot"}]
+[{"name": "gone30", "api": 30, "part": "gone"}, {"name": "gone34", "api": 34, "part": "gone"}, {"name": "gone35", "api": 35, "part": "gone"},
+ {"name": "gone36", "api": 36, "part": "gone"}, {"name": "clock30", "api": 30, "part": "clock2"}, {"name": "clock36", "api": 36, "part": "clock2"}]

@@ -23,4 +23,13 @@ for n in note memo extra clock store home; do
   "${bt}zipalign" -f 4 "$work/base.apk" "$work/aligned.apk"
   "${bt}apksigner" sign --ks "$key" --ks-pass pass:android --out "$out/lab-$n.apk" "$work/aligned.apk"
 done
+# The same app signed by someone else, and a large update that takes a while to install.
+keytool -genkeypair -keystore "$work/other.jks" -storepass android -keypass android -alias k -keyalg RSA -dname CN=other -validity 1000 2>/dev/null
+"${bt}apksigner" sign --ks "$work/other.jks" --ks-pass pass:android --out "$out/lab-memobad.apk" "$out/lab-memo.apk"
+mkdir -p "$work/big/assets"; head -c 150000000 /dev/urandom > "$work/big/assets/fill"
+sed "s/lab.PKG/lab.memo/; s/LABEL/Lab Memo/; s/versionCode=\"1\"/versionCode=\"2\"/" AndroidManifest.xml > "$work/AndroidManifest.xml"
+"${bt}aapt2" link -I "$jar" --manifest "$work/AndroidManifest.xml" -o "$work/base.apk" "$work/memo.zip"
+(cd "$work" && zip -q base.apk classes.dex); (cd "$work/big" && zip -q -0 "$work/base.apk" assets/fill)
+"${bt}zipalign" -f 4 "$work/base.apk" "$work/aligned.apk"
+"${bt}apksigner" sign --ks "$key" --ks-pass pass:android --out "$out/lab-memobig.apk" "$work/aligned.apk"
 ls -la "$out"/lab-*.apk "$out"/prof.jar

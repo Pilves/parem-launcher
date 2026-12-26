@@ -492,7 +492,216 @@ def bare_all():
     drawer(); seen('bare drawer', True)
 
 
-main({'work': [work_make, work_list, work_menus, work_rules, work_hide],
+# ================================================================ Home shortcuts that must stay or go
+NOTPLAIN = ('Work profile', 'Clone', 'Private space')
+WANT, KEEP = set(), []
+TMP = '/data/local/tmp'
+
+
+def bg(command):
+    return subprocess.Popen(['adb', 'shell', command], stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True)
+
+
+def saved():
+    p = pref_all(); f = json.loads(p.get('FOLDER_DATA') or '{}').get('7') or {}
+    return {p[f'APP_NAME_{n}'] for n in range(1, 9) if p.get(f'APP_NAME_{n}') and p.get(f'APP_PACKAGE_{n}')}, [a['appName'] for a in f.get('apps', [])]
+
+
+def fill(**extra):
+    """Eight places: personal, work and clone copies and one folder."""
+    W_, C = USERS['work'], USERS.get('clone')
+    v = {'HOME_APPS_NUM': 8, 'STATUS_BAR': True, 'APP_NAME_7': '', 'APP_PACKAGE_7': '', **slot(1, 'memo', 0, 'P Memo'), **slot(2, 'memo', W_, 'W Memo'), **slot(4, 'extra', 0, 'P Extra'), **slot(5, 'note', 0, 'P Note'), **slot(6, 'note', W_, 'W Note')}
+    v |= {**slot(3, 'memo', C, 'C Memo'), **slot(8, 'note', C, 'C Note')} if C else {**slot(3, 'extra', W_, 'W Extra')}
+    v['FOLDER_DATA'] = json.dumps({'7': {'name': 'Kit', 'apps': [link('memo', 0, 'F Memo'), link('note', W_, 'F Work'), link('extra', C or W_, 'F Other')]}})
+    seed({**v, **extra}); WANT.clear(); WANT.update({'P Memo', 'W Memo', 'P Extra', 'P Note', 'W Note'} | ({'C Memo', 'C Note'} if C else {'W Extra'})); KEEP[:] = ['F Memo', 'F Work', 'F Other']
+
+
+def people(private=True):
+    """Everyone who can have apps on this Android version."""
+    ready(); [put(a) for a in ('store', 'home')]; [put(a, 0, '-i', 'lab.store') for a in ('note', 'memo', 'extra')]
+    for kind, since in (('work', 29), ('clone', 34), ('private', 35)):
+        if API < since or kind == 'private' and not private: continue
+        go_home(); u = create(kind); [also(a, u) for a in ('note', 'memo', 'extra')]
+    check('users', None, sh('pm list users')); time.sleep(2)
+    for a in ('memo', 'memobig', 'memobad', 'extra'): adb('push', build(f'lab-{a}.apk'), f'{TMP}/{a}.apk', timeout=180)
+    fill(); drawer('lab'); seen('everyone in the list', True)
+
+
+def on_screen():
+    """Names on Home. A row may carry its profile after the name."""
+    return texts(pkg=PKG)
+
+
+def stay(name, look=True):
+    """Home and the app list were both read again, and nothing left."""
+    drawer(); time.sleep(1.2); go_home(); time.sleep(1.2); s, f = saved(); t = on_screen(); shot(name)
+    lost = [w for w in WANT if w not in s] + [w for w in [*WANT, 'Kit'] if look and not any(x.split('\n')[0].split(',')[0] == w for x in t)] + [w for w in KEEP if w not in f]
+    check('stays: ' + name, not lost, f'lost {lost}' if lost else f'{len(s)} saved'); return not lost
+
+
+def goes(name, *labels):
+    """These names leave the settings file and Home, and only these."""
+    a = time.time()
+    while time.time() - a < 12 and set(labels) & saved()[0]: time.sleep(0.25)
+    took = time.time() - a; time.sleep(0.8); s, f = saved(); t = [x.split('\n')[0].split(',')[0] for x in on_screen()]; shot(name)
+    left = [w for w in labels if w in s or w in t]; WANT.difference_update(labels)
+    lost = [w for w in WANT if w not in s or w not in t] + [w for w in KEEP if w not in f]
+    if left:
+        drawer(); time.sleep(1.2); go_home(); time.sleep(1.2); s = saved()[0]; shot(name + ' after the list')
+        name += f' (after opening the list: {[w for w in labels if w in s] or "gone"})'
+    check('goes: ' + name, not left and not lost, f'{took:.1f}s, still there {left}, wrongly gone {lost}')
+
+
+def while_running(p, name):
+    """Home and list over and over while something runs. Nothing may leave for a moment either."""
+    lost, n = set(), 0; end = time.time() + 90
+    while p.poll() is None and time.time() < end:
+        sh('input keyevent KEYCODE_HOME'); time.sleep(0.25); lost |= WANT - saved()[0]; swipe(0.5, 0.75, 0.5, 0.3, 120); lost |= WANT - saved()[0]; n += 1
+    r = p.stdout.read(); check('during: ' + name, not lost, f'{n} rounds, lost {sorted(lost)} | {r[-160:]}'); stay('after ' + name)
+
+
+def everyone(): return [(k, u) for k, u in {'personal': 0, **USERS}.items() if k != 'private']
+
+
+def keep_updates():
+    people(); stay('start')
+    sh(f'pm install -r -t --user 0 {TMP}/memo.apk; input keyevent KEYCODE_HOME'); stay('one update')
+    while_running(bg(f'for i in 1 2 3 4 5 6 7 8 9 10; do pm install -r -t --user 0 {TMP}/memo.apk; done'), 'ten updates')
+    while_running(bg(f'pm install -r -t --user 0 {TMP}/memobig.apk'), 'a large update')
+    sid = re.search(r'\[(\d+)\]', sh('pm install-create -r -t --user 0')).group(1); n = sh(f'stat -c %s {TMP}/memobig.apk')
+    while_running(bg(f'sleep 3; pm install-write -S {n} {sid} base {TMP}/memobig.apk; sleep 6; pm install-commit {sid}'), 'an update that waits')
+    check('update by another signer', None, sh(f'pm install -r -t --user 0 {TMP}/memobad.apk; input keyevent KEYCODE_HOME')); stay('a refused update')
+    check('older version', None, sh(f'pm install -r -t --user 0 {TMP}/memo.apk; input keyevent KEYCODE_HOME')); stay('a refused older version')
+    sh(f'head -c 9000 {TMP}/memo.apk > {TMP}/half.apk'); check('half a file', None, sh(f'pm install -r -t --user 0 {TMP}/half.apk; input keyevent KEYCODE_HOME')); stay('a broken update')
+    sid = re.search(r'\[(\d+)\]', sh('pm install-create -r -t --user 0')).group(1); sh(f'pm install-write -S {n} {sid} base {TMP}/memobig.apk; pm install-abandon {sid}'); stay('an abandoned update')
+
+
+def keep_states():
+    for k, u in everyone():
+        check('disable ' + k, None, sh(f'pm disable-user --user {u} lab.memo; input keyevent KEYCODE_HOME')); stay('disabled ' + k); sh(f'pm enable --user {u} lab.memo'); time.sleep(1)
+        check('suspend ' + k, None, sh(f'pm suspend --user {u} lab.memo; input keyevent KEYCODE_HOME')); stay('suspended ' + k); sh(f'pm unsuspend --user {u} lab.memo'); time.sleep(1)
+    check('hide', None, sh('pm hide --user 0 lab.memo; input keyevent KEYCODE_HOME')); stay('hidden by the system'); sh('pm unhide --user 0 lab.memo'); time.sleep(1)
+    if API >= 35:
+        check('archive', None, sh('pm archive --user 0 lab.extra; input keyevent KEYCODE_HOME')); stay('archived'); check('restore', None, sh(f'pm install -r -t --user 0 -i lab.store {TMP}/extra.apk')); stay('restored')
+    go_home(); tap('W Memo', scroll=False); check('work copy still opens', f"user {USERS['work']}" in opened(), opened()); go_home(); tap('P Memo', scroll=False); check('personal copy still opens', 'as user 0' in opened(), opened())
+
+
+def file_pick(name):
+    time.sleep(2.5)
+    n = next((x for x in tree() if x.text.startswith(name)), None)
+    if not n:
+        for t in ('Show roots', 'Show Roots'):
+            r = find(t)
+            if r: tap(r); time.sleep(0.8); break
+        d = [x for x in tree() if x.text in ('Downloads', 'Download')]
+        if d: tap(d[-1]); time.sleep(2.5)
+        n = next((x for x in tree() if x.text.startswith(name)), None)
+    if not n: shot('file not listed', dump=True); raise AssertionError(texts()[:20])
+    tap(n); time.sleep(2.5)
+
+
+def settings_page(topic):
+    go_home(); w, h = size()
+    for x, y in ((0.85, 0.35), (0.85, 0.5), (0.85, 0.7), (0.85, 0.85)):
+        hold((int(w * x), int(h * y)))
+        if find('Settings'): break
+        key('BACK'); go_home()
+    tap('Settings', scroll=False); tap(topic); time.sleep(0.4)
+
+
+def keep_paused():
+    people(); quiet('work', True); sh('input keyevent KEYCODE_HOME'); stay('work paused'); sh(f'pm install -r -t --user 0 {TMP}/memo.apk'); stay('update while paused')
+    quiet('work', False); stay('work running again')
+    if 'private' in USERS: quiet('private', True); stay('private space locked'); quiet('private', False); stay('private space open')
+
+
+def keep_role():
+    r = sh('cmd package set-home-activity lab.home/lab.Main'); go_home(); check('other home app', None, r + ' ' + opened())
+    def fine(name): s, f = saved(); check('stays: ' + name, WANT <= s and f == KEEP, f'lost {WANT - s}')
+    fine('role lost'); launch(); time.sleep(1.5); shot('opened without the role'); swipe(0.5, 0.75, 0.5, 0.3); time.sleep(2); shot('list without the role'); fine('opened without the role')
+    sh(f'pm install -r -t --user 0 {TMP}/memo.apk'); time.sleep(2); fine('update without the role'); key('HOME'); time.sleep(1); set_home(); stay('role back')
+    sh('cmd package set-home-activity lab.home/lab.Main'); key('HOME'); sh('pm uninstall --user 0 lab.extra'); time.sleep(3); fine('uninstalled without the role'); set_home(); go_home(); goes('role back after an uninstall', 'P Extra')
+
+
+def keep_import():
+    settings_page('Backup & Android'); tap('Export settings'); time.sleep(1.5); shot('exported'); f = sh('ls /sdcard/Download'); check('export', 'parem' in f, f)
+    fill(); [put('extra', 0, '-i', 'lab.store')]; go_home(); drawer(); go_home(); hold('P Note'); tap('Remove from home'); time.sleep(7); WANT.discard('P Note'); stay('one removed')
+    settings_page('Backup & Android'); tap('Import settings'); time.sleep(0.6); shot('import sheet'); tap('Confirm'); file_pick('parem_settings'); shot('imported'); s, _ = saved(); check('import brings the file back', None, sorted(s)); WANT.clear(); WANT.update(s); stay('after an import')
+    check('names after the import', None, sorted(s)); fill(); go_home(); settings_page('Backup & Android'); sh('rm /sdcard/Download/parem*'); tap('Export settings'); time.sleep(1.5); go_home(); sh('pm uninstall --user 0 lab.extra; input keyevent KEYCODE_HOME'); goes('uninstalled before an import', 'P Extra')
+    settings_page('Backup & Android'); tap('Import settings'); tap('Confirm'); file_pick('parem_settings'); WANT.add('P Extra'); stay('import with an app this phone lacks'); put('extra', 0, '-i', 'lab.store'); stay('that app arrives'); go_home(); tap('P Extra', scroll=False); check('and opens', 'lab.extra' in opened(), opened())
+
+
+def reboot(name, pin=None):
+    go_home(); adb('reboot'); time.sleep(12); adb('wait-for-device', timeout=180); end = time.time() + 200
+    while time.time() < end and sh('getprop sys.boot_completed') != '1': time.sleep(1)
+    root(); a = time.time(); lost = set(); n = 0
+    if pin:
+        time.sleep(8); key('WAKEUP'); swipe(0.5, 0.8, 0.5, 0.2); time.sleep(1.5); shot(name + ' locked'); type_text(pin); key('ENTER'); time.sleep(3)
+    else: key('WAKEUP'); sh('wm dismiss-keyguard')
+    while time.time() - a < 45:
+        s = saved()[0]; n += 1
+        if s: lost |= WANT - s
+        sh('input keyevent KEYCODE_HOME'); time.sleep(0.4)
+        if n % 4 == 0: swipe(0.5, 0.75, 0.5, 0.3, 120)
+        if n in (3, 12): shot(f'{name} {n}')
+    check('during: ' + name, not lost, f'{n} looks, lost {sorted(lost)}'); sh('settings put global hide_error_dialogs 1; svc power stayon true'); stay('after ' + name)
+
+
+def keep_reboot():
+    put('extra', 0, '-i', 'lab.store'); fill(); stay('before a restart'); reboot('a restart'); quiet('work', True); stay('paused before a restart'); reboot('a restart with work paused'); quiet('work', False); stay('work back after the restart')
+    check('pin', None, sh('locksettings set-pin 1234')); reboot('a restart with a PIN', '1234')
+
+
+# ---- what must go ----
+def gone_apps():
+    people(); W_, C = USERS['work'], USERS.get('clone'); stay('start')
+    drawer('lab'); hold(pick('Lab Memo', no=NOTPLAIN)); tap('Manage app'); tap('Uninstall'); n = wait('OK', 8); shot('uninstall question'); check('uninstall question', None, texts()); x, y = n.centre
+    sh(f'input tap {x} {y}; input keyevent KEYCODE_HOME'); goes('uninstalled from the menu, Home at once', 'P Memo'); check('where', None, [(k, sh(f'pm list packages --user {u} lab.memo')) for k, u in everyone()])
+    if not sh(f'pm list packages --user {W_} lab.memo'): also('memo', W_)
+    sh(f'pm uninstall --user {W_} lab.memo; input keyevent KEYCODE_HOME'); goes('work copy uninstalled, Home at once', 'W Memo')
+    if C: sh('am start -W -a android.settings.SETTINGS'); sh(f'pm uninstall --user {C} lab.memo; input keyevent KEYCODE_HOME'); goes('clone uninstalled behind another app', 'C Memo')
+    drawer(); sh('pm uninstall --user 0 lab.extra; input keyevent KEYCODE_HOME'); goes('uninstalled with the list open', 'P Extra')
+    go_home(); tap('Kit', scroll=False); time.sleep(0.6); shot('folder with gone apps'); check('folder', None, texts(pkg=PKG)); key('BACK')
+
+
+def gone_corners():
+    W_, C = USERS['work'], USERS.get('clone')
+    for a in ('memo', 'extra', 'note'):
+        put(a, 0, '-i', 'lab.store'); [also(a, u) for k, u in USERS.items()]
+    fill(); drawer(); stay('all back')
+    go_home(); hold('P Note'); time.sleep(0.4); sh('pm uninstall --user 0 lab.note'); time.sleep(2); shot('menu of an app that goes'); check('menu of an app that goes', None, on_screen()); key('BACK'); go_home(); goes('uninstalled with its menu open', 'P Note')
+    sid = re.search(r'\[(\d+)\]', sh('pm install-create -t --user 0 -i lab.store')).group(1); sh('pm uninstall --user 0 lab.extra; input keyevent KEYCODE_HOME'); time.sleep(3); s = saved()[0]; check('with another install waiting', None, 'P Extra ' + ('stays' if 'P Extra' in s else 'goes'))
+    check('drop that install', None, sh(f'pm install-abandon {sid}')); time.sleep(2); go_home(); goes('after that install ended', 'P Extra')
+    quiet('work', True); sh(f'pm uninstall --user {W_} lab.note; input keyevent KEYCODE_HOME'); time.sleep(2); s = saved()[0]; check('uninstalled while work is paused', None, 'W Note ' + ('stays' if 'W Note' in s else 'goes')); quiet('work', False); go_home(); goes('work resumed after an uninstall', 'W Note')
+    put('note', 0, '-i', 'lab.store'); drawer(); stay('installed again'); check('installed again does not come back', 'P Note' not in saved()[0], sorted(saved()[0]))
+
+
+def gone_profiles():
+    W_, C = USERS['work'], USERS.get('clone')
+    for a in ('memo', 'extra', 'note'):
+        put(a, 0, '-i', 'lab.store'); [also(a, u) for k, u in USERS.items()]
+    fill(); drawer(); stay('all back again'); w, c = [x for x in WANT if x[0] == 'W'], [x for x in WANT if x[0] == 'C']
+    front = API in (30, 35)
+    if C:
+        sh('am start -W -a android.settings.SETTINGS') if front else go_home()
+        check('remove clone', None, sh(f'pm remove-user {C}')); time.sleep(1); key('HOME'); goes('clone removed ' + ('behind another app' if front else 'with Home in front'), *c); drawer('lab'); r = seen('list without the clone', True); check('clone rows gone', not any('Clone' in t for t in r) and (API >= 35 or sum(W in t for t in r) == 3), r)
+    go_home() if front else sh('am start -W -a android.settings.SETTINGS')
+    check('remove work', None, sh(f'pm remove-user {W_}')); time.sleep(1); key('HOME'); goes('work removed ' + ('with Home in front' if front else 'behind another app'), *w); drawer('lab'); r = seen('list without work', True); check('work rows gone', not any(W in t for t in r), r)
+    if 'private' in USERS: go_home(); check('remove private', None, sh(f"pm remove-user {USERS['private']}")); time.sleep(3); stay('private space removed'); drawer('lab'); r = seen('list without private'); check('private rows gone', not any(P in t for t in r), r)
+    go_home(); tap('Kit', scroll=False); time.sleep(0.6); shot('folder in the end'); f = texts(pkg=PKG); check('folder keeps its entries', all(k in f for k in KEEP), f)
+
+
+def own_clock():
+    """A clock app chosen by hand that is gone."""
+    sh('pm enable com.google.android.deskclock'); time.sleep(2); go_home(); time_ = lambda: next(n for n in tree() if re.match(r'^\d+:\d+', n.text or n.desc)); tap(time_()); time.sleep(1); check('own clock back', 'deskclock' in opened(), opened())
+    put('extra'); go_home(); hold(time_()); time.sleep(0.5); shot('clock menu'); check('clock menu', None, texts(pkg=PKG)); n = find('Open app') or find('Choose app', exact=False) or find('Change', exact=False)
+    if n: tap(n)
+    time.sleep(1); type_text('lab ex'); time.sleep(1); shot('clock picker'); tap(pick('Lab Extra')); time.sleep(1); go_home(); tap(time_()); check('chosen app opens', 'lab.extra' in opened(), opened())
+    go_home(); sh('pm uninstall lab.extra'); time.sleep(2); go_home(); tap(time_()); shot('chosen clock gone'); check('chosen clock gone: look at the message', PKG in top(), opened()); check('clock pref', None, {k: v for k, v in pref_all().items() if 'CLOCK' in k})
+
+
+main({'updates': [keep_updates, keep_states], 'paused2': [keep_paused, keep_role, keep_import], 'restart': [keep_paused, keep_reboot], 'gone': [gone_apps, gone_corners], 'profiles': [people, gone_profiles], 'clock2': [bare_make, own_clock],
+      'work': [work_make, work_list, work_menus, work_rules, work_hide],
       'paused': [paused_make, paused_use, paused_remove],
       'clone': [clone_make, clone_widgets, clone_and_work], 'boot': [boot_walk], 'away': [away_walk], 'clock': [bare_make],
       'private': [private_make, private_use, private_unlock, private_hidden, private_uninstall, private_remove],
