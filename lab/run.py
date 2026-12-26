@@ -123,6 +123,14 @@ def kill():
     return f'{p} -> {pid() or "gone"}'
 
 
+def menu():
+    """Hold Home until its menu is there."""
+    for _ in range(4):
+        home_menu()
+        if wait('Settings', 3): return
+        home()
+
+
 def usage(on): sh(f'appops set {PKG} GET_USAGE_STATS {"allow" if on else "ignore"}')
 
 
@@ -154,7 +162,13 @@ def base(granted=True):
     sh('cmd overlay enable-exclusive --category com.android.internal.systemui.navbar.threebutton')
     for p in (MARK, PLAIN, GLASS):
         install(build(f'lab-{p[4:]}.apk')); API >= 33 and sh(f'pm grant {p} android.permission.POST_NOTIFICATIONS')
-    install(build(LEG.get('apk', 'rust-launcher-play-debug.apk'))); launch(); tap('Not now'); tap('Done')
+    install(build(LEG.get('apk', 'rust-launcher-play-debug.apk'))); launch()
+    for _ in range(5):
+        n = find('Wait') or find('Close app')
+        if n: tap(n); time.sleep(2); launch()
+        elif find('Not now'): break
+        else: time.sleep(2)
+    tap('Not now'); tap('Done')
     if OWN:
         e, m = OWN.split('/')
         sh(f'settings put secure accessibility_display_daltonizer {m}; settings put secure accessibility_display_daltonizer_enabled {e}')
@@ -184,9 +198,7 @@ def gray_value(nodes=None):
 
 
 def gray_sheet():
-    home(); home_menu()
-    if not find('Settings'): home_menu()
-    tap('Settings', scroll=False); time.sleep(0.5); tap('Calm'); time.sleep(0.5); tap('Grayscale'); time.sleep(0.7)
+    home(); menu(); tap('Settings', scroll=False); time.sleep(0.5); tap('Calm'); time.sleep(0.5); tap('Grayscale'); time.sleep(0.7)
 
 
 def mark_ui():
@@ -281,7 +293,7 @@ def pages():
 
 
 def gray_row(name):
-    home(); home_menu(); tap('Settings', scroll=False); time.sleep(0.5); tap('Calm'); time.sleep(0.6)
+    home(); menu(); tap('Settings', scroll=False); time.sleep(0.5); tap('Calm'); time.sleep(0.6)
     if not find('Grayscale'): swipe(0.5, 0.75, 0.5, 0.35)
     check(name, None, gray_value()); shot(name)
 
@@ -291,7 +303,7 @@ def looks():
     sh('settings put system font_scale 1.5'); time.sleep(2); gray_sheet(); shot('large'); tap('With a computer'); time.sleep(0.8); shot('large-computer', dump=True)
     swipe(0.5, 0.8, 0.5, 0.4); shot('large-computer-end'); home(); sh('settings put system font_scale 1.0'); time.sleep(2)
     if API >= 33:
-        sh(f'cmd locale set-app-locales {PKG} --user 0 --locales et'); time.sleep(2); home(); home_menu(); tap('Seaded', scroll=False); time.sleep(0.6); tap('Calm', exact=False) if find('Calm', exact=False) else shot('et-settings', dump=True)
+        sh(f'cmd locale set-app-locales {PKG} --user 0 --locales et'); time.sleep(2); home(); menu(); tap('Seaded', scroll=False); time.sleep(0.6); tap('Calm', exact=False) if find('Calm', exact=False) else shot('et-settings', dump=True)
         shot('et-calm', dump=True); tap('Seadista', exact=False); time.sleep(0.8); shot('et-sheet', dump=True)
         sh(f'cmd locale set-app-locales {PKG} --user 0 --locales en'); time.sleep(1)
     home()
@@ -373,9 +385,9 @@ def left(end): return (end - ms(0)) / 1000
 
 def focus_ui():
     seed(FOCUS_MODE_WHITELIST=ALLOW, GRAYSCALE_APPS=MARK); switches(focus=True); check('no gray before Focus', st() == BACK, st())
-    home_menu(); tap('Focus for 25 min', scroll=False); expect('Focus started from Home', 'gray', 4, pic=True)
+    menu(); tap('Focus for 25 min', scroll=False); expect('Focus started from Home', 'gray', 4, pic=True)
     go(PLAIN); stays('Focus holds in an allowed app', 'gray', 3); check('focus job', None, sh(f'dumpsys jobscheduler | grep -A12 "{PKG}/com.parem.launcher.rust.Jobs" | head -30'))
-    home(); home_menu(); tap('Focus mode', scroll=False); time.sleep(0.5); tap('Disable', scroll=False); time.sleep(6); tap('End focus', scroll=False)
+    home(); menu(); tap('Focus mode', scroll=False); time.sleep(0.5); tap('Disable', scroll=False); time.sleep(6); tap('End focus', scroll=False)
     expect('Focus ended by hand', BACK, 5, pic=True); check('focus job gone', None, sh(f'dumpsys jobscheduler | grep -c "{PKG}/com.parem.launcher.rust.Jobs"'))
 
 
@@ -531,10 +543,12 @@ def glass():
 
 def late():
     """How long after a 25 minute Focus does color come back in another app?"""
-    seed(FOCUS_MODE_WHITELIST=ALLOW, GRAYSCALE_ON_FOCUS=True); home(); home_menu(); tap('Focus for 25 min', scroll=False); expect('Focus started', 'gray', 4); go(PLAIN); expect('gray in the other app', 'gray')
+    seed(FOCUS_MODE_WHITELIST=ALLOW, GRAYSCALE_ON_FOCUS=True); home(); menu(); tap('Focus for 25 min', scroll=False); expect('Focus started', 'gray', 4); go(PLAIN); expect('gray in the other app', 'gray')
     end = int(pref_all()['FOCUS_MODE_END_TIME']); check('minutes to go', None, left(end) / 60); a = sh('dumpsys alarm').split('\n')
     check('job alarm', None, '\n'.join(l.strip() for i, l in enumerate(a) if any('job.delay' in x for x in a[max(0, i - 1):i + 1]) or 'job.delay' in l)[:1500])
     b = sh('dumpsys jobscheduler').split('\n'); check('job', None, '\n'.join(l.strip() for i, l in enumerate(b) if any('com.parem.launcher.rust.Jobs' in x and 'JOB #' in x for x in b[max(0, i - 24):i + 1]))[:1900])
+    while left(end) > 45: time.sleep(min(20, left(end) - 40))
+    a = sh('dumpsys alarm').split('\n'); check('job alarm near the end', None, '\n'.join(a[i].strip()[:160] + ' ' + a[i + 1].strip()[:200] for i in range(len(a) - 1) if 'job.delay' in a[i])[:1500])
     while left(end) > 1: time.sleep(min(20, left(end)))
     end_in('color after a 25 minute Focus, in another app', end, BACK, 480); shot('after-focus'); home(); expect('Home', BACK)
 
@@ -564,7 +578,7 @@ def now_and_others():
 
 def pick_home():
     """Choose the phone's own launcher the way a person does, from Parem's Settings."""
-    home(); home_menu(); tap('Settings', scroll=False); time.sleep(0.5); tap('Backup & Android'); time.sleep(0.5); tap('Default home app'); time.sleep(2.5)
+    home(); menu(); tap('Settings', scroll=False); time.sleep(0.5); tap('Backup & Android'); time.sleep(0.5); tap('Default home app'); time.sleep(2.5)
     n = next((find(x) for x in ('Pixel Launcher', 'Quickstep', 'Launcher3') if find(x)), None); shot('home-picker', dump=True)
     if n: tap(n); time.sleep(1)
     held = sh('cmd role get-role-holders android.app.role.HOME')
