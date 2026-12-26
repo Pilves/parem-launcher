@@ -1,8 +1,9 @@
 //! Per-app grayscale follows foreground changes only while Parem is away.
-//! After a limit the watch only checks that Parem is still the Home app.
+//! After a limit the watch only checks that Parem is still the Home app, for as long
+//! as the screen is grey.
 //! Android screen broadcasts wake the worker. There is no timer while the
 //! display is off, and no registered receiver after a return to the launcher.
-use super::{APP_FG, Prefs, Raw, is_marked, release, set_app_foreground};
+use super::{APP_FG, Prefs, Raw, is_marked, read_screen, release, set_app_foreground};
 use crate::{Obj, Result, Ui, bridge, calm::usage::usage_allowed};
 use jni::{JNIEnv, objects::GlobalRef};
 use std::{
@@ -17,8 +18,6 @@ static WATCH: Mutex<Option<Arc<Watch>>> = Mutex::new(None);
 struct Watch {
     /// Follow marked apps.
     apps: bool,
-    /// An app opened past its limit keeps the screen grey.
-    limit: bool,
     context: GlobalRef,
     receiver: GlobalRef,
     handler: GlobalRef,
@@ -36,6 +35,8 @@ struct Scan {
     apps: AppCache,
     /// A marked app is in front, as far as the events so far tell.
     marked: bool,
+    /// An app opened past its limit keeps the screen grey.
+    limit: bool,
 }
 
 // Package callbacks end with the Activity. Bound the cache even when a
@@ -238,7 +239,6 @@ impl Watch {
         let marked = Raw::open(env, &context)?.read_bool(APP_FG, false)?;
         let watch = Self {
             apps,
-            limit,
             context: env.new_global_ref(&context)?,
             receiver: env.new_global_ref(&receiver)?,
             handler: env.new_global_ref(&handler)?,
@@ -253,6 +253,7 @@ impl Watch {
                 // The caller checked the role immediately before starting.
                 apps: AppCache::new(crate::apps::package_stamp(), crate::now_ms()),
                 marked,
+                limit,
             }),
         };
         // Both actions are protected system broadcasts. API 33 added
@@ -328,9 +329,17 @@ impl Watch {
                 }
                 marked = scan.foreground(env, context, now)?;
             }
+            // Colour can come back without Parem, from the shade for example. Then
+            // there is nothing left to watch after a limit
+            if scan.limit && !read_screen(env, context)?.grey() {
+                if !self.apps {
+                    return Ok(false);
+                }
+                scan.limit = false;
+            }
             // Under another Home app Android soon freezes this process, and then
             // nothing could bring colour back. So ask on every tick with grey at stake
-            if holds_grey(self.limit, &mut scan.marked, marked) && !home_held(env, context)? {
+            if holds_grey(scan.limit, &mut scan.marked, marked) && !home_held(env, context)? {
                 return Ok(false);
             }
             marked

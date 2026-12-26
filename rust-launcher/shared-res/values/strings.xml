@@ -304,6 +304,7 @@
     <string name="grayscale_now">Now</string>
     <string name="grayscale_during_focus">During focus</string>
     <string name="grayscale_after_limit">After a limit (until you come back to Parem)</string>
+    <string name="grayscale_limit_needs_default">Grayscale after a limit needs Parem as your default home screen to bring color back.</string>
     <string name="grayscale_restore_pending">Grayscale is switched off, but Parem cannot restore your previous color settings without access.</string>
     <string name="grayscale_restore_access">Restore grayscale access</string>
     <string name="grayscale_android_settings">Open Android accessibility settings</string>

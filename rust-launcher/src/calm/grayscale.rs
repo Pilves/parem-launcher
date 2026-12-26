@@ -852,6 +852,7 @@ fn needs(
 
 fn toggles(ui: &mut Ui, over_parent: bool) -> Result {
     let title = ui.s("grayscale");
+    let needs_home = (!ui.is_default_home()).then(|| ui.s("grayscale_limit_needs_default"));
     let hint = ui.s("grayscale_toggles_hint");
     let rows = [
         ("grayscale_now", MANUAL),
@@ -884,6 +885,9 @@ fn toggles(ui: &mut Ui, over_parent: bool) -> Result {
                 }
             })?;
             ui.set_id(&row, id)?;
+        }
+        if let Some(text) = &needs_home {
+            sheet.message(ui, text)?;
         }
         sheet.message(ui, &hint)?;
         Ok(())
