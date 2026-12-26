@@ -78,34 +78,33 @@ def swipe_to(text, n=16):
     seen = []
     for i in range(n):
         f = focused('a11yfocused')
-        if f and text.lower() in (f['desc'] + ' ' + f['text']).lower(): return i
+        if f and 'ListView' not in f['class'] and text.lower() in f['all'].lower(): return i
         F.right(); time.sleep(0.55); seen.append(say(focused('a11yfocused')))
     raise AssertionError(f'{text!r} not reached by swiping: {seen}')
 
 
-def go_on(name, text, hold=0, wait=1.8):
-    n = swipe_to(text); ev = heard(name, lambda: F.double(hold), wait); f = say(focused('a11yfocused'))
+def go_on(name, text, hold=0, wait=1.8, limit=16):
+    n = swipe_to(text, limit); ev = heard(name, lambda: F.double(hold), wait); f = say(focused('a11yfocused'))
     check(f'{name}: TalkBack is on', None, f'{f} (after {n} swipes)'); return ev
 
 
 def tb_setup():
-    tour('setup', 6); hear('Not now', 'Not now'); snap('tb-setup-2'); tour('setup-2', 6)
-    hear('open the guide', 'Feature guide (optional)', how='in'); tour('guide', 4); hear('Set up Calm', 'Set up Calm'); snap('tb-setup-calm'); tour('setup-calm', 8)
-    hear('Screen time access', 'Screen time', how='in'); tour('usage access', 6); heard('Back', lambda: key('BACK'))
-    hear('Done', 'Done'); set_home(); go_home()
+    tour('setup', 6); go_on('Not now', 'Not now'); snap('tb-setup-2'); tour('setup-2', 6)
+    go_on('Set up Calm', 'Set up Calm'); snap('tb-setup-calm'); tour('setup-calm', 6); go_on('Screen time access', 'Screen time'); tour('usage access', 6); heard('Back', lambda: key('BACK')); check('focus after Back', None, say(focused('a11yfocused')))
+    go_on('Done', 'Done'); set_home(); go_home()
 
 
 def tb_home():
     heard('Home', lambda: key('HOME'), 1.5); snap('tb-home'); tour('home', 7)
-    hear('hold on All apps', 'All apps', hold=1.2); snap('tb-home-menu'); tour('home-menu', 5); heard('Back from menu', lambda: key('BACK'))
-    hear('hold on the clock', sh('date +%H:%M'), hold=1.2, how='in'); snap('tb-clock-menu'); heard('Back from clock menu', lambda: key('BACK'))
+    go_on('hold on All apps', 'All apps', hold=1.2); snap('tb-home-menu'); tour('home-menu', 5); heard('Back from menu', lambda: key('BACK'))
+    check('focus after the menu', None, say(focused('a11yfocused'))); go_on('hold on the clock', ':', hold=1.2); snap('tb-clock-menu'); heard('Back from clock menu', lambda: key('BACK'))
 
 
 def tb_drawer():
-    go_home(); hear('All apps', 'All apps', wait=2); snap('tb-drawer'); tour('drawer', 7)
+    go_home(); go_on('All apps', 'All apps', wait=2); snap('tb-drawer'); tour('drawer', 7)
     for q in ('cal', 'zzqx', '12*4', 'c'): heard('typed ' + q, lambda: act('', 'settext', cls='EditText', value=q), 2); snap('tb-typed-' + q)
-    hear('Clear', 'Clear query'); hear('hold on Calendar', 'Calendar', hold=1.2); snap('tb-app-menu'); tour('app-menu', 7)
-    hear('Calm submenu', 'Calm'); tour('app-calm', 5); heard('Back to app menu', lambda: key('BACK')); heard('Back to drawer', lambda: key('BACK')); heard('Back to Home', lambda: key('BACK')); go_home()
+    go_on('Clear', 'Clear query'); go_on('hold on Calendar', 'Calendar', hold=1.2); snap('tb-app-menu'); tour('app-menu', 7)
+    go_on('Calm submenu', 'Calm'); tour('app-calm', 5); heard('Back to app menu', lambda: key('BACK')); check('focus in the app menu', None, say(focused('a11yfocused'))); heard('Back to drawer', lambda: key('BACK')); check('focus in the drawer', None, say(focused('a11yfocused'))); heard('Back to Home', lambda: key('BACK')); go_home()
 
 
 def tb_shortcuts():
@@ -130,7 +129,7 @@ def calm(): go_home(); act('Add shortcut', 'label', label='Settings', wait=1); g
 
 def tb_focus():
     calm(); go_on('Focus mode', 'Focus mode'); tour('focus', 5); go_on('Start', 'Start'); tour('start', 5); heard('Back', lambda: key('BACK')); check('focus after Back from Start', None, say(focused('a11yfocused')))
-    go_on('Allowed apps', 'Allowed apps', wait=2.2); tour('allowed apps', 6); go_on('tick Calendar', 'Calendar'); go_on('tick Camera', 'Camera'); act('Save', 'a11yfocus'); heard('Save', lambda: F.double(), 2); snap('tb-allowed')
+    go_on('Allowed apps', 'Allowed apps', wait=2.2); tour('allowed apps', 6); go_on('tick Calendar', 'Calendar', limit=34); go_on('tick Camera', 'Camera', limit=34); act('Save', 'a11yfocus'); heard('Save', lambda: F.double(), 2); snap('tb-allowed')
     go_on('Schedule', 'Schedule'); snap('tb-schedule'); tour('schedule', 5); go_on('schedule toggle', 'Off'); go_on('Add window', 'Add window'); tour('days', 4); go_on('untick Mon', 'Mon'); go_on('OK days', 'OK', wait=2); snap('tb-time'); tour('time', 8); act('OK', wait=1.5, pkg=''); act('OK', wait=1.5, pkg=''); tour('schedule filled', 7)
 
 
@@ -338,7 +337,7 @@ def k_other():
 # ======== Parem's lock service ========
 def awake(): return 'Awake' in sh('dumpsys power | grep mWakefulness=')
 def wake(): sh('input keyevent KEYCODE_WAKEUP'); time.sleep(0.8); sh('wm dismiss-keyguard'); time.sleep(1.2)
-def twice(): w, h = size(); p = f'{int(w * 0.8)} {int(h * 0.42)}'; sh(f'input tap {p}; sleep 0.09; input tap {p}'); time.sleep(2)
+def twice(): w, h = size(); p = f'{int(w * 0.8)} {int(h * 0.5)}'; inj(f't {p} w 90 t {p}'); time.sleep(2)
 
 
 def lock_try(name, want=True):
@@ -348,7 +347,7 @@ def lock_try(name, want=True):
 
 def l_consent():
     about(); finish_setup(); time.sleep(1); twice(); shot('consent', dump=True); t = texts(pkg=PKG); check('double tap asks first', 'Agree and open settings' in t, t)
-    tap('Not now'); check('after Not now', None, re.findall(r'name="DOUBLE_TAP_ACTION"[^/]*', prefs().get('com.parem.launcher.xml', ''))); go_home(); twice(); shot('after-decline'); check('second double tap does nothing', None, texts(pkg=PKG)[:6])
+    tap('Not now', scroll=False); check('after Not now', None, re.findall(r'name="DOUBLE_TAP_ACTION"[^/]*', prefs().get('com.parem.launcher.xml', ''))); go_home(); twice(); shot('after-decline'); check('second double tap does nothing', None, texts(pkg=PKG)[:6])
 
 
 def l_choose():

@@ -97,19 +97,29 @@ def until(text, seconds=8, how='first', pkg=PKG):
 def focused(kind='focused', d=None):
     """The node with keyboard focus or accessibility focus."""
     for w in (ask('dump') if d is None else d):
-        for n in w['nodes']:
-            if kind in n['flags'].split(): return n
+        for i, n in enumerate(w['nodes']):
+            if kind in n['flags'].split():
+                inner = []
+                for k in w['nodes'][i + 1:]:
+                    if k['d'] <= n['d']: break
+                    if k['text'] or k['desc']: inner.append(k['desc'] or k['text'])
+                n['all'] = ' '.join([n['desc'], n['text'], *inner[:6]]); return n
     return None
 
 
 def say(n):
     if n is None: return 'nothing'
-    return f"{n['class'].split('.')[-1]} {(n['desc'] or n['text'])[:60].strip()!r} {n['b']}".replace('\n', ' / ')
+    return f"{n['class'].split('.')[-1]} {(n['desc'] or n['text'] or '[' + n.get('all', '').strip() + ']')[:60].strip()!r} {n['b']}".replace('\n', ' / ')
 
 
 def step(name, n=1, long=False):
     for _ in range(n): sh('input keyevent ' + ('--longpress ' if long else '') + 'KEYCODE_' + name)
     time.sleep(0.45)
+
+
+def inj(line):
+    if not STATE.get('inj'): adb('push', 'apk/inj.jar', '/data/local/tmp/inj.jar'); STATE['inj'] = True
+    return sh('CLASSPATH=/data/local/tmp/inj.jar app_process / Inj ' + line)
 
 
 def go_home():
