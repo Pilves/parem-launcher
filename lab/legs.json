@@ -1,2 +1,2 @@
-[{"name": "fingers34", "api": 34, "part": "fingers"}, {"name": "fingers36", "api": 36, "part": "fingers"}, {"name": "fingershome34", "api": 34, "part": "fingershome"},
- {"name": "edit29", "api": 29, "part": "edit"}, {"name": "edithome36", "api": 36, "part": "edithome"}, {"name": "endshome29", "api": 29, "part": "endshome"}]
+[{"name": "edit36", "api": 36, "part": "edit"}, {"name": "ends29", "api": 29, "part": "ends"}, {"name": "endshome36", "api": 36, "part": "endshome"},
+ {"name": "edittablet34", "api": 34, "part": "edit", "profile": "pixel_tablet"}, {"name": "fingers29", "api": 29, "part": "fingers"}, {"name": "ends34", "api": 34, "part": "ends"}]
