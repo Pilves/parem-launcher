@@ -1,4 +1,12 @@
+import json, os
+_leg = json.loads(os.environ.get('LEG_JSON', '{}'))
+if _leg.get('release'): os.environ['LAB_PKG'] = 'com.parem.launcher'
 from lab import *
+
+RELEASE = bool(LEG.get('release'))   # the release builds cannot be read with run-as, so go in as root
+
+
+def app(cmd): return f'cd /data/data/{PKG}; {cmd}' if RELEASE else f'run-as {PKG} {cmd}'
 
 FILE = 'shared_prefs/com.parem.launcher.xml'
 API = LEG.get('api', 0)
@@ -49,7 +57,7 @@ def stays(name, want, secs=4):
 
 
 def pref_all():
-    raw = sh(f'run-as {PKG} cat {FILE}')
+    raw = sh(app(f'cat {FILE}'))
     try: return {e.get('name'): e.get('value') if e.get('value') is not None else (e.text or '') for e in ET.fromstring(raw)}
     except ET.ParseError: return {}
 
@@ -137,7 +145,7 @@ def usage(on): sh(f'appops set {PKG} GET_USAGE_STATS {"allow" if on else "ignore
 def seed(**values):
     """Write preferences while Parem is stopped and another app is in front."""
     start(PLAIN); sh(f'am force-stop {PKG}'); time.sleep(0.5)
-    r = ET.fromstring(sh(f'run-as {PKG} cat {FILE}'))
+    r = ET.fromstring(sh(app(f'cat {FILE}')).encode())
     for k, v in values.items():
         for e in [e for e in r if e.get('name') == k]: r.remove(e)
         if v is None: continue
@@ -146,7 +154,7 @@ def seed(**values):
         elif isinstance(v, int): ET.SubElement(r, 'int', name=k, value=str(v))
         else: ET.SubElement(r, 'string', name=k).text = v
     data = b"<?xml version='1.0' encoding='utf-8' standalone='yes' ?>\n" + ET.tostring(r, encoding='utf-8')
-    adb('shell', f"am force-stop {PKG} </dev/null; run-as {PKG} sh -c 'cat > {FILE}'", data=data)
+    adb('shell', f"am force-stop {PKG} </dev/null; " + app(f"sh -c 'cat > {FILE}'"), data=data)
     lost = [k for k, v in values.items() if v is not None and k not in pref_all()]
     if lost: check('walk: seed lost', False, lost)
 
@@ -641,6 +649,113 @@ def boot_now():
     switches(now=True); reboot(); expect('Now survives a reboot', 'gray', 6); switches(now=False); expect('Now off after the reboot', BACK, 6)
 
 
+# ---- retest: leaving Parem, timed ----
+def holder(): return sh('cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME').split()[-1]
+
+
+def own(s): return s == BACK or (not OWN and s in ('null/null', '0/null'))
+
+
+def track(secs):
+    """Every change of the setting, with the seconds since the start."""
+    t0 = time.time(); seen = []
+    while time.time() - t0 < secs:
+        s = st()
+        if not seen or seen[-1][1] != s: seen.append((round(time.time() - t0, 1), s))
+        time.sleep(0.15)
+    return seen
+
+
+def chooser():
+    """Android's own page for the default Home app."""
+    sh('am start -a android.settings.HOME_SETTINGS'); time.sleep(2.2)
+    if 'pick' not in AT:
+        n = next((find(x) for x in ('Pixel Launcher', 'Quickstep', 'Launcher3') if find(x)), None); shot('home-picker', dump=True)
+        if n: AT['pick'] = n.centre
+    if 'pick' in AT: sh('input tap %d %d' % AT['pick']); time.sleep(0.7)
+    if PKG in holder(): shot('picker-missed'); check('walk: picker missed', None, other_home())
+
+
+WAITS = (1, 4, 8, 20)
+
+
+def leave_marked():
+    seed(GRAYSCALE_APPS=MARK, GRAYSCALE_ON_LIMIT=False, BAD_HABIT_APPS=None)
+    for i in range(1, LEG.get('rounds', 3) + 1):
+        for w in WAITS:
+            tag = f'marked, round {i}, {w} s'
+            set_home(); home(); a = track(1.5)
+            if w == 1: pick_home()
+            else: chooser()
+            sh(f'input keyevent KEYCODE_HOME; sleep {w}; am start -n {MARK}/lab.Main', timeout=90); b = track(15); f = top()
+            if i == 1: shot(tag)
+            start(PLAIN); c = track(3); sh('input keyevent KEYCODE_HOME'); time.sleep(1.2); d, t = st(), top()
+            launch(); e = track(1.5)
+            check(tag, own(a[-1][1]) and own(b[-1][1]) and all(own(s) for _, s in c) and own(d) and own(e[-1][1]) and not t.startswith(PKG) and f.startswith(MARK),
+                  f'own {BACK} | at Parem {a} | marked app {b} | other app {c} | other Home {d} {t} | Parem again {e} {g()}')
+    set_home(); home()
+
+
+def leave_over():
+    seed(GRAYSCALE_APPS=None, GRAYSCALE_ON_LIMIT=True, BAD_HABIT_APPS='lab.mark=1'); use(MARK)
+    for i in range(1, LEG.get('rounds', 3) + 1):
+        for w in WAITS:
+            tag = f'limit, round {i}, {w} s'
+            set_home(); home(); a = st()
+            if not over(MARK): continue
+            ok, _, s0 = until('gray', 5); chooser()
+            sh(f'input keyevent KEYCODE_HOME; sleep {w}; am start -n {MARK}/lab.Main', timeout=90); b = track(15); f = top()
+            if i == 1: shot(tag)
+            start(PLAIN); c = track(3); sh('input keyevent KEYCODE_HOME'); time.sleep(1.2); d, t = st(), top()
+            launch(); e = track(1.5)
+            check(tag, ok and own(a) and own(b[-1][1]) and all(own(s) for _, s in c) and own(d) and own(e[-1][1]) and not t.startswith(PKG) and f.startswith(MARK),
+                  f'own {BACK} | at Parem {a} | after Open anyway {s0} | app again {b} | other app {c} | other Home {d} {t} | Parem again {e} {g()}')
+    set_home(); home()
+
+
+# ---- retest: work while nothing is gray ----
+def cost():
+    """CPU time in ms and voluntary switches of every thread, by thread name."""
+    p = pid(); raw = sh(f'for t in /proc/{p}/task/*; do echo "$(cat $t/comm)|$(cat $t/schedstat || echo 0)|$(grep ^voluntary $t/status)|$(sed "s/.*) //" $t/stat)"; done'); r = {}
+    for l in raw.split('\n'):
+        x = l.split('|')
+        if len(x) == 4 and x[3]:
+            k = x[0]; a = r.get(k, (0, 0)); y = x[3].split(); ns = int(x[1].split()[0]); r[k] = (a[0] + (ns / 1e6 if ns else (int(y[11]) + int(y[12])) * 10), a[1] + int(x[2].split()[-1]))
+    return p, r
+
+
+def quiet(name, secs=60, settle=12):
+    time.sleep(settle); p, a = cost(); time.sleep(secs); q, b = cost()
+    d = {k: (round(b[k][0] - a.get(k, (0, 0))[0], 1), b[k][1] - a.get(k, (0, 0))[1]) for k in b}
+    busy = {k: v for k, v in sorted(d.items(), key=lambda x: -x[1][0]) if v[0] > 0.3 or v[1] > 3}
+    ms_ = round(sum(v[0] for v in d.values()), 1); wake = sum(v[1] for v in d.values()); watch_ = any('grayscale' in k for k in b)
+    COST.setdefault(name, {})[STATE_['v']] = (ms_, wake, watch_)
+    check(f"{STATE_['v']}: {name}", None, f'{ms_} ms CPU, {wake} wakeups in {secs} s, watch thread {watch_}, {"same" if p == q else "OTHER"} process, {st()} {busy}')
+
+
+COST, STATE_ = {}, {}
+
+
+def idle_round(v):
+    STATE_['v'] = v
+    seed(GRAYSCALE_APPS=None, GRAYSCALE_ON_LIMIT=False, GRAYSCALE_ON_FOCUS=False, BAD_HABIT_APPS=None, FOCUS_MODE_ENABLED=False)
+    home(); quiet('nothing set, Home open'); go(PLAIN); quiet('nothing set, another app open')
+    seed(GRAYSCALE_ON_LIMIT=True, GRAYSCALE_ON_FOCUS=True, BAD_HABIT_APPS='lab.mark=600'); go(PLAIN); quiet('gray after a limit and in Focus on, neither happened')
+    seed(GRAYSCALE_APPS=MARK, GRAYSCALE_ON_LIMIT=False, GRAYSCALE_ON_FOCUS=False, BAD_HABIT_APPS=None); home(); quiet('an app marked, Home open')
+    go(PLAIN); quiet('an app marked, another app open'); key('SLEEP'); quiet('an app marked, screen off', settle=20); key('WAKEUP'); sh('wm dismiss-keyguard'); home()
+    end = focus_for(200, GRAYSCALE_APPS=None); go(PLAIN); quiet('gray in Focus, another app open'); seed(FOCUS_MODE_ENABLED=False, GRAYSCALE_ON_FOCUS=False); home()
+    seed(BAD_HABIT_APPS='lab.mark=1', GRAYSCALE_ON_LIMIT=True); use(MARK); over(MARK); quiet('gray after a limit'); sh('settings put secure accessibility_display_daltonizer_enabled 0'); quiet('gray after a limit, color back from Android'); home()
+    time.sleep(1); check(f'{v}: back at Home', None, f'{st()} {g()}'); own_again()
+
+
+def idle():
+    check('root', root()); idle_round('7.1.3'); start(PLAIN)
+    check('update', None, adb('install', '-r', '-d', 'apk/new.apk', timeout=180)); time.sleep(3); home(); idle_round('new')
+    for k, v in COST.items():
+        a, b = v.get('7.1.3'), v.get('new')
+        if a and b and 'gray' not in k: check('no more work than 7.1.3: ' + k, b[0] <= a[0] * 1.5 + 15 and b[1] <= a[1] * 1.5 + 40, f'7.1.3 {a} new {b}')
+
+
 PARTS = {
     'app': [base, mark_ui, per_app, by_recents, by_notification, screen, killed, override, revoke_usage, uninstall],
     'pages': [lambda: base(False), pages, looks, grant_from_app, fresh_grant, revoke_gray],
@@ -649,7 +764,9 @@ PARTS = {
     'other': [base, home_in_marked, home_then_marked, home_after_limit, android_page],
     'peek': [base, peek, glass],
     'late': [base, late],
-    'leave': [base, leave, leave_in_focus, leave_after_limit],
+    'leave': [base, leave_marked, leave_over],
+    'stay': [base, home_in_marked, home_then_marked, home_after_limit, leave_in_focus],
+    'idle': [lambda: root() and None, base, idle],
     'more': [base, mark_ui, killed, by_gesture, now_and_others, focus_ui, focus_kill, schedule_end],
     'boot': [base, boot_app, boot_limit, boot_focus, boot_now],
 }

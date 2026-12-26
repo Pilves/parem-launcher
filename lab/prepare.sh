@@ -19,3 +19,8 @@ make mark Aardvark Theme.Material.Light.NoActionBar
 make plain Abacus Theme.Material.Light.NoActionBar
 make glass Acetate Theme.Translucent.NoTitleBar
 ls -la "$out"/lab-*.apk
+# The last release and the new build under one throwaway key, to measure both.
+gh release download v7.1.3 --repo "$GITHUB_REPOSITORY" --pattern '*.apk' --dir "$work/old"; cd "$out/.."
+sign() { "${bt}zipalign" -P 16 -f 4 "$1" "$work/a.apk"; "${bt}apksigner" sign --ks "$key" --ks-pass pass:android --out "$out/$2" "$work/a.apk"; }
+sign "$(ls "$work"/old/*v7.1.3.apk)" v713.apk
+sign "$(find apk -name full.apk | head -1)" new.apk
