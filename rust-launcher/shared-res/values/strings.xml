@@ -181,17 +181,16 @@
     <string name="focus_mode_on">Focus mode is on</string>
     <string name="focus_remaining">Remaining: %s</string>
     <string name="enable_focus">Enable</string>
-    <string name="disable_focus">Disable</string>
     <string name="focus_25_min">25 minutes</string>
     <string name="focus_1_hour">1 hour</string>
     <string name="focus_2_hours">2 hours</string>
-    <string name="focus_until_disable">Until I disable</string>
-    <string name="focus_until_disabled_status">Until manually disabled</string>
+    <string name="focus_until_disable">Until I end it</string>
+    <string name="focus_until_disabled_status">Until you end it</string>
     <string name="focus_duration">Duration</string>
     <string name="focus_allowed_apps">Allowed apps (max 5)</string>
-    <string name="app_blocked_focus">Blocked by Focus mode. Hold the home screen to end it.</string>
-    <string name="app_blocked_focus_scheduled">Focus until %1$s. Pause it in %2$s.</string>
-    <string name="app_blocked_focus_scheduled_no_end">Focus is scheduled. Pause it in %1$s.</string>
+    <string name="app_blocked_focus">Hold the home screen to end Focus. Only allowed apps and calls work.</string>
+    <string name="app_blocked_focus_scheduled">Hold the home screen to end Focus (until %1$s).</string>
+    <string name="app_blocked_focus_scheduled_no_end">Hold the home screen to end Focus. It runs on a schedule.</string>
     <string name="focus_schedule">Schedule</string>
     <string name="focus_schedule_add">Add window</string>
     <string name="focus_schedule_hint">Tap a window to edit, long-press to remove</string>
@@ -201,6 +200,7 @@
     <string name="focus_schedule_every_day">Every day</string>
     <string name="focus_schedule_until">Scheduled until %s</string>
     <string name="focus_schedule_no_end">Scheduled, no end in the next 7 days</string>
+    <string name="focus_end_schedule_note">This ends only the current window. The schedule stays on.</string>
     <string name="focus_schedule_empty_whitelist">No apps allowed: only calls work during scheduled focus.</string>
 
     <!-- Quick Note -->
@@ -268,11 +268,12 @@
     <string name="website_label_hint">Label (optional)</string>
     <string name="invalid_url">Enter a web address (http or https)</string>
     <string name="folder_full">A folder holds up to 4 items</string>
-    <string name="lock_consent_body">Double tap to lock uses Android\'s accessibility service. Android tells Parem\'s service when you tap inside Parem. The service ignores every tap except the one on its own invisible lock area, and when that tap comes it asks Android to lock the screen. It gets no events from other apps and cannot read your screen. Nothing it sees is stored or sent anywhere. You can turn it off any time in Accessibility settings.\n\nAfter you agree, find Parem Launcher in the list and turn it on. Android then warns about full control of your phone. It shows that warning for every accessibility service, and it names abilities Parem does not request, such as reading your screen.</string>
+    <string name="lock_consent_body">Double tap to lock uses Android\'s accessibility service. Android tells Parem\'s service when you tap inside Parem. The service ignores every tap except the one on its own invisible lock area, and when that tap comes it asks Android to lock the screen. It gets no events from other apps and cannot read your screen. Nothing it sees is stored or sent anywhere. You can turn it off any time in Accessibility settings.</string>
+    <string name="lock_consent_steps">After you agree, find Parem Launcher in the list and turn it on. Android then warns about full control of your phone. It shows that warning for every accessibility service, and it names abilities Parem does not request, such as reading your screen.</string>
     <string name="lock_consent_accept">Agree and open settings</string>
     <string name="lock_consent_decline">Not now</string>
     <string name="lock_service_off_title">Lock gesture is off</string>
-    <string name="lock_service_off_body">Parem\'s accessibility service is off, so your lock gesture cannot lock the screen. Android can turn it off after an app update, a crash, or when a security setting restricts accessibility services.\n\nTurn it back on in Accessibility settings, or pick another action in Settings › Gestures.</string>
+    <string name="lock_service_off_body">Parem\'s accessibility service is off, so your lock gesture cannot lock the screen. Android can turn it off after an app update or a crash. Turn it back on, or pick another action in Settings › Gestures.</string>
     <string name="lock_service_off_toast">Can\'t lock: accessibility is off. See %1$s.</string>
     <string name="lock_admin_option">Use device admin instead (PIN after every lock)</string>
     <string name="lock_admin_off_row">Lock without accessibility (PIN after every lock)</string>
@@ -302,12 +303,14 @@
     <string name="grayscale_now">Now</string>
     <string name="grayscale_during_focus">During focus</string>
     <string name="grayscale_after_limit">After a limit (until you come back to Parem)</string>
+    <string name="grayscale_limit_needs_default">Grayscale after a limit needs Parem as your default home screen to bring color back.</string>
     <string name="grayscale_restore_pending">Grayscale is switched off, but Parem cannot restore your previous color settings without access.</string>
     <string name="grayscale_restore_access">Restore grayscale access</string>
     <string name="grayscale_android_settings">Open Android accessibility settings</string>
     <string name="grayscale_settings_unavailable">Open Accessibility settings in Android to change color correction.</string>
     <string name="limit_usage_access_missing">Parem cannot access usage data, so it cannot check this app’s daily limit.</string>
-    <string name="limits_usage_access_missing">Parem cannot access usage data, so it cannot check these limits. You can still clear them.</string>
+    <string name="limits_usage_access_missing">Without usage access Parem cannot check time limits, so it asks each time instead. You can still clear them. Mindful pause still works.</string>
+    <string name="limits_only_pauses">Mindful pause works without usage access. Time limits need it.</string>
     <string name="limit_usage_unavailable">Parem could not check this app’s daily limit.</string>
     <string name="limit_settings_unavailable">Open Usage access in Android Settings.</string>
     <string name="grayscale_toggles_hint">When grayscale ends, Parem tries to restore your previous color correction. If the screen stays gray: Android Settings › Accessibility › Color correction.</string>
@@ -351,19 +354,18 @@
     <string name="a11y_app_limit_row">%1$s, %2$s today, %3$s</string>
     <string name="a11y_app_limit_value">limit %1$s</string>
     <string name="a11y_picker_cap">Only %1$d apps can be selected</string>
+    <string name="focus_allowed_full">Limit of %1$d apps reached, counting apps not shown here</string>
     <string name="text_size_smaller">Smaller</string>
     <string name="text_size_medium" translatable="false">Medium</string>
     <string name="text_size_large">Large</string>
     <string name="text_size_larger">Larger</string>
     <string name="usage_access">Usage access</string>
-    <string name="usage_access_limits_body">With usage access, Parem counts how long each app is open. The total on the home screen, the weekly graph and review, app limits, sort by usage and per-app grayscale use it. They stay off without it. Mindful pause works without it: hold an app in the app list and choose Calm.\n\nCounted on this phone. Parem sends these numbers nowhere and keeps them out of Android cloud backup. A phone-to-phone transfer you start can copy them to your new phone.</string>
+    <string name="usage_access_limits_body">With usage access, Parem counts how long each app is open. The total on the home screen, the weekly graph and review, app limits, sort by usage and per-app grayscale use it. Without it they stay off, and an app that has a limit asks each time it opens. Mindful pause works without it: hold an app in the app list and choose Calm.\n\nCounted on this phone. Parem sends these numbers nowhere and keeps them out of Android cloud backup. A phone-to-phone transfer you start can copy them to your new phone.</string>
     <string name="usage_access_granted_body">Parem counts screen time with it: the total on the home screen, app limits, sort by usage and the weekly graph. Turning it off in Android turns off the total, the sorting and the graph. Parem can then no longer check app limits, so it asks before it opens an app that has one.</string>
     <string name="usage_access_open_settings">Open usage access settings</string>
     <string name="focus_scheduled">Scheduled</string>
     <string name="grayscale_automatic">Automatic</string>
-    <string name="screen_time_a11y_hours_minutes">%1$d hours %2$d minutes</string>
-    <string name="screen_time_a11y_hours">%1$d hours</string>
-    <string name="screen_time_a11y_minutes">%1$d minutes</string>
+    <string name="screen_time_a11y_under_minute">under 1 minute</string>
     <string name="screen_time_a11y_day">%1$s, %2$s</string>
     <string name="screen_time_a11y_day_today">%1$s, today, %2$s</string>
     <string name="auto_launch_single_match">Open single match automatically</string>
@@ -447,7 +449,7 @@
     <string name="weather_search_failed">Can\'t reach the weather service right now.</string>
     <string name="focus_schedule_pick_day">Pick at least one day</string>
     <string name="private_space_open">Open</string>
-    <string name="settings_screen_time_access">Screen time access</string>
+    <string name="settings_screen_time_access">Usage access</string>
     <string name="settings_calm_section">Calm</string>
     <string name="settings_app_list_search">App list &amp; search</string>
     <string name="settings_backup_android">Backup &amp; Android</string>
@@ -471,7 +473,7 @@
     <string name="quick_focus_25">Focus for 25 min</string>
     <string name="quick_focus_already_active">Focus is already on</string>
     <string name="quick_focus_started">Focus started for 25 minutes</string>
-    <string name="quick_focus_started_calls_only">Only calls work for 25 minutes. Hold the home screen to end Focus.</string>
+    <string name="quick_focus_started_calls_only">Hold the home screen to end Focus. Only calls work for 25 minutes.</string>
     <string name="quick_grayscale">Manual grayscale on/off</string>
     <string name="quick_grayscale_needs_access">Set up grayscale access in Settings</string>
     <string name="quick_grayscale_manual_on">Manual grayscale on</string>
@@ -534,7 +536,7 @@
     <string name="menu_start">Start…</string>
     <string name="menu_stops_daily">On the home and lock screens. Also turns off daily wallpaper.</string>
     <string name="menu_system_picker">System picker…</string>
-    <string name="menu_week">This week</string>
+    <string name="menu_week">Screen time this week</string>
     <string name="menu_widgets">Widgets</string>
     <string name="send_feedback">Send feedback</string>
     <string name="quiet_held">Held notifications: %d</string>

@@ -49,6 +49,7 @@ pub const SETTINGS: &[(&str, &[&str])] = &[
     ("auto_show_keyboard", &[]),
     ("gesture_letters", &[]),
     ("settings_calm_section", &["wellbeing"]),
+    ("menu_week", &["screen_time"]),
     ("settings_screen_time_access", &["usage_access"]),
     ("app_limits", &["app_menu_mindful_pause"]),
     ("focus_mode", &[]),

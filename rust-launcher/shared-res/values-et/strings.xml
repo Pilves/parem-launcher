@@ -135,7 +135,6 @@
     <string name="sunrise_sunset">Päikesetõus ja -loojang</string>
     <string name="focus_remaining">Jäänud: %s</string>
     <string name="enable_focus">Lülita sisse</string>
-    <string name="disable_focus">Lülita välja</string>
     <string name="focus_25_min">25 minutit</string>
     <string name="focus_1_hour">1 tund</string>
     <string name="focus_2_hours">2 tundi</string>
@@ -251,9 +250,6 @@
     <string name="usage_access_open_settings">Ava kasutusandmete juurdepääsu seaded</string>
     <string name="focus_scheduled">Ajastatud</string>
     <string name="grayscale_automatic">Automaatne</string>
-    <string name="screen_time_a11y_hours_minutes">%1$d tundi %2$d minutit</string>
-    <string name="screen_time_a11y_hours">%1$d tundi</string>
-    <string name="screen_time_a11y_minutes">%1$d minutit</string>
     <string name="screen_time_a11y_day">%1$s, %2$s</string>
     <string name="screen_time_a11y_day_today">%1$s, täna, %2$s</string>
     <string name="auto_launch_single_match">Ava ainus vaste automaatselt</string>
@@ -308,7 +304,6 @@
     <string name="weather_search_failed">Ilmateenusega ei saa praegu ühendust.</string>
     <string name="focus_schedule_pick_day">Vali vähemalt üks päev</string>
     <string name="private_space_open">Ava</string>
-    <string name="settings_screen_time_access">Juurdepääs ekraaniajale</string>
     <string name="settings_default_home">Vaikimisi avakuva rakendus</string>
     <string name="settings_set_default_home">Määra vaikimisi avakuvaks</string>
     <string name="settings_clock_date">Kell ja kuupäev</string>

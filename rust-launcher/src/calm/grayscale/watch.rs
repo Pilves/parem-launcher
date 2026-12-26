@@ -1,7 +1,9 @@
 //! Per-app grayscale follows foreground changes only while Parem is away.
+//! After a limit the watch only checks that Parem is still the Home app, for as long
+//! as the screen is grey.
 //! Android screen broadcasts wake the worker. There is no timer while the
 //! display is off, and no registered receiver after a return to the launcher.
-use super::{APP_FG, Prefs, Raw, is_marked, set_app_foreground};
+use super::{APP_FG, Prefs, Raw, is_marked, read_screen, release, set_app_foreground};
 use crate::{Obj, Result, Ui, bridge, calm::usage::usage_allowed};
 use jni::{JNIEnv, objects::GlobalRef};
 use std::{
@@ -14,6 +16,8 @@ use std::{
 static WATCH: Mutex<Option<Arc<Watch>>> = Mutex::new(None);
 
 struct Watch {
+    /// Follow marked apps.
+    apps: bool,
     context: GlobalRef,
     receiver: GlobalRef,
     handler: GlobalRef,
@@ -29,11 +33,19 @@ struct Scan {
     pm: GlobalRef,
     usage: GlobalRef,
     apps: AppCache,
+    /// A marked app is in front, as far as the events so far tell.
+    marked: bool,
+    /// An app opened past its limit keeps the screen grey.
+    limit: bool,
 }
 
 // Package callbacks end with the Activity. Bound the cache even when a
 // background watch outlives it, and stop if Parem is no longer Home.
 const RECHECK_MS: i64 = 60_000;
+
+const APPS_TICK_MS: i64 = 1_000;
+// Android 14 and later freeze a cached process after about ten seconds.
+const LIMIT_TICK_MS: i64 = 3_000;
 
 struct AppCache {
     stamp: i64,
@@ -79,6 +91,15 @@ fn next_tick(interactive: bool, access: impl FnOnce() -> Result<bool>) -> Result
     } else {
         Tick::Stop
     })
+}
+
+/// Whether the screen is grey for the watch, or this tick would turn it grey. No event
+/// means the same app is still in front.
+fn holds_grey(limit: bool, front: &mut bool, event: Option<bool>) -> bool {
+    if let Some(marked) = event {
+        *front = marked;
+    }
+    limit || *front
 }
 
 fn service<'j>(env: &mut JNIEnv<'j>, context: &Obj, name: &str) -> Result<Obj<'j>> {
@@ -172,7 +193,7 @@ impl Scan {
 }
 
 impl Watch {
-    fn register(ui: &mut Ui, thread: &Obj, since: i64) -> Result<Self> {
+    fn register(ui: &mut Ui, thread: &Obj, since: i64, apps: bool, limit: bool) -> Result<Self> {
         let env = &mut ui.env;
         let context = env
             .call_method(
@@ -215,7 +236,9 @@ impl Watch {
                 &[],
             )?
             .l()?;
+        let marked = Raw::open(env, &context)?.read_bool(APP_FG, false)?;
         let watch = Self {
+            apps,
             context: env.new_global_ref(&context)?,
             receiver: env.new_global_ref(&receiver)?,
             handler: env.new_global_ref(&handler)?,
@@ -229,6 +252,8 @@ impl Watch {
                 usage: env.new_global_ref(usage)?,
                 // The caller checked the role immediately before starting.
                 apps: AppCache::new(crate::apps::package_stamp(), crate::now_ms()),
+                marked,
+                limit,
             }),
         };
         // Both actions are protected system broadcasts. API 33 added
@@ -285,20 +310,39 @@ impl Watch {
             .call_method(&self.power, "isInteractive", "()Z", &[])?
             .z()?;
         let context = self.context.as_obj();
-        match next_tick(interactive, || usage_allowed(env, context))? {
+        match next_tick(interactive, || {
+            Ok(!self.apps || usage_allowed(env, context)?)
+        })? {
             Tick::WaitForScreen => return Ok(true),
             Tick::Stop => return Ok(false),
             Tick::Poll => {}
         }
         let marked = {
             let mut scan = self.scan.lock().unwrap_or_else(|e| e.into_inner());
-            let now = crate::now_ms();
-            if !scan.apps.ready(crate::apps::package_stamp(), now, || {
-                home_held(env, context)
-            })? {
+            let mut marked = None;
+            if self.apps {
+                let now = crate::now_ms();
+                if !scan.apps.ready(crate::apps::package_stamp(), now, || {
+                    home_held(env, context)
+                })? {
+                    return Ok(false);
+                }
+                marked = scan.foreground(env, context, now)?;
+            }
+            // Colour can come back without Parem, from the shade for example. Then
+            // there is nothing left to watch after a limit
+            if scan.limit && !read_screen(env, context)?.grey() {
+                if !self.apps {
+                    return Ok(false);
+                }
+                scan.limit = false;
+            }
+            // Under another Home app Android soon freezes this process, and then
+            // nothing could bring colour back. So ask on every tick with grey at stake
+            if holds_grey(scan.limit, &mut scan.marked, marked) && !home_held(env, context)? {
                 return Ok(false);
             }
-            scan.foreground(env, context, now)?
+            marked
         };
         let current = WATCH.lock().unwrap_or_else(|e| e.into_inner());
         if !current
@@ -312,7 +356,14 @@ impl Watch {
         {
             set_app_foreground(env, context, marked)?;
         }
-        self.post(env, 1_000)
+        self.post(
+            env,
+            if self.apps {
+                APPS_TICK_MS
+            } else {
+                LIMIT_TICK_MS
+            },
+        )
     }
 }
 
@@ -329,9 +380,10 @@ pub(super) fn stop(env: &mut JNIEnv) {
     }
 }
 
-/// Only started for users with marked apps, both grants and the Home role.
+/// Only started as the Home app, for users with marked apps and both grants or while an
+/// app past its limit keeps the screen grey.
 /// The next app can resume before Parem stops, so read from the last pause.
-pub(super) fn start(ui: &mut Ui, since: i64) -> Result {
+pub(super) fn start(ui: &mut Ui, since: i64, apps: bool, limit: bool) -> Result {
     stop(ui.env);
     let name = ui.js("grayscale-watch")?;
     let thread = ui.env.new_object(
@@ -340,7 +392,7 @@ pub(super) fn start(ui: &mut Ui, since: i64) -> Result {
         &[(&name).into(), 10.into()], // THREAD_PRIORITY_BACKGROUND
     )?;
     ui.env.call_method(&thread, "start", "()V", &[])?;
-    let watch = match Watch::register(ui, &thread, since) {
+    let watch = match Watch::register(ui, &thread, since, apps, limit) {
         Ok(watch) => Arc::new(watch),
         Err(error) => {
             bridge::report(ui.env, "grayscale.register", Some(&error));
@@ -373,13 +425,13 @@ fn dispatch(env: &mut JNIEnv, receiver: &Obj, wake: bool) -> Result {
         Ok(false) => {}
         Err(error) => bridge::report(env, "grayscale.watch", Some(&error)),
     }
-    // A lost grant or a failed worker must not leave the screen grey.
+    // A lost grant or Home role or a failed worker must not leave the screen grey.
     let mut current = WATCH.lock().unwrap_or_else(|e| e.into_inner());
     if !current.as_ref().is_some_and(|w| Arc::ptr_eq(w, &watch)) {
         return Ok(());
     }
     current.take();
-    let result = set_app_foreground(env, watch.context.as_obj(), false);
+    let result = release(env, watch.context.as_obj());
     drop(current);
     watch.close(env);
     result
@@ -429,6 +481,21 @@ mod tests {
                 .is_err()
         );
         assert_eq!(apps.checked_at, 0);
+    }
+
+    #[test]
+    fn the_home_role_is_asked_for_only_while_grey_is_at_stake() {
+        let mut front = false;
+        assert!(!holds_grey(false, &mut front, None));
+        assert!(!holds_grey(false, &mut front, Some(false)));
+        // Before the first grey tick, then for as long as the marked app stays
+        assert!(holds_grey(false, &mut front, Some(true)));
+        assert!(holds_grey(false, &mut front, None));
+        assert!(!holds_grey(false, &mut front, Some(false)));
+        assert!(!holds_grey(false, &mut front, None));
+        // After a limit the app in front does not matter
+        assert!(holds_grey(true, &mut front, None));
+        assert!(holds_grey(true, &mut front, Some(false)));
     }
 
     #[test]

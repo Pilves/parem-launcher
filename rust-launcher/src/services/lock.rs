@@ -354,10 +354,18 @@ fn consent(ui: &mut Ui, prompt: Prompt, rollback: Option<Dismiss>) -> Result {
     } else {
         "double_tap_lock"
     });
-    let mut body = super::access_text(ui, "lock_consent_body", "\n\n");
-    if disconnected {
-        body = format!("{}\n\n{body}", ui.s("lock_service_off_body"));
-    }
+    // The service worked before, so its setup needs no second explanation. Without that
+    // text the way to fix it fits on the screen
+    let (first, second) = if disconnected {
+        ("lock_service_off_body", "lock_consent_body")
+    } else {
+        ("lock_consent_body", "lock_consent_steps")
+    };
+    let body = format!(
+        "{}\n\n{}",
+        ui.s(first),
+        super::access_text(ui, second, "\n\n")
+    );
     let accept = ui.s("lock_consent_accept");
     let cancel = ui.s("lock_consent_decline");
     let admin =
