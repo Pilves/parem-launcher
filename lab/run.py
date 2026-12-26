@@ -520,6 +520,18 @@ def k_folder_touch():
     check('focus and keyboard', None, say(focused()) + ' ' + sh('dumpsys input_method | grep -E "mInputShown|mImeWindowVis"')); go_home()
 
 
+def k_sink():
+    """With the on-screen keyboard up, the focus moves from the field to a button by key, as with a D-pad or an attached keyboard."""
+    about(); finish_setup()
+    for name, path in (('folder', ('Add shortcut', 'Create folder')), ('website', ('Add shortcut', 'Add website…'))):
+        go_home()
+        for x in path: tap(x, scroll=False)
+        time.sleep(1); tap(next(n for n in tree() if n.cls == 'EditText')); time.sleep(1.5); a = next(n for n in tree() if n.cls == 'EditText').box; shot(f'{name} field touched')
+        for i in range(1 if name == 'folder' else 2): sh('input keyevent KEYCODE_TAB'); time.sleep(1.2)
+        shot(f'{name} after TAB'); sh('input keyevent KEYCODE_TAB'); time.sleep(1.5); n = tree(); b = next((x for x in n if x.cls == 'EditText'), None); f = next((x for x in n if x.focused), None); shot(f'{name} after another TAB')
+        check(f'{name}: the sheet stays above the keyboard', b is not None and abs(b.box[1] - a[1]) < 60, f'field {a} then {b and b.box}, focus on {f}, keyboard shown {sh("dumpsys input_method | grep -o mInputShown=[a-z]*")}'); key('BACK'); time.sleep(0.6); shot(f'{name} after Back')
+
+
 def picked_row():
     return next((n for n in nodes() if 'selected' in n['flags'].split() and ('CheckBox' in n['class'] or 'TextView' in n['class'])), None)
 
@@ -544,11 +556,11 @@ def k_shortcuts():
     step('ENTER', long=True); time.sleep(0.6); reach('Rename on home', 'DPAD_DOWN', 8); step('ENTER'); time.sleep(0.8); act('', 'settext', cls='EditText', value='Alarm'); reach('Save', 'TAB', 8); step('ENTER'); time.sleep(1); check('renamed by keys: focus on it', 'Alarm' in say(focused()), say(focused())); snap('k-renamed')
     step('ENTER', long=True); time.sleep(0.6); reach('Remove from home', 'DPAD_DOWN', 8); step('ENTER'); time.sleep(1); check('removed by keys: focus on Undo', 'Undo' in say(focused()), say(focused())); snap('k-removed'); time.sleep(3)
     check('Undo still there', has('Undo', 'in'), words()); step('ENTER'); time.sleep(1); check('undone by keys: focus on it', has('Alarm') and 'Alarm' in say(focused()), say(focused())); snap('k-undone')
-    step('ENTER', long=True); time.sleep(0.6); reach('Remove from home', 'DPAD_DOWN', 8); step('ENTER'); time.sleep(8); check('Undo after 8 s with the keyboard focus on it', None, f'{words()} {say(focused())}'); snap('k-undo-later')
+    step('ENTER', long=True); time.sleep(0.6); reach('Remove from home', 'DPAD_DOWN', 8); step('ENTER'); time.sleep(4); check('Undo after 4 s', None, words()); time.sleep(4); check('Undo after 8 s with the keyboard focus on it', None, f'{words()} {say(focused())}'); snap('k-undo-later')
 
 
 main({
-    'tb-ticks': [tb_home_ready, tb_ticks2], 'tb-short': [tb_home_ready, tb_shortcuts2], 'tb-setup': [tb_setup2, tb_swipes], 'k-all': [k_ticks, k_shortcuts], 'k-folder': [k_folder_touch, k_ticks], 'tb-swipes': [tb_home_ready, tb_swipes],
+    'tb-ticks': [tb_home_ready, tb_ticks2], 'tb-short': [tb_home_ready, tb_shortcuts2], 'tb-setup': [tb_setup2, tb_swipes], 'k-all': [k_ticks, k_shortcuts], 'k-folder': [k_folder_touch, k_ticks], 'k-sink': [k_sink], 'tb-swipes': [tb_home_ready, tb_swipes],
     'tb1': [tb_on, tb_setup, tb_home, tb_drawer, tb_typing],
     'tb2': [tb_home_ready, tb_shortcuts, tb_undo, tb_settings],
     'tb3': [tb_home_ready, tb_focus, tb_limits, tb_pause, tb_graph, tb_widgets],

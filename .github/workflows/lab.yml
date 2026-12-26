@@ -55,6 +55,7 @@ jobs:
           arch: ${{ matrix.leg.arch || 'x86_64' }}
           ram-size: ${{ matrix.leg.ram || '4096M' }}
           disable-animations: false
+          enable-hw-keyboard: ${{ matrix.leg.hw || false }}
           emulator-options: -no-snapshot -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           script: python3 lab/run.py
       - uses: actions/upload-artifact@v4
