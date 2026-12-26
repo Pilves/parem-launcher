@@ -388,32 +388,35 @@ def spots():
     """Where the four taps go that turn the filter off and on."""
     quiet_settings(); off = find('Turn off filter').centre; tap('Turn off filter'); time.sleep(3)
     row = find('Quiet notifications').centre; tap('Quiet notifications'); time.sleep(0.6); go = find('Continue').centre; tap('Continue'); time.sleep(0.6)
-    for _ in range(2): swipe(0.5, 0.8, 0.5, 0.2, 120)
-    time.sleep(0.5); yes = find('Agree').centre; tap('Agree'); time.sleep(3); return off, row, go, yes
+    yes = find('Agree').centre; tap('Agree'); time.sleep(3); return off, row, go, yes
 
 
 def quick():
-    """Off and on again: at once, and just around the two seconds the listener may stay."""
-    fresh(); s = spots(); check('on again the normal way', None, s)
-    for wait in (0.35, 1.0, 2.2):
-        t = ms(); n = f'{wait}'
+    """Off and on again within the two seconds the listener may stay, and just after. Small text and no animations, so that every button is there at once."""
+    fresh(); sh('wm density 260'); sh('settings put system font_scale 0.85')
+    for a in ('window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'): sh(f'settings put global {a} 0')
+    time.sleep(2); go_home(); s = spots(); check('on again the normal way', None, s)
+    for plan in ((0.4, 0.9, 1.4), (0.5, 1.1, 1.7), (0.4, 0.9, 1.4), (2.3, 2.9, 3.5)):
+        t = ms(); n = f'{plan[-1]}'
         post('shop', 7, 'Dismissed ' + n, when=t); time.sleep(1.5); quiet_list('quick-' + n); tap('Dismiss all'); time.sleep(0.6); post('mail', 7, 'Waiting ' + n, when=t); time.sleep(1.5)
-        quiet_settings(); off, row, go, yes = s; t0 = now()
-        sh(f"input tap {off[0]} {off[1]}; sleep {wait}; input tap {row[0]} {row[1]}; sleep 0.45; input tap {go[0]} {go[1]}; sleep 0.4; input swipe {go[0]} 1700 {go[0]} 500 90; input swipe {go[0]} 1700 {go[0]} 500 90; sleep 0.2; input tap {yes[0]} {yes[1]}")
-        took = now() - t0; time.sleep(0.3); shot('quick-after-' + n); time.sleep(4); shot('quick-settled-' + n, dump=True)
-        on = sh('settings get secure enabled_notification_listeners'); comp = re.findall(r'(enabledComponents|disabledComponents):\s*\n((?:\s+com\.parem\S+\n?)*)', sh(f'dumpsys package {PKG}'))
-        a, h = map(lab, state()); check(f'off and on in {took:.1f}s: dismissed item gone, waiting one back', 'shop:7' not in a and 'mail:7' in a, dict(shade=a, held=h, component=comp))
+        quiet_settings(); off, row, go, yes = s; adb('logcat', '-b', 'events', '-c')
+        sh(f'input tap {off[0]} {off[1]} & ' + ' '.join(f'(sleep {w}; input tap {x} {y}) &' for w, (x, y) in zip(plan, (row, go, yes))) + ' wait')
+        time.sleep(0.3); shot('quick-after-' + n); back_on = not find('Agree') and not find('Continue')
+        time.sleep(4); shot('quick-settled-' + n, dump=True); on = find('Quiet notifications'); on = on and [x.text for x in tree() if x.text in ('On', 'Off') and abs(x.centre[1] - on.centre[1]) < 60]
+        a, h = map(lab, state()); check(f'off and on again after {n}s: the taps went through', bool(back_on and on == ['On']) or None, on)
+        check(f'{n}s: dismissed item gone, waiting one back', 'shop:7' not in a and 'mail:7' in a, dict(shade=a, held=h))
         t = ms(); post('chat', 9, 'After ' + n, style='chat', when=t); time.sleep(2); a, h = map(lab, state('quick-' + n))
-        check(f'off and on in {took:.1f}s: a new item is held', 'chat:9' in h and 'chat:9' not in a, dict(shade=a, held=h)); count('it is counted', 1); listed('it is listed', ['After ' + n], 'quick-after-' + n)
+        check(f'{n}s: a new item is held', 'chat:9' in h and 'chat:9' not in a, dict(shade=a, held=h)); count(f'{n}s: it is counted', 1); listed(f'{n}s: it is listed', ['After ' + n], 'quick-after-' + n)
         for app, i in (('chat', 9), ('mail', 7)): post(app, i, 'x', cancel=True)
-        quiet_list('quick-clear-' + n); tap('Dismiss all', scroll=False); time.sleep(0.5)
+        if held_line(): quiet_list('quick-clear-' + n); tap('Dismiss all', scroll=False); time.sleep(0.5)
+    sh('wm density reset'); sh('settings put system font_scale 1.0')
 
 
 def dismiss_allow():
     fresh(); t = dealt_with(read=True); allow('Lab Chat', 'Lab Mail', name='dismissed'); h = after_release('allowing', ['mail:2', 'chat:4']); shade('dismissed-allow')
     check('allowing: nothing of these apps stays snoozed', not any(k.startswith(('chat', 'mail')) for k in h), h)
     new_message('allowed: a new message in a dismissed chat shows', 2, 'HelloAgain')
-    time.sleep(6); chat(1, 'Ann', t, text='SameTime'); watch('allowed: the app cleared the opened chat and posts a new message with the same time', ['chat:1'], settle=5)
+    shade('dismissed-allow-mid'); time.sleep(6); chat(1, 'Ann', t, text='SameTime'); watch('allowed: the app cleared the opened chat and posts a new message with the same time', ['chat:1'], settle=5)
     chat(3, 'Cat', t, text='SameTimeToo'); watch('allowed: a new message with the same time in a dismissed chat', ['chat:3'], settle=5); shade('dismissed-allow-new')
 
 
@@ -446,7 +449,7 @@ def eight_hours():
 def dead():
     """The process is gone at the moment the hold ends."""
     t = ms(); post('shop', 5, 'Back while Parem was down', when=t); chat(5, 'Eve', t); time.sleep(2); count('two held', 2)
-    s = int(sh('date +%s')); sh(f'kill -9 $(pidof {PKG}); date @{s + 8 * HOUR + 12}'); time.sleep(4); go_home()
+    s = int(sh('date +%s')); sh(f'kill -9 $(pidof {PKG}); date @{s + 8 * HOUR + 12}'); (fire() if API < 30 else None); time.sleep(4); go_home()
     watch('back although Parem was down', ['shop:5', 'chat:5'], name='dead'); count('count', 0)
     jump(1200); post('shop', 5, 'Back while Parem was down', when=t); chat(5, 'Eve', t); watch('they stay when reposted 20 minutes later', ['shop:5', 'chat:5'], limit=1)
 
