@@ -220,10 +220,16 @@ def turn_on(allow='Lab News', name='on'):
     tap('Agree'); time.sleep(2); go_home()
 
 
+def let_go():
+    """End every hold by moving the clock just past it. Parem would hide an item again that comes back much later."""
+    for _ in range(6):
+        if not state()[1]: return
+        goto(max(due().values(), default=int(sh('date +%s')) + 8 * HOUR) + 5); time.sleep(3)
+
+
 def fresh(allow='Lab News', apk=None):
     """A new installation with the filter on. Removing the apps also clears what Android holds."""
-    if state()[1]:  # Android keeps holds of apps that are gone, so end them first
-        for _ in range(2): goto(int(sh('date +%s')) + 25 * HOUR); time.sleep(3)
+    let_go()  # Android keeps holds of apps that are gone
     for p in [PKG] + ['lab.' + n for n in APPS]: adb('uninstall', p)
     root(); sh('settings put global auto_time 0'); sh('settings put global auto_time_zone 0')
     install(*([apk] if apk else [])); launch(); tap('Not now')
@@ -341,13 +347,16 @@ def second_again():
     allow('Lab Chat', name='second-allow'); watch('allowing brings a second chat back', ['chat:1', 'chat:3'], apart=['chat:100'], name='second-allowed'); count('no count after allowing', 0)
 
 
-def late():
-    """Two chats in the shade get new messages two hours apart. The summary goes with the second one."""
-    fresh(); t = ms(); chat(1, 'Ann', t); chat(2, 'Bob', t); time.sleep(2); goto(t / 1000 + 8 * HOUR + 12); watch('both back', ['chat:1', 'chat:2'])
-    T = int(sh('date +%s')); chat(1, 'Ann', ms(), text='First'); time.sleep(2); goto(T + 2 * HOUR); chat(2, 'Bob', ms(), text='Second'); time.sleep(2)
-    a, h = map(lab, state('late-held')); check('both held, two hours apart', 'chat:1' in h and 'chat:2' in h, dict(shade=a, held=h, due={k: v - T for k, v in due().items()})); count('two held', 2)
-    goto(T + 8 * HOUR + 30); watch('the first is back when its own hold ends', ['chat:1'], name='late-first'); check('due then', None, {k: v - T for k, v in due().items()}); count('one left', 1); listed('only the second is listed', ['Bob'], 'late')
-    goto(T + 10 * HOUR + 30); watch('both back at the end', ['chat:1', 'chat:2'], name='late-second'); check('nothing stays snoozed', not state()[1], state()[1])
+def late(summary=True):
+    """Two chats in the shade get new messages two hours apart. The second comes with or without a new summary."""
+    w = 'with' if summary else 'without'; fresh(); t = ms(); chat(1, 'Ann', t); chat(2, 'Bob', t); time.sleep(2); goto(t / 1000 + 8 * HOUR + 12); watch('both back', ['chat:1', 'chat:2'])
+    T = int(sh('date +%s')); post('chat', 1, 'Ann', style='chat', when=ms(), group='g', text='First', sum=summary); time.sleep(2); goto(T + 2 * HOUR); post('chat', 2, 'Bob', style='chat', when=ms(), group='g', text='Second', sum=summary); time.sleep(2)
+    a, h = map(lab, state('late-held-' + w)); check(w + ' summary: both held, two hours apart', 'chat:1' in h and 'chat:2' in h, dict(shade=a, held=h, due={k: v - T for k, v in due().items()})); count('two held', 2); shade('late-' + w)
+    goto(T + 8 * HOUR + 30); watch(w + ' summary: the first is back when its own hold ends', ['chat:1'], name='late-first-' + w); check('due then', None, {k: v - T for k, v in due().items()}); count('one left', 1); listed('only the second is listed', ['Bob'], 'late-' + w)
+    goto(T + 10 * HOUR + 30); watch('both back at the end', ['chat:1', 'chat:2'], name='late-second-' + w); check('nothing stays snoozed', not state()[1], state()[1])
+
+
+def late_without(): late(False)
 
 
 # ---------------------------------------------------------------- 3. items the user dealt with
@@ -379,7 +388,8 @@ def spots():
     """Where the four taps go that turn the filter off and on."""
     quiet_settings(); off = find('Turn off filter').centre; tap('Turn off filter'); time.sleep(3)
     row = find('Quiet notifications').centre; tap('Quiet notifications'); time.sleep(0.6); go = find('Continue').centre; tap('Continue'); time.sleep(0.6)
-    yes = find('Agree').centre; tap('Agree'); time.sleep(3); return off, row, go, yes
+    for _ in range(2): swipe(0.5, 0.8, 0.5, 0.2, 120)
+    time.sleep(0.5); yes = find('Agree').centre; tap('Agree'); time.sleep(3); return off, row, go, yes
 
 
 def quick():
@@ -389,7 +399,7 @@ def quick():
         t = ms(); n = f'{wait}'
         post('shop', 7, 'Dismissed ' + n, when=t); time.sleep(1.5); quiet_list('quick-' + n); tap('Dismiss all'); time.sleep(0.6); post('mail', 7, 'Waiting ' + n, when=t); time.sleep(1.5)
         quiet_settings(); off, row, go, yes = s; t0 = now()
-        sh(f"input tap {off[0]} {off[1]}; sleep {wait}; input tap {row[0]} {row[1]}; sleep 0.45; input tap {go[0]} {go[1]}; sleep 0.45; input tap {yes[0]} {yes[1]}")
+        sh(f"input tap {off[0]} {off[1]}; sleep {wait}; input tap {row[0]} {row[1]}; sleep 0.45; input tap {go[0]} {go[1]}; sleep 0.4; input swipe {go[0]} 1700 {go[0]} 500 90; input swipe {go[0]} 1700 {go[0]} 500 90; sleep 0.2; input tap {yes[0]} {yes[1]}")
         took = now() - t0; time.sleep(0.3); shot('quick-after-' + n); time.sleep(4); shot('quick-settled-' + n, dump=True)
         on = sh('settings get secure enabled_notification_listeners'); comp = re.findall(r'(enabledComponents|disabledComponents):\s*\n((?:\s+com\.parem\S+\n?)*)', sh(f'dumpsys package {PKG}'))
         a, h = map(lab, state()); check(f'off and on in {took:.1f}s: dismissed item gone, waiting one back', 'shop:7' not in a and 'mail:7' in a, dict(shade=a, held=h, component=comp))
@@ -571,7 +581,7 @@ def count_kill():
 
 def count_return():
     """The clock moves on by hours while Home has already planned its next count, as when the phone sleeps. Then the holds end with Home in front, idle."""
-    goto(int(sh('date +%s')) + 9 * HOUR); time.sleep(3); go_home(); check('nothing held', held_line() == 0, held_line()); time.sleep((68 - int(sh('date +%s')) % 60) % 60)
+    let_go(); go_home(); check('nothing held', held_line() == 0, held_line()); time.sleep((68 - int(sh('date +%s')) % 60) % 60)
     t = ms(); chat(1, 'Ann', t); post('mail', 1, 'Letter', when=t); time.sleep(2); count('two held', 2); time.sleep(2); end = t / 1000 + 8 * HOUR
     goto(end - 40); go_home(); check('still counted before', held_line() == 2, held_line()); f = Film('return', 100); t0 = time.time(); gone_at = None
     while time.time() - t0 < 95 and gone_at is None:
@@ -607,7 +617,7 @@ def rules_sheet():
     T = int(sh('date +%s')); post('mail', 1, 'Letter two', when=T * 1000); chat(1, 'Ann', T * 1000 + 1); time.sleep(1.5); T = int(sh('date +%s'))
     rules(); shot('rules', dump=True); t = texts(pkg=PKG); check('Rules has a title', 'Rules' in t, t[:4])
     tap('Bring back'); time.sleep(0.5); shot('bring-back', dump=True); tap('At a set time…'); time.sleep(0.8); shot('picker-12', dump=True); t = [x.lower() for x in texts()]; check('the clock asks for AM or PM', 'am' in t and 'pm' in t, t[-30:])
-    tap('Cancel', scroll=False); time.sleep(0.8); shot('picker-cancelled', dump=True); check('after Cancel', None, texts(pkg=PKG)[:3])
+    tap(next(n for n in tree() if n.text.lower() == 'cancel')); time.sleep(0.8); shot('picker-cancelled', dump=True); check('after Cancel', None, texts(pkg=PKG)[:3])
     if not find('Bring back') or find('At a set time…'): key('BACK'); time.sleep(0.5)
     check('one Back later', None, texts(pkg=PKG)[:3]); front = lambda: [x for x in texts(pkg=PKG) if x.startswith(('Rules', 'Bring back', 'Every day', 'After 8', 'Allowed'))]
     if find('Allowed apps') is None: rules()
@@ -620,7 +630,7 @@ def rules_sheet():
     go_home(); sh('settings put system time_12_24 24'); bring_back(name='24'); t = front(); check('24-hour label', any('18:00' in x for x in t), t); go_home()
 
 
-PARTS = {'groups': [groups_allow, groups_off, groups_time], 'second': [second, second_again], 'late': [late], 'dismiss': [dismiss_off, dismiss_allow], 'quick': [quick],
+PARTS = {'groups': [groups_allow, groups_off, groups_time], 'second': [second, second_again], 'late': [late, late_without], 'dismiss': [dismiss_off, dismiss_allow], 'quick': [quick],
          'eight': [eight_hours, dead, reboot], 'time': [set_time, reboot], 'user': [user_snooze, user_restart], 'ten': [ten_early, ten_saved_time],
          'count': [count_idle, count_moves, count_kill, count_return, count_off], 'update': [update], 'rules': [rules_sheet]}
 main([step for part in LEG['part'].split('+') for step in PARTS[part]])
