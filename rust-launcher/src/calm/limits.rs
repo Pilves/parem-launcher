@@ -123,17 +123,21 @@ fn limit_label(ui: &mut Ui, package: &str, minutes: Option<i32>) -> Result<Strin
     Ok(ui.s(key))
 }
 
+/// Limits count time through usage access, a pause works without it.
+fn any_limit(ui: &mut Ui, listed: &[String]) -> bool {
+    listed.iter().any(|p| limit(ui, p).is_some())
+}
+
 pub(super) fn row(ui: &mut Ui) -> (String, bool) {
-    // Limits count time through usage access; without it no limit can ever fire
-    if !ui.usage_granted() {
+    let stored = configured(ui);
+    let listed = listed(stored, &ui.state.apps);
+    if !ui.usage_granted() && (listed.is_empty() || any_limit(ui, &listed)) {
         return (ui.s("quiet_needs_access"), true);
     }
-    let stored = configured(ui);
-    let count = listed(stored, &ui.state.apps).len();
     (
         fill(
             &ui.s("configured_app_count"),
-            &[&super::number(ui, count as i64)],
+            &[&super::number(ui, listed.len() as i64)],
         ),
         false,
     )
@@ -304,7 +308,12 @@ pub(super) fn sheet(ui: &mut Ui) -> Result {
     ui.sheet(|ui, sheet| {
         sheet.pane_name(ui, &title)?;
         if !granted {
-            let message = ui.s("limits_usage_access_missing");
+            let key = if any_limit(ui, &listed) {
+                "limits_usage_access_missing"
+            } else {
+                "limits_only_pauses"
+            };
+            let message = ui.s(key);
             sheet.message(ui, &message)?;
         }
         for p in &listed {

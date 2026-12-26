@@ -163,17 +163,32 @@ fn measured(ui: &mut Ui, launch: &Rc<Launch>, reading: Option<Reading>) -> Resul
     if decision == PAUSE {
         mindful_pause(ui, launch, &label, warning, open_over)
     } else {
-        limit_warning(ui, warning.unwrap_or_default(), open_over)
+        limit_warning(ui, launch, warning.unwrap_or_default(), open_over)
     }
 }
 
-fn limit_warning(ui: &mut Ui, warning: String, open_over: Action) -> Result {
+fn limit_warning(ui: &mut Ui, launch: &Rc<Launch>, warning: String, open_over: Action) -> Result {
     let back = ui.s("go_back");
     let anyway = ui.s("open_anyway");
+    let continued = Rc::new(Cell::new(false));
     ui.sheet(|ui, sheet| {
         sheet.message(ui, &warning)?;
         sheet.row(ui, Row::new(&back), |_| Ok(()))?;
-        sheet.row(ui, Row::new(&anyway).dimmed(), move |ui| open_over(ui))?;
+        let c = continued.clone();
+        sheet.row(ui, Row::new(&anyway).dimmed().keep_open(), move |ui| {
+            // Before the dismiss reaches on_dismiss
+            c.set(true);
+            ui.dismiss()?;
+            open_over(ui)
+        })?;
+        let l = launch.clone();
+        sheet.on_dismiss(move |ui| {
+            if continued.get() {
+                Ok(())
+            } else {
+                l.cancel(ui)
+            }
+        });
         Ok(())
     })
 }
