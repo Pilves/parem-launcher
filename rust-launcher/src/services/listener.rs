@@ -16,23 +16,32 @@ pub(super) const ALLOWED: &str = "QUIET_NOTIF_ALLOWED";
 /// Minute of the day when held items return, or -1 for the fixed hold.
 pub(super) const RETURN: &str = "QUIET_RETURN_MINUTE";
 const PASS_MS: i64 = 60_000;
+/// How long a released item that was dismissed can still be cancelled.
+const CANCEL_MS: i64 = 10_000;
 const DEFAULTS_MS: i64 = 5_000;
 const LAUNCHABLE_MS: i64 = 10 * 60_000;
+// Notification.FLAG_GROUP_SUMMARY
+const GROUP_SUMMARY: i32 = 0x200;
 
 // NotificationListenerService callbacks run on the main thread on API 24+.
 #[derive(Default)]
 struct Connection {
     listener: Option<GlobalRef>,
+    // The filter is off, see `wind_down`.
+    ending: bool,
     // Both are fixed for the lifetime of a connected listener.
     own_package: String,
-    check_ranking: bool,
+    sdk: i32,
     apps: AppFacts,
     passes: HashMap<String, i64>,
-    // The version that came back when its hold ended. Chat apps post their
-    // unchanged items again with every new message, which must not hide them.
+    // The version that came back when its hold ended, or was in the shade when
+    // the listener connected. Chat apps post their unchanged items again with
+    // every new message, which must not hide them.
     returned: HashMap<String, i64>,
-    // Home shows how many items wait. It asks again only after a change.
+    // Home shows how many items wait. It asks again after a change or a visit.
     changed: bool,
+    count: usize,
+    asked: u32,
 }
 thread_local! {
     static CONNECTION: RefCell<Connection> = RefCell::default();
@@ -69,14 +78,60 @@ pub(crate) fn apps_changed() {
 }
 
 pub(super) fn connected() -> Option<GlobalRef> {
+    CONNECTION.with_borrow(|c| c.listener.clone().filter(|_| !c.ending))
+}
+
+/// The listener Android is connected to, also while the filter winds down.
+pub(super) fn bound() -> Option<GlobalRef> {
     CONNECTION.with_borrow(|c| c.listener.clone())
+}
+
+/// The filter is off and hides nothing more. The listener stays a moment, so
+/// that `posted` can cancel dismissed items as Android brings them back.
+pub(super) fn wind_down(ending: bool) {
+    CONNECTION.with_borrow_mut(|c| c.ending = ending);
 }
 
 pub(super) fn take_changed() -> bool {
     CONNECTION.with_borrow_mut(|c| std::mem::take(&mut c.changed))
 }
 
+/// What came back or was in the shade before, on the versions where Android can
+/// hide a child with its summary, see `policy::dragged`. An item in here that is
+/// snoozed again was snoozed by the user.
+pub(super) fn shown() -> Option<HashMap<String, i64>> {
+    CONNECTION.with_borrow(|c| (30..35).contains(&c.sdk).then(|| c.returned.clone()))
+}
+
+/// How many items waited when they were last counted.
+pub(super) fn last_count() -> usize {
+    CONNECTION.with_borrow(|c| if c.ending { 0 } else { c.count })
+}
+
+/// Numbers a count, so that a slow one cannot replace a later answer.
+pub(super) fn ask() -> u32 {
+    CONNECTION.with_borrow_mut(|c| {
+        c.asked = c.asked.wrapping_add(1);
+        c.asked
+    })
+}
+
+pub(super) fn answer(asked: u32, count: usize) -> bool {
+    CONNECTION.with_borrow_mut(|c| {
+        let latest = c.asked == asked;
+        if latest {
+            c.count = count;
+        }
+        latest
+    })
+}
+
 fn hold(env: &mut JNIEnv, context: &Obj) -> Result<i64> {
+    // Android 10 drops new messages in a chat that was already read until the
+    // hold ends. Ignore a time from an import, which could make that a day.
+    if CONNECTION.with_borrow(|c| c.sdk) < 30 {
+        return Ok(policy::HOLD_MS);
+    }
     let store = prefs::open(env, context, prefs::NAME)?;
     let name = env.new_string(RETURN)?;
     let minute = env
@@ -231,7 +286,8 @@ fn eligible(
     let flags = env.get_field(notification, "flags", "I")?.i()?;
     let ongoing = flags & 0x40 != 0 || env.call_method(sbn, "isOngoing", "()Z", &[])?.z()?;
     let clearable = !ongoing && env.call_method(sbn, "isClearable", "()Z", &[])?.z()?;
-    if protected(&category, ongoing, clearable, flags & 0x200 != 0, || {
+    let summary = flags & GROUP_SUMMARY != 0;
+    if protected(&category, ongoing, clearable, summary, || {
         media_session(env, notification)
     })? {
         return Ok(false);
@@ -271,7 +327,7 @@ fn eligible(
 
 // Android 12+ handles silent channels via the manifest metadata.
 fn silent_channel(env: &mut JNIEnv, ranking: &Obj, key: &Obj) -> Result<bool> {
-    if ranking.is_null() || !CONNECTION.with_borrow(|c| c.check_ranking) {
+    if ranking.is_null() || CONNECTION.with_borrow(|c| c.sdk) >= 31 {
         return Ok(false);
     }
     let rank = env.new_object(
@@ -293,7 +349,7 @@ pub extern "system" fn posted<'j>(
     ranking: Obj<'j>,
 ) {
     bridge::guard(env, "quiet.posted", |env| {
-        let Some(active) = connected() else {
+        let Some(active) = bound() else {
             return Ok(());
         };
         if !env.is_same_object(&active, &listener)? || sbn.is_null() {
@@ -342,14 +398,21 @@ pub extern "system" fn posted<'j>(
             }
             3 => {
                 CONNECTION.with_borrow_mut(|c| {
-                    c.changed = true;
                     c.returned.insert(key.clone(), when);
+                    if stored.hold_ended {
+                        c.changed = true;
+                        c.count = c.count.saturating_sub(1);
+                    }
                 });
+                if !stored.hold_ended {
+                    return Ok(());
+                }
                 return keys::forget(env, &listener, std::iter::once(key.as_str()));
             }
             _ => {}
         }
-        if silent_channel(env, &ranking, &id)?
+        if CONNECTION.with_borrow(|c| c.ending)
+            || silent_channel(env, &ranking, &id)?
             || !eligible(env, &listener, &sbn, &notification, now)?
         {
             return Ok(());
@@ -362,7 +425,7 @@ pub extern "system" fn posted<'j>(
             &[(&id).into(), hold.into()],
         )?;
         CONNECTION.with_borrow_mut(|c| c.changed = true);
-        keys::snoozed(env, &listener, &key, hold)
+        keys::snoozed(env, &listener, [(key.as_str(), keys::time(hold))])
     });
 }
 
@@ -374,26 +437,61 @@ pub extern "system" fn connect<'j>(env: JNIEnv<'j>, listener: Obj<'j>) {
             return Ok(());
         }
         let own_package = package_name(env, &listener)?;
-        let check_ranking = env
+        let sdk = env
             .get_static_field("android/os/Build$VERSION", "SDK_INT", "I")?
-            .i()?
-            < 31;
+            .i()?;
         let active = env.new_global_ref(&listener)?;
         CONNECTION.with_borrow_mut(|c| {
             c.apps = AppFacts::default();
             c.own_package = own_package;
-            c.check_ranking = check_ranking;
+            c.sdk = sdk;
             c.listener = Some(active);
+            c.ending = false;
             c.changed = true;
         });
+        if let Err(error) = keep_shown(env, &listener) {
+            bridge::report(env, "quiet.shown", Some(&error));
+        }
         // Reconcile restored records and release apps allowed while disconnected.
         let apps = allowed(env, &listener)?;
-        release(env, &listener, Some(&apps))
+        release(env, &listener, Some(&apps)).map(drop)
     });
 }
 
+/// What is in the shade now stays there until its app changes it. Items may
+/// have come back before Parem restarted, and only Android still knows.
+fn keep_shown(env: &mut JNIEnv, listener: &Obj) -> Result {
+    let events = env
+        .call_method(
+            listener,
+            "getActiveNotifications",
+            "()[Landroid/service/notification/StatusBarNotification;",
+            &[],
+        )?
+        .l()?;
+    // Android's service did not answer.
+    if events.is_null() {
+        return Ok(());
+    }
+    let events = JObjectArray::from(events);
+    let mut shown = HashMap::new();
+    for index in 0..env.get_array_length(&events)? {
+        env.with_local_frame(8, |env| -> Result {
+            let sbn = env.get_object_array_element(&events, index)?;
+            let notification = env
+                .call_method(&sbn, "getNotification", "()Landroid/app/Notification;", &[])?
+                .l()?;
+            let when = env.get_field(&notification, "when", "J")?.j()?;
+            shown.insert(string(env, &sbn, "getKey")?, when);
+            Ok(())
+        })?;
+    }
+    CONNECTION.with_borrow_mut(|c| c.returned = shown);
+    Ok(())
+}
+
 pub(super) fn disconnected(env: &mut JNIEnv, listener: &Obj) -> Result {
-    if let Some(active) = connected()
+    if let Some(active) = bound()
         && env.is_same_object(&active, listener)?
     {
         CONNECTION.with_borrow_mut(|c| *c = Connection::default());
@@ -420,16 +518,28 @@ pub(super) struct Item {
     pub package: String,
     pub profile: i32,
     pub when: i64,
+    // Android's group key, and whether this is the summary of that group.
+    group: String,
+    summary: bool,
+    // The time stored for its hold. None when Parem did not hide it: a summary
+    // that went with its child, or an item the user snoozed.
+    at: Option<i64>,
     post_time: i64,
     sbn: GlobalRef,
 }
 
-fn ours(env: &mut JNIEnv, listener: &Obj) -> Result<(keys::Tracked, Vec<Item>)> {
+/// Everything Android has snoozed, and what Parem knows about it.
+struct Held {
+    tracked: keys::Tracked,
+    items: Vec<Item>,
+}
+
+fn held(env: &mut JNIEnv, listener: &Obj, shown: Option<&HashMap<String, i64>>) -> Result<Held> {
     let mut tracked = keys::read(env, listener)?;
+    let mut items = Vec::new();
     if tracked.snoozed.is_empty() {
-        // No shade snooze can belong to us. Still drop orphaned dismissals.
-        tracked.reconcile(env, listener, &HashSet::new())?;
-        return Ok((tracked, Vec::new()));
+        // No shade snooze can belong to us.
+        return Ok(Held { tracked, items });
     }
     let events = JObjectArray::from(
         env.call_method(
@@ -440,87 +550,192 @@ fn ours(env: &mut JNIEnv, listener: &Obj) -> Result<(keys::Tracked, Vec<Item>)> 
         )?
         .l()?,
     );
-    let mut items = Vec::new();
     for index in 0..env.get_array_length(&events)? {
-        env.with_local_frame(12, |env| -> Result {
+        env.with_local_frame(16, |env| -> Result {
             let sbn = env.get_object_array_element(&events, index)?;
-            let key = string(env, &sbn, "getKey")?;
-            if !tracked.snoozed.contains_key(&key) {
-                return Ok(());
-            }
-            let package = string(env, &sbn, "getPackageName")?;
             let notification = env
                 .call_method(&sbn, "getNotification", "()Landroid/app/Notification;", &[])?
                 .l()?;
+            let flags = env.get_field(&notification, "flags", "I")?.i()?;
+            let key = string(env, &sbn, "getKey")?;
             items.push(Item {
+                at: tracked.snoozed.get(&key).copied(),
                 key,
-                package,
+                package: string(env, &sbn, "getPackageName")?,
                 profile: env.call_method(&sbn, "getUserId", "()I", &[])?.i()?,
                 when: env.get_field(&notification, "when", "J")?.j()?,
+                group: string(env, &sbn, "getGroupKey")?,
+                summary: flags & GROUP_SUMMARY != 0,
                 post_time: env.call_method(&sbn, "getPostTime", "()J", &[])?.j()?,
                 sbn: env.new_global_ref(&sbn)?,
             });
             Ok(())
         })?;
     }
-    tracked.reconcile(
+    let Some(shown) = shown else {
+        return Ok(Held { tracked, items });
+    };
+    let mut dragged = policy::dragged(&rows(&items), now_ms(), keys::LIFETIME_MS);
+    dragged.retain(|&(i, _)| shown.get(&items[i].key) != Some(&items[i].when));
+    for &(index, at) in &dragged {
+        items[index].at = Some(at);
+        tracked.snoozed.insert(items[index].key.clone(), at);
+    }
+    if !dragged.is_empty() {
+        let holds = dragged.iter().map(|&(i, at)| (items[i].key.as_str(), at));
+        keys::snoozed(env, listener, holds)?;
+    }
+    Ok(Held { tracked, items })
+}
+
+fn rows(items: &[Item]) -> Vec<policy::Snoozed<'_>> {
+    items
+        .iter()
+        .map(|item| policy::Snoozed {
+            group: &item.group,
+            summary: item.summary,
+            at: item.at,
+        })
+        .collect()
+}
+
+fn ours(env: &mut JNIEnv, listener: &Obj) -> Result<Held> {
+    let mut held = held(env, listener, shown().as_ref())?;
+    held.tracked.reconcile(
         env,
         listener,
-        &items.iter().map(|item| item.key.as_str()).collect(),
+        &held.items.iter().map(|item| item.key.as_str()).collect(),
     )?;
-    Ok((tracked, items))
+    Ok(held)
+}
+
+impl Held {
+    fn waiting(self) -> Vec<Item> {
+        let mut rows = Vec::with_capacity(4 * self.items.len());
+        for item in &self.items {
+            let mark = self.tracked.dismissed.get(&item.key);
+            rows.extend([
+                match mark {
+                    _ if item.at.is_none() => 0,
+                    Some(_) => 2,
+                    None => 1,
+                },
+                mark.copied().unwrap_or_default(),
+                item.when,
+                item.post_time,
+            ]);
+        }
+        let mut items: Vec<_> = self.items.into_iter().map(Some).collect();
+        policy::waiting(&rows)
+            .unwrap_or_default()
+            .into_iter()
+            .filter_map(|i| items[i as usize].take())
+            .collect()
+    }
+
+    fn dismissed(&self, item: &Item) -> bool {
+        self.tracked.dismissed.get(&item.key) == Some(&item.when)
+    }
+
+    /// The items that get a new hold and their summaries, in calling order.
+    fn rehold(&self, hold: impl Fn(&Item) -> Option<i64>) -> Vec<(&Item, i64)> {
+        policy::rehold(&rows(&self.items), |i| hold(&self.items[i]))
+            .into_iter()
+            .map(|(i, hold)| (&self.items[i], hold))
+            .collect()
+    }
 }
 
 pub(super) fn waiting(env: &mut JNIEnv, listener: &Obj) -> Result<Vec<Item>> {
-    let (tracked, items) = ours(env, listener)?;
-    let mut rows = Vec::with_capacity(4 * items.len());
-    for item in &items {
-        let mark = tracked.dismissed.get(&item.key);
-        rows.extend([
-            if mark.is_some() { 2 } else { 1 },
-            mark.copied().unwrap_or_default(),
-            item.when,
-            item.post_time,
-        ]);
-    }
-    let mut items: Vec<_> = items.into_iter().map(Some).collect();
-    Ok(policy::waiting(&rows)
-        .unwrap_or_default()
-        .into_iter()
-        .filter_map(|i| items[i as usize].take())
-        .collect())
+    Ok(ours(env, listener)?.waiting())
 }
 
-pub(super) fn release(env: &mut JNIEnv, listener: &Obj, apps: Option<&HashSet<String>>) -> Result {
-    let (_, items) = ours(env, listener)?;
-    if items.is_empty() && CONNECTION.with_borrow(|c| c.passes.is_empty()) {
-        return Ok(());
+/// How many items wait and when the first of them is due. Runs on a worker, so
+/// it leaves old keys alone: the main thread may just be storing one again.
+pub(super) fn count(
+    env: &mut JNIEnv,
+    listener: &Obj,
+    shown: Option<&HashMap<String, i64>>,
+) -> Result<(usize, Option<i64>)> {
+    let items = held(env, listener, shown)?.waiting();
+    let first = items.iter().filter_map(|item| item.at).min();
+    Ok((
+        items.len(),
+        first.map(|at| at.saturating_add(policy::HOLD_MS)),
+    ))
+}
+
+fn snooze(env: &mut JNIEnv, listener: &Obj, key: &str, hold: i64) -> Result {
+    let key = env.new_string(key)?;
+    let key = env.auto_local(key);
+    env.call_method(
+        listener,
+        "snoozeNotification",
+        "(Ljava/lang/String;J)V",
+        &[(&*key).into(), hold.into()],
+    )?
+    .v()
+}
+
+pub(super) struct Released {
+    /// Some items stay hidden until their hold ends.
+    pub kept: bool,
+    /// Dismissed items are coming back, for `posted` to cancel.
+    pub dismissed: bool,
+}
+
+pub(super) fn release(
+    env: &mut JNIEnv,
+    listener: &Obj,
+    apps: Option<&HashSet<String>>,
+) -> Result<Released> {
+    let held = ours(env, listener)?;
+    let chosen = |item: &Item| apps.is_none_or(|set| set.contains(&item.package));
+    let listed = held.items.iter().filter(|item| item.at.is_some()).count();
+    let mut result = Released {
+        // After a reboot Android may not list every key yet.
+        kept: apps.is_none() && held.tracked.snoozed.len() > listed,
+        dismissed: false,
+    };
+    // Android 10 ignores a new end for a hold already running. Keep the keys,
+    // so that the items stay in the list and are known when they come back.
+    if CONNECTION.with_borrow(|c| c.sdk) < 30 {
+        result.kept |= held
+            .items
+            .iter()
+            .any(|item| item.at.is_some() && chosen(item));
+        return Ok(result);
     }
     let now = elapsed(env)?;
     CONNECTION.with_borrow_mut(|c| c.passes.retain(|_, until| *until >= now));
     let mut released = Vec::new();
-    for item in items {
-        if apps.is_some_and(|set| !set.contains(&item.package)) {
-            continue;
+    let mut dismissed = Vec::new();
+    // Re-snoozing for one millisecond asks Android to release an item.
+    for (item, hold) in held.rehold(|item| chosen(item).then_some(1)) {
+        let waiting = item.at.is_some() && !held.dismissed(item);
+        if waiting {
+            CONNECTION.with_borrow_mut(|c| c.passes.insert(item.key.clone(), now + PASS_MS));
         }
-        let key = env.new_string(&item.key)?;
-        let key = env.auto_local(key);
-        CONNECTION.with_borrow_mut(|c| c.passes.insert(item.key.clone(), now + PASS_MS));
-        // Re-snoozing for one millisecond asks Android to release the item.
-        match env.call_method(
-            listener,
-            "snoozeNotification",
-            "(Ljava/lang/String;J)V",
-            &[(&*key).into(), 1_i64.into()],
-        ) {
-            Ok(_) => released.push(item.key),
+        match snooze(env, listener, &item.key, hold) {
+            Ok(()) if waiting => released.push(item.key.as_str()),
+            Ok(()) if item.at.is_some() => dismissed.push(item.key.as_str()),
+            Ok(()) => {}
             Err(err) => {
                 CONNECTION.with_borrow_mut(|c| c.passes.remove(&item.key));
                 bridge::report(env, "quiet.release", Some(&err));
+                result.kept = true;
             }
         }
     }
-    keys::forget(env, listener, released.iter().map(String::as_str))
+    CONNECTION.with_borrow_mut(|c| c.count = c.count.saturating_sub(released.len()));
+    keys::forget(env, listener, released.into_iter())?;
+    result.dismissed = !dismissed.is_empty();
+    // Their marks stay until `posted` has cancelled them, but not longer. An
+    // item its app withdrew never comes back, and its mark must not cancel a
+    // new message from an app that always sets the same time.
+    let at = now_ms() - keys::LIFETIME_MS + CANCEL_MS;
+    keys::snoozed(env, listener, dismissed.into_iter().map(|key| (key, at)))?;
+    Ok(result)
 }
 
 /// Held items follow a new return time. From Android 11, snoozing a snoozed key
@@ -528,25 +743,24 @@ pub(super) fn release(env: &mut JNIEnv, listener: &Obj, apps: Option<&HashSet<St
 /// post, so an item that has already waited longer returns now.
 pub(super) fn reschedule(env: &mut JNIEnv, listener: &Obj, minute: i32) -> Result {
     let next = hold(env, listener)?;
-    let (_, items) = ours(env, listener)?;
-    for item in items {
-        let hold = if minute < 0 {
-            policy::hold_left(now_ms() - item.post_time)
+    let now = now_ms();
+    let held = ours(env, listener)?;
+    let calls = held.rehold(|item| {
+        Some(if minute < 0 {
+            policy::hold_left(now - item.post_time)
         } else {
             next
-        };
-        env.with_local_frame(8, |env| -> Result {
-            let key = env.new_string(&item.key)?;
-            env.call_method(
-                listener,
-                "snoozeNotification",
-                "(Ljava/lang/String;J)V",
-                &[(&key).into(), hold.into()],
-            )?;
-            keys::snoozed(env, listener, &item.key, hold)
-        })?;
+        })
+    });
+    let mut moved = Vec::new();
+    for (item, hold) in calls {
+        match snooze(env, listener, &item.key, hold) {
+            Ok(()) if item.at.is_none() => {}
+            Ok(()) => moved.push((item.key.as_str(), keys::time(hold))),
+            Err(err) => bridge::report(env, "quiet.reschedule", Some(&err)),
+        }
     }
-    Ok(())
+    keys::snoozed(env, listener, moved)
 }
 
 impl Item {

@@ -4,13 +4,17 @@
 use super::{component, keys, listener};
 use crate::{
     App, Obj, Page, Result, Ui, bridge,
-    calm::fill,
-    sheet::{Checklist, Row},
+    calm::{fill, is_24h, time_format, to_epoch},
+    now_ms,
+    sheet::{Checklist, Row, set_summary},
 };
 use jni::JNIEnv;
 use std::collections::HashSet;
 
 const CLASS: &str = "com.parem.launcher.helper.notifications.QuietNotificationListener";
+const RETURN_ROW: i32 = 8200;
+/// More than Android needs to bring an item back once its hold has ended.
+const REPOST_MS: i64 = 2_000;
 
 fn manager<'j>(env: &mut JNIEnv<'j>, context: &Obj) -> Result<Obj<'j>> {
     env.call_method(
@@ -143,19 +147,55 @@ fn refresh_status(ui: &mut Ui) -> Result {
     Ok(())
 }
 
+fn unbind(ui: &mut Ui) -> Result {
+    let Some(active) = listener::bound() else {
+        return Ok(());
+    };
+    if let Err(error) = ui.env.call_method(&active, "requestUnbind", "()V", &[]) {
+        bridge::report(ui.env, "quiet.unbind", Some(&error));
+    }
+    listener::disconnected(ui.env, active.as_obj())
+}
+
+/// Keep the listener until the dismissed items are back and cancelled. This
+/// needs no cleanup if Parem goes away first: the filter hides nothing more,
+/// and Android drops a listener whose component is off.
+fn unbind_later(ui: &mut Ui) -> Result {
+    listener::wind_down(true);
+    ui.persistent(|ui| {
+        ui.after(REPOST_MS, |ui| {
+            // The user may have turned the filter on again.
+            if ui.quiet_enabled() {
+                listener::wind_down(false);
+                return Ok(());
+            }
+            unbind(ui)
+        })
+    })
+}
+
 fn turn_off(ui: &mut Ui) -> Result {
     // Don't let a failed release strand a user in the enabled state.
+    let mut released = None;
     if let Some(active) = listener::connected() {
-        if let Err(error) = listener::release(ui.env, active.as_obj(), None) {
-            bridge::report(ui.env, "quiet.release", Some(&error));
+        released = listener::release(ui.env, active.as_obj(), None)
+            .inspect_err(|error| bridge::report(ui.env, "quiet.release", Some(error)))
+            .ok();
+        let returning = released.as_ref().is_some_and(|items| items.dismissed);
+        let later = returning
+            && unbind_later(ui)
+                .inspect_err(|error| bridge::report(ui.env, "quiet.unbind", Some(error)))
+                .is_ok();
+        if !later {
+            unbind(ui)?;
         }
-        if let Err(error) = ui.env.call_method(&active, "requestUnbind", "()V", &[]) {
-            bridge::report(ui.env, "quiet.unbind", Some(&error));
-        }
-        listener::disconnected(ui.env, active.as_obj())?;
     }
     set_enabled(ui, false)?;
-    if !keys::read(ui.env, ui.activity)?.snoozed.is_empty() {
+    let kept = match released {
+        Some(items) => items.kept,
+        None => !keys::read(ui.env, ui.activity)?.snoozed.is_empty(),
+    };
+    if kept {
         let message = ui.s("quiet_keep_info");
         ui.toast(&message)?;
     }
@@ -263,7 +303,10 @@ fn pick_allowed(ui: &mut Ui, starting: bool) -> Result {
                 .into_iter()
                 .filter(|pkg| !before.contains(pkg))
                 .collect();
-            release_allowed(ui, &added);
+            if release_allowed(ui, &added) {
+                let message = ui.s("quiet_keep_info");
+                ui.toast(&message)?;
+            }
             if starting {
                 disclosure(ui)?;
             }
@@ -272,12 +315,20 @@ fn pick_allowed(ui: &mut Ui, starting: bool) -> Result {
     )
 }
 
-fn release_allowed(ui: &mut Ui, apps: &HashSet<String>) {
-    if !apps.is_empty()
-        && let Some(active) = listener::connected()
-        && let Err(error) = listener::release(ui.env, active.as_obj(), Some(apps))
-    {
-        bridge::report(ui.env, "quiet.allowed", Some(&error));
+/// True when items of these apps stay hidden until their hold ends.
+fn release_allowed(ui: &mut Ui, apps: &HashSet<String>) -> bool {
+    if apps.is_empty() {
+        return false;
+    }
+    let Some(active) = listener::connected() else {
+        return false;
+    };
+    match listener::release(ui.env, active.as_obj(), Some(apps)) {
+        Ok(items) => items.kept,
+        Err(error) => {
+            bridge::report(ui.env, "quiet.allowed", Some(&error));
+            true
+        }
     }
 }
 
@@ -304,7 +355,7 @@ fn open_item(ui: &mut Ui, app: &App, key: &str) -> Result {
         {
             item.open(ui)?;
             // The tap action need not leave Home.
-            crate::home::refresh_held(ui)?;
+            ui.recount_held();
         }
         Ok(())
     })
@@ -320,17 +371,18 @@ fn dismiss_all(ui: &mut Ui) -> Result {
         active.as_obj(),
         items.iter().map(|item| (item.key.as_str(), item.when)),
     )?;
-    crate::home::refresh_held(ui)
+    ui.recount_held();
+    Ok(())
 }
 
-fn return_label(ui: &mut Ui) -> String {
-    match ui.int(listener::RETURN, -1) {
-        minute @ 0..1440 => fill(
-            &ui.s("quiet_return_daily"),
-            &[&format!("{:02}:{:02}", minute / 60, minute % 60)],
-        ),
-        _ => ui.s("quiet_return_hours"),
+fn return_label(ui: &mut Ui) -> Result<String> {
+    let minute = ui.int(listener::RETURN, -1);
+    if !(0..1440).contains(&minute) {
+        return Ok(ui.s("quiet_return_hours"));
     }
+    let time = to_epoch(ui.env, now_ms(), minute)?;
+    let time = time_format(ui, time, false)?;
+    Ok(fill(&ui.s("quiet_return_daily"), &[&time]))
 }
 
 fn save_return(ui: &mut Ui, minute: i32) -> Result {
@@ -339,15 +391,20 @@ fn save_return(ui: &mut Ui, minute: i32) -> Result {
         return Ok(());
     }
     ui.set_int(listener::RETURN, minute)?;
-    // Android 10 ignores a new end for a hold already running. Storing one
-    // would hide the item a second time when it comes back.
-    if ui.state.sdk >= 30
-        && let Some(active) = listener::connected()
+    if let Some(active) = listener::connected()
         && let Err(error) = listener::reschedule(ui.env, active.as_obj(), minute)
     {
         bridge::report(ui.env, "quiet.reschedule", Some(&error));
     }
-    Ok(())
+    // The choice closed its own sheet, so Rules is in front again.
+    let row = ui.find(RETURN_ROW)?;
+    if row.is_null() {
+        return Ok(());
+    }
+    let label = ui.s("quiet_return");
+    let current = return_label(ui)?;
+    set_summary(ui, &row, &label, &current)?;
+    ui.describe(&row, &format!("{label}, {current}"))
 }
 
 fn pick_return(ui: &mut Ui) -> Result {
@@ -357,7 +414,8 @@ fn pick_return(ui: &mut Ui) -> Result {
     let hint = ui.s("quiet_return_hint");
     let hours = ui.s("quiet_return_hours");
     let time = ui.s("quiet_return_time");
-    ui.submenu(|ui, sheet| {
+    // Not a submenu: a choice goes back to Rules, which shows the new time.
+    ui.child_sheet(|ui, sheet| {
         sheet.title(ui, &title)?;
         sheet.message(ui, &hint)?;
         sheet.row(ui, Row::new(&hours).choice(!daily), |ui| {
@@ -365,13 +423,39 @@ fn pick_return(ui: &mut Ui) -> Result {
         })?;
         let mut row = Row::new(&time).choice(daily);
         if daily {
-            row = row.summary(&return_label(ui));
+            row = row.summary(&return_label(ui)?);
         }
         sheet.row(ui, row, move |ui| {
             let start = if daily { current } else { 18 * 60 };
-            ui.pick_time(&title, start, true, save_return)
+            let is_24h = is_24h(ui)?;
+            ui.pick_time(&title, start, is_24h, save_return)
         })?;
         Ok(())
+    })
+}
+
+/// Items leave at the end of their hold, which for a set time is just after a
+/// minute tick. An idle Home would show the old count for the rest of it.
+fn recount_later(ui: &mut Ui, first: Option<i64>) -> Result {
+    let Some(first) = first else {
+        return Ok(());
+    };
+    let wait = first - now_ms() + REPOST_MS;
+    if wait <= 0 || ui.state.services.recount == Some(first) {
+        return Ok(());
+    }
+    ui.state.services.recount = Some(first);
+    ui.persistent(|ui| {
+        ui.after(wait, move |ui| {
+            if ui.state.services.recount == Some(first) {
+                ui.state.services.recount = None;
+                // Coming back to Home counts anyway.
+                if ui.state.resumed && ui.state.page == Page::Home {
+                    ui.recount_held();
+                }
+            }
+            Ok(())
+        })
     })
 }
 
@@ -403,7 +487,7 @@ fn show_list(ui: &mut Ui) -> Result {
                 .apps
                 .iter()
                 .find(|app| !app.private && app.user == item.profile && app.package == item.package)
-                .map_or_else(|| item.package.clone(), |app| app.label.clone());
+                .map_or_else(|| item.package.clone(), |app| ui.label(app));
             let text = if title.is_empty() {
                 label.clone()
             } else {
@@ -425,17 +509,33 @@ fn show_list(ui: &mut Ui) -> Result {
 }
 
 impl Ui<'_, '_> {
-    /// How many items wait in the quiet list. Zero while the filter is off.
-    pub(crate) fn held(&mut self) -> usize {
+    /// How many items waited in the quiet list when they were last counted.
+    /// Zero while the filter is off.
+    pub(crate) fn held(&self) -> usize {
+        listener::last_count()
+    }
+
+    /// Android hands over every held notification in full, so count them away
+    /// from the main thread. Home shows the last count until the answer.
+    pub(crate) fn recount_held(&mut self) {
         let Some(active) = listener::connected() else {
-            return 0;
+            return;
         };
-        match listener::waiting(self.env, active.as_obj()) {
-            Ok(items) => items.len(),
-            Err(error) => {
-                bridge::report(self.env, "quiet.count", Some(&error));
-                0
-            }
+        let asked = listener::ask();
+        let shown = listener::shown();
+        if let Err(error) = self.persistent(|ui| {
+            ui.background_work(
+                move |env, _| listener::count(env, active.as_obj(), shown.as_ref()),
+                move |ui, (count, first)| {
+                    if !listener::answer(asked, count) {
+                        return Ok(());
+                    }
+                    crate::home::refresh_held(ui)?;
+                    recount_later(ui, first)
+                },
+            )
+        }) {
+            bridge::report(self.env, "quiet.count", Some(&error));
         }
     }
 
@@ -498,12 +598,20 @@ impl Ui<'_, '_> {
             let rules = ui.s("menu_app_rules");
             sheet.row(ui, Row::new(&rules).keep_open(), move |ui| {
                 ui.submenu(|ui, sheet| {
+                    let title = ui.s("menu_app_rules");
+                    sheet.title(ui, &title)?;
                     sheet.message(ui, &body)?;
                     sheet.row(ui, Row::new(&allowed).keep_open(), |ui| ui.quiet_allowed())?;
-                    let back = ui.s("quiet_return");
-                    let current = return_label(ui);
-                    let row = Row::new(&back).summary(&current).keep_open();
-                    sheet.row(ui, row, pick_return)?;
+                    // Android 10 cannot move a running hold. It also loses new
+                    // messages in a chat already read until the hold ends, so
+                    // it keeps the eight hours.
+                    if ui.state.sdk >= 30 {
+                        let back = ui.s("quiet_return");
+                        let current = return_label(ui)?;
+                        let row = Row::new(&back).summary(&current).keep_open();
+                        let row = sheet.row(ui, row, pick_return)?;
+                        ui.set_id(&row, RETURN_ROW)?;
+                    }
                     sheet.row(ui, Row::new(&silent), move |ui| {
                         ui.state.picker_include_hidden = true;
                         let title = ui.s("quiet_make_silent");

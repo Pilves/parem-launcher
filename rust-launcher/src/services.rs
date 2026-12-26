@@ -20,6 +20,8 @@ pub(crate) fn held_changed() -> bool {
 pub(crate) struct State {
     lock_prompt: bool,
     admin_revert: Option<Dismiss>,
+    /// When Home counts the held items again, as the first of them is due.
+    recount: Option<i64>,
 }
 
 /// Full builds explain Android's extra step for sideloaded apps wherever

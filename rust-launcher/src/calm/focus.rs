@@ -263,7 +263,7 @@ pub(super) fn show_blocked(ui: &mut Ui) -> Result {
     super::toast_long(ui, &message)
 }
 
-fn time_format(ui: &mut Ui, epoch: i64, utc: bool) -> Result<String> {
+pub(crate) fn time_format(ui: &mut Ui, epoch: i64, utc: bool) -> Result<String> {
     let env = &mut *ui.env;
     let format = env
         .call_static_method(
@@ -360,7 +360,7 @@ fn weekday_names(ui: &mut Ui) -> Result<Vec<String>> {
     Ok(out)
 }
 
-fn is_24h(ui: &mut Ui) -> Result<bool> {
+pub(crate) fn is_24h(ui: &mut Ui) -> Result<bool> {
     ui.env
         .call_static_method(
             "android/text/format/DateFormat",
