@@ -34,7 +34,7 @@ pub const SETTINGS: &[(&str, &[&str])] = &[
     ("contact_search", &[]),
     ("search_history", &[]),
     ("auto_launch_single_match", &[]),
-    ("widget_placement", &[]),
+    ("widget_placement", &["menu_widgets"]),
     ("theme_mode", &[]),
     ("text_size", &[]),
     ("font", &[]),
@@ -59,4 +59,10 @@ pub const SETTINGS: &[(&str, &[&str])] = &[
     ("github", &[]),
     ("privacy", &[]),
     ("licences", &[]),
+    // The pages themselves, after the rows, so a row wins a shared start.
+    ("home_screen", &[]),
+    ("appearance", &[]),
+    ("gestures", &[]),
+    ("settings_app_list_search", &[]),
+    ("settings_backup_android", &[]),
 ];
