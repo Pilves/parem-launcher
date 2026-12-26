@@ -318,6 +318,10 @@ pub(crate) fn encode(text: &str) -> String {
     encoded
 }
 
+pub(crate) fn google(text: &str) -> String {
+    format!("https://www.google.com/search?q={}", encode(text))
+}
+
 fn copy(ui: &mut Ui, value: &str) -> Result {
     let clipboard = ui.service("clipboard")?;
     let text = ui.js(value)?;
@@ -348,10 +352,7 @@ impl Mode {
                 ui.start_action("android.intent.action.DIAL", Some(&tel_uri(&phone)))
             }
             Self::Quick(action) => action.fire(ui),
-            Self::Web => ui.open_url(&format!(
-                "https://www.google.com/search?q={}",
-                encode(text.trim())
-            )),
+            Self::Web => ui.open_url(&google(text.trim())),
             Self::Duck => {
                 ui.open_implicit_url(&format!("https://duckduckgo.com/?q={}", encode(text)), text)
             }

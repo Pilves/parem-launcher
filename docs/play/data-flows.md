@@ -36,7 +36,7 @@ The user initiates each hand-off. Another app may transmit the data after receiv
 |---|---|---|---|---|
 | H1 | Typed query | Leading space, then Enter | Default browser, `www.google.com/search?q=` | `omnibox.rs`, `apps/intents.rs` |
 | H2 | Typed query | `!bang`, then Enter | Default browser, `duckduckgo.com/?q=` | `omnibox.rs`, `apps/intents.rs` |
-| H3 | Typed query | Enter with no matching app | Whichever app handles `ACTION_WEB_SEARCH` | `drawer/results.rs`, `apps/intents.rs` |
+| H3 | Typed query | Enter with no matching app | Whichever app handles `ACTION_WEB_SEARCH`. If none does, as H1 | `drawer/results.rs`, `apps/intents.rs` |
 | H4 | Website shortcut URL | Tap on a home slot or folder item | Browser | `home/slots.rs`, `home/edit.rs`, `apps/intents.rs` |
 | H5 | About and GitHub project, privacy policy, wallpaper source URL | Tap on the settings row | Browser | `settings/table.rs`, `settings/actions.rs`, `apps/intents.rs` |
 | H6 | Phone number, from the query or a contact match | Enter or a tap on the line. While an app is listed, a contact match needs the tap | Dialer (`ACTION_DIAL`, no call placed) | `omnibox.rs`, `drawer/providers.rs` |

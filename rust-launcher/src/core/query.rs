@@ -213,9 +213,10 @@ pub(crate) fn web_scheme(text: &str, new_input: bool, digit_after_colon: bool) -
 }
 
 /// 0 use the system chooser, 1 gate the default app, 2 find the first allowed
-/// candidate. The caller checks permissions only for the chosen path.
-pub(crate) fn web_target(handler: &str, focus: bool) -> i32 {
-    if !handler.is_empty() && handler != "android" {
+/// candidate. The caller checks permissions only for the chosen path. A phone
+/// can have its maker's chooser, which is not one of the candidates.
+pub(crate) fn web_target(handler: &str, candidates: &[String], focus: bool) -> i32 {
+    if handler != "android" && candidates.iter().any(|p| p == handler) {
         1
     } else if focus {
         2
@@ -324,8 +325,19 @@ mod tests {
         assert_eq!(web_scheme("x.test:80X", true, true), 0);
         assert_eq!(web_scheme("https://a.test", true, false), 1);
         assert_eq!(web_scheme("javascript:alert(1)", false, false), 0);
-        assert_eq!(web_target("browser", true), 1);
-        assert_eq!(web_target("android", false), 0);
-        assert_eq!(web_target("", true), 2);
+    }
+
+    #[test]
+    fn only_an_app_that_takes_the_link_is_its_default() {
+        // A work profile adds Android's own forwarder to the candidates.
+        let apps = ["browser", "android"].map(String::from);
+        for focus in [false, true] {
+            let choose = if focus { 2 } else { 0 };
+            assert_eq!(web_target("browser", &apps, focus), 1);
+            for handler in ["android", "maker.chooser", ""] {
+                assert_eq!(web_target(handler, &apps, focus), choose, "{handler}");
+            }
+            assert_eq!(web_target("", &[], focus), choose);
+        }
     }
 }

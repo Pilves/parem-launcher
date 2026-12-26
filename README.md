@@ -140,7 +140,7 @@ Parem has no account, no server of its own, and no analytics, ad or tracking cod
 | Daily wallpaper | Off by default | A list from GitHub, then images from third-party hosts |
 | Currency | When you type a conversion | A fixed download of European Central Bank rates, at most daily. Your query isn't in it |
 
-Like any connection, these show the service your IP address and the time, and Android's standard header adds your Android version and phone model. Web searches open in your browser (Google after a leading space, DuckDuckGo for `!bangs`), or in your phone's search app when no app matches.
+Like any connection, these show the service your IP address and the time, and Android's standard header adds your Android version and phone model. Web searches open in your browser (Google after a leading space, DuckDuckGo for `!bangs`), or in your phone's search app when no app matches. Without a search app, those go to Google in your browser too.
 
 Parem's crash reports are off by default and sent only by you. On the Play build, Android can also report crashes to Google if your phone shares diagnostics.
 

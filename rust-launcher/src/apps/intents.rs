@@ -39,7 +39,7 @@ fn resolved_package(env: &mut JNIEnv, resolve: &Obj) -> Result<String> {
     let info = env
         .get_field(resolve, "activityInfo", "Landroid/content/pm/ActivityInfo;")?
         .l()?;
-    if info.is_null() {
+    if info.is_null() || !env.get_field(&info, "exported", "Z")?.z()? {
         return Ok(String::new());
     }
     let package = env
@@ -273,12 +273,18 @@ impl<'j> Ui<'_, 'j> {
         resolved_package(self.env, &info)
     }
 
-    fn allowed_handler(&mut self, intent: &Obj) -> Result<Option<String>> {
+    fn allowed_handler(&mut self, handlers: Vec<String>) -> Option<String> {
         let packages = self.string("FOCUS_MODE_WHITELIST");
         let dialer = super::dialer(self).unwrap_or_else(|_| {
             let _ = self.env.exception_clear();
             String::new()
         });
+        handlers
+            .into_iter()
+            .find(|p| *p == dialer || packages.split(',').any(|other| other.trim() == p))
+    }
+
+    fn handlers(&mut self, intent: &Obj) -> Result<Vec<String>> {
         let pm = self.pm()?;
         let infos = self
             .env
@@ -290,6 +296,7 @@ impl<'j> Ui<'_, 'j> {
             )?
             .l()?;
         let n = self.env.call_method(&infos, "size", "()I", &[])?.i()?;
+        let mut packages = Vec::new();
         for i in 0..n {
             let p = self.env.with_local_frame(4, |env| {
                 let item = env
@@ -297,12 +304,11 @@ impl<'j> Ui<'_, 'j> {
                     .l()?;
                 resolved_package(env, &item)
             })?;
-            if !p.is_empty() && (p == dialer || packages.split(',').any(|other| other.trim() == p))
-            {
-                return Ok(Some(p));
+            if !p.is_empty() {
+                packages.push(p);
             }
         }
-        Ok(None)
+        Ok(packages)
     }
     pub fn start_gated(&mut self, intent: &Obj) -> Result {
         self.gated_search(intent, None)
@@ -310,9 +316,10 @@ impl<'j> Ui<'_, 'j> {
     fn gated_search(&mut self, intent: &Obj, query: Option<&str>) -> Result {
         let search = query.map(str::to_owned);
         let package = self.handler_package(intent)?;
-        let package = match query::web_target(&package, self.focus_active()) {
+        let handlers = self.handlers(intent)?;
+        let package = match query::web_target(&package, &handlers, self.focus_active()) {
             1 => package,
-            2 => match self.allowed_handler(intent)? {
+            2 => match self.allowed_handler(handlers) {
                 Some(p) => p,
                 None => return self.show_focus_blocked(),
             },
@@ -377,6 +384,12 @@ impl<'j> Ui<'_, 'j> {
     }
     pub fn web_search(&mut self, query: &str) -> Result {
         let intent = self.intent("android.intent.action.WEB_SEARCH")?;
+        if self.handler_package(&intent)?.is_empty() {
+            if query.is_empty() {
+                return crate::home::open_drawer(self, None);
+            }
+            return self.open_implicit_url(&crate::omnibox::google(query), query);
+        }
         let key = self.js("query")?;
         let text = self.js(query)?;
         self.env.call_method(
