@@ -1,4 +1,3 @@
-[{"name": "up631-36", "api": 36, "part": "upgrade", "old": "v631", "wallpaper": true, "clock": true},
- {"name": "up631-31", "api": 31, "part": "upgrade", "old": "v631", "wallpaper": true},
- {"name": "up713-29", "api": 29, "part": "upgrade", "old": "v713", "wallpaper": true},
- {"name": "io631-29", "api": 29, "part": "files", "old": "v631", "space": true}]
+[{"name": "f631-29", "api": 29, "part": "full", "old": "v631"}, {"name": "f713-29", "api": 29, "part": "full", "old": "v713"},
+ {"name": "f631-34", "api": 34, "part": "full", "old": "v631"}, {"name": "f713-36", "api": 36, "part": "full", "old": "v713"},
+ {"name": "s36", "api": 36, "part": "sweep", "old": "v713"}, {"name": "t713-34", "api": 34, "part": "full", "old": "v713", "profile": "pixel_tablet"}]

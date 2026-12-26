@@ -426,4 +426,94 @@ def files():
     against('new file in the old version', f, save_state('back'), {'SCHEDULED_JOBS_STALE'}); jobs('back')
 
 
-main({'upgrade': [begin, upgrade], 'files': [begin, files], 'bars': [begin, bars]})
+# ---- a full Home, before and after the update ----
+NAMES = ['Alpha', 'Bravo', 'Charlie', 'Delta', 'Echo', 'Foxtrot', 'Golf', 'Hotel']
+FULL = {}
+
+
+def eight():
+    out = {'HOME_APPS_NUM': ('int', '8'), 'HOME_ALIGNMENT': ('int', '8388611'), 'DATE_TIME_VISIBILITY': ('int', '1'), 'TEXT_SIZE_SCALE': ('float', '1.0'),
+           'HIDE_SET_DEFAULT_LAUNCHER': ('boolean', 'true'), 'HOME_GUIDANCE_SWIPE': ('boolean', 'false'), 'HOME_GUIDANCE_LONG_PRESS': ('boolean', 'false')}
+    for i, n in enumerate(NAMES, 1):
+        out |= {f'APP_NAME_{i}': ('string', n), f'APP_PACKAGE_{i}': ('string', 'lab.notes'), f'APP_ACTIVITY_CLASS_NAME_{i}': ('string', 'lab.notes.Main'), f'APP_USER_{i}': ('string', 'UserHandle{0}')}
+    return out
+
+
+def slots(nodes): return {n.text: n.box for n in nodes if n.pkg.startswith('com.parem.launcher') and n.text in NAMES}
+
+
+def look_at(tag, count=None):
+    home(); time.sleep(1.2); n = tree(); shot(tag); s = slots(n)
+    held = next((x for x in n if 'Held notif' in x.text), None); date = next((x for x in n if re.search(r'\d+%$|^\w{3}, \w+ \w+', x.text)), None)
+    where_ = None if not held else 'beside the date' if date and abs(held.centre[1] - date.centre[1]) < 30 else 'own line'
+    note = next((x.text for x in n if 'apps fit' in x.text), None)
+    log(tag, list(s), held, where_, note); return dict(slots=s, held=held, where=where_, note=note, date=date and (date.text, date.box))
+
+
+def scenario(name, extra, width=None, font=1.0):
+    r = adb('install', '-r', '-d', OLD, timeout=180); time.sleep(1.5)
+    if 'Success' not in r: check(name + ' old version', False, r); return
+    v = dict(FULL); v.update(extra)
+    if 'WIDGET' in name.upper(): v['WIDGET_SPACE_IDS'] = ('string', '')
+    else:
+        for k in [k for k in v if 'WIDGET' in k]: v.pop(k)
+    sh(f'wm size {width}' if width else 'wm size reset'); sh(f'settings put system font_scale {font}'); time.sleep(2)
+    store(v); home(); time.sleep(3); a = look_at(name + ' old')
+    r = adb('install', '-r', '-d', NEW, timeout=180); time.sleep(2); home(); time.sleep(3.5); b = look_at(name + ' new')
+    post('Extra', 7); time.sleep(2); c = look_at(name + ' new held')
+    if c['held'] and c['held'].text.strip()[-1:].isdigit():
+        tap(c['held'], scroll=False); time.sleep(1.2); shot(name + ' quiet list'); listed = bool(find('Quiet list')); check(f'{name}: the count opens the list', listed, texts(pkg=PKG)[:6])
+        if find('Dismiss all'): tap('Dismiss all', scroll=False); time.sleep(1)
+        y = find('Confirm') or find('Dismiss')
+        if y: tap(y, scroll=False)
+        key('BACK')
+    else: check(f'{name}: count shown', False, texts(pkg=PKG)[:12])
+    d = look_at(name + ' new nothing held'); post('Extra again', 8); time.sleep(2); e = look_at(name + ' new one held')
+    lost = [k for k in a['slots'] if k not in b['slots']]
+    check(f'{name}: no shortcut disappears', not lost and bool(a['slots']), dict(old=len(a['slots']), new=len(b['slots']), lost=lost, note=b['note']))
+    moved = [t for t, x in (('held', c), ('dismissed', d), ('one held', e)) if x['slots'] != b['slots']]
+    check(f'{name}: nothing moves', not moved, dict(moved=moved, new=b['slots'], held=c['slots'], none=d['slots']) if moved else '')
+    check(f'{name}: count', None, dict(first=str(b['held']), held=str(c['held']), where=c['where'], none=str(d['held']), one=str(e['held']), date=c['date'], older=a['date']))
+
+
+def full():
+    global FULL
+    setup(); base = load(); have = dict(base); have.update(eight()); store(have); attempt(add_widget); attempt(quiet_on); FULL = load()
+    check('widget there', None, {k: v for k, v in FULL.items() if 'WIDGET' in k}); wide = LEG.get('profile')
+    i = lambda v: ('int', str(v)); off, centre = {'DATE_TIME_VISIBILITY': i(0)}, {'HOME_ALIGNMENT': i(17)}
+    todo = [('widget', {}, None, 1.0), ('widget centred', centre, None, 1.0), ('widget clock off', off, None, 1.0), ('widget large', {}, None, 1.3),
+            ('eight', {}, None, 1.0), ('eight clock off large', off, None, 1.5), ('eight large', {}, None, 1.5)]
+    todo += [('eight landscape date only', {'DATE_TIME_VISIBILITY': i(2)}, None, 1.0)] if wide else [('eight short', {}, '1080x1780', 1.0), ('eight short centred', centre, '1080x1700', 1.0), ('eight short clock off', off, '1080x1500', 1.0)]
+    for t in todo: attempt(lambda *a: scenario(*a), *t)
+    sh('wm size reset; settings put system font_scale 1.0')
+
+
+# ---- every window height, the new build beside 7.1.3 ----
+def sweep():
+    """The debug build has its own package, so both see the same screen."""
+    global PKG
+    seen = {}; new, old = 'com.parem.launcher.debug', 'com.parem.launcher'
+    adb('uninstall', old); install(APK); install('apk/v713.apk')
+    def on(p):
+        global PKG
+        PKG = p; globals()['DATA'] = f'/data/data/{p}'; globals()['MAIN'] = 'com.parem.launcher.xml'
+    def bring(p): sh(f'am start -W -a android.intent.action.MAIN -c android.intent.category.LAUNCHER -n {p}/{ACTIVITY}'); time.sleep(1.6)
+    for p in (new, old):
+        on(p); bring(p); tap('Not now', scroll=False); tap('Done', scroll=False); v = load(); v.update(eight()); v['HOME_ALIGNMENT'] = ('int', str(LEG.get('align', 8388611))); v['DATE_TIME_VISIBILITY'] = ('int', str(LEG.get('date', 1))); store(v)
+    sh(f'pm enable {new}/com.parem.launcher.helper.notifications.QuietNotificationListener; cmd notification allow_listener {new}/com.parem.launcher.helper.notifications.QuietNotificationListener')
+    sh(f"settings put system font_scale {LEG.get('font', 1.0)}")
+    heights = list(range(1300, 2401, 50))
+    def pass_(tag, p):
+        for h in heights:
+            sh(f'wm size 1080x{h}'); time.sleep(1.2); bring(p); n = tree(); shot(f'{tag} {h}'); held = next((x for x in n if 'Held notif' in x.text), None)
+            seen[tag, h] = (slots(n), held and (held.text, held.box))
+    pass_('old', old); pass_('new', new); post('Sweep', 1); pass_('held', new)
+    rows = []
+    for h in heights:
+        a, b, c = (seen[t, h][0] for t in ('old', 'new', 'held')); rows.append((h, len(a), len(b), len(c), seen['held', h][1]))
+        if len(b) < len(a) or b != c: check(f'height {h}', False, dict(old=list(a), new=list(b), held=list(c), moved=[k for k in b if b[k] != c.get(k)]))
+    check('sweep', None, rows); sh('wm size reset; settings put system font_scale 1.0')
+
+
+main({'full': [begin, full], 'sweep': [begin, sweep],
+      'upgrade': [begin, upgrade], 'files': [begin, files], 'bars': [begin, bars]})
