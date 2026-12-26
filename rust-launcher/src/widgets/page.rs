@@ -26,9 +26,10 @@ pub(super) fn header(ui: &mut Ui, column: &Obj, count: usize) -> Result<usize> {
     Ok(columns)
 }
 
-/// Add widget stays under the last widget until the page is full, because
-/// nothing else on the page says how to add one. Move from Home shows only on
-/// an empty page; after that it is in the menu a hold on the background opens.
+/// Add widget stays under the last widget because nothing else on the page
+/// says how to add one. At six, Home included, a line says why it is gone.
+/// Move from Home shows only on an empty page; after that it is in the menu a
+/// hold on the background opens.
 pub(super) fn footer(ui: &mut Ui, column: &Obj, count: usize) -> Result {
     let store = Store::read(ui);
     let full = !crate::home_rules::widget_fits(store.ids.len() as i32, None, 0);
@@ -45,7 +46,12 @@ pub(super) fn footer(ui: &mut Ui, column: &Obj, count: usize) -> Result {
         ui.add(column, &button, WRAP, WRAP)?;
     }
     if full && !pending {
-        return Ok(());
+        let label = ui.s("max_widgets_reached");
+        let note = ui.text(&label, 14.)?;
+        ui.color(&note, ui.state.muted)?;
+        ui.gravity(&note, 17)?;
+        ui.pad(&note, 8, 14, 8, 14)?;
+        return ui.add(column, &note, WRAP, WRAP);
     }
     let label = ui.s(if pending {
         "widget_setup_in_progress"

@@ -128,8 +128,8 @@
     <string name="swap_widget">Swap widget</string>
     <string name="move_up">Move up</string>
     <string name="move_down">Move down</string>
-    <string name="widget_bind_permission_denied">Widget bind permission denied</string>
-    <string name="max_widgets_reached">Maximum widgets reached</string>
+    <string name="widget_bind_permission_denied">Widget not added</string>
+    <string name="max_widgets_reached">You can have six widgets, including those on Home.</string>
     <string name="sort_apps_by_usage">Sort apps by usage</string>
     <string name="search_widgets">Search widgets…</string>
     <string name="search_apps">Search apps…</string>
@@ -260,7 +260,7 @@
     <string name="weekly_review_faller">Most down: %1$s, \u2212%2$s/day</string>
     <string name="apps_dont_fit">Only %1$d apps fit — resize or remove widgets first</string>
     <string name="home_apps_hidden">Only %1$d apps fit — hidden: %2$s. Resize or remove widgets, or lower Apps on home screen</string>
-    <string name="widget_doesnt_fit">No room on Home. Make a widget shorter or lower Apps on home screen in Settings.</string>
+    <string name="widget_doesnt_fit">No room on Home. Make a widget shorter or show fewer apps.</string>
     <string name="folder_name_hint">Social, Work, etc.</string>
     <string name="folder_needs_name_and_app">Enter a name and select at least one app</string>
     <string name="unable_to_open_link">Unable to open link</string>
