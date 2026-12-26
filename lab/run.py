@@ -150,15 +150,34 @@ def show(name): return lambda: sh(f'am broadcast --receiver-foreground -f 32 -n 
 def say(c, extra=''): return lambda: sh(f'am broadcast --receiver-foreground -f 32 -n "lab.wall/.Live\\$Say" --es c {c} {extra}')
 
 
-def live():
+def only_live(): live(pictures=False)
+
+
+def stock():
+    """The picture the phone came with, and dark photos, in the light theme."""
+    for theme, word in ((1, 'light'), (2, 'dark')):
+        for pkg in (NEW, OLD): seed(pkg, APP_THEME=theme, DIM_WALLPAPER=False, DAILY_WALLPAPER=False, **SLOTS)
+        bring(NEW); time.sleep(1); sh('am start -n lab.wall/.Main --ez post true'); time.sleep(4); bring(NEW); time.sleep(2); boxes('new-False', NEW); bring(OLD); time.sleep(1.5); boxes('old-False', OLD)
+        if word == 'light': picture('look'); 
+        both('stock ' + word + ' plain')
+    for pkg in (NEW, OLD): seed(pkg, APP_THEME=1)
+    for name in ['d%02d' % n for n in range(1, 11)] + ['grey', 'palegrey', 'yellow', 'pink', 'paletop', 'darktop']: picture(name); both(name + ' light theme plain')
+
+
+def live(pictures=True):
     set_home(); key('HOME'); time.sleep(1)
-    for date in (1, 0):
+    for date in (1, 0) if pictures else ():
         seed(NEW, APP_THEME=1, DATE_TIME_VISIBILITY=date, **SLOTS); key('HOME'); time.sleep(2); tag = 'date on' if date else 'date off'
         watched(f'{tag} black', show('black')); watched(f'{tag} white', show('white')); watched(f'{tag} sky', show('sky')); watched(f'{tag} dark photo', show('d01')); watched(f'{tag} leaves', show('leaves'))
         check('home still in front', NEW in top(), top())
     check('live wallpapers in the image', None, sh('cmd package query-services --brief -a android.service.wallpaper.WallpaperService'))
     adb('push', 'apk/live.jar', '/data/local/tmp/live.jar'); r = []
-    watched('live wallpaper set', lambda: r.append(sh('CLASSPATH=/data/local/tmp/live.jar app_process /system/bin LiveSet lab.wall/.Live')))
+    tool = 'CLASSPATH=/data/local/tmp/live.jar app_process /system/bin LiveSet lab.wall/.Live'
+    def put():
+        for who in ('', ' 1000', ' 2000'):
+            r.append(sh(tool + who)); time.sleep(.5)
+            if 'lab.wall/lab.wall.Live' in sh('dumpsys wallpaper'): return
+    watched('live wallpaper set', put); check('live wallpaper is up', 'lab.wall/lab.wall.Live' in sh('dumpsys wallpaper'))
     check('live wallpaper', None, r + [sh('dumpsys wallpaper | grep -iE "mWallpaperComponent|name=|Component" | head -5'), said('live')])
     watched('live white', say('ffffff')); watched('live black', say('101418')); watched('live white 30 times', say('f8f8f8', '--ei times 30')); watched('live no colours', say('101418', '--ez tells false'))
     say('101418')(); time.sleep(3); key('HOME'); time.sleep(1); shot('live dark again')
@@ -168,4 +187,4 @@ def live():
     sh('am start -W -a android.settings.SETTINGS'); say('101418')(); time.sleep(3); key('HOME'); time.sleep(2); shot('changed behind another app')
 
 
-main({'grid': [begin, grid], 'daily': [begin, daily], 'live': [begin, live]})
+main({'grid': [begin, grid], 'daily': [begin, daily], 'live': [begin, live], 'only_live': [begin, only_live], 'stock': [begin, stock]})
