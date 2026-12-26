@@ -3,7 +3,7 @@
 # Usage: lab/go.sh "what changed". Waits up to 9 minutes; then run lab/go.sh --wait.
 set -uo pipefail
 cd "$(dirname "$0")/.."; repo=Pilves/parem-launcher; branch=$(git branch --show-current)
-python3 -m py_compile lab/run.py lab/lab.py && rm -rf lab/__pycache__ && jq -e . lab/legs.json >/dev/null || exit 1
+python3 -m py_compile lab/run.py lab/lab.py lab/base.py lab/touch.py && rm -rf lab/__pycache__ && jq -e . lab/legs.json >/dev/null || exit 1
 if [ "${1:-}" != --wait ]; then git add -A && git commit -qm "$1" && git push -q origin "HEAD:refs/heads/$branch" || exit 1; fi
 sha=$(git rev-parse HEAD); run=
 for _ in $(seq 20); do run=$(gh api "repos/$repo/actions/runs?head_sha=$sha" --jq '.workflow_runs[0].id // empty'); [ -n "$run" ] && break; sleep 3; done
