@@ -388,7 +388,7 @@ impl<'j> Ui<'_, 'j> {
     /// leading space sends it. The gesture has no query and opens the app list.
     pub fn web_search(&mut self, query: &str) -> Result {
         let intent = self.intent("android.intent.action.WEB_SEARCH")?;
-        if self.handler_package(&intent)?.is_empty() {
+        if self.handlers(&intent)?.is_empty() {
             if query.is_empty() {
                 return crate::home::open_drawer(self, None);
             }

@@ -32,6 +32,11 @@
             <action android:name="android.intent.action.MAIN" />
             <category android:name="android.intent.category.LAUNCHER" />
         </intent>
+        <!-- Android 11 and later hide a search app that has no launcher icon.
+             Without this, its searches would go to the browser. -->
+        <intent>
+            <action android:name="android.intent.action.WEB_SEARCH" />
+        </intent>
         <!-- home-only -->
         <intent>
             <action android:name="android.intent.action.MAIN" />
