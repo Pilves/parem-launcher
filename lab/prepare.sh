@@ -21,3 +21,18 @@ if [[ "${LEG:-}" == *fossify* ]]; then
 fi
 # Another small launcher, to tell the system's behaviour from Parem's.
 if [[ "${LEG:-}" == *cold* ]]; then gh release download v6.9.17 -R tanujnotes/Olauncher -p 'Olauncher-*.apk' -O "$out/olauncher.apk"; fi
+# Two bare home screens with Parem's window settings. The second also resumes
+# while the previous app is still pausing, as Android's own launcher does.
+cd ../home; mkdir "$work/home" "$work/homeres"
+javac -nowarn --release 11 -cp "$jar" -d "$work/home" src/lab/home/Home.java
+"${bt}aapt2" compile --dir res -o "$work/homeres"
+for n in homea homeb; do
+  d=$work/$n; mkdir "$d"; extra=; [ $n = homeb ] && extra='android:resumeWhilePausing="true"'
+  "${bt}d8" --min-api 29 --lib "$jar" --output "$d" "$work/home/lab/home/Home.class"
+  sed "s/PKG/$n/g; s/EXTRA/$extra/" AndroidManifest.xml > "$d/AndroidManifest.xml"
+  "${bt}aapt2" link -I "$jar" --manifest "$d/AndroidManifest.xml" -o "$d/base.apk" "$work"/homeres/*.flat
+  (cd "$d" && zip -q base.apk classes.dex)
+  "${bt}zipalign" -f 4 "$d/base.apk" "$d/aligned.apk"
+  "${bt}apksigner" sign --ks "$key" --ks-pass pass:android --out "$out/$n.apk" "$d/aligned.apk"
+done
+ls "$out"

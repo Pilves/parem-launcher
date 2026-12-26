@@ -1,2 +1,1 @@
-[{"name": "api34-cold-parem", "api": 34, "part": "cold"}, {"name": "api34-cold-other", "api": 34, "part": "cold-other"}, {"name": "api35-cold", "api": 35, "part": "cold-both"},
- {"name": "api36-cold", "api": 36, "part": "cold-both"}, {"name": "api33-cold", "api": 33, "part": "cold-both"}]
+[{"name": "api34-cold-turns-1", "api": 34, "part": "cold-turns"}, {"name": "api34-cold-turns-2", "api": 34, "part": "cold-turns"}]

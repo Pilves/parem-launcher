@@ -1,0 +1,8 @@
+<resources>
+  <style name="Plain" parent="@android:style/Theme.Material.NoActionBar">
+    <item name="android:windowAnimationStyle">@style/Fade</item>
+    <item name="android:windowShowWallpaper">true</item>
+    <item name="android:windowBackground">@android:color/transparent</item>
+  </style>
+  <style name="Fade"><item name="android:windowEnterAnimation">@android:anim/fade_in</item><item name="android:windowExitAnimation">@android:anim/fade_out</item></style>
+</resources>

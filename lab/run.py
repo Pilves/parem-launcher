@@ -391,14 +391,14 @@ def race_cold():
     sh(f'cmd package set-home-activity {PKG}/{ACTIVITY}'); key('HOME')
 
 
-def cold(home, turns, typing='0'):
+def cold(home, turns, typing='0', delays=None):
     app = 'com.google.android.documentsui' if 'com.google.android.documentsui' in sh('pm list packages') else 'com.android.documentsui'
     component = f'{PKG}/{ACTIVITY}' if home == PKG else sh(f'cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME {home}').split()[-1]
     sh('cmd package set-home-activity ' + component); time.sleep(1); key('HOME'); time.sleep(3); shot('cold-home-' + home[-10:])
     seen, stuck, tried = [], [], False
     for i in range(turns):
         sh(f'am force-stop {app}'); time.sleep(0.3); name = f'c{len(RAW)}x{i}'
-        cast('lab.RACE', id=name, home=home, app=app, delay=str(300 + (i % 15) * 45), type=typing); r = collect(name, 25); seen += r
+        cast('lab.RACE', id=name, home=home, app=app, delay=str(delays[i % len(delays)] if delays else 300 + (i % 15) * 45), type=typing); r = collect(name, 25); seen += r
         if not (r and r[0].get('stuck')): continue
         stuck.append(r[0]['delay'])
         if not tried:
@@ -419,6 +419,13 @@ def cold_parem(): cold(PKG, 45)
 def cold_parem_typed(): cold(PKG, 30, '1')
 def cold_other(): cold('app.olauncher', 45)
 def cold_stock(): cold('com.google.android.apps.nexuslauncher', 45)
+
+
+def cold_turns():
+    """Every home screen in turn on the same emulator, twice, with the same delays."""
+    for n in ('homea', 'homeb'): install(str(next(pathlib.Path('apk').rglob(n + '.apk'))))
+    for _ in range(2):
+        for home in (PKG, 'app.olauncher', 'lab.homea', 'lab.homeb'): cold(home, 16, delays=list(range(120, 760, 40)))
 
 
 def no_search_app():
@@ -542,6 +549,6 @@ main({'catch': [live_rates, start_after_live, readme, currency, quick, phone_web
       'calendar': [start_real, calendars],
       'language': [start_catch, languages],
       'net': [live_rates, plain_apps, typed_settings],
-      'cold': [cold_setup, cold_parem, cold_parem_typed], 'cold-other': [cold_setup, cold_other, cold_stock], 'cold-both': [cold_setup, cold_parem, cold_other],
+      'cold-turns': [cold_setup, cold_turns], 'cold': [cold_setup, cold_parem, cold_parem_typed], 'cold-other': [cold_setup, cold_other, cold_stock], 'cold-both': [cold_setup, cold_parem, cold_other],
       'race': [start, race_cold, no_search_app, calendars],
       'people': [start_catch, contacts_prepare, contacts_refuse, contacts_allow, contacts_revoke, history, offline, no_search_app]})
