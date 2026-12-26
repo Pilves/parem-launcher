@@ -801,6 +801,24 @@ def back_on():
         over(MARK); expect(f'{k}: past a limit', 'gray'); color_back(); start(MARK); stays(f'{k}: color back past a limit', 'color', 8); home(); kept(f'{k}: Home after that'); over(MARK); expect(f'{k}: the next limit', 'gray'); home(); time.sleep(1.5); check(f'{k}: Home at the end', not is_gray(st()), f'{st()} {g()}'); own_again()
 
 
+# ---- retest: Enter in the app list, last release against the new build, without Focus ----
+def enter_rounds(v):
+    seed(GRAYSCALE_APPS=None, BAD_HABIT_APPS=None, FOCUS_MODE_ENABLED=False, AUTO_LAUNCH_SINGLE_MATCH=False); w, h = size()
+    for how in ('key', 'screen'):
+        got = []
+        for i in range(10):
+            drawer()
+            for c in 'aardvark': sh('input text ' + c); time.sleep(0.12)
+            time.sleep(2); sh('input keyevent KEYCODE_ENTER' if how == 'key' else f'input tap {int(w * 0.93)} {int(h * 0.88)}'); ok = front(MARK, 4)
+            if not ok: got.append(texts(pkg=PKG)[:3]); shot(f'{v} {how} {i} lost')
+            else: got.append('opened')
+        check(f'{v}: Enter by {how}', None, f"{got.count('opened')} of 10 opened, {[g for g in got if g != 'opened']}")
+
+
+def enter():
+    check('root', root()); enter_rounds('7.1.3'); start(PLAIN); check('update', None, adb('install', '-r', '-d', 'apk/new.apk', timeout=180)[-60:]); time.sleep(3); home(); enter_rounds('new')
+
+
 PARTS = {
     'app': [base, mark_ui, per_app, by_recents, by_notification, screen, killed, override, revoke_usage, uninstall],
     'pages': [lambda: base(False), pages, looks, grant_from_app, fresh_grant, revoke_gray],
@@ -812,6 +830,7 @@ PARTS = {
     'leave': [base, leave_marked, leave_over],
     'stay': [base, home_in_marked, home_then_marked, home_after_limit, leave_in_focus, leave_without_end],
     'back': [base, back_on],
+    'enter': [lambda: root() and None, base, enter],
     'idle': [lambda: root() and None, base, idle],
     'more': [base, mark_ui, killed, by_gesture, now_and_others, focus_ui, focus_kill, schedule_end],
     'boot': [base, boot_app, boot_limit, boot_focus, boot_now],
