@@ -75,6 +75,9 @@ def pref(name):
 
 def home():
     key('HOME'); time.sleep(0.8)
+    for _ in range(3):
+        if PKG in top(): return
+        key('HOME'); time.sleep(1.5)
 
 
 def seen(nodes=None):

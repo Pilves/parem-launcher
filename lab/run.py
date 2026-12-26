@@ -399,8 +399,15 @@ STEPS = {25: (), 60: ('1 hour',), 120: ('1 hour', '2 hours')}
 END = 'FOCUS_MODE_END_TIME'
 
 
+def menu():
+    for _ in range(4):
+        home(); home_menu()
+        if wait('Settings', 2): return
+        key('BACK')
+
+
 def focus_sheet():
-    home(); home_menu(); tap('Settings'); tap('Calm', exact=False); time.sleep(0.4); tap('Focus mode', exact=False); time.sleep(0.6)
+    menu(); tap('Settings'); tap('Calm', exact=False); time.sleep(0.4); tap('Focus mode', exact=False); time.sleep(0.6)
 
 
 def start_focus(mins, name=''):
@@ -422,7 +429,7 @@ def durations():
 
 
 def steps_back():
-    """What a changed clock does to a running session. A step of an hour can end only a session of two hours."""
+    r"""What a changed clock does to a running session. A step of an hour can end only a session of two hours."""
     want = {(25, 3600): True, (60, 3600): True, (120, 120): True, (25, 86400): False, (60, 86400): False, (120, 86400): False}
     for mins, step in ((25, 3600), (60, 3600), (120, 3600), (120, 120), (25, 86400), (60, 86400), (120, 86400)):
         clock(2027, 1, 21, 12, 0); start_focus(mins); t = epoch(); set_epoch(t - step); name = f'{mins} min, clock back {step // 60} min'
@@ -459,18 +466,16 @@ def floor(s): return int(max(0, s) // 60)
 def over_midnight(name, second=None, finish=False, first=False):
     """Lab Duo from 23:57:30 to 00:02:30; its second screen opens after this many seconds."""
     if not first or API < 35: d = local(); clock(d.year, d.month, d.day, 23, 56, 50) if first or d.hour < 23 else None
-    home(); before = minutes(seen()['usage']); until(23, 57, 30); a = epoch()
-    sh(f'am start -W -n {DUO}/lab.Main' + (f' --ei second {second}' if second is not None else '') + (' --ez finish true' if finish else '')); time.sleep(3); shot(name + ' open')
+    if not first: adb('uninstall', DUO); install(build('lab-duo.apk')); time.sleep(3)  # its earlier time leaves Android's log
+    home(); until(23, 57, 30); a = epoch()
+    sh(f'am start -S -W -n {DUO}/lab.Main' + (f' --ei second {second}' if second is not None else '') + (' --ez finish true' if finish else '')); time.sleep(3); shot(name + ' open')
     until(0, 2, 30); f = front(); b = epoch(); home(); time.sleep(3); s = seen(); shot(name + ' Home', dump=True); mid = midnight(local(b).replace(tzinfo=None)); y, t = mid - a, b - mid
     check(name + ': the app stayed open', DUO in f, f); events(re.sub(r'\W+', '-', name)); raw = sh(f'dumpsys usagestats {DUO}'); (OUT / (re.sub(r'\W+', '-', name) + '.txt')).write_text(raw)
     check(name + ': Home', minutes(s['usage']) in (floor(t), floor(t + 8)), f'{s} real {t} s')
     swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1.5); r = next((x for x in texts(pkg=PKG) if x.startswith('Lab Duo · ')), None); shot(name + ' app list'); check(name + ': row in the app list', bool(r) and minutes(r.split(' · ')[1]) == floor(t), f'{r} real {t} s'); home()
     home_menu(); tap('Settings'); tap('Calm', exact=False); tap('App limits', exact=False); time.sleep(1); l = [x for x in texts(pkg=PKG) if 'Duo' in x]; check(name + ': App limits row', None, l); shot(name + ' limits'); home()
     days = graph(name + ': graph', real=True); num = lambda x: int((re.search(r'(\d+) hour', x) or [0, 0])[1]) * 60 + int((re.search(r'(?<!under )(\d+) minute', x) or [0, 0])[1])
-    got = [num(x) for x in days[-2:]]; check(name + ': graph', len(got) == 2 and got[0] in (floor(y) + SPENT.get('y', 0), floor(y) + SPENT.get('y', 0) + 1) and got[1] in (floor(t), floor(t + 8)), f'{days[-2:]} real {y} s and {t} s, earlier that day about {SPENT.get("y", 0)} min'); SPENT['y'] = floor(t)
-
-
-SPENT = {}
+    got = [num(x) for x in days[-2:]]; check(name + ': graph', len(got) == 2 and got[0] in (floor(y), floor(y + 40)) and got[1] in (floor(t), floor(t + 8)), f'{days[-2:]} real {y} s and {t} s')
 
 
 def spans():
