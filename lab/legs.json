@@ -1,5 +1,2 @@
-[{"name": "g36-tip", "api": 36, "part": "tip", "nav": "gestural", "cold": true},
- {"name": "g35-tip", "api": 35, "part": "tip", "nav": "gestural", "cold": true},
- {"name": "b34-folder", "api": 34, "part": "folder", "nav": "threebutton", "cold": true},
- {"name": "g36-folder", "api": 36, "part": "folder", "nav": "gestural"},
- {"name": "b35-fields", "api": 35, "part": "fields", "nav": "threebutton", "cold": true}]
+[{"name": "edit34", "api": 34, "part": "edit"}, {"name": "ends36", "api": 36, "part": "ends"}, {"name": "fingers34", "api": 34, "part": "fingers"},
+ {"name": "edithome29", "api": 29, "part": "edithome"}, {"name": "endshome34", "api": 34, "part": "endshome"}, {"name": "fingershome36", "api": 36, "part": "fingershome"}]

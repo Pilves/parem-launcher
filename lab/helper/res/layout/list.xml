@@ -1,0 +1,4 @@
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android" android:orientation="vertical" android:layout_width="match_parent" android:layout_height="match_parent" android:background="#ffffff">
+  <TextView android:layout_width="match_parent" android:layout_height="wrap_content" android:padding="6dp" android:textColor="#000000" android:textSize="14sp" android:text="LIST TITLE"/>
+  <ListView android:id="@+id/list" android:layout_width="match_parent" android:layout_height="match_parent"/>
+</LinearLayout>
