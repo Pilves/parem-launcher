@@ -512,6 +512,47 @@ def nav_light():
         home(); home_menu(); tap('Widgets'); time.sleep(1); nav_pixels(f'{theme} widget space'); tap('Add widget'); time.sleep(3); nav_pixels(f'{theme} widget picker'); home()
 
 
+# --- The date in other languages ---
+
+def dates():
+    """The day on Home in eight languages on three days, with and without the battery."""
+    check('root', root()); adb('push', 'apk/loc.jar', '/data/local/tmp/loc.jar'); sh('settings put global auto_time 0; settings put global auto_time_zone 0')
+    seen = {}
+    for tag in ('en-US', 'de-DE', 'et-EE', 'hu-HU', 'ja-JP', 'ar-SA', 'fa-IR', 'he-IL', 'ar-EG', 'en-GB'):
+        r = sh(f'CLASSPATH=/data/local/tmp/loc.jar app_process /system/bin Loc {tag}'); time.sleep(3); sh('input keyevent KEYCODE_HOME'); time.sleep(2)
+        for day in ('122609052026', '030914302027', '050121072027'):
+            sh('date ' + day + '.00; am broadcast -a android.intent.action.TIME_SET'); time.sleep(1.5); sh('input keyevent KEYCODE_HOME'); time.sleep(1.2)
+            seen[f'{tag} {day}'] = [t for t in texts(mine(tree()))][:3]; shot(f'{tag} {day}')
+        check('dates ' + tag, None, dict(now=sh('date +%F'), loc=r[-60:], locales=sh('getprop persist.sys.locale'), shown={k: v for k, v in seen.items() if k.startswith(tag)}))
+    (OUT / 'dates.json').write_text(json.dumps(seen, ensure_ascii=False, indent=1))
+
+
+def no_bar():
+    """The battery joins the date when the status bar is off."""
+    settings('Home screen'); tap('Status bar'); time.sleep(1); home()
+
+
+def flashes():
+    """Android 10: how often does a sheet bring the hidden bar back, and for how long?"""
+    settings('Home screen'); tap('Status bar'); time.sleep(1); home()
+    x, y = W * .85, H * .4
+    def ways():
+        yield 'home menu held', lambda: inj(f's {x:.0f} {y:.0f} {x:.0f} {y:.0f} 750')
+        yield 'add shortcut tapped', lambda: tap('Add shortcut', scroll=False)
+        yield 'app menu held', lambda: (inj(up()), time.sleep(1.6), hold(find('Camera', exact=False), 750))
+        yield 'home menu right after an app', lambda: (sh('am start -W -a android.settings.SETTINGS'), time.sleep(1), inj(f'k 3 w 900 s {x:.0f} {y:.0f} {x:.0f} {y:.0f} 750'))
+    for name, open_ in ways():
+        rows = []
+        for i in range(8):
+            home(); time.sleep(.5); open_(); at = time.time(); seen = []
+            for t in (.4, 1.5, 3, 6):
+                time.sleep(max(0, at + t - time.time())); seen.append(is_hidden()[0])
+            rows.append(''.join('.' if ok else 'B' for ok in seen))
+            if not all(seen): shot(f'{name} {i} after 6 s')
+        check('bar over the sheet: ' + name, not any('B' in r for r in rows), rows)
+    home()
+
+
 def edges():
     kit.BACK = 'edge' if LEG.get('edge') else 'key'
 
@@ -520,7 +561,8 @@ def start():
     begin(); globals().update(W=kit.W, H=kit.H)
 
 
-main({'hidden': [start, hidden_bar, hidden_time, hidden_other],
+main({'flashes': [start, flashes], 'dates': [start, dates], 'dates2': [start, no_bar, dates],
+      'hidden': [start, hidden_bar, hidden_time, hidden_other],
       'nav': [start, nav_light],
       'keyboard': [start, swipes, after_app, odd_starts, quick_home, quick_back],
       'return': [start, returning],

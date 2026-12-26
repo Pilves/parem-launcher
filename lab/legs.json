@@ -1,6 +1,3 @@
-[{"name": "h29", "api": 29, "part": "hidden", "nav": "threebutton"},
- {"name": "h30", "api": 30, "part": "hidden", "nav": "threebutton"},
- {"name": "h34", "api": 34, "part": "hidden", "nav": "gestural"},
- {"name": "h36", "api": 36, "part": "hidden", "nav": "gestural"},
- {"name": "n29", "api": 29, "part": "nav", "nav": "threebutton"},
- {"name": "h29g", "api": 29, "part": "hidden", "nav": "gestural"}]
+[{"name": "flash29", "api": 29, "part": "flashes", "nav": "threebutton"}, {"name": "flash29g", "api": 29, "part": "flashes", "nav": "gestural"},
+ {"name": "dates29", "api": 29, "part": "dates"}, {"name": "dates36", "api": 36, "part": "dates"},
+ {"name": "dates29b", "api": 29, "part": "dates2"}, {"name": "dates34b", "api": 34, "part": "dates2"}]

@@ -13,3 +13,5 @@ javac --release 11 -cp "$jar" -d /tmp/ctl lab/ctl/Home.java
 keytool -genkeypair -keystore /tmp/ctl/k -storepass android -alias a -keyalg RSA -dname CN=lab -validity 30 2>/dev/null
 "$tools/apksigner" sign --ks /tmp/ctl/k --ks-pass pass:android --out apk/ctl.apk /tmp/ctl/b.apk
 ls -l apk/inj.jar apk/ctl.apk
+mkdir -p /tmp/loc; javac --release 11 -cp "$jar" -d /tmp/loc lab/loc/Loc.java
+"$tools/d8" --min-api 29 --lib "$jar" --output apk/loc.jar /tmp/loc/*.class
