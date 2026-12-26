@@ -306,6 +306,7 @@ impl Ui<'_, '_> {
             return onboarding::resume(self);
         }
         self.dismiss_all()?;
+        widgets::stop_editing(self)?;
         self.state.picker = None;
         self.state.stack.clear();
         let cleared_undo = home::reset(self)?;
@@ -361,6 +362,7 @@ impl Ui<'_, '_> {
     fn enter_with_key(&mut self, page: Page, key: Option<char>) -> Result {
         self.cancel_launch();
         self.dismiss_all()?;
+        widgets::stop_editing(self)?;
         if !matches!(page, Page::Drawer | Page::Hidden | Page::Picker) {
             self.state.drawer = drawer::State::default();
             self.hide_keyboard()?;
@@ -401,6 +403,9 @@ impl Ui<'_, '_> {
     fn back(&mut self) -> Result {
         if !self.state.dialogs.is_empty() {
             return self.dismiss();
+        }
+        if widgets::stop_editing(self)? {
+            return Ok(());
         }
         let page = self.state.page;
         match page {

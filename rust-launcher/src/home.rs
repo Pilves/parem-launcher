@@ -7,6 +7,7 @@ mod input;
 mod slots;
 mod torch;
 mod updates;
+pub(crate) use edit::unlock;
 pub(crate) use input::{adopt, dispatch};
 pub(crate) use updates::{clock_changed, format_changed, release_clock, stop_clock};
 mod trail;
@@ -135,7 +136,7 @@ pub(crate) fn has_shortcut(ui: &Ui, app: &crate::App) -> bool {
     })
 }
 
-fn locked(ui: &Ui) -> bool {
+pub(crate) fn locked(ui: &Ui) -> bool {
     ui.boolean("HOME_LAYOUT_LOCKED", false)
 }
 

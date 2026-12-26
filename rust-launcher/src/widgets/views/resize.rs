@@ -1,24 +1,27 @@
-//! A resize gesture changes the existing layout until release or cancellation.
+//! The bar under each widget. In edit mode a drag on it changes the existing
+//! layout until release or cancellation. Otherwise the drag goes to the page.
 use super::{FRAME, options, reorder, report_size};
 use crate::widgets::{
-    Store,
+    Store, Surface,
+    edit::{Grip, Held, held},
     store::{MAX_HEIGHT, MIN_HEIGHT},
     touch,
 };
-use crate::{Obj, Result, Ui, home};
+use crate::{Dismiss, MATCH, Obj, Page, Result, Ui, home};
 use jni::objects::JValue;
 use std::{cell::Cell, rc::Rc};
 
+const HANDLE_ID: i32 = 3050;
 const HANDLE: i32 = 24;
 pub(super) const STRIP: i32 = 48;
-// Only the area around the visible bar resizes. Scrolls and swipes that start
-// beside it belong to the page or the widget.
+// Outside edit mode only the area around the visible bar opens the options.
+// Taps beside it belong to the page or the widget.
 const HANDLE_WIDTH: i32 = 96;
 // A provider can rebuild its entire RemoteViews on every size change. Keep
 // layout synchronous, but coalesce provider work while the finger moves.
 const PREVIEW_INTERVAL_MS: i64 = 100;
 
-fn placement(ui: &mut Ui, child: &Obj, gravity: i32) -> Result {
+fn placement(ui: &mut Ui, child: &Obj, field: &str, value: i32) -> Result {
     let lp = ui
         .env
         .call_method(
@@ -28,7 +31,7 @@ fn placement(ui: &mut Ui, child: &Obj, gravity: i32) -> Result {
             &[],
         )?
         .l()?;
-    ui.env.set_field(&lp, "gravity", "I", gravity.into())?;
+    ui.env.set_field(&lp, field, "I", value.into())?;
     ui.env.call_method(
         child,
         "setLayoutParams",
@@ -36,6 +39,71 @@ fn placement(ui: &mut Ui, child: &Obj, gravity: i32) -> Result {
         &[JValue::Object(&lp)],
     )?;
     Ok(())
+}
+
+/// In edit mode the bar is thicker, in the accent colour, and can be dragged
+/// anywhere along the widget's edge.
+fn style(ui: &mut Ui, handle: &Obj, bar: &Obj, store: &Store, id: i32) -> Result {
+    let editing = ui.state.widgets.editing;
+    // On Home the bar lies on the widget. A chosen background may hide the
+    // accent, but not black or white.
+    let backdrop = if ui.state.page == Page::Home {
+        super::backdrop(store, id)
+    } else {
+        None
+    };
+    let color = match backdrop {
+        Some(color) => color ^ 0x00ffffff,
+        None if editing => ui.state.accent,
+        None => ui.state.muted,
+    };
+    ui.background(bar, color)?;
+    let (thickness, width) = if editing {
+        (6, MATCH)
+    } else {
+        (3, ui.dp(HANDLE_WIDTH))
+    };
+    placement(ui, bar, "height", ui.dp(thickness))?;
+    placement(ui, handle, "width", width)
+}
+
+/// Show whether the bars on this page resize.
+pub(in crate::widgets) fn style_bars(ui: &mut Ui) -> Result {
+    if ui.state.page == Page::Home {
+        return ui.on_wallpaper(restyle);
+    }
+    restyle(ui)
+}
+
+fn restyle(ui: &mut Ui) -> Result {
+    let Some(surface) = Surface::for_page(ui.state.page) else {
+        return Ok(());
+    };
+    let store = Store::read(ui);
+    for (index, id) in store.visible(surface).into_iter().enumerate() {
+        let handle = ui.find(HANDLE_ID + index as i32)?;
+        if handle.is_null() {
+            continue;
+        }
+        let bar = ui
+            .env
+            .call_method(&handle, "getChildAt", "(I)Landroid/view/View;", &[0.into()])?
+            .l()?;
+        style(ui, &handle, &bar, &store, id)?;
+    }
+    Ok(())
+}
+
+/// End the bar's own press, so that it neither clicks nor counts as a hold.
+fn release(ui: &mut Ui, index: usize) -> Result {
+    let handle = ui.find(HANDLE_ID + index as i32)?;
+    if handle.is_null() {
+        return Ok(());
+    }
+    ui.env.call_method(&handle, "cancelLongPress", "()V", &[])?;
+    ui.env
+        .call_method(&handle, "setPressed", "(Z)V", &[false.into()])?
+        .v()
 }
 
 #[derive(Clone, Copy)]
@@ -167,27 +235,24 @@ pub(super) fn attach(
     let space = fitter.is_none();
     let initial = store.height(id);
     let handle = ui.view("android/widget/FrameLayout")?;
+    ui.set_id(&handle, HANDLE_ID + index as i32)?;
     let bar = ui.view("android/view/View")?;
-    let color = if space {
-        ui.state.muted
-    } else {
-        super::backdrop(store, id).map_or(ui.state.muted, |color| color ^ 0x00ffffff)
-    };
-    ui.background(&bar, color)?;
     ui.add(&handle, &bar, ui.dp(40), ui.dp(3))?;
     // Keep the grab bar inside Android's bottom widget padding. Centering
     // it in the entire touch target crossed the date on short clock widgets.
     if space {
-        placement(ui, &bar, 17)?;
+        placement(ui, &bar, "gravity", 17)?;
         ui.add(frame, &handle, ui.dp(HANDLE_WIDTH), ui.dp(STRIP))?;
-        placement(ui, &handle, 1)?;
+        placement(ui, &handle, "gravity", 1)?;
         ui.touchable(&handle)?;
     } else {
         ui.pad(&handle, 0, 0, 0, 2)?;
-        placement(ui, &bar, 81)?; // BOTTOM | CENTER_HORIZONTAL
+        placement(ui, &bar, "gravity", 81)?; // BOTTOM | CENTER_HORIZONTAL
         ui.add(frame, &handle, ui.dp(HANDLE_WIDTH), ui.dp(HANDLE))?;
-        placement(ui, &handle, 81)?;
+        placement(ui, &handle, "gravity", 81)?;
     }
+    // A new order redraws the page without leaving edit mode.
+    style(ui, &handle, &bar, store, id)?;
     let description = ui
         .s("widget_options_numbered")
         .replace("%1$d", &(index + 1).to_string());
@@ -196,10 +261,13 @@ pub(super) fn attach(
     ui.env
         .call_method(&handle, "setFocusable", "(Z)V", &[true.into()])?;
     ui.on_long(&handle, move |ui| {
-        if can_reorder && reorder::start(ui, index)? {
-            Ok(())
-        } else {
-            options(ui, id)
+        match held(ui.state.widgets.editing, can_reorder) {
+            Held::Options => options(ui, id),
+            Held::Reorder => {
+                reorder::start(ui, index)?;
+                Ok(())
+            }
+            Held::Wait => Ok(()),
         }
     })?;
     // ScrollView clamps to the previous bounds until its child is laid out.
@@ -223,19 +291,68 @@ pub(super) fn attach(
             Ok(())
         }
     };
+    let end = {
+        let (resize, pending, layout) = (resize.clone(), pending.clone(), layout.clone());
+        move |ui: &mut Ui, commit: bool| -> Result {
+            let mut drag = resize.get();
+            if !drag.dragging {
+                return Ok(());
+            }
+            let from = drag.height;
+            if !commit && from != drag.saved {
+                pending.set(Some(drag.scroll_y));
+            }
+            let changed = drag.finish(commit);
+            resize.set(drag);
+            let wrapper = ui.find(FRAME + index as i32)?;
+            if wrapper.is_null() {
+                return Ok(());
+            }
+            layout(ui, &wrapper, from, drag.height, true)?;
+            if changed {
+                let mut store = Store::read(ui);
+                store.resize(id, drag.height);
+                store.save(ui)?;
+            }
+            // Restore the provider too on cancel or a round trip.
+            // report_size skips dimensions it has already sent.
+            report_size(ui, index, id, drag.height)
+        }
+    };
+    let cancel: Dismiss = {
+        let end = end.clone();
+        Rc::new(move |ui: &mut Ui| {
+            end(ui, false)?;
+            release(ui, index)
+        })
+    };
+    let grip = Cell::new(Grip::default());
+    let hold = Cell::new(touch::Hold::default());
     ui.on_motion(&handle, move |ui, action| {
+        if action == 0 {
+            hold.set(touch::press(ui)?);
+        }
+        grip.set(grip.get().next(action, ui.state.widgets.editing));
+        match grip.get() {
+            Grip::Swipe if action == 0 => return Ok(false),
+            Grip::Swipe => return touch::pass(ui, &hold, action, id, slop),
+            Grip::Spent => return Ok(true),
+            Grip::Resize => {}
+        }
         let mut drag = resize.get();
         let from = drag.height;
         if action == 2 {
-            let was_dragging = drag.dragging;
+            let mut press = hold.get();
+            if press.needs_position(action) {
+                let (x, y) = ui.motion_xy()?;
+                if press.observe(action, x, y, slop) {
+                    // A sideways drag must not end as a tap on a bar this wide.
+                    release(ui, index)?;
+                }
+                hold.set(press);
+            }
             drag.preview(ui.motion_raw_y()?, ui.state.density);
             resize.set(drag);
-            if !was_dragging && drag.dragging {
-                ui.env
-                    .call_method(&ui.motion_view, "cancelLongPress", "()V", &[])?;
-                ui.env
-                    .call_method(&ui.motion_view, "setPressed", "(Z)V", &[false.into()])?;
-            }
             if from == drag.height {
                 return Ok(drag.dragging);
             }
@@ -250,6 +367,7 @@ pub(super) fn attach(
                 let stack = ui.find(home::WIDGETS)?;
                 drag.scroll_y = ui.env.call_method(&stack, "getScrollY", "()I", &[])?.i()?;
                 resize.set(drag);
+                ui.state.widgets.resizing = Some(cancel.clone());
                 ui.env.call_method(
                     wrapper,
                     "requestDisallowInterceptTouchEvent",
@@ -275,6 +393,7 @@ pub(super) fn attach(
                 }
             }
             1 | 3 => {
+                ui.state.widgets.resizing = None;
                 ui.env.call_method(
                     &wrapper,
                     "requestDisallowInterceptTouchEvent",
@@ -282,20 +401,7 @@ pub(super) fn attach(
                     &[false.into()],
                 )?;
                 if drag.dragging {
-                    if action == 3 && from != drag.saved {
-                        pending.set(Some(drag.scroll_y));
-                    }
-                    let changed = drag.finish(action == 1);
-                    resize.set(drag);
-                    layout(ui, &wrapper, from, drag.height, true)?;
-                    if changed {
-                        let mut store = Store::read(ui);
-                        store.resize(id, drag.height);
-                        store.save(ui)?;
-                    }
-                    // Restore the provider too on cancel or a round trip.
-                    // report_size skips dimensions it has already sent.
-                    report_size(ui, index, id, drag.height)?;
+                    end(ui, action == 1)?;
                     return Ok(true);
                 }
             }

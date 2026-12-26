@@ -30,7 +30,7 @@ pub(super) fn tap(ui: &mut Ui, number: usize) -> Result {
     long(ui, number)
 }
 
-fn unlock(ui: &mut Ui) -> Result {
+pub(crate) fn unlock(ui: &mut Ui) -> Result {
     ui.sheet(|ui, sheet| {
         let title = ui.s("app_menu_layout_locked");
         sheet.title(ui, &title)?;

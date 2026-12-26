@@ -1,5 +1,6 @@
 //! Android AppWidgetHost lifecycle, binding, configuration and saved-ID reconciliation.
 //! The host belongs to the activity so provider updates continue across screen changes.
+mod edit;
 mod page;
 mod picker;
 mod store;
@@ -74,6 +75,9 @@ pub(crate) struct State {
     picker_generation: u64,
     provider_generation: u64,
     swipe: page::Swipe,
+    editing: bool,
+    /// Undoes the resize under the finger.
+    resizing: Option<crate::Dismiss>,
     /// When a widget's own setup screen was asked for.
     setup: Option<Instant>,
 }
@@ -91,6 +95,7 @@ pub(crate) fn height_px(ui: &Ui) -> i32 {
         .sum()
 }
 
+pub(crate) use edit::stop_editing;
 pub(crate) use page::{render_page, scroll_position};
 pub(crate) use views::{detach, drop_event, measure_width, render};
 
@@ -279,6 +284,9 @@ pub(crate) fn start(ui: &mut Ui) -> Result {
 }
 
 pub(crate) fn stop(ui: &mut Ui) -> Result {
+    if let Err(error) = stop_editing(ui) {
+        crate::bridge::report(ui.env, "stop widget editing", Some(&error));
+    }
     // A setup screen that covered Parem did open.
     ui.state.widgets.setup = None;
     if ui.state.widgets.registration.release()

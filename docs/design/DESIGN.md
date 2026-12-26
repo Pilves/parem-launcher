@@ -54,13 +54,14 @@ The earlier proposal is at `archive/docs-2026-12-09:docs/design/DESIGN.md`.
   name is spoken only. An empty page shows Add widget and Move from Home
   at the bottom, sized to their text; a swipe that starts on them moves
   the page. Once the page holds a widget, Add widget stays under the last
-  one until the page is full and Move from Home moves into the page menu:
+  one and Move from Home moves into the page menu:
   a hold on the background, which always ends in a 96dp strip so a full
   page still has room to hold. The menu always offers
   Settings; screen readers reach it through the page's long-press action.
-  A hold on a widget opens only that widget's options. Hide Add at capacity. Two or more widgets
+  A hold on a widget opens only that widget's options. At six widgets, Home
+  included, a line that names the limit replaces Add. Two or more widgets
   use two equal columns when the window is at least 840dp wide. A 48dp strip
-  below each provider keeps its controls separate from the resize handle.
+  below each provider keeps its controls separate from the widget's bar.
   Horizontal swipes on the background move the page with the finger. Motion
   stays off on e-ink and with system animations disabled. Home stays still
   while drawing letters so the trail tracks the finger.
@@ -128,6 +129,13 @@ The earlier proposal is at `archive/docs-2026-12-09:docs/design/DESIGN.md`.
   `ViewConfiguration`. `home/input.rs` routes a single touch stream.
   Once a letter is captured, the same stroke cannot also launch a slot
   or swipe to the drawer.
+- A page with widgets has two states (`widgets/edit.rs`). Normally a tap or
+  hold on a widget's bar opens its options, and a drag that starts there
+  belongs to the page. Resize widgets, in the options and in the page menu,
+  starts edit mode: the bars turn thicker and take the accent colour, a drag
+  resizes and in Widget space a hold reorders. Back, Home, a tap on a widget
+  or the background, a sheet, another page or a stop ends it. Never save the
+  state. With Lock home layout on, Home widgets offer only Unlock.
 - `home/accessibility.rs` offers named actions for All apps, Settings,
   Notifications, Add widget, Open widget space and the configured swipe apps on the
   background and each slot. Holding the background opens Widgets, Focus
