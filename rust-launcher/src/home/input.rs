@@ -22,6 +22,8 @@ pub(super) struct Tracker {
     letter: Stroke,
     pub(super) letters_enabled: bool,
     previous_tap: Option<(i64, Point)>,
+    /// The second touch of a double tap, unless it turns into a swipe or hold.
+    second: bool,
     slop: f32,
     double_slop: f32,
     double_timeout: i64,
@@ -39,28 +41,26 @@ impl Tracker {
         self.active = false;
         self.slide = None;
         self.previous_tap = None;
+        self.second = false;
         self.letter.clear();
         self.ink = None;
         self.velocity = None;
     }
 
-    fn down(&mut self, point: Point, time: i64, background: bool) -> bool {
-        let double = background
+    fn down(&mut self, point: Point, time: i64, background: bool) {
+        let second = background
             && self.previous_tap.take().is_some_and(|(stamp, [x, y])| {
                 (40..=self.double_timeout).contains(&time.saturating_sub(stamp))
                     && !home_rules::past_slop(point[0] - x, point[1] - y, self.double_slop)
             });
         self.reset();
-        if double {
-            return true;
-        }
+        self.second = second;
         self.active = true;
         self.start = point;
         self.moved = false;
         if self.letters_enabled {
             self.letter.add(point);
         }
-        false
     }
 
     fn held(&self, serial: u64) -> bool {
@@ -392,9 +392,7 @@ pub(crate) fn dispatch(ui: &mut Ui, e: Touch, slot: Option<usize>) -> Result {
         if ui.state.home.touch.ink.is_some() {
             trail::clear(ui)?;
         }
-        if ui.state.home.touch.down(point, e.time, slot.is_none()) {
-            return execute(ui, DOUBLE, ui.int(DOUBLE, 3));
-        }
+        ui.state.home.touch.down(point, e.time, slot.is_none());
         track(ui, true)?;
         pressed(ui, slot, true)?;
         let serial = ui.state.home.touch.serial;
@@ -514,6 +512,9 @@ pub(crate) fn dispatch(ui: &mut Ui, e: Touch, slot: Option<usize>) -> Result {
                 if let Some(number) = slot {
                     return edit::tap(ui, number);
                 }
+                if ui.state.home.touch.second {
+                    return execute(ui, DOUBLE, ui.int(DOUBLE, 3));
+                }
                 ui.state.home.touch.previous_tap = Some((e.time, point));
             } else {
                 return match direction {
@@ -582,12 +583,26 @@ fn swipe_action(ui: &Ui, left: bool) -> Option<(&'static str, i32)> {
         .then_some((key, if action == -1 { 0 } else { action }))
 }
 
-pub(super) fn swipe_name(ui: &Ui, left: bool) -> Option<String> {
-    let (_, 0) = swipe_action(ui, left)? else {
-        return None;
+/// What a swipe does, for a screen reader's list of actions. None if it does
+/// nothing or Home offers the same action anyway.
+pub(super) fn swipe_label(ui: &mut Ui, left: bool) -> Option<String> {
+    const NOTIFICATIONS: i32 = 1;
+    const NONE: i32 = 6;
+    let (_, action) = swipe_action(ui, left)?;
+    let app = match action {
+        0 => {
+            let app = swipe_link(ui, left);
+            if app.package.is_empty() {
+                ui.s(if left { "camera" } else { "phone" })
+            } else {
+                app.name
+            }
+        }
+        4 => ui.s("camera"),
+        NOTIFICATIONS | NONE | crate::preferences::OPEN_WIDGET_SPACE => return None,
+        _ => return crate::settings::action_label(action).map(|key| ui.s(key)),
     };
-    let name = swipe_field(ui, left, "NAME");
-    (!name.is_empty() && !swipe_field(ui, left, "PACKAGE").is_empty()).then_some(name)
+    (!app.is_empty()).then(|| ui.s("a11y_open_app").replace("%1$s", &app))
 }
 
 pub(super) fn swipe_app(ui: &mut Ui, left: bool) -> Result {
@@ -650,15 +665,34 @@ mod tests {
             double_timeout: 300,
             ..Tracker::default()
         };
-        t.previous_tap = Some((10, [0., 0.]));
-        assert!(!t.down([1., 1.], 80, false));
-        t.previous_tap = Some((10, [0., 0.]));
-        assert!(!t.down([17., 0.], 80, true));
-        t.previous_tap = Some((10, [0., 0.]));
-        assert!(!t.down([1., 1.], 311, true));
-        t.previous_tap = Some((10, [0., 0.]));
-        assert!(t.down([1., 1.], 310, true));
-        assert!(!t.active);
+        let mut second = |point, time, background| {
+            t.previous_tap = Some((10, [0., 0.]));
+            t.down(point, time, background);
+            t.second
+        };
+        assert!(!second([1., 1.], 80, false));
+        assert!(!second([17., 0.], 80, true));
+        assert!(!second([1., 1.], 311, true));
+        assert!(second([1., 1.], 310, true));
+    }
+    #[test]
+    fn a_swipe_or_hold_soon_after_a_tap_is_still_a_swipe_or_hold() {
+        let mut t = Tracker {
+            slop: 8.,
+            double_slop: 100.,
+            double_timeout: 300,
+            min_distance: 48.,
+            min_velocity: 200.,
+            previous_tap: Some((10, [10., 90.])),
+            ..Tracker::default()
+        };
+        t.down([10., 90.], 130, true);
+        assert!(t.second && t.held(t.serial));
+        assert!(t.move_to([10., 20.]));
+        assert_eq!(t.swipe([10., 20.], [0.; 2]), 2);
+        // The swipe used up the first tap.
+        t.down([10., 90.], 200, true);
+        assert!(!t.second);
     }
     #[test]
     fn movement_or_new_stream_permanently_cancels_the_old_hold() {

@@ -7,6 +7,7 @@ mod table;
 
 use crate::{MATCH, Obj, Page, Result, Ui, WRAP, documents};
 
+pub(crate) use table::action_label;
 use table::{Facts, Kind, Prefs, ROWS, Row, Shown, Sizes, Target, Text};
 
 // View ids. A row is ROW + its table index, its value view VALUE + index.

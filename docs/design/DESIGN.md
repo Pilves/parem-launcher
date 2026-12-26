@@ -129,8 +129,8 @@ The earlier proposal is at `archive/docs-2026-12-09:docs/design/DESIGN.md`.
   Once a letter is captured, the same stroke cannot also launch a slot
   or swipe to the drawer.
 - `home/accessibility.rs` offers named actions for All apps, Settings,
-  Notifications, Add widget, Open widget space and the configured swipe apps on the
-  background and each slot. Holding the background opens Widgets, Focus
+  Notifications, Add widget, Open widget space and what the left and right
+  swipes do on the background and each slot. Holding the background opens Widgets, Focus
   and Settings. Wallpaper lives in Appearance and grayscale in Calm.
 - Keep single-match auto-launch off during touch exploration or spoken
   feedback. `drawer/input.rs` checks again before a pending launch.

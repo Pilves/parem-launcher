@@ -89,8 +89,6 @@ fn create(ui: &mut Ui, overlay: &Obj) -> Result<Ink> {
         .new_object("android/graphics/Paint", "(I)V", &[1.into()])?;
     ui.env
         .call_method(&paint, "setColor", "(I)V", &[ui.home_fg().into()])?;
-    ui.env
-        .call_method(&paint, "setAlpha", "(I)V", &[102.into()])?;
     ui.env.call_method(
         &paint,
         "setStrokeWidth",
@@ -119,6 +117,10 @@ fn create(ui: &mut Ui, overlay: &Obj) -> Result<Ink> {
             "Landroid/widget/ImageView$ScaleType;",
         )?
         .l()?;
+    // Each touch sample ends in a round cap on top of the last one. Draw them
+    // opaque and fade the finished line, or the overlaps show as dots.
+    ui.env
+        .call_method(overlay, "setImageAlpha", "(I)V", &[102.into()])?;
     ui.env.call_method(
         overlay,
         "setScaleType",
