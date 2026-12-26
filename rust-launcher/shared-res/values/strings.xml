@@ -448,7 +448,7 @@
     <string name="weather_search_failed">Can\'t reach the weather service right now.</string>
     <string name="focus_schedule_pick_day">Pick at least one day</string>
     <string name="private_space_open">Open</string>
-    <string name="settings_screen_time_access">Screen time access</string>
+    <string name="settings_screen_time_access">Usage access</string>
     <string name="settings_calm_section">Calm</string>
     <string name="settings_app_list_search">App list &amp; search</string>
     <string name="settings_backup_android">Backup &amp; Android</string>
@@ -535,7 +535,7 @@
     <string name="menu_start">Start…</string>
     <string name="menu_stops_daily">On the home and lock screens. Also turns off daily wallpaper.</string>
     <string name="menu_system_picker">System picker…</string>
-    <string name="menu_week">This week</string>
+    <string name="menu_week">Screen time this week</string>
     <string name="menu_widgets">Widgets</string>
     <string name="send_feedback">Send feedback</string>
     <string name="quiet_held">%d held</string>

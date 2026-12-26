@@ -89,6 +89,10 @@ impl<'j> Ui<'_, 'j> {
     /// Opens settings at the row an omnibox search named. A key this page
     /// has no row for leaves it at the top.
     pub(crate) fn open_setting(&mut self, key: &str) -> Result {
+        // The one row that is a report. Back from it returns to the search.
+        if key == "menu_week" {
+            return self.screen_time();
+        }
         let (level, anchor) = if key == "settings_calm_section" {
             (navigation::index(key), None)
         } else {
