@@ -347,6 +347,32 @@ pub(crate) fn implicit_allowed(ui: &mut Ui, text: &str) -> Result<bool> {
     Ok(!protects_hidden(&drawer.hidden_labels, &query))
 }
 
+/// The package of the first row, which is the one Enter opens.
+fn first_package(drawer: &super::State) -> Option<&str> {
+    match drawer.rows.first()? {
+        Row::App(app) | Row::Shortcut { app, .. } => {
+            Some(drawer.apps.get(*app)?.app.package.as_str())
+        }
+        _ => None,
+    }
+}
+
+/// Three digits can be an emergency number. An app with the same digits in
+/// its name wins Enter only if Focus lets it open.
+fn offers_call(
+    digits: &str,
+    first: Option<&str>,
+    allowed: impl FnOnce(&str) -> Result<bool>,
+) -> Result<bool> {
+    if !omnibox::short_number(digits) {
+        return Ok(false);
+    }
+    match first {
+        Some(package) => Ok(!allowed(package)?),
+        None => Ok(true),
+    }
+}
+
 pub(super) fn hint(ui: &mut Ui, text: &str, term: &Term, empty: bool) -> Result<(String, Mode)> {
     let trimmed = text.trim();
     if ui.state.page != Page::Drawer {
@@ -402,7 +428,9 @@ pub(super) fn hint(ui: &mut Ui, text: &str, term: &Term, empty: bool) -> Result<
     }
     // Before the web search, which Focus or a hidden app can refuse. The
     // dialer only gets the number filled in.
-    if empty && omnibox::short_number(&normalized) {
+    let first = first_package(&ui.state.drawer).map(str::to_owned);
+    let call = offers_call(&normalized, first.as_deref(), |p| ui.focus_allows(p))?;
+    if call {
         let hint = format_hint(&ui.s("call_hint"), &[&normalized]);
         return Ok((hint, Mode::Dial(normalized.into_owned())));
     }
@@ -621,6 +649,34 @@ mod tests {
             let result = project(&mut drawer, query, &Term::plain(query), true, None);
             assert_eq!(drawer.rows, [Row::App(row)], "{query}");
             assert_eq!(result.automatic, automatic.then_some(row), "{query}");
+        }
+    }
+
+    #[test]
+    fn an_app_that_focus_blocks_never_takes_the_place_of_an_emergency_call() {
+        let mut drawer = listed(&["112 Suomi", "Radio 112", "Notes"]);
+        for (item, package) in drawer.apps.iter_mut().zip(["suomi", "radio", "notes"]) {
+            item.app.package = package.into();
+        }
+        let every = ["suomi", "radio", "notes"];
+        let cases: [(&str, &[&str], bool); 9] = [
+            ("112", &every, false),
+            ("112", &[], true),
+            ("112", &["suomi"], false),
+            // Enter opens the first row, never the allowed one below it.
+            ("112", &["radio"], true),
+            ("911", &every, true),
+            ("911", &[], true),
+            ("11", &[], false),
+            ("112 s", &[], false),
+            ("notes", &[], false),
+        ];
+        for (query, allowed, call) in cases {
+            project(&mut drawer, query, &Term::plain(query), true, None);
+            let offered = offers_call(query, first_package(&drawer), |package| {
+                Ok(allowed.contains(&package))
+            });
+            assert_eq!(offered.unwrap(), call, "{query} {allowed:?}");
         }
     }
 
