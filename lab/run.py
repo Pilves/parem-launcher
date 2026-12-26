@@ -442,11 +442,11 @@ def answer(limit=28):
 def cities(tags, own):
     languages(tags); home(); time.sleep(1); reader() if not STATE_READER else None; weather_field()
     for q in [*PLACES, 'Zzzz']:
-        ok = put_text(q); t, s = answer(); stem = shot(f'city {tags[:14]} {q if q.isascii() else dict(zip(PLACES, PLACES)).get(q) and ["", "", "", "Moscow", "Seoul", "Taipei"][list(PLACES).index(q)]}'); helped = HELP in t; rows_ = [x for x in t if x != HELP]
+        ok = put_text(q); t, s = answer(); stem = shot(f'city {tags[:14]} {q if q.isascii() else dict(zip(PLACES, PLACES)).get(q) and ["", "", "", "Moscow", "Seoul", "Taipei"][list(PLACES).index(q)]}'); helped = any(HELP in x for x in t); rows_ = [x for x in t if HELP not in x]
         first = ', '.join(rows_[:2])
         if q == 'Zzzz': check(f'{tags}: Zzzz has a helpful line', helped, f'{s:.1f}s {t} [{stem}]'); continue
         right = bool(re.search(PLACES[q], first)); check(f'{tags}: {q}', right if q in own else (True if right or helped else False), f'{s:.1f}s, typed {ok}, right first {right}, helpful line {helped}: {t[:6]} [{stem}]')
-        if q == 'Tartu': check(f'{tags}: Tartu names its country once', not any(re.match('Tartu(maa|)?,', x) for x in t[1:2]) and t[1:2] and 'Tartu' not in t[1], t[:4])
+        if q == 'Tartu': check(f'{tags}: Tartu names its country once', len(t) > 1 and 'Tartu' not in t[1], t[:4])
     key('BACK'); key('BACK'); home()
 
 
@@ -525,7 +525,7 @@ def double_none():
 def double_app():
     gest.gestures_page(); gest.assign('Double tap action', 'Open app', 'Clock'); gest.home(); after_taps('Clock')
     x, y = gest.W * .8, gest.H * .42
-    for gap in (70, 150, 230): gest.act(f'Clock: double tap {gap} ms', lambda: gest.taps((x, y), (x + 6, y + 5), gap=gap), 'clock', pic=gap == 150)
+    for gap in (50, 50, 70, 70, 90, 90, 150, 230): gest.act(f'Clock: double tap {gap} ms', lambda: gest.taps((x, y), (x + 6, y + 5), gap=gap), 'clock', pic=gap == 150)
     gest.act('Clock: tap, hold', lambda: gest.play([(0, x, y), (50, None, None), (160, x, y), (1100, x, y), (1110, None, None)]), 'Widgets.*Settings')
     gest.act('Clock: one tap', lambda: gest.taps((x, y)), 'home', pic=False)
 
