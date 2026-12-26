@@ -252,9 +252,6 @@
     <string name="usage_access_open_settings">Ava kasutusandmete juurdepääsu seaded</string>
     <string name="focus_scheduled">Ajastatud</string>
     <string name="grayscale_automatic">Automaatne</string>
-    <string name="screen_time_a11y_hours_minutes">%1$d tundi %2$d minutit</string>
-    <string name="screen_time_a11y_hours">%1$d tundi</string>
-    <string name="screen_time_a11y_minutes">%1$d minutit</string>
     <string name="screen_time_a11y_day">%1$s, %2$s</string>
     <string name="screen_time_a11y_day_today">%1$s, täna, %2$s</string>
     <string name="auto_launch_single_match">Ava ainus vaste automaatselt</string>

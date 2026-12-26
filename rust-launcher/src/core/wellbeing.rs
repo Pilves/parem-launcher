@@ -163,16 +163,16 @@ pub(crate) fn guardian_clocks(
 }
 
 /// Home omits zero-valued parts (-1) and has a distinct "under a minute"
-/// reading (both parts omitted). Graph nodes always receive both numbers.
-pub(crate) fn spoken_time(millis: i64, home: bool) -> [i64; 2] {
-    if home && (1..MINUTE).contains(&millis) {
+/// reading (both parts omitted).
+pub(crate) fn spoken_time(millis: i64) -> [i64; 2] {
+    if (1..MINUTE).contains(&millis) {
         return [-1, -1];
     }
-    let total = if home { millis.max(0) } else { millis } / MINUTE;
+    let total = millis.max(0) / MINUTE;
     let (hours, minutes) = (total / 60, total % 60);
     [
-        if home && hours == 0 { -1 } else { hours },
-        if home && hours > 0 && minutes == 0 {
+        if hours == 0 { -1 } else { hours },
+        if hours > 0 && minutes == 0 {
             -1
         } else {
             minutes
@@ -354,13 +354,11 @@ mod tests {
     }
 
     #[test]
-    fn speech_and_graph_preserve_their_different_zero_rules() {
-        assert_eq!(spoken_time(-100, true), [-1, 0]);
-        assert_eq!(spoken_time(59_999, true), [-1, -1]);
-        assert_eq!(spoken_time(59_999, false), [0, 0]);
-        assert_eq!(spoken_time(3_600_000, true), [1, -1]);
-        assert_eq!(spoken_time(3_600_000, false), [1, 0]);
-        assert_eq!(spoken_time(-3_660_000, false), [-1, -1]);
+    fn speech_leaves_out_zero_parts_but_not_a_zero_total() {
+        assert_eq!(spoken_time(-100), [-1, 0]);
+        assert_eq!(spoken_time(59_999), [-1, -1]);
+        assert_eq!(spoken_time(3_600_000), [1, -1]);
+        assert_eq!(spoken_time(3_660_000), [1, 1]);
     }
 
     #[test]

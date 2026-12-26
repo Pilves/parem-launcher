@@ -34,6 +34,7 @@ pub(crate) struct State {
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 struct ScanTime {
     at: i64,
+    /// Start of the local day. In another zone the same date starts at another moment.
     day: i64,
 }
 
@@ -145,7 +146,7 @@ impl Sessions {
         package: String,
         class: Option<String>,
         time: i64,
-        unmatched: impl FnOnce(&str, i64) -> Result<bool>,
+        unmatched: impl FnOnce(&str, Option<&str>, i64) -> Result<bool>,
     ) -> Result {
         match kind {
             RESUMED | CONTINUE_PREVIOUS_DAY => {
@@ -165,7 +166,7 @@ impl Sessions {
                     }
                 }
                 _ => {
-                    if unmatched(&package, self.query_start)? {
+                    if unmatched(&package, class.as_deref(), self.query_start)? {
                         let app = self.register(package);
                         let id = app.id;
                         if app.carried.insert(class) {
@@ -229,9 +230,11 @@ impl Sessions {
     }
 }
 
-/// The guardian's 24 h lookback, folded per package by crate::lookback.
+/// The guardian's 24 h lookback, folded by crate::lookback. Each screen has its own
+/// answer: Android stops the one left behind only after the next one has opened.
 struct Lookback {
-    packages: HashMap<Option<String>, i64>,
+    /// IDs by package and class.
+    screens: HashMap<(Option<String>, Option<String>), i64>,
     records: Vec<i64>,
     capacity: usize,
     pending: bool,
@@ -244,7 +247,7 @@ impl Lookback {
 
     fn new() -> Self {
         Self {
-            packages: HashMap::new(),
+            screens: HashMap::new(),
             records: Vec::new(),
             capacity: 1024,
             pending: false,
@@ -255,16 +258,16 @@ impl Lookback {
         &mut self,
         kind: i32,
         package: Option<String>,
-        class: Option<&str>,
+        class: Option<String>,
         time: i64,
     ) -> Result {
-        if is_dream(class) {
+        if is_dream(class.as_deref()) {
             return Ok(());
         }
         let tag = match kind {
             STARTUP => {
                 // Only events since the most recent non-dream startup count.
-                self.packages.clear();
+                self.screens.clear();
                 self.records.clear();
                 self.pending = false;
                 return Ok(());
@@ -276,8 +279,8 @@ impl Lookback {
         if self.records.len() >= self.capacity {
             self.compact()?;
         }
-        let next = self.packages.len() as i64;
-        let id = *self.packages.entry(package).or_insert(next);
+        let next = self.screens.len() as i64;
+        let id = *self.screens.entry((package, class)).or_insert(next);
         self.records.extend([(id << 2) | tag, time]);
         self.pending = true;
         Ok(())
@@ -290,11 +293,11 @@ impl Lookback {
         let size = lookback::compact(&mut self.records)
             .map(<[i64]>::len)
             .ok_or(missing("usage lookback"))?;
-        if size != self.packages.len() * 2 {
+        if size != self.screens.len() * 2 {
             return Err(missing("usage lookback"));
         }
         self.records.truncate(size);
-        // Keep at least half the batch free for new events, even with many packages.
+        // Keep at least half the batch free for new events, even with many screens.
         if size > self.capacity / 2 {
             self.capacity *= 2;
         }
@@ -302,9 +305,10 @@ impl Lookback {
         Ok(())
     }
 
-    /// Whether `package` was left open, not counting closes stamped `time`.
-    fn was_open(&mut self, package: Option<&str>, time: i64) -> Result<bool> {
-        let Some(&id) = self.packages.get(&package.map(str::to_owned)) else {
+    /// Whether this screen was left open, not counting closes stamped `time`.
+    fn was_open(&mut self, package: Option<&str>, class: Option<&str>, time: i64) -> Result<bool> {
+        let screen = (package.map(str::to_owned), class.map(str::to_owned));
+        let Some(&id) = self.screens.get(&screen) else {
             return Ok(false);
         };
         self.compact()?;
@@ -333,7 +337,7 @@ impl Guardian {
         env: &mut JNIEnv,
         manager: &Obj,
         require: bool,
-        package: &str,
+        (package, class): (&str, Option<&str>),
         time: i64,
         query_start: i64,
     ) -> Result<bool> {
@@ -355,7 +359,7 @@ impl Guardian {
             .iter_mut()
             .find(|(start, _)| *start == query_start)
         {
-            Some((_, lookback)) => lookback.was_open(Some(package), time),
+            Some((_, lookback)) => lookback.was_open(Some(package), class, time),
             None => Ok(false),
         }
     }
@@ -385,7 +389,7 @@ fn read_lookback(
     };
     let mut lookback = Lookback::new();
     while let Some(e) = events.next(env)? {
-        lookback.add(e.kind, e.package, e.class.as_deref(), e.time)?;
+        lookback.add(e.kind, e.package, e.class, e.time)?;
     }
     Ok(Some(lookback))
 }
@@ -495,8 +499,8 @@ impl EventLog {
                 continue;
             }
             let (guardian, require) = (&mut self.guardian, self.require);
-            sessions.add(e.kind, package, e.class, e.time, |package, query_start| {
-                guardian.test(env, &manager, require, package, e.time, query_start)
+            sessions.add(e.kind, package, e.class, e.time, |package, class, start| {
+                guardian.test(env, &manager, require, (package, class), e.time, start)
             })?;
         }
         // An open left at the end of a finished day may close in the next day's log.
@@ -655,14 +659,15 @@ pub(super) fn read_today(env: &mut JNIEnv, context: &Obj, packages: i64) -> Read
 fn timed_today(env: &mut JNIEnv, context: &Obj, packages: i64) -> (Reading, Option<ScanTime>) {
     let mut today = TODAY.lock().unwrap_or_else(PoisonError::into_inner);
     let Today { cache, scan } = &mut *today;
-    let Ok(day) = epoch_day(env) else {
+    let now = now_ms();
+    let Ok(day) = day(env, now, 0, false) else {
         clear(env);
         return (Reading::Failed, None);
     };
     let reading = cache.read(
         env,
-        now_ms(),
-        day,
+        now,
+        day.start,
         |env| granted(env, context),
         |env| {
             scan.today(env, context, packages)
@@ -677,8 +682,27 @@ fn timed_today(env: &mut JNIEnv, context: &Obj, packages: i64) -> (Reading, Opti
     (reading, Some(cache.scanned()))
 }
 
+struct Completed {
+    /// The wall clock less the time since boot, as of the last report.
+    clock: i64,
+    days: BTreeMap<i64, SharedUsage>,
+}
+
 // Completed days do not change, so the screen-time sheet keeps them for the process.
-static COMPLETED: Mutex<BTreeMap<i64, SharedUsage>> = Mutex::new(BTreeMap::new());
+static COMPLETED: Mutex<Completed> = Mutex::new(Completed {
+    clock: 0,
+    days: BTreeMap::new(),
+});
+
+/// Android moves its usage log along with a changed clock, so the kept days no longer
+/// match it. The clock's own small corrections do not count.
+pub(super) fn check_clock(clock: i64) {
+    let mut kept = COMPLETED.lock().unwrap_or_else(PoisonError::into_inner);
+    if (clock - kept.clock).abs() > 1_000 {
+        kept.days.clear();
+    }
+    kept.clock = clock;
+}
 
 pub(super) fn completed_day(
     day_start: i64,
@@ -688,6 +712,7 @@ pub(super) fn completed_day(
     if let Some(day) = COMPLETED
         .lock()
         .unwrap_or_else(PoisonError::into_inner)
+        .days
         .get(&day_start)
     {
         return Ok(Some(day.clone()));
@@ -696,7 +721,8 @@ pub(super) fn completed_day(
     let Some(scanned) = scan()? else {
         return Ok(None);
     };
-    let mut days = COMPLETED.lock().unwrap_or_else(PoisonError::into_inner);
+    let mut kept = COMPLETED.lock().unwrap_or_else(PoisonError::into_inner);
+    let days = &mut kept.days;
     let result = days
         .entry(day_start)
         .or_insert_with(|| Arc::new(scanned))
@@ -989,7 +1015,7 @@ impl<'j> Ui<'_, 'j> {
         let now = now_ms();
         let state = &self.state.calm.usage;
         if let Some(scanned) = state.scanned
-            && scanned.fresh(now, epoch_day(self.env)?)
+            && scanned.fresh(now, day(self.env, now, 0, false)?.start)
         {
             return Ok(());
         }
@@ -1036,7 +1062,7 @@ impl<'j> Ui<'_, 'j> {
 
     /// What TalkBack reads for Home's screen-time total: "1m" reads as one metre.
     pub(crate) fn screen_time_description(&mut self, ms: i64) -> Result<String> {
-        let [hours, minutes] = wellbeing::spoken_time(ms, true);
+        let [hours, minutes] = wellbeing::spoken_time(ms);
         if hours < 0 && minutes < 0 {
             return Ok(self.s("a11y_screen_time_under_minute"));
         }
@@ -1048,6 +1074,14 @@ impl<'j> Ui<'_, 'j> {
             ],
         )?;
         self.format("a11y_screen_time_today", &[Arg::Text(&duration)])
+    }
+
+    /// The same for one day of the graph.
+    pub(super) fn spoken_day(&mut self, ms: i64) -> Result<String> {
+        match spent_parts(ms) {
+            None => Ok(self.s("screen_time_a11y_under_minute")),
+            Some(parts) => self.measures(true, parts),
+        }
     }
 
     /// BadHabitDialogs.showUsageAccessSheet. Without the grant it says what the access
@@ -1194,7 +1228,7 @@ mod tests {
                     package.into(),
                     class.map(str::to_owned),
                     time,
-                    |_, _| Ok(guardian),
+                    |_, _, _| Ok(guardian),
                 )
                 .unwrap();
         }
@@ -1306,6 +1340,67 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_second_screen_open_over_midnight_counts_from_midnight() {
+        // Today starts at 1000. The real lookback answers for what came before.
+        let today = |before: &[(i32, &str, i64)], after: &[(i32, &str, i64)]| {
+            let mut lookback = Lookback::new();
+            for &(kind, class, time) in before {
+                lookback
+                    .add(kind, Some("a".into()), Some(class.into()), time)
+                    .unwrap();
+            }
+            let mut sessions = Sessions::new(1000);
+            for &(kind, class, time) in after {
+                sessions
+                    .add(
+                        kind,
+                        "a".into(),
+                        Some(class.into()),
+                        time,
+                        |package, class, _| lookback.was_open(Some(package), class, time),
+                    )
+                    .unwrap();
+            }
+            sessions.usage()
+        };
+        // Android stops the list only once the chat over it is open.
+        let to_chat = [
+            (RESUMED, "List", 800),
+            (PAUSED, "List", 900),
+            (RESUMED, "Chat", 901),
+            (STOPPED, "List", 910),
+        ];
+        let leave_chat = [(PAUSED, "Chat", 1200), (STOPPED, "Chat", 1210)];
+        assert_eq!(today(&to_chat, &leave_chat), map(&[("a", 200)]));
+        // The list stops after midnight, which ends nothing.
+        assert_eq!(
+            today(
+                &to_chat[..3],
+                &[(STOPPED, "List", 1005), leave_chat[0], leave_chat[1]]
+            ),
+            map(&[("a", 200)])
+        );
+        // Back on the list before midnight.
+        let mut back = to_chat.to_vec();
+        back.extend([(PAUSED, "Chat", 950), (RESUMED, "List", 951)]);
+        assert_eq!(
+            today(
+                &back,
+                &[
+                    (STOPPED, "Chat", 1005),
+                    (PAUSED, "List", 1100),
+                    (STOPPED, "List", 1105)
+                ]
+            ),
+            map(&[("a", 100)])
+        );
+        // Left before midnight, with only the stop after it.
+        let mut left = to_chat.to_vec();
+        left.push((PAUSED, "Chat", 990));
+        assert_eq!(today(&left, &leave_chat[1..]), map(&[]));
+    }
+
     /// A finished day from 1000 to 2000, then the start of the next one.
     fn settled_log(
         today: &[(i32, &str, Option<&str>, i64)],
@@ -1319,7 +1414,7 @@ mod tests {
                     package.into(),
                     class.map(str::to_owned),
                     time,
-                    |_, _| Ok(false),
+                    |_, _, _| Ok(false),
                 )
                 .unwrap();
         }
@@ -1422,7 +1517,7 @@ mod tests {
         let mut asked = Vec::new();
         for (kind, time) in [(PAUSED, 1050), (STARTUP, 1100), (PAUSED, 1200)] {
             sessions
-                .add(kind, "a".into(), None, time, |package, start| {
+                .add(kind, "a".into(), None, time, |package, _, start| {
                     assert_eq!(package, "a");
                     asked.push(start);
                     Ok(false)
@@ -1452,8 +1547,8 @@ mod tests {
         }
         for i in 0..1200 {
             let p = format!("p{i}");
-            assert_eq!(lookback.was_open(Some(&p), 2).unwrap(), i >= 400);
-            assert_eq!(lookback.was_open(Some(&p), 3).unwrap(), i >= 800);
+            assert_eq!(lookback.was_open(Some(&p), None, 2).unwrap(), i >= 400);
+            assert_eq!(lookback.was_open(Some(&p), None, 3).unwrap(), i >= 800);
         }
     }
 
@@ -1465,17 +1560,17 @@ mod tests {
             .add(
                 STARTUP,
                 Some("android".into()),
-                Some("android.service.dreams.DreamActivity"),
+                Some("android.service.dreams.DreamActivity".into()),
                 2,
             )
             .unwrap();
-        assert!(lookback.was_open(Some("a"), 5).unwrap());
+        assert!(lookback.was_open(Some("a"), None, 5).unwrap());
         lookback
             .add(STARTUP, Some("android".into()), None, 3)
             .unwrap();
-        assert!(!lookback.was_open(Some("a"), 5).unwrap());
+        assert!(!lookback.was_open(Some("a"), None, 5).unwrap());
         lookback.add(RESUMED, None, None, 4).unwrap();
-        assert!(lookback.was_open(None, 5).unwrap());
+        assert!(lookback.was_open(None, None, 5).unwrap());
     }
 
     #[test]
@@ -1710,8 +1805,15 @@ mod tests {
         })
         .unwrap();
         assert!(rescanned);
-        let days = COMPLETED.lock().unwrap();
-        assert!(days.contains_key(&base) && !days.contains_key(&(base + 13)));
+        let kept = |day: i64| COMPLETED.lock().unwrap().days.contains_key(&day);
+        assert!(kept(base) && !kept(base + 13));
+        // A clock set to another day moves Android's log, unlike a small correction.
+        check_clock(5 * DAY_MS);
+        completed_day(base, base + 13, scan(base)).unwrap();
+        check_clock(5 * DAY_MS + 900);
+        assert!(kept(base));
+        check_clock(4 * DAY_MS);
+        assert!(!kept(base));
     }
 
     #[test]
