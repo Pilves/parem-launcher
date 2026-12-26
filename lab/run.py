@@ -829,7 +829,7 @@ def rtl():
         word = 'مرحبا يا صديقي' if tag[0] == 'a' else 'שלום חבר'
         name = 'خرائط' if tag[0] == 'a' else 'מפות'
         key('HOME'); swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1.5); shot(f'{tag}-00-empty', dump=True)
-        for q in ('100 - 30', '2^10', '12*3+4', '+372 5551 2345', '0612 3456', word, name[:2], 'zo', '100 eur in usd', '112', 'zorba x', word + ' 2027', '5 km to mi'):
+        for q in ('100 - 30', '١٠٠ - ٣٠', '-5+3', '2^10', '12*3+4', '+372 5551 2345', '0612 3456', word, name[:2], 'zo', '100 eur in usd', '112', 'zorba x', word + ' 2027', '5 km to mi'):
             r = batch([dict(q=q, paste=True, wait=700)])[0]; s = shot(f'{tag}-{q}'); check(f'{tag}: {q!r}', None, f'{brief(r)} field {r.get("field")!r} [{s}]')
         for side, value in (('centre', 17), ('end', 0x800005)):
             setprefs(APP_LABEL_ALIGNMENT=value); key('HOME'); batch([dict(q='zo', paste=True)]); shot(f'{tag}-align-{side}-zo'); key('HOME'); swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1.3); shot(f'{tag}-align-{side}-empty')
@@ -949,6 +949,46 @@ def recents(tag):
     a = do('start ' + own, 'nap 1500', 'start com.android.settings/.Settings', 'nap 2500', 'recents', 'nap 250', 'recents', 'nap 2500', 'see twice', 'home', 'nap 2000', 'see home'); shot(f'{tag}-recents-twice'); check(f'{tag}: Recents twice, then Home', any(w.startswith(PKG) for w in a[-1]['windows']), a)
 
 
+def where(home):
+    """What the display really shows: home, recents, the app, a loose card or nothing."""
+    a = do('see now')[-1]; w = a['windows']; full = size()[1] * 0.9
+    def tall(x): b = list(map(int, re.findall(r'-?\d+', x.split(' ', 1)[1]))); return b[3] - b[1] > full
+    if any(x.startswith(home + ' ') and tall(x) for x in w): return 'home'
+    if any('launcher' in x and not x.startswith(home) for x in w): return 'recents'
+    if any(tall(x) for x in w): return 'app'
+    return 'loose card' if w else 'blank'
+
+
+def leave(tag, home):
+    """Three ways to Home that go through Recents, with what one more Home press does when it went wrong."""
+    component = f'{PKG}/{ACTIVITY}' if home == PKG else f'{home}/lab.home.Home'
+    sh('cmd package set-home-activity ' + component); time.sleep(1); key('HOME'); time.sleep(3)
+    app = files(); own = sh(f'cmd package resolve-activity --brief -c android.intent.category.LAUNCHER {app}').split()[-1]; w, h = size()
+    up = f'input swipe {w // 2} {h - 4} {w // 2} {h // 2} 120'; pictured = set()
+    def tries(name, plan):
+        seen = []
+        for d, go in plan:
+            go(); time.sleep(2.2); got = where(home); after = ''
+            if got != 'home':
+                if (name, got) not in pictured: pictured.add((name, got)); shot(f'{tag}-{name}-{got}')
+                key('HOME'); time.sleep(1.8); after = where(home)
+                if after != 'home': key('SLEEP'); time.sleep(1.5); key('WAKEUP'); sh('wm dismiss-keyguard'); time.sleep(1.5); key('HOME'); time.sleep(1.5)
+            seen.append((d, got, after))
+        odd = [x for x in seen if x[1] != 'home']
+        check(f'{tag}: {name}', not odd, f'{len(seen)} tries, {len(odd)} not Home; delay, seen, after one more Home: {odd}')
+    n = 8 if home != PKG else 12
+    tries('swipe up from an app', [(0, lambda: (do('start ' + own, 'nap 1300'), sh(up)))] * n)
+    tries('swipe up while an app starts', [(d, lambda d=d: sh(f'am force-stop {app}; sleep 0.4; am start -n {own} > /dev/null; sleep {d / 1000}; {up}')) for d in range(0, 50 * n, 50)])
+    tries('Recents and then Home', [(d, lambda d=d: do('start ' + own, 'nap 1500', 'recents', f'nap {d}', 'home')) for d in [60, 100, 150, 200, 250, 300, 400, 500] * (1 if home != PKG else 3)])
+
+
+def leaving():
+    check('navigation', None, 'mode ' + sh('settings get secure navigation_mode'))
+    leave('new', PKG)
+    for n in ('homea', 'homeb'): install(str(next(pathlib.Path('apk').rglob(n + '.apk')))); leave({'homea': 'bare', 'homeb': 'bare with the attribute'}[n], 'lab.' + n)
+    parem('old'); leave('old', PKG)
+
+
 def films_new(): films('new'); recents('new'); films_cold('new')
 def films_old(): parem('old'); films('old'); recents('old'); films_cold('old')
 
@@ -960,7 +1000,7 @@ PARTS = {'catch': [live_rates, start_after_live, readme, currency, quick, phone_
       'net': [live_rates, plain_apps, typed_settings],
       'dial': [begin, dial], 'net': [begin, network, rules, currency_live, slowly(city), slowly(daily_photo), http_site], 'weather': [begin, weather_builds], 'black': [cold_setup, black],
       'browser': [begin, browser_words, hidden_name, chrome, finder, with_google], 'rtl': [begin, rtl],
-      'typing': [begin, words, numbers], 'menu': [menu_start, menu_low], 'films': [film_start, films_new, films_old],
+      'typing': [begin, words, numbers], 'menu': [menu_start, menu_low], 'leaving': [cold_setup, leaving], 'films': [film_start, films_new, films_old],
       'cold-turns': [cold_setup, cold_turns], 'cold-again': [cold_setup, cold_again, flash], 'flash': [cold_setup, flash_compare],
       'race': [start, race_cold, no_search_app, calendars],
       'people': [start_catch, contacts_prepare, contacts_refuse, contacts_allow, contacts_revoke, history, offline, no_search_app]}
