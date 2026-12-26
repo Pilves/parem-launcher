@@ -101,10 +101,21 @@ def tb_home():
 
 
 def tb_drawer():
-    go_home(); go_on('All apps', 'All apps', wait=2); snap('tb-drawer'); tour('drawer', 7)
-    for q in ('cal', 'zzqx', '12*4', 'c'): heard('typed ' + q, lambda: act('', 'settext', cls='EditText', value=q), 2); snap('tb-typed-' + q)
-    go_on('Clear', 'Clear query'); go_on('hold on Calendar', 'Calendar', hold=1.2); snap('tb-app-menu'); tour('app-menu', 7)
-    go_on('Calm submenu', 'Calm'); tour('app-calm', 5); heard('Back to app menu', lambda: key('BACK')); check('focus in the app menu', None, say(focused('a11yfocused'))); heard('Back to drawer', lambda: key('BACK')); check('focus in the drawer', None, say(focused('a11yfocused'))); heard('Back to Home', lambda: key('BACK')); go_home()
+    go_home(); go_on('All apps', 'All apps', wait=2); snap('tb-drawer'); go_on('hold on Calendar', 'Calendar', hold=1.2); snap('tb-app-menu'); tour('app-menu', 6)
+    go_on('Calm submenu', 'Calm'); tour('app-calm', 5); heard('Back to app menu', lambda: key('BACK')); check('focus in the app menu', None, say(focused('a11yfocused'))); heard('Back to drawer', lambda: key('BACK')); check('focus in the drawer', None, say(focused('a11yfocused'))); go_home()
+
+
+def tb_typing():
+    """Type through an on-screen keyboard, one letter at a time."""
+    check('keyboard', None, sh('ime enable lab.a11y/.Keys; ime set lab.a11y/.Keys')); go_home(); go_on('All apps', 'All apps', wait=2.5)
+    for q in ('cal', 'zzqx', '12*4', 'c', '5 km to mi'):
+        ok = ask('commit', dict(text=''))['ok']; time.sleep(1.2); events(); out = []
+        for ch in q:
+            ask('commit', dict(text=ch)); time.sleep(0.75); out.append(f"{ch!r}: {spoken(events())}")
+        time.sleep(1.5); out.append(f'after: {spoken(events())}'); check('typed ' + q, None, f"{ok} {'; '.join(out)} | screen: {words()[2:7]} | on {say(focused('a11yfocused'))}"); snap('typed ' + q)
+    go_home(); go_on('Add shortcut', 'Add shortcut'); go_on('App', 'App', wait=2.5); act('', 'click', cls='EditText', wait=1); events(); out = []
+    for ch in 'clo': ask('commit', dict(text=ch)); time.sleep(0.75); out.append(f"{ch!r}: {spoken(events())}")
+    time.sleep(1.5); check('typed in the picker', None, f"{out} after: {spoken(events())}"); go_home()
 
 
 def tb_shortcuts():
@@ -129,7 +140,7 @@ def calm(): go_home(); act('Add shortcut', 'label', label='Settings', wait=1); g
 
 def tb_focus():
     calm(); go_on('Focus mode', 'Focus mode'); tour('focus', 5); go_on('Start', 'Start'); tour('start', 5); heard('Back', lambda: key('BACK')); check('focus after Back from Start', None, say(focused('a11yfocused')))
-    go_on('Allowed apps', 'Allowed apps', wait=2.2); tour('allowed apps', 6); go_on('tick Calendar', 'Calendar', limit=34); go_on('tick Camera', 'Camera', limit=34); act('Save', 'a11yfocus'); heard('Save', lambda: F.double(), 2); snap('tb-allowed')
+    go_on('Allowed apps', 'Allowed apps', wait=2.2); go_on('tick Calendar', 'Calendar', limit=34); go_on('tick Camera', 'Camera', limit=34); act('Save', 'a11yfocus'); heard('Save', lambda: F.double(), 2); snap('tb-allowed')
     go_on('Schedule', 'Schedule'); snap('tb-schedule'); tour('schedule', 5); go_on('schedule toggle', 'Off'); go_on('Add window', 'Add window'); tour('days', 4); go_on('untick Mon', 'Mon'); go_on('OK days', 'OK', wait=2); snap('tb-time'); tour('time', 8); act('OK', wait=1.5, pkg=''); act('OK', wait=1.5, pkg=''); tour('schedule filled', 7)
 
 
@@ -147,7 +158,7 @@ def tb_graph():
 
 def tb_widgets():
     go_home(); heard('widget space', lambda: act('Add shortcut', 'label', label='Open widget space'), 1.6); snap('tb-widgets'); tour('widget space', 4); go_on('Add widget', 'Add widget', wait=3.5); tour('widget picker', 8)
-    heard('typed clock', lambda: act('', 'settext', cls='EditText', value='clock'), 2); go_on('Digital', 'Digital', wait=3.5); snap('tb-widget'); tour('widget added', 7); go_on('Widget options', 'Widget 1 options'); tour('widget options', 9); go_on('Widget height', 'Widget height'); tour('widget height', 5); heard('Back', lambda: key('BACK')); go_on('Move to Home', 'Move to Home'); snap('tb-widget-moved')
+    heard('typed clock', lambda: act('', 'settext', cls='EditText', value='clock'), 2); go_on('Analog', 'Analog', wait=3.5); snap('tb-widget'); tour('widget added', 7); go_on('Widget options', 'Widget 1 options'); tour('widget options', 9); go_on('Edit widget', 'Edit widget'); tour('edit widget', 8); go_on('Widget height', 'Widget height'); tour('widget height', 5); heard('Back', lambda: key('BACK')); check('focus after Back', None, say(focused('a11yfocused'))); heard('Back again', lambda: key('BACK')); go_on('Move to Home', 'Move to Home'); snap('tb-widget-moved')
 
 
 # ======== The same screens by node actions only, with a stand-in screen reader ========
@@ -253,8 +264,8 @@ def n_graph():
 
 def n_widgets():
     act('Add shortcut', 'label', label='Open widget space', wait=1); snap('widgets-empty'); act('Add widget'); time.sleep(3); snap('widget-picker')
-    act('', 'settext', cls='EditText', value='clock', wait=1.5); snap('widget-search'); act('Digital', how='in'); time.sleep(2.5); snap('widget-added')
-    act('Widget 1 options'); snap('widget-options'); act('Widget height', how='in'); snap('widget-height'); key('BACK'); key('BACK')
+    act('', 'settext', cls='EditText', value='clock', wait=1.5); snap('widget-search'); act('Analog', how='in'); time.sleep(2.5); snap('widget-added')
+    act('Widget 1 options'); snap('widget-options'); act('Edit widget'); snap('widget-edit'); act('Widget height', how='in'); snap('widget-height'); go_home(); act('Add shortcut', 'label', label='Open widget space', wait=1)
     act('Widget 1 options', wait=1); act('Move to Home'); time.sleep(1); snap('widget-moved'); go_home(); snap('home-widget'); act('Widget 1 options'); snap('widget-options-home'); key('BACK')
 
 
@@ -424,7 +435,7 @@ def v_still():
 
 
 main({
-    'tb1': [tb_on, tb_setup, tb_home, tb_drawer],
+    'tb1': [tb_on, tb_setup, tb_home, tb_drawer, tb_typing],
     'tb2': [tb_home_ready, tb_shortcuts, tb_undo, tb_settings],
     'tb3': [tb_home_ready, tb_focus, tb_limits, tb_pause, tb_graph, tb_widgets],
     'nodesA': [n_setup, n_menu, n_swipes, n_shortcuts, n_folder, n_drawer],

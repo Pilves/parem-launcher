@@ -13,6 +13,10 @@
       <intent-filter><action android:name="android.intent.action.TTS_SERVICE"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
       <meta-data android:name="android.speech.tts" android:resource="@xml/voice"/>
     </service>
+    <service android:name=".Keys" android:label="Lab keys" android:permission="android.permission.BIND_INPUT_METHOD" android:exported="true">
+      <intent-filter><action android:name="android.view.InputMethod"/></intent-filter>
+      <meta-data android:name="android.view.im" android:resource="@xml/keys"/>
+    </service>
     <activity android:name=".Check" android:exported="true" android:theme="@android:style/Theme.NoDisplay">
       <intent-filter><action android:name="android.speech.tts.engine.CHECK_TTS_DATA"/><category android:name="android.intent.category.DEFAULT"/></intent-filter>
     </activity>

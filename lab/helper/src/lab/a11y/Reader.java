@@ -81,6 +81,7 @@ public class Reader extends AccessibilityService {
             case "log": synchronized (LOG) { JSONArray a = new JSONArray(LOG); LOG.clear(); return a.toString(); }
             case "dump": return dump().toString();
             case "act": return act(o).toString();
+            case "commit": return "{\"ok\":" + Keys.commit(o.optString("text")) + "}";
             case "global": return "{\"ok\":" + performGlobalAction(o.getInt("n")) + "}";
             default: throw new IllegalArgumentException(command);
         }
