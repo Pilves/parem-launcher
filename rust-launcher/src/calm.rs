@@ -6,6 +6,7 @@ mod focus;
 mod gate;
 mod graph;
 mod grayscale;
+pub(crate) use focus::{is_24h, time_format};
 #[cfg(feature = "full")]
 pub(crate) use grayscale::paired;
 mod limits;

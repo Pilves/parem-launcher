@@ -4,14 +4,15 @@
 use super::{component, keys, listener};
 use crate::{
     App, Obj, Page, Result, Ui, bridge,
-    calm::fill,
+    calm::{fill, is_24h, time_format, to_epoch},
     now_ms,
-    sheet::{Checklist, Row},
+    sheet::{Checklist, Row, set_summary},
 };
 use jni::JNIEnv;
 use std::collections::HashSet;
 
 const CLASS: &str = "com.parem.launcher.helper.notifications.QuietNotificationListener";
+const RETURN_ROW: i32 = 8200;
 /// More than Android needs to bring an item back once its hold has ended.
 const REPOST_MS: i64 = 2_000;
 
@@ -374,14 +375,14 @@ fn dismiss_all(ui: &mut Ui) -> Result {
     Ok(())
 }
 
-fn return_label(ui: &mut Ui) -> String {
-    match ui.int(listener::RETURN, -1) {
-        minute @ 0..1440 => fill(
-            &ui.s("quiet_return_daily"),
-            &[&format!("{:02}:{:02}", minute / 60, minute % 60)],
-        ),
-        _ => ui.s("quiet_return_hours"),
+fn return_label(ui: &mut Ui) -> Result<String> {
+    let minute = ui.int(listener::RETURN, -1);
+    if !(0..1440).contains(&minute) {
+        return Ok(ui.s("quiet_return_hours"));
     }
+    let time = to_epoch(ui.env, now_ms(), minute)?;
+    let time = time_format(ui, time)?;
+    Ok(fill(&ui.s("quiet_return_daily"), &[&time]))
 }
 
 fn save_return(ui: &mut Ui, minute: i32) -> Result {
@@ -395,7 +396,15 @@ fn save_return(ui: &mut Ui, minute: i32) -> Result {
     {
         bridge::report(ui.env, "quiet.reschedule", Some(&error));
     }
-    Ok(())
+    // The choice closed its own sheet, so Rules is in front again.
+    let row = ui.find(RETURN_ROW)?;
+    if row.is_null() {
+        return Ok(());
+    }
+    let label = ui.s("quiet_return");
+    let current = return_label(ui)?;
+    set_summary(ui, &row, &label, &current)?;
+    ui.describe(&row, &format!("{label}, {current}"))
 }
 
 fn pick_return(ui: &mut Ui) -> Result {
@@ -405,7 +414,8 @@ fn pick_return(ui: &mut Ui) -> Result {
     let hint = ui.s("quiet_return_hint");
     let hours = ui.s("quiet_return_hours");
     let time = ui.s("quiet_return_time");
-    ui.submenu(|ui, sheet| {
+    // Not a submenu: a choice goes back to Rules, which shows the new time.
+    ui.child_sheet(|ui, sheet| {
         sheet.title(ui, &title)?;
         sheet.message(ui, &hint)?;
         sheet.row(ui, Row::new(&hours).choice(!daily), |ui| {
@@ -413,11 +423,12 @@ fn pick_return(ui: &mut Ui) -> Result {
         })?;
         let mut row = Row::new(&time).choice(daily);
         if daily {
-            row = row.summary(&return_label(ui));
+            row = row.summary(&return_label(ui)?);
         }
         sheet.row(ui, row, move |ui| {
             let start = if daily { current } else { 18 * 60 };
-            ui.pick_time(&title, start, true, save_return)
+            let is_24h = is_24h(ui)?;
+            ui.pick_time(&title, start, is_24h, save_return)
         })?;
         Ok(())
     })
@@ -476,7 +487,7 @@ fn show_list(ui: &mut Ui) -> Result {
                 .apps
                 .iter()
                 .find(|app| !app.private && app.user == item.profile && app.package == item.package)
-                .map_or_else(|| item.package.clone(), |app| app.label.clone());
+                .map_or_else(|| item.package.clone(), |app| ui.label(app));
             let text = if title.is_empty() {
                 label.clone()
             } else {
@@ -586,6 +597,8 @@ impl Ui<'_, '_> {
             let rules = ui.s("menu_app_rules");
             sheet.row(ui, Row::new(&rules).keep_open(), move |ui| {
                 ui.submenu(|ui, sheet| {
+                    let title = ui.s("menu_app_rules");
+                    sheet.title(ui, &title)?;
                     sheet.message(ui, &body)?;
                     sheet.row(ui, Row::new(&allowed).keep_open(), |ui| ui.quiet_allowed())?;
                     // Android 10 cannot move a running hold. It also loses new
@@ -593,9 +606,10 @@ impl Ui<'_, '_> {
                     // it keeps the eight hours.
                     if ui.state.sdk >= 30 {
                         let back = ui.s("quiet_return");
-                        let current = return_label(ui);
+                        let current = return_label(ui)?;
                         let row = Row::new(&back).summary(&current).keep_open();
-                        sheet.row(ui, row, pick_return)?;
+                        let row = sheet.row(ui, row, pick_return)?;
+                        ui.set_id(&row, RETURN_ROW)?;
                     }
                     sheet.row(ui, Row::new(&silent), move |ui| {
                         ui.state.picker_include_hidden = true;
