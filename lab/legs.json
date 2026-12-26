@@ -1,8 +1,3 @@
 [
- {"name": "api30-quick", "api": 30, "part": "quick"},
- {"name": "api34-quick", "api": 34, "part": "quick"},
- {"name": "api36-quick", "api": 36, "part": "quick"},
- {"name": "api33-rest", "api": 33, "part": "dismiss+eight"},
- {"name": "api29-rest", "api": 29, "part": "eight+user"},
- {"name": "api31-quick", "api": 31, "part": "quick"}
+ {"name": "api29-user", "api": 29, "part": "user+reboot"}
 ]

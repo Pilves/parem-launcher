@@ -99,7 +99,7 @@ def samples(seconds):
 def snooze(app, id, minutes):
     """The user snoozes an item in the shade."""
     if API < 30:
-        USER_ENDS[f'{app}:{id}'] = int(sh('date +%s')) + minutes * 60; return post('news', id, 'x', snooze=int(minutes * 60000), app='lab.' + app)
+        USER_ENDS[f'{app}:{id}'] = int(sh('date +%s')) + minutes * 60; return sh(f'am broadcast -f 0x10000020 -n lab.news/lab.Post --ei id {id} --ei snooze {int(minutes * 60000)} --es app lab.{app}')
     key = next((k for k in state()[0] if short(k) == f'{app}:{id}'), None)
     return sh(f"cmd notification snooze --for {int(minutes * 60000)} '{key}'") if key else 'not in the shade'
 
@@ -478,6 +478,7 @@ def reboot():
     check('Parem is Home after the restart', PKG in top(), top()); check('count before the apps post again', None, held_line())
     post('mail', 12, 'Before the restart', when=t); chat(13, 'Fay', t); time.sleep(2); a, h = map(lab, state('after-reboot'))
     check('reposts wait for the rest of the hold', all(k in h and k not in a for k in ('mail:12', 'chat:13')), dict(shade=a, held=h, due={k: v - end for k, v in due().items()}))
+    check('stored end of the hold after the restart, seconds after the first end', None, {k: round(v / 1000 + 8 * HOUR - end) for k, v in store().items()})
     count('counted after the restart', 2); listed('listed after the restart', ['Before the restart', 'Fay'], 'after-reboot')
     goto(end + 12); watch('back when the hold ends', ['mail:12', 'chat:13'], name='reboot-back'); check('nothing stays snoozed', not state()[1], state()[1])
     post('mail', 12, 'Before the restart', when=t); chat(13, 'Fay', t); watch('and stay when reposted', ['mail:12', 'chat:13'], limit=1); shade('reboot')
@@ -645,6 +646,6 @@ def rules_sheet():
 
 
 PARTS = {'groups': [groups_allow, groups_off, groups_time], 'second': [second, second_again], 'late': [late, late_without], 'dismiss': [dismiss_off, dismiss_allow], 'quick': [quick],
-         'eight': [eight_hours, dead, reboot], 'time': [set_time, reboot], 'user': [user_snooze, user_restart], 'ten': [ten_early, ten_saved_time],
+         'eight': [eight_hours, dead, reboot], 'time': [set_time, reboot], 'reboot': [fresh, reboot], 'user': [user_snooze, user_restart], 'ten': [ten_early, ten_saved_time],
          'count': [count_idle, count_moves, count_kill, count_return, count_off], 'update': [update], 'rules': [rules_sheet]}
 main([step for part in LEG['part'].split('+') for step in PARTS[part]])
