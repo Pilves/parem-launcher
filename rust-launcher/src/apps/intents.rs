@@ -32,6 +32,8 @@ fn supported_web_url(url: &str) -> bool {
         && !url.chars().any(|c| c.is_control())
 }
 
+/// Empty also for a screen that other apps may not open. Android 16 lists
+/// Chrome's own search screen as if it took web searches.
 fn resolved_package(env: &mut JNIEnv, resolve: &Obj) -> Result<String> {
     if resolve.is_null() {
         return Ok(String::new());
@@ -382,6 +384,8 @@ impl<'j> Ui<'_, 'j> {
         let intent = self.with_data("android.intent.action.VIEW", Some(url))?;
         self.gated_search(&intent, Some(query))
     }
+    /// Without a search app, a typed query goes to the browser the way a
+    /// leading space sends it. The gesture has no query and opens the app list.
     pub fn web_search(&mut self, query: &str) -> Result {
         let intent = self.intent("android.intent.action.WEB_SEARCH")?;
         if self.handler_package(&intent)?.is_empty() {
@@ -507,8 +511,14 @@ impl<'j> Ui<'_, 'j> {
         if self.state.page == Page::Drawer {
             drawer::record_launch(self, app)?;
         }
+        // A paused work profile only shows Android's question about it so far.
+        let paused = app.user != self.state.user
+            && self.profile_quiet(app.user).unwrap_or_else(|_| {
+                let _ = self.env.exception_clear();
+                false
+            });
         // Device transfers include counts. Keep private package names out of them.
-        if !app.private {
+        if !app.private && !paused {
             self.record_open(&app.package)?;
         }
         if !shortcut {

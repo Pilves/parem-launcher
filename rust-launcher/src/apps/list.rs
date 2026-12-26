@@ -341,8 +341,10 @@ impl Snapshot {
     ) -> Result {
         let users = service(env, ctx, "user")?;
         let launcher = service(env, ctx, "launcherapps")?;
+        // UserManager also lists a Private Space that only the Home app may
+        // read, and the list would stay incomplete.
         let profiles = env
-            .call_method(&users, "getUserProfiles", "()Ljava/util/List;", &[])?
+            .call_method(&launcher, "getProfiles", "()Ljava/util/List;", &[])?
             .l()?;
         let collator = collator(env)?;
         let mut rows = Vec::new();

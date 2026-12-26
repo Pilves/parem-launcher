@@ -340,6 +340,10 @@ fn copy(ui: &mut Ui, value: &str) -> Result {
         "(Landroid/content/ClipData;)V",
         &[JValue::Object(&clip)],
     )?;
+    // Android 13 shows what was copied by itself, in the same place.
+    if ui.state.sdk >= 33 {
+        return Ok(());
+    }
     let message = ui.s("copied");
     ui.toast(&message)
 }

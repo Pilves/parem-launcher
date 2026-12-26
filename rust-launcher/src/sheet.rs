@@ -1080,6 +1080,18 @@ impl<'j> Ui<'_, 'j> {
     }
 }
 
+/// Whether the keyboard is for a field in this sheet. The one of the page
+/// behind is closing, and lifting for it would open the sheet in mid-air.
+fn typing(env: &mut JNIEnv, root: &Obj) -> Result<bool> {
+    let field = env
+        .call_method(root, "findFocus", "()Landroid/view/View;", &[])?
+        .l()?;
+    Ok(!field.is_null()
+        && env
+            .call_method(&field, "onCheckIsTextEditor", "()Z", &[])?
+            .z()?)
+}
+
 /// The surface runs on under the navigation bar, so only its content moves up.
 /// The keyboard instead lifts the whole sheet. Also runs after a rotation.
 pub(crate) fn insets(env: &mut JNIEnv, root: &Obj, insets: &Obj) -> Result {
@@ -1115,6 +1127,7 @@ pub(crate) fn insets(env: &mut JNIEnv, root: &Obj, insets: &Obj) -> Result {
         let bottom = edge("getSystemWindowInsetBottom")?;
         keyboard = if bottom > navigation { bottom } else { 0 };
     }
+    let keyboard = if typing(env, root)? { keyboard } else { 0 };
     let edges = [left, top, right, keyboard].map(JValue::Int);
     env.call_method(root, "setPadding", "(IIII)V", &edges)?;
 
