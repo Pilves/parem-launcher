@@ -178,10 +178,16 @@ pub(crate) fn widget_moves_home(budget: Option<i32>, home: i32, height: i32, gap
     budget.is_none_or(|room| home + gap + height <= room)
 }
 
+/// How much further sideways than up or down a swipe must go. Home also swipes
+/// up and down, so it leaves slanted ones alone. Widget space can only be left
+/// sideways, and a thumb rarely moves straight.
+pub(crate) const HOME_SLANT: f32 = 2.;
+pub(crate) const SPACE_SLANT: f32 = 1.;
+
 /// Use the same axis lock as a completed swipe. Keep part of the current
 /// page visible until release so we never need two live widget trees.
-pub(crate) fn page_offset(dx: f32, dy: f32, slop: f32, width: f32) -> f32 {
-    if dx.abs() <= slop || dy.abs() * 2. >= dx.abs() {
+pub(crate) fn page_offset(dx: f32, dy: f32, slant: f32, slop: f32, width: f32) -> f32 {
+    if dx.abs() <= slop || dy.abs() * slant >= dx.abs() {
         return 0.;
     }
     dx.signum() * (dx.abs() - slop).min(width * 0.35)
@@ -615,10 +621,17 @@ mod tests {
 
     #[test]
     fn page_feedback_locks_to_horizontal_swipes_and_stays_bounded() {
-        assert_eq!(page_offset(8., 0., 8., 400.), 0.);
-        assert_eq!(page_offset(64., 32., 8., 400.), 0.);
-        assert_eq!(page_offset(64., 30., 8., 400.), 56.);
-        assert_eq!(page_offset(-300., 2., 8., 400.), -140.);
+        for slant in [HOME_SLANT, SPACE_SLANT] {
+            assert_eq!(page_offset(8., 0., slant, 8., 400.), 0.);
+            assert_eq!(page_offset(64., 30., slant, 8., 400.), 56.);
+            assert_eq!(page_offset(-300., 2., slant, 8., 400.), -140.);
+            assert_eq!(page_offset(64., 64., slant, 8., 400.), 0.);
+        }
+        // 30 and 40 degrees leave Widget space but do nothing on Home.
+        for dy in [37., 54.] {
+            assert_eq!(page_offset(64., dy, HOME_SLANT, 8., 400.), 0.);
+            assert_eq!(page_offset(64., dy, SPACE_SLANT, 8., 400.), 56.);
+        }
     }
 
     #[test]

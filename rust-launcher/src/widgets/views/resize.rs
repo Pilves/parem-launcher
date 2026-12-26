@@ -261,7 +261,10 @@ pub(super) fn attach(
     ui.env
         .call_method(&handle, "setFocusable", "(Z)V", &[true.into()])?;
     ui.on_long(&handle, move |ui| {
-        match held(ui.state.widgets.editing, can_reorder) {
+        // Android refuses to drag with two fingers and would end the other
+        // finger's resize without telling us.
+        let free = ui.state.widgets.resizing.is_none();
+        match held(ui.state.widgets.editing, can_reorder && free) {
             Held::Options => options(ui, id),
             Held::Reorder => {
                 reorder::start(ui, index)?;

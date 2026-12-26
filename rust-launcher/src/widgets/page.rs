@@ -1,7 +1,7 @@
 //! A second destination for widgets, with a single scroll range including the
 //! Add button so it stays reachable at large text sizes.
 use super::{Pending, Store, Surface, pick, render};
-use crate::{Obj, Result, Touch, Ui, WRAP, home, policy};
+use crate::{Obj, Result, Touch, Ui, WRAP, home};
 use std::cell::Cell;
 
 const COLUMN: i32 = 3070;
@@ -249,6 +249,13 @@ pub(crate) struct Swipe {
     held: Option<i64>,
 }
 
+/// How far the page follows the finger. Zero for a drag that is not sideways.
+fn offset(ui: &Ui, dx: f32, dy: f32) -> f32 {
+    use crate::home_rules::{SPACE_SLANT, page_offset};
+    let slop = ui.state.widgets.swipe.slop;
+    page_offset(dx, dy, SPACE_SLANT, slop, ui.state.width as f32)
+}
+
 pub(super) fn swipe(ui: &mut Ui, event: Touch) -> Result {
     let Swipe {
         start,
@@ -283,18 +290,8 @@ pub(super) fn swipe(ui: &mut Ui, event: Touch) -> Result {
             let tap = ui.state.widgets.swipe.held.take().is_some();
             let distance = (3. * slop).max(ui.dp(48) as f32);
             if let Some((x, y)) = start
-                && matches!(
-                    policy::swipe(
-                        event.raw_x - x,
-                        event.raw_y - y,
-                        0.,
-                        0.,
-                        slop,
-                        distance,
-                        f32::MAX
-                    ),
-                    0 | 1
-                )
+                && (event.raw_x - x).abs() >= distance
+                && offset(ui, event.raw_x - x, event.raw_y - y) != 0.
             {
                 // Back alone would only end edit mode.
                 super::stop_editing(ui)?;
@@ -310,12 +307,7 @@ pub(super) fn swipe(ui: &mut Ui, event: Touch) -> Result {
                 if dx * dx + dy * dy > slop * slop {
                     ui.state.widgets.swipe.held = None;
                 }
-                let offset = crate::home_rules::page_offset(
-                    event.raw_x - x,
-                    event.raw_y - y,
-                    slop,
-                    ui.state.width as f32,
-                );
+                let offset = offset(ui, dx, dy);
                 ui.state.widgets.swipe.motion = ui.follow_page(home::WIDGETS, motion, offset)?;
             }
         }

@@ -435,6 +435,7 @@ pub(crate) fn dispatch(ui: &mut Ui, e: Touch, slot: Option<usize>) -> Result {
                     home_rules::page_offset(
                         dx,
                         point[1] - state.start[1],
+                        home_rules::HOME_SLANT,
                         state.slop,
                         ui.state.width as f32,
                     )

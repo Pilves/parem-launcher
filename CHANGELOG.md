@@ -39,6 +39,7 @@
 - The calculator accepts × and ÷ and an equals sign at the end, as in 6×7 or 2+2=.
 - Phone numbers written with hyphens, dots, brackets or a slash, such as 555-1234, 030/1234567 or +1 (555) 123-4567, offer Call. They were calculated or sent to web search. Calling a contact keeps a # in the number.
 - A list inside a widget scrolls again when Widget space or the widgets on Home are taller than the screen. It moves to its end first, then the page scrolls.
+- Widget space closes on slanted sideways swipes too. Before, one at 30 degrees or more did nothing.
 - Swipes that start on the bar under a widget now move the page and never resize. To resize, tap the bar and choose Resize widgets, then drag the bars. Tap a widget or press Back when done.
 - Lock home layout also locks the widgets on Home, and none can be added or moved there until you unlock it.
 - On Android 14, widgets with their own setup screen can be added again. If a setup screen does not open, Parem says so.
