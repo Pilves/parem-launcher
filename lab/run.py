@@ -35,7 +35,7 @@ def lock():
     w, h = size(); hold((w // 2, int(h * .86))); check('page menu while locked', None, texts(pkg=PKG)); tap('Move from Home…', scroll=False); time.sleep(0.6); tap(next(n for n in tree() if 'Tap counter' in n.text)); time.sleep(0.6); locked('Move from Home, menu', p0); back_to_space()
     tap(bars()[0]); check('options in Widget space while locked', None, texts(pkg=PKG)); tap('Move to Home', scroll=False); time.sleep(0.6); locked('Move to Home from Widget space', p0); back_to_space()
     tap(bars()[0]); tap('Resize widgets', scroll=False); time.sleep(0.4); p = probe(); check('locked: Widget space can still be resized', editing(p), p['bars']); x, y = bars()[0].centre; p = probe(f'input swipe {x} {y} {x} {y - 150} 500; sleep 1'); check('locked: its new height is saved', p['heights'] != p0['heights'], (p0['heights'], p['heights'])); key('BACK')
-    go_home(); tap(bars()[0]); tap('Unlock', scroll=False); time.sleep(1); p = probe(); check('Unlock leaves Home as it was', p['page'] == 'home' and p['drawn'], p); tap(bars()[0]); x = texts(pkg=PKG); check('after Unlock the options open', 'Resize widgets' in x, x); shot('lock-off'); key('BACK')
+    go_home(); tap(bars()[0]); tap('Unlock', scroll=False); time.sleep(1); p = probe(); check('Unlock leaves Home as it was', p['page'] == 'home' and p['drawn'] == [525, 525], p); tap(bars()[0]); x = texts(pkg=PKG); check('after Unlock the options open', 'Resize widgets' in x, x); shot('lock-off'); key('BACK')
 
 
 def back_to_space():

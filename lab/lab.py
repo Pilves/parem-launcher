@@ -38,6 +38,7 @@ def log(*parts):
 
 def check(name, ok, detail=''):
     """Record an observation. ok may be True, False or None (only informative)."""
+    ok = ok if ok is None else bool(ok)
     _results.append(dict(leg=LEG.get('name'), name=name, ok=ok, detail=str(detail)[:2000]))
     log({True: 'PASS', False: 'FAIL', None: 'NOTE'}[ok], name, '|', str(detail)[:300])
     (OUT / 'results.json').write_text(json.dumps(_results, indent=1))
