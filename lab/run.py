@@ -277,21 +277,48 @@ def clone_and_work():
 
 
 # ================================================================ restart with paused work apps
-def boot_walk():
-    ready(); put('note'); go_home(); u = create('work'); drawer('cal'); seen('new work profile without installs'); also('note', u); time.sleep(2)
-    seed({**slot(1, 'note', u), **slot(2, 'note'), 'SHOW_ICONS': True, **swipe_to('LEFT', 'note', u)}); quiet('work', True)
-    adb('reboot'); time.sleep(15); adb('wait-for-device', timeout=180)
-    end = time.time() + 150
+def windows(name):
+    (OUT / f'windows-{name}.txt').write_text(sh('dumpsys window windows; dumpsys window displays; dumpsys activity activities; dumpsys SurfaceFlinger --list'))
+    r = [l.strip()[:150] for l in sh('dumpsys window').split('\n') if 'mCurrentFocus' in l or 'mFocusedApp' in l]
+    check('focus ' + name, None, r)
+
+
+def restart():
+    adb('reboot'); time.sleep(12); adb('wait-for-device', timeout=180)
+    end = time.time() + 180
     while time.time() < end and sh('getprop sys.boot_completed') != '1': time.sleep(2)
-    time.sleep(6); sh('svc power stayon true'); key('WAKEUP'); sh('wm dismiss-keyguard'); time.sleep(3)
+    adb('logcat', '-G', '16M'); time.sleep(5); shot('boot plus 5'); time.sleep(25); shot('boot plus 30'); windows('boot')
+    key('WAKEUP'); sh('wm dismiss-keyguard'); time.sleep(3)
     for _ in range(3):
-        if not find("isn't responding", exact=False): break
-        tap('Close app'); time.sleep(3)
-    check('after restart', None, opened()); shot('after restart'); check('users', None, sh('pm list users'))
-    tap('Lab Note', scroll=False); time.sleep(1.5); shot('paused shortcut after restart'); check('paused shortcut after restart', None, opened())
+        n = find("isn't responding", exact=False)
+        if not n: break
+        check('dialog after restart', None, n); tap('Wait'); time.sleep(5)
+    shot('boot ready'); check('after restart', None, opened())
+
+
+def boot_walk():
+    ready(); put('note'); go_home(); work = LEG['name'].startswith('boot'); u = create('work') if work else 0
+    if work: also('note', u); time.sleep(2)
+    seed({**slot(1, 'note', u), **slot(2, 'note'), 'SHOW_ICONS': True, **swipe_to('LEFT', 'note', u)})
+    if work: quiet('work', True)
+    go_home(); shot('before restart'); restart()
+    tap('Lab Note', scroll=False); time.sleep(3); shot('shortcut after restart'); check('shortcut after restart', None, opened()); windows('tapped')
     n = find('Unpause') or find('Turn on')
-    if n: tap(n); time.sleep(8); shot('unpaused after restart'); check('unpaused after restart', None, opened())
-    go_home(); time.sleep(1); shot('home unpaused'); drawer('lab'); seen('drawer after restart')
+    if n: tap(n); time.sleep(10); shot('unpaused after restart'); check('unpaused after restart', None, opened())
+    go_home(); time.sleep(3); shot('home again'); windows('home')
+    drawer('lab'); time.sleep(2); seen('drawer after restart')
+    sh('am start -W -a android.settings.SETTINGS'); time.sleep(3); go_home(); time.sleep(2); shot('home after another app'); check('home after another app', None, home_rows())
+
+
+# ================================================================ a profile is removed while another app is in front
+def away_walk():
+    ready(); put('note'); go_home(); u = create('work'); also('note', u); time.sleep(2)
+    seed({**slot(1, 'note', u), **slot(2, 'note'), 'SHOW_ICONS': True}); drawer('note'); seen('before')
+    sh('am start -W -a android.settings.SETTINGS'); time.sleep(2); check('remove work', None, sh(f'pm remove-user {u}')); time.sleep(8)
+    go_home(); time.sleep(3); shot('home back'); drawer('note'); r = [t for t, _ in rows()]; check('work row gone after coming back', not any(W in t for t in r), r); shot('list back')
+    time.sleep(60); drawer('note'); time.sleep(1); r = [t for t, _ in rows()]; check('work row gone after a minute', not any(W in t for t in r), r or opened()); shot('list a minute later')
+    go_home(); tap('Lab Note', scroll=False); s = shot('removed copy tapped'); check('removed copy tapped', None, opened() + ' ' + s); check('counts', None, pref_all().get('OPEN_COUNTS'))
+    put('memo'); time.sleep(4); go_home(); drawer('note'); time.sleep(1); check('list after the next install', None, [t for t, _ in rows()] or opened())
 
 
 # ================================================================ private space
@@ -314,6 +341,14 @@ def pin(cancel=False):
     type_text('1234'); key('ENTER'); time.sleep(4)
 
 
+def space(action=''):
+    for _ in range(5):
+        n = next((n for t, n in rows() if t.startswith(f'{P} · {action}')), None)
+        if n: return n
+        time.sleep(1)
+    raise AssertionError(f'no {P} {action}: {[t for t, _ in rows()]}')
+
+
 def scroll_end():
     for _ in range(9): swipe(0.5, 0.55, 0.5, 0.15, 150)
     time.sleep(0.8)
@@ -325,15 +360,15 @@ def private_use():
     drawer('lab'); hold(pick('Lab Note', P)); time.sleep(1.5); shot('hold private'); check('hold private', None, opened())
     go_home(); check('counts', None, pref_all().get('OPEN_COUNTS'))
     tap('Add shortcut', scroll=False); time.sleep(0.5); tap('App'); time.sleep(1); type_text('lab'); time.sleep(0.9); r = seen('picker with private'); check('private not offered on Home', not any(P in t or 'Extra' in t for t in r), r)
-    drawer(); scroll_end(); tap(pick(P)); time.sleep(3); shot('after lock'); check('locked by header', 'true' in prof('state', u), prof('state', u)); seen('list after lock', True)
+    drawer('private'); tap(space()); time.sleep(1); shot('space opened from search'); tap(space('Lock')); time.sleep(3); shot('after lock'); check('locked by header', 'true' in prof('state', u), prof('state', u)); seen('list after lock', True)
     drawer('lab'); r = seen('locked search lab'); check('no private apps while locked', not any(P in t or 'Extra' in t for t in r), r)
     drawer('extra'); r = seen('locked search extra'); check('private-only app stays unknown', not any('Extra' in t for t in r), r)
 
 
 def private_unlock():
     u = USERS['private']; drawer('private'); r = seen('locked search private', True)
-    tap(pick(P)); pin(True); shot('PIN refused'); check('PIN refused', None, opened())
-    drawer('private'); tap(pick(P)); pin(); check('unlocked by PIN', 'false' in prof('state', u), prof('state', u)); shot('after unlock'); seen('list after unlock', True)
+    tap(space('Unlock')); pin(True); shot('PIN refused'); check('PIN refused', None, opened())
+    drawer('private'); tap(space('Unlock')); pin(); check('unlocked by PIN', 'false' in prof('state', u), prof('state', u)); shot('after unlock'); seen('list after unlock', True)
     drawer('lab'); seen('unlocked again')
 
 
@@ -341,6 +376,12 @@ def private_uninstall():
     """An app leaves the phone while a private space exists."""
     seed({**slot(1, 'memo')}); check('home with memo', None, home_rows()); go_home(); sh('pm uninstall lab.memo'); time.sleep(4); go_home(); time.sleep(1)
     r = home_rows(); shot('home after uninstall with private space'); check('uninstalled app leaves Home with a private space', 'Lab Memo' not in r, r)
+
+
+def private_remove():
+    u = USERS['private']; go_home(); check('remove private', None, sh(f'pm remove-user {u}')); time.sleep(5)
+    drawer('private'); r = seen('private after removal'); check('entry gone with the private space', not any(t.startswith(P) for t in r), r)
+    drawer('lab'); seen('lab after removal')
 
 
 def private_hidden():
@@ -445,8 +486,8 @@ def bare_all():
 
 main({'work': [work_make, work_list, work_menus, work_rules, work_hide],
       'paused': [paused_make, paused_use, paused_remove],
-      'clone': [clone_make, clone_widgets, clone_and_work], 'boot': [boot_walk],
-      'private': [private_make, private_use, private_unlock, private_hidden, private_uninstall],
+      'clone': [clone_make, clone_widgets, clone_and_work], 'boot': [boot_walk], 'away': [away_walk], 'clock': [bare_make],
+      'private': [private_make, private_use, private_unlock, private_hidden, private_uninstall, private_remove],
       'archive': [archive_make, archive_use, archive_end],
       'life': [life_make, life_change],
       'bare': [bare_make, bare_all]})
