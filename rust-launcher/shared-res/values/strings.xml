@@ -105,6 +105,7 @@
     <string name="private_space">Private space</string>
     <string name="private_space_unlock">Unlock</string>
     <string name="private_space_lock">Lock</string>
+    <string name="private_space_locked_hint">Private space is locked. Search for “%s” to find it.</string>
     <string name="your_wallpaper_will_update_shortly">Your wallpaper will update shortly</string>
     <string name="parem_is_not_default_launcher">Parem is not the default home. Wallpaper won\'t update.</string>
     <string name="no_hidden_apps">No hidden apps</string>
@@ -411,7 +412,7 @@
     <string name="onboarding_guide_home">Home, folders and widgets</string>
     <string name="onboarding_guide_home_body">Swipe up for apps and down for notifications. Hold the background for Widgets, Focus and Settings.\n\nTap Add shortcut for an app, website or folder. Hold a shortcut to edit, replace or remove it.\n\nTap the clock or date for Clock or Calendar. Hold to pick another app. Tap the screen time total for your week.\n\nTap the bar under a widget for options. Choose Resize widgets to drag the bars. In Widget space you can also hold a bar first to reorder. Tap a widget when done.</string>
     <string name="onboarding_guide_search">Find and manage apps</string>
-    <string name="onboarding_guide_search_body">Swipe up and type part of a name. A single match opens automatically unless you use a screen reader or turn off Open single match automatically. Search for a setting by name to change it.\n\nHold an app to rename it, set a limit or manage it. Hidden apps stay installed. Find them by searching for Hidden apps.\n\nOptional contact search matches names on this phone and opens the dialer. Search history keeps recent searches on this phone.\n\nOn supported devices, search for “private” to lock or unlock Private space. Work apps have a badge.</string>
+    <string name="onboarding_guide_search_body">Swipe up and type part of a name. A single match opens automatically unless you use a screen reader or turn off Open single match automatically. Search for a setting by name to change it.\n\nHold an app to rename it, set a limit or manage it. Hidden apps stay installed. Find them by searching for Hidden apps. On Android 15, find a locked Private space by searching for Private.\n\nOptional contact search matches names on this phone and opens the dialer. Search history keeps recent searches on this phone.\n\nOn supported devices, search for “private” to lock or unlock Private space. Work apps have a badge.</string>
     <string name="onboarding_guide_tools">Calculator, conversions and quick actions</string>
     <string name="onboarding_guide_tools_body">The search field also takes:\n\nMath and units: 2+2, 5 km to mi, 100 eur in usd. Tap the result to copy it. New currency rates need internet.\nPhone number: opens the dialer.\nWeb: start with a space for Google, or use a DuckDuckGo bang such as !w calm.\nClock and calendar: alarm 7:30, timer 10m, event friday 3pm dentist.\nSettings: type a setting name, such as grayscale, to jump to it.\nApp shortcuts: words such as incog find actions that apps publish.</string>
     <string name="onboarding_guide_gestures">Swipes, letters and keyboard</string>

@@ -103,6 +103,7 @@
 - A swipe right after a tap is a swipe again. It used to count as a double tap.
 - Recent shows the right app when one app has several icons, and cancelling Android's question about paused work apps no longer counts as an open.
 - With a Private Space and another home app, Parem can search the web again. Back leaves Parem when you opened it from another launcher.
+- On Android 15, a locked Private Space no longer shows at the end of the app list. Search for “private” to find and unlock it. Android 16 and later follow Android's own hide setting, as before.
 - Archived apps show their icon and can be uninstalled from Manage app.
 - The app list no longer asks the phone's autofill service to read the screen.
 - The names you gave apps also show in the Quiet list, Gesture letters and Double tap.

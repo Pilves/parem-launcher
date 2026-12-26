@@ -21,6 +21,9 @@ app on `release/6.3`.
   sheet directly is out of scope for 6.0.
 - **M4-WP6 Private Space.** Keep `includePrivate` (default false) on
   `getAppsList`. Hide "time limit" on private rows.
+  On Android 15 (2026-12-26, owner) a locked space shows only in a search for
+  its name, because that version does not tell launchers about Android's
+  "hide when locked" setting. From Android 16 Parem follows the setting.
 - **M4-WP7 website shortcuts.** Originally chose the first whitelisted browser
   without a chooser and no globe icon. M4-WP36 later changed the routing: use
   the default handler when present; with no default, use the system chooser

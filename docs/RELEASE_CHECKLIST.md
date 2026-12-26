@@ -421,6 +421,7 @@ From the fixes of 2026-12-09:
 - [ ] Sideload on Android 13+ with restricted settings. Skip optional setup, choose a lock gesture and check the accessibility and device-admin choices. Verify the admin can be removed under Settings › Gestures.
 - [ ] During Focus, tapping the clock, the date or the screen-time line is gated like any other launch.
 - [ ] Private Space on API 36 with "hide when locked": nothing shows in the drawer or in search while locked.
+- [ ] Private Space on API 35: lock it from the app list. The row goes, a message says to search for "Private", and that search finds and unlocks it. While it is open, the row is in the list.
 - [ ] "alarm 7:30" and "timer 10m" on a phone with an OEM clock app: the alarm or timer is set without opening the app's own screen.
 - [ ] A pinned site with an installed web app opens the web app, not the browser.
 - [ ] Uninstall from the drawer menu: the list reloads without the app.
