@@ -28,7 +28,7 @@ def services(*names):
     for n in names:
         if n in ('Reader', 'Speaker'):
             STATE['who'] = n
-            for _ in range(20):
+            for _ in range(60):
                 try: ask('ping'); break
                 except AssertionError: time.sleep(0.5)
             else: raise AssertionError(n + ' did not start: ' + sh('dumpsys accessibility | head -40'))

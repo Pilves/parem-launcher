@@ -17,3 +17,5 @@ javac -nowarn --release 11 -cp "$jar" -d "$work/classes" src/lab/a11y/*.java
 "${bt}zipalign" -f 4 "$work/base.apk" "$work/aligned.apk"
 "${bt}apksigner" sign --ks "$key" --ks-pass pass:android --out "$out/lab-a11y.apk" "$work/aligned.apk"
 ls -la "$out"/*.jar "$out"/lab-a11y.apk
+# The build before the fixes, to compare with.
+case "${LEG:-}" in *old*) cd "$out"; rm -rf $(find . -name rust-launcher-play-debug.apk); gh run download 51824022981 --repo "$GITHUB_REPOSITORY" --dir "$out/before"; find . -name 'rust-launcher-play-debug.apk';; esac

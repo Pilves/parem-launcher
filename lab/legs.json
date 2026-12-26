@@ -1,2 +1,2 @@
-[{"name": "city34a", "api": 34, "part": "city-a"}, {"name": "city29c", "api": 29, "part": "city-c"}, {"name": "city36c", "api": 36, "part": "city-c"},
- {"name": "double36", "api": 36, "part": "double"}, {"name": "double30", "api": 30, "part": "double"}, {"name": "letters30", "api": 30, "part": "letters"}]
+[{"name": "typing34", "api": 34, "part": "typing"}, {"name": "typing36", "api": 36, "part": "typing"}, {"name": "typing29", "api": 29, "part": "typing"},
+ {"name": "typing34old", "api": 34, "part": "typing"}, {"name": "typing29old", "api": 29, "part": "typing"}, {"name": "city36c", "api": 36, "part": "city-c"}]

@@ -470,6 +470,19 @@ def quickly():
     put_text('Berlin'); time.sleep(0.4); key('BACK'); key('BACK'); time.sleep(6); shot('closed while searching'); check('closing while searching', PKG in top(), texts(pkg=PKG)[:5]); home()
 
 
+def letters_and_words():
+    """The same city typed in one go, and with a short stop in the middle so that a search starts and is overtaken."""
+    ready_city(); reader(); weather_field(); out = {}
+    for i in range(6):
+        for head, stop, tail, want in (('Wien', 0, '', 'W'), ('Ta', .34, 'llinn', 'Tallinn'), ('Oslo', 0, '', 'Oslo'), ('Wie', .4, 'n', 'W'), ('Riga', 0, '', 'Riga'), ('Ber', .5, 'gen', 'Bergen'), ('Lima', 0, '', 'Lima'), ('Por', .7, 'to', 'Porto')):
+            put_text(head)
+            if tail: time.sleep(stop); put_text(tail, clear=False)
+            t, s = answer(24); bad = not t or 'Searching…' in t or any("Can't reach" in x for x in t); out.setdefault(head + '|' + tail, []).append(f'{s:.1f}' + ('!' if bad else ''))
+            if bad: log('BAD', head, tail, s, t[:3], shot(f'no answer {head}{tail}'))
+            time.sleep(0.6)
+    for k, v in out.items(): check(f'{k} answered every time', not any('!' in x for x in v), v)
+
+
 def city_a(): ready_city(); cities('en-US,de-DE', ('Wien', 'Tallinn', 'Tartu')); STATE_READER.append(1); cities('en-US,et-EE', ('Tallinn', 'Tartu')); cities('en-US', ('Tallinn', 'Tartu')); quickly()
 def city_b(): ready_city(); cities('en-US,ko-KR', ('서울', 'Tallinn', 'Tartu')); STATE_READER.append(1); cities('en-US,zh-TW', ('台北', 'Tallinn', 'Tartu')); cities('en-US,ru-RU', ('Москва', 'Tallinn', 'Tartu'))
 def city_c(): ready_city(); cities('en-US,zh-CN', ('台北', 'Tallinn', 'Tartu')); STATE_READER.append(1); cities('en-US,de-DE,et-EE,ko-KR,zh-TW', ('Wien', 'Tallinn', 'Tartu')); quickly()
@@ -571,7 +584,7 @@ def letters_ink():
 
 
 main({
-    'city-a': [city_a], 'city-b': [city_b], 'city-c': [city_c], 'units': [units], 'double': [double_none, double_app, double_lock], 'letters': [letters_ready, letters_draw, letters_open, letters_ink],
+    'city-a': [city_a], 'typing': [letters_and_words], 'city-b': [city_b], 'city-c': [city_c], 'units': [units], 'double': [double_none, double_app, double_lock], 'letters': [letters_ready, letters_draw, letters_open, letters_ink],
     'home': [ready, number, alignment, lock_layout, clock_date, status_bar, placement, weather, home_survives, weather_off],
     'look': [ready, themes, schedule, text_sizes, fonts, font_file, icons, wallpapers, look_survives],
     'rest': [ready, swipe_rows, tap_rows, gestures_survive, list_rows, contacts, history, hidden, list_survives],
