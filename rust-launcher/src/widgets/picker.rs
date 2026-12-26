@@ -803,6 +803,13 @@ fn search_row<'j>(
     let hint = ui.s("search_widgets");
     let edit = ui.edit(&hint, "")?;
     ui.set_id(&edit, SEARCH)?;
+    // Without its line, which would start at the edge of the sheet.
+    ui.env.call_method(
+        &edit,
+        "setBackground",
+        "(Landroid/graphics/drawable/Drawable;)V",
+        &[(&Obj::null()).into()],
+    )?;
     ui.pad(&edit, 24, 4, 12, 8)?;
     ui.weight(&row, &edit, 0, WRAP, 1.)?;
     let title = ui.s("search_history_clear");

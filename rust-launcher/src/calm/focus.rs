@@ -4,7 +4,12 @@ use super::{
     Clock, ID_FOCUS_ALLOWED, ID_FOCUS_DAY, ID_FOCUS_TOGGLE, ID_FOCUS_WARNING, ID_FOCUS_WINDOWS,
     Prefs, button, clock, fill, grayscale, is_checked, line, set_visible, text_of, to_epoch,
 };
-use crate::{App, Obj, Result, Ui, prefs::Value, schedule, sheet::Row};
+use crate::{
+    App, Obj, Result, Ui,
+    prefs::Value,
+    schedule,
+    sheet::{Row, align_start},
+};
 use jni::JNIEnv;
 use std::{cell::RefCell, collections::BTreeSet, rc::Rc};
 
@@ -673,6 +678,7 @@ fn schedule_sheet(ui: &mut Ui, d: Shared) -> Result {
         let header = ui.row()?;
         ui.gravity(&header, 0x10)?;
         let caption = line(ui, &schedule_text, true)?;
+        align_start(ui, &caption)?;
         ui.pad(&caption, 8, 8, 0, 4)?;
         ui.weight(&header, &caption, 0, crate::WRAP, 1.0)?;
         let toggle = button(ui, "", true)?;
@@ -697,6 +703,7 @@ fn schedule_sheet(ui: &mut Ui, d: Shared) -> Result {
         schedule_rows(ui, &d, &list)?;
         ui.add(&column, &list, crate::MATCH, crate::WRAP)?;
         let add = button(ui, &add_text, false)?;
+        align_start(ui, &add)?;
         ui.pad(&add, 8, 10, 0, 10)?;
         let draft = d.clone();
         ui.on_click(&add, move |ui| edit_window(ui, draft.clone(), None))?;
@@ -704,6 +711,7 @@ fn schedule_sheet(ui: &mut Ui, d: Shared) -> Result {
 
         let warning = line(ui, &warning_text, true)?;
         ui.set_id(&warning, ID_FOCUS_WARNING)?;
+        align_start(ui, &warning)?;
         ui.pad(&warning, 8, 0, 0, 8)?;
         ui.add(&column, &warning, crate::MATCH, crate::WRAP)?;
         sheet.view(ui, &column)?;

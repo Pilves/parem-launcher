@@ -310,18 +310,22 @@ fn show(ui: &mut Ui, list: &Obj, picker: &Shared) -> Result {
         .env
         .call_method(list, "getFirstVisiblePosition", "()I", &[])?
         .i()?;
-    let child = ui
-        .env
-        .call_method(list, "getChildAt", "(I)Landroid/view/View;", &[0.into()])?
-        .l()?;
-    let top = if child.is_null() {
+    let row = child(ui, list, 0)?;
+    let top = if row.is_null() {
         0
     } else {
-        ui.env.call_method(&child, "getTop", "()I", &[])?.i()?
+        ui.env.call_method(&row, "getTop", "()I", &[])?.i()?
     };
     ui.update_adapter(list, count)?;
     let place = [first.min(count - 1).into(), top.into()];
     call(ui, list, "setSelectionFromTop", "(II)V", &place)
+}
+
+fn child<'j>(ui: &mut Ui<'_, 'j>, list: &Obj, index: i32) -> Result<Obj<'j>> {
+    let args = [index.into()];
+    ui.env
+        .call_method(list, "getChildAt", "(I)Landroid/view/View;", &args)?
+        .l()
 }
 
 fn announce(ui: &mut Ui, view: &Obj, text: &str) -> Result {
@@ -337,14 +341,14 @@ fn announce(ui: &mut Ui, view: &Obj, text: &str) -> Result {
 
 /// Shows a tick in its place and says it, for example "Camera, On, Selected (1)".
 fn ticked(ui: &mut Ui, list: &Obj, picker: &Shared, position: i32) -> Result {
-    let (lines, count, app) = {
+    let (lines, headed, count, app) = {
         let picker = picker.borrow();
         let app = picker
             .app(position)
             .map(|(id, label)| (label.clone(), picker.ticked.contains(id)));
-        (picker.lines.len() as i32, picker.ticked.len(), app)
+        let headed = picker.lines.first() == Some(&Line::Ticked);
+        (picker.lines.len() as i32, headed, picker.ticked.len(), app)
     };
-    ui.update_adapter(list, lines)?;
     let Some((label, on)) = app else {
         return Ok(());
     };
@@ -352,6 +356,21 @@ fn ticked(ui: &mut Ui, list: &Obj, picker: &Shared, position: i32) -> Result {
     let selected = ui
         .s("picker_section_selected")
         .replace("%1$d", &count.to_string());
+    // Refreshing the whole list takes long enough to lose the next quick tap.
+    let first = ui
+        .env
+        .call_method(list, "getFirstVisiblePosition", "()I", &[])?
+        .i()?;
+    let row = child(ui, list, position - first)?;
+    if row.is_null() {
+        ui.update_adapter(list, lines)?;
+    } else {
+        ui.set_checked(&row, on)?;
+        if headed && first == 0 {
+            let caption = child(ui, list, 0)?;
+            ui.set_text(&caption, &selected)?;
+        }
+    }
     let text = format!("{label}, {state}, {selected}");
     // Android reports the tap itself only after this callback.
     ui.after(100, move |ui| {

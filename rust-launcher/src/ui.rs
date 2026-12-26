@@ -188,6 +188,7 @@ impl<'j> Ui<'_, 'j> {
                 .call_method(&v, "setInputType", "(I)V", &[kind.into()])?;
         }
         self.apply_type(&v, sp)?;
+        crate::sheet::align_start(self, &v)?;
         self.env
             .call_method(&v, "setSingleLine", "(Z)V", &[true.into()])?;
         if !hint.is_empty() {
