@@ -5,6 +5,7 @@ from lab import *
 LISTENER = f'{PKG}/com.parem.launcher.helper.notifications.QuietNotificationListener'
 API = LEG.get('api', 0)
 NOW = 0
+USER_ENDS = {}  # short key: when a snooze of the user ends, for fire()
 HOUR = 3600
 HELD = r'Held notifications: (\d+)'
 APPS = ('chat', 'mail', 'news', 'shop')
@@ -97,7 +98,8 @@ def samples(seconds):
 
 def snooze(app, id, minutes):
     """The user snoozes an item in the shade."""
-    if API < 30: return post('news', id, 'x', snooze=int(minutes * 60000), app='lab.' + app)
+    if API < 30:
+        USER_ENDS[f'{app}:{id}'] = int(sh('date +%s')) + minutes * 60; return post('news', id, 'x', snooze=int(minutes * 60000), app='lab.' + app)
     key = next((k for k in state()[0] if short(k) == f'{app}:{id}'), None)
     return sh(f"cmd notification snooze --for {int(minutes * 60000)} '{key}'") if key else 'not in the shade'
 
@@ -113,6 +115,16 @@ def store():
 
 def goto(second):
     sh(f'date @{int(second)}'); log('now', sh('date'))
+    if API < 30: fire()
+
+
+def fire():
+    """Android 10 counts holds without the clock, so moving it ends none. Send what its alarm would send for each hold that is over."""
+    keys = state()[1]; t = int(sh('date +%s')); ends = {k.split(' ', 1)[1]: v / 1000 + 8 * HOUR for k, v in store().items() if k.startswith('snoozed')}; ends.update(USER_ENDS)
+    first = min(ends.values(), default=0)
+    for k in keys:
+        if ends.get(short(k), first) <= t:
+            sh(f"am broadcast -a SnoozeHelper.EVALUATE -d 'repost:/{k.replace('|', '%7C')}' --es key '{k}' --ei userId 0"); USER_ENDS.pop(short(k), None)
 
 
 def jump(seconds): goto(int(sh('date +%s')) + seconds)
@@ -210,6 +222,8 @@ def turn_on(allow='Lab News', name='on'):
 
 def fresh(allow='Lab News', apk=None):
     """A new installation with the filter on. Removing the apps also clears what Android holds."""
+    if state()[1]:  # Android keeps holds of apps that are gone, so end them first
+        for _ in range(2): goto(int(sh('date +%s')) + 25 * HOUR); time.sleep(3)
     for p in [PKG] + ['lab.' + n for n in APPS]: adb('uninstall', p)
     root(); sh('settings put global auto_time 0'); sh('settings put global auto_time_zone 0')
     install(*([apk] if apk else [])); launch(); tap('Not now')
@@ -327,6 +341,15 @@ def second_again():
     allow('Lab Chat', name='second-allow'); watch('allowing brings a second chat back', ['chat:1', 'chat:3'], apart=['chat:100'], name='second-allowed'); count('no count after allowing', 0)
 
 
+def late():
+    """Two chats in the shade get new messages two hours apart. The summary goes with the second one."""
+    fresh(); t = ms(); chat(1, 'Ann', t); chat(2, 'Bob', t); time.sleep(2); goto(t / 1000 + 8 * HOUR + 12); watch('both back', ['chat:1', 'chat:2'])
+    T = int(sh('date +%s')); chat(1, 'Ann', ms(), text='First'); time.sleep(2); goto(T + 2 * HOUR); chat(2, 'Bob', ms(), text='Second'); time.sleep(2)
+    a, h = map(lab, state('late-held')); check('both held, two hours apart', 'chat:1' in h and 'chat:2' in h, dict(shade=a, held=h, due={k: v - T for k, v in due().items()})); count('two held', 2)
+    goto(T + 8 * HOUR + 30); watch('the first is back when its own hold ends', ['chat:1'], name='late-first'); check('due then', None, {k: v - T for k, v in due().items()}); count('one left', 1); listed('only the second is listed', ['Bob'], 'late')
+    goto(T + 10 * HOUR + 30); watch('both back at the end', ['chat:1', 'chat:2'], name='late-second'); check('nothing stays snoozed', not state()[1], state()[1])
+
+
 # ---------------------------------------------------------------- 3. items the user dealt with
 
 def dealt_with(**kw):
@@ -361,7 +384,7 @@ def spots():
 
 def quick():
     """Off and on again: at once, and just around the two seconds the listener may stay."""
-    s = spots(); check('on again the normal way', None, s)
+    fresh(); s = spots(); check('on again the normal way', None, s)
     for wait in (0.35, 1.0, 2.2):
         t = ms(); n = f'{wait}'
         post('shop', 7, 'Dismissed ' + n, when=t); time.sleep(1.5); quiet_list('quick-' + n); tap('Dismiss all'); time.sleep(0.6); post('mail', 7, 'Waiting ' + n, when=t); time.sleep(1.5)
@@ -476,8 +499,22 @@ def user_snooze():
     a, h = map(lab, state()); check('user items still away', not any(k in a for k in mine), dict(shade=a, held=h))
     goto(u + 40 * 60 + 8); watch('the user items are back when their snooze ends', ['chat:1', 'mail:1', 'news:1', 'mail:21'], settle=15, limit=15, name='user-back'); shade('user-back')
     check('due then', None, {k: v - u for k, v in due().items()}); check('count then', None, held_line() if go_home() is None else 0); check('list then', None, quiet_list('user-back')); go_home()
-    kill(); goto(u + 90 * 60 + 8); watch('the last one is back after a restart of Parem', ['shop:1'], settle=8, name='user-restart')
+    goto(u + 90 * 60 + 8); watch('the last user item is back', ['shop:1'], settle=8, name='user-last')
+    if API >= 30:
+        goto(six() + 5); watch('the held ones are back at the chosen time', ['mail:2', 'news:2', 'shop:2'], name='user-six'); check('due then', None, {k: v - u for k, v in due().items()}); shade('user-six')
+        count('no count then', 0); check('list then', None, quiet_list('user-six')); go_home()
     turn_off('user'); watch('turning off brings the rest back', other if API >= 30 else [], name='user-off'); check('nothing stays snoozed after turning off', API < 30 or not state()[1], state()[1])
+
+
+def user_restart():
+    """Parem restarts while items the user snoozed are away."""
+    fresh()
+    if API < 30: sh('cmd notification allow_listener lab.news/lab.Freer')
+    t = ms(); post('shop', 31, 'Read this later', when=t); chat(1, 'Xena', t); chat(2, 'Yuri', t); time.sleep(2); goto(t / 1000 + 8 * HOUR + 12); watch('all back', ['shop:31', 'chat:1', 'chat:2'])
+    snooze('shop', 31, 40); snooze('chat', 1, 40); time.sleep(1); u = int(sh('date +%s')); chat(2, 'Yuri', ms(), text='New from Yuri'); time.sleep(2); a, h = map(lab, state()); check('two snoozed by the user, one held by Parem', all(k in h for k in ('shop:31', 'chat:1', 'chat:2')), dict(shade=a, held=h, due={k: v - u for k, v in due().items()}))
+    count('one counted', 1); kill(); count('one counted after the restart', 1); listed('only the held one is listed after the restart', ['Yuri'], 'user-restart')
+    allow('Lab Chat', name='user-restart'); watch('allowing does not end the user snooze early', ['chat:2'] if API >= 30 else [], never=['chat:1', 'shop:31'], name='user-restart-allowed')
+    goto(u + 40 * 60 + 8); watch('the item the user snoozed is back and stays', ['shop:31', 'chat:1'], settle=8, name='user-restart-back'); check('list then', None, quiet_list('user-restart-back')); go_home()
 
 
 # ---------------------------------------------------------------- 6. Android 10
@@ -507,7 +544,7 @@ def ten_saved_time():
 def count_idle():
     fresh(); go_home(); s = int(sh('date +%s')) % 60
     if s > 25: time.sleep(62 - s)
-    f = Film('idle', 80); f.mark('post two'); t = ms(); chat(1, 'Ann', t); post('mail', 1, 'Letter', when=t); time.sleep(68); f.mark('end'); f.end(); shot('idle-end'); check('count on an idle Home', held_line() == 2, held_line())
+    f = Film('idle', 80); f.mark('post two'); t = ms(); chat(1, 'Ann', t); post('mail', 1, 'Letter', when=t); time.sleep(66); f.mark('end'); f.end(); shot('idle-end'); check('count on an idle Home', held_line() == 2, held_line())
 
 
 def count_moves():
@@ -533,12 +570,13 @@ def count_kill():
 
 
 def count_return():
-    """The clock moves on by hours, as when the phone sleeps. Home is then in front, idle, when the holds end."""
-    end = max(due().values(), default=0) or int(sh('date +%s')) + 8 * HOUR; n = held_line()
-    s = end % 60; goto(end - 45); go_home(); check('count before', held_line() == n, held_line()); f = Film('return', 75); f.mark(f'first due {s}s past the minute'); t0 = time.time(); gone_at = None
-    while time.time() - t0 < 70 and gone_at is None:
+    """The clock moves on by hours while Home has already planned its next count, as when the phone sleeps. Then the holds end with Home in front, idle."""
+    goto(int(sh('date +%s')) + 9 * HOUR); time.sleep(3); go_home(); check('nothing held', held_line() == 0, held_line()); time.sleep((68 - int(sh('date +%s')) % 60) % 60)
+    t = ms(); chat(1, 'Ann', t); post('mail', 1, 'Letter', when=t); time.sleep(2); count('two held', 2); time.sleep(2); end = t / 1000 + 8 * HOUR
+    goto(end - 40); go_home(); check('still counted before', held_line() == 2, held_line()); f = Film('return', 100); t0 = time.time(); gone_at = None
+    while time.time() - t0 < 95 and gone_at is None:
         if held_line() == 0: gone_at = now() - end
-    f.mark('no count seen'); f.end(); check('count leaves an idle Home within seconds', gone_at is not None and gone_at < 8, f'{gone_at and round(gone_at, 1)}s after the last hold ended'); shot('after-return'); check('all back', None, list(map(lab, state())))
+    f.mark('no count seen'); f.end(); check('count leaves an idle Home within seconds', gone_at is not None and gone_at < 8, f'{gone_at and round(gone_at, 1)}s after the hold ended'); shot('after-return'); check('all back', None, list(map(lab, state())))
 
 
 def count_off():
@@ -582,6 +620,7 @@ def rules_sheet():
     go_home(); sh('settings put system time_12_24 24'); bring_back(name='24'); t = front(); check('24-hour label', any('18:00' in x for x in t), t); go_home()
 
 
-main({'groups': [groups_allow, groups_off, groups_time], 'second': [second, second_again], 'dismiss': [dismiss_off, quick, dismiss_allow],
-      'eight': [eight_hours, dead, reboot], 'time': [set_time, reboot], 'user': [user_snooze], 'ten': [ten_early, ten_saved_time],
-      'count': [count_idle, count_moves, count_kill, count_return, count_off], 'update': [update], 'rules': [rules_sheet]})
+PARTS = {'groups': [groups_allow, groups_off, groups_time], 'second': [second, second_again], 'late': [late], 'dismiss': [dismiss_off, dismiss_allow], 'quick': [quick],
+         'eight': [eight_hours, dead, reboot], 'time': [set_time, reboot], 'user': [user_snooze, user_restart], 'ten': [ten_early, ten_saved_time],
+         'count': [count_idle, count_moves, count_kill, count_return, count_off], 'update': [update], 'rules': [rules_sheet]}
+main([step for part in LEG['part'].split('+') for step in PARTS[part]])
