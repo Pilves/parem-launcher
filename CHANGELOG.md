@@ -59,14 +59,14 @@
 - After Parem restarts, Home shows the screen time saved earlier today instead of 0m while it counts again. A failed count no longer resets it to 0m.
 - Focus messages start with how to end it. Focus for 25 min says when only calls work because no apps are allowed, and a blocked app no longer interrupts you while you type.
 - An allowed Focus app from a locked Private Space is no longer dropped when you choose another app.
-- Setting the clock back by hours no longer keeps a timed Focus session running.
+- Setting the clock back by several hours or a day no longer keeps a timed Focus session running.
 - Apps you have uninstalled no longer use up places in Focus › Allowed apps or count as selected.
 - Changing a Focus schedule or turning it on again takes effect at once, even after you ended the current window early. Saving it unchanged keeps the pause.
 - With usage access turned off, you can still see and clear app limits in Settings › Calm › App limits or by holding the app. The usage access sheet now says what happens to limits without it.
 - The App limits row no longer counts uninstalled apps.
 - The app menu shows Grayscale as On only when it can work. If something is missing, it says Set up and offers the missing step or turning it off for that app.
 - Setting up grayscale from an app's menu carries on with that app once the access it needs arrives, instead of stopping or opening the settings for the whole phone.
-- Grayscale ends when you switch to another Home app. Before, the phone could stay gray. Gray after a limit works only while Parem is the Home app, and Grayscale settings say so.
+- Per-app grayscale and gray after a limit end when you switch to another Home app. Before, the phone could stay gray. Gray after a limit works only while Parem is the Home app, and Grayscale settings say so.
 - After you turn color back on in Android, the next Focus session or marked app turns the screen gray again, and your own color correction type is kept.
 - The grayscale gesture works the first time after color was turned back on from the notification shade.
 - The Grayscale row in Settings shows the right state straight after setup.
@@ -97,7 +97,7 @@
 - Conversions accept 1,234.56 and 1,000,000, and units written as km/h, m/s, °C and °F.
 - The date on Home uses the order of your language, such as Fri, Dec 25 in US English. In Persian and Saudi Arabic it no longer shows the wrong month.
 - With Status bar off, the bar stays hidden when a menu opens. On Android 10 it also hides again after the shade or another app.
-- App pickers and the weather sheet keep results visible above the keyboard at large text sizes. Ticking an app leaves it in its place in the list, and TalkBack says the app, its state and how many are selected.
+- App pickers and the weather sheet keep results visible above the keyboard at large text sizes. While you search, matches come before the apps you have ticked. Ticking an app leaves it in its place in the list, and TalkBack says the app, its state and how many are selected.
 - With a screen reader or keyboard, the focus moves to the shortcut you added or changed, or to Undo. Screen readers can run every left and right swipe action from Home and hear how many apps match in the app list.
 - Settings rows give long labels more room, and text fields in menus line up with the title and buttons.
 - On Android 10, menus run under the navigation bar, so its buttons stay visible in the light theme.

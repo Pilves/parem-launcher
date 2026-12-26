@@ -155,9 +155,10 @@ impl Picker {
         self.typed = self.typed.wrapping_add(1);
         self.typed
     }
-    /// Ticked apps stay in sight while the search narrows down the rest. A tick leaves its
-    /// row where it is until the next search, so that the row under the finger, the
-    /// keyboard's highlight or TalkBack's focus stays the same app.
+    /// Ticked apps come first, and below the matches while searching: above a keyboard they
+    /// would hide every match. A tick leaves its row where it is until the next search, so
+    /// that the row under the finger, the keyboard's highlight or TalkBack's focus stays the
+    /// same app.
     fn rebuild(&mut self) {
         let matches = |i: usize| match &self.ranks {
             Some(ranks) => ranks.get(i).is_some_and(|rank| *rank >= 0),
@@ -175,15 +176,18 @@ impl Picker {
             let besides = !self.single && !self.ticked.is_empty() && self.ranks.is_some();
             others.push(Line::Nothing { besides });
         }
-        self.lines.clear();
         if !self.single {
+            others.insert(0, Line::Others);
             if !ticked.is_empty() {
-                self.lines.push(Line::Ticked);
-                self.lines.append(&mut ticked);
+                ticked.insert(0, Line::Ticked);
             }
-            self.lines.push(Line::Others);
+        }
+        self.lines.clear();
+        if self.ranks.is_none() {
+            self.lines.append(&mut ticked);
         }
         self.lines.append(&mut others);
+        self.lines.append(&mut ticked);
     }
     fn app(&self, position: i32) -> Option<&(String, String)> {
         match self.lines.get(usize::try_from(position).ok()?)? {
@@ -303,22 +307,11 @@ fn caption<'j>(ui: &mut Ui<'_, 'j>, picker: &Shared, position: i32) -> Result<Ob
     Ok(view)
 }
 
-/// Puts the current lines in the list without moving it.
+/// Puts the lines of a new search in the list, from the top.
 fn show(ui: &mut Ui, list: &Obj, picker: &Shared) -> Result {
     let count = picker.borrow().lines.len() as i32;
-    let first = ui
-        .env
-        .call_method(list, "getFirstVisiblePosition", "()I", &[])?
-        .i()?;
-    let row = child(ui, list, 0)?;
-    let top = if row.is_null() {
-        0
-    } else {
-        ui.env.call_method(&row, "getTop", "()I", &[])?.i()?
-    };
     ui.update_adapter(list, count)?;
-    let place = [first.min(count - 1).into(), top.into()];
-    call(ui, list, "setSelectionFromTop", "(II)V", &place)
+    call(ui, list, "setSelection", "(I)V", &[0.into()])
 }
 
 fn child<'j>(ui: &mut Ui<'_, 'j>, list: &Obj, index: i32) -> Result<Obj<'j>> {
@@ -341,13 +334,13 @@ fn announce(ui: &mut Ui, view: &Obj, text: &str) -> Result {
 
 /// Shows a tick in its place and says it, for example "Camera, On, Selected (1)".
 fn ticked(ui: &mut Ui, list: &Obj, picker: &Shared, position: i32) -> Result {
-    let (lines, headed, count, app) = {
+    let (lines, heading, count, app) = {
         let picker = picker.borrow();
         let app = picker
             .app(position)
             .map(|(id, label)| (label.clone(), picker.ticked.contains(id)));
-        let headed = picker.lines.first() == Some(&Line::Ticked);
-        (picker.lines.len() as i32, headed, picker.ticked.len(), app)
+        let heading = picker.lines.iter().position(|line| *line == Line::Ticked);
+        (picker.lines.len() as i32, heading, picker.ticked.len(), app)
     };
     let Some((label, on)) = app else {
         return Ok(());
@@ -366,9 +359,11 @@ fn ticked(ui: &mut Ui, list: &Obj, picker: &Shared, position: i32) -> Result {
         ui.update_adapter(list, lines)?;
     } else {
         ui.set_checked(&row, on)?;
-        if headed && first == 0 {
-            let caption = child(ui, list, 0)?;
-            ui.set_text(&caption, &selected)?;
+        if let Some(at) = heading {
+            let caption = child(ui, list, at as i32 - first)?;
+            if !caption.is_null() {
+                ui.set_text(&caption, &selected)?;
+            }
         }
     }
     let text = format!("{label}, {state}, {selected}");
@@ -639,20 +634,20 @@ mod tests {
     }
 
     #[test]
-    fn ticked_apps_stay_in_sight_while_searching() {
+    fn ticked_apps_follow_the_matches_while_searching() {
         let mut picker = picker(apps().selected(vec!["maps".into()]));
         use Line::*;
         assert_eq!(picker.lines, [Ticked, App(2), Others, App(0), App(1)]);
         search(&mut picker, " CAM ");
-        assert_eq!(picker.lines, [Ticked, App(2), Others, App(1)]);
+        assert_eq!(picker.lines, [Others, App(1), Ticked, App(2)]);
         search(&mut picker, "zzz");
         assert_eq!(
             picker.lines,
-            [Ticked, App(2), Others, Nothing { besides: true }]
+            [Others, Nothing { besides: true }, Ticked, App(2)]
         );
         assert_eq!(picker.shown(), 1);
         picker.search(None);
-        assert_eq!(picker.lines.len(), 5);
+        assert_eq!(picker.lines, [Ticked, App(2), Others, App(0), App(1)]);
     }
 
     #[test]

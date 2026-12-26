@@ -21,8 +21,8 @@ const SCHEDULE_ENABLED: &str = "FOCUS_SCHEDULE_ENABLED";
 const SKIP_UNTIL: &str = "FOCUS_SCHEDULE_SKIP_UNTIL";
 const MAX_WHITELIST: usize = 5;
 const UNLIMITED: i64 = -1;
-/// The longest timed session on offer, with room for a small clock correction.
-const MAX_SESSION_MS: i64 = 125 * 60_000;
+/// The longest timed session on offer, with room to set the clock back an hour.
+const MAX_SESSION_MS: i64 = 185 * 60_000;
 const NO_END: i32 = -1;
 const ALL_DAYS: i32 = 0b111_1111;
 const DURATIONS: [(&str, i32); 4] = [
@@ -1137,7 +1137,9 @@ mod tests {
         assert_eq!(timer(end, start), 1);
         assert_eq!(timer(end, start - 10 * 60_000), 1);
         assert_eq!(timer(end, start - 24 * 60 * 60_000), -1);
-        assert_eq!(timer(schedule::deadline(start, 120), start - 2_000), 1);
+        for back in [2_000, 60 * 60_000] {
+            assert_eq!(timer(schedule::deadline(start, 120), start - back), 1);
+        }
         assert_eq!(timer(UNLIMITED, start), 1);
         assert_eq!(timer(end, end), 0);
         assert_eq!(timer(end, end + 1), -1);

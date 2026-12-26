@@ -357,15 +357,14 @@ fn consent(ui: &mut Ui, prompt: Prompt, rollback: Option<Dismiss>) -> Result {
     // The service worked before, so its setup needs no second explanation. Without that
     // text the way to fix it fits on the screen
     let (first, second) = if disconnected {
-        ("lock_service_off_body", "lock_consent_body")
+        ("lock_service_off_body", ui.s("lock_consent_body"))
     } else {
-        ("lock_consent_body", "lock_consent_steps")
+        (
+            "lock_consent_body",
+            super::access_text(ui, "lock_consent_steps", "\n\n"),
+        )
     };
-    let body = format!(
-        "{}\n\n{}",
-        ui.s(first),
-        super::access_text(ui, second, "\n\n")
-    );
+    let body = format!("{}\n\n{second}", ui.s(first));
     let accept = ui.s("lock_consent_accept");
     let cancel = ui.s("lock_consent_decline");
     let admin =
