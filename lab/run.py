@@ -481,6 +481,69 @@ def letters_and_words():
             if bad: log('BAD', head, tail, s, t[:3], shot(f'no answer {head}{tail}'))
             time.sleep(0.6)
     for k, v in out.items(): check(f'{k} answered every time', not any('!' in x for x in v), v)
+    a = [x for v in out.values() for x in v]; check('all together', not any('!' in x for x in a), f"{sum('!' in x for x in a)} of {len(a)} without an answer, slowest {sorted((float(x.strip('!')) for x in a))[-3:]}")
+
+
+# ------------------------------------------------------------ Retest 2: typing on, with exact pauses between keys
+def press(text, each=45): return ' '.join(f'k {29 + ord(c) - 97} w {each}' for c in text)
+def wipe(n): return ' '.join(['k 67 w 25'] * n)
+def inject(line): return sh('CLASSPATH=/data/local/tmp/inj.jar app_process / Inj ' + line, timeout=90)
+
+
+TOWNS = [('ta', 'llinn'), ('wie', 'n'), ('ber', 'gen'), ('por', 'to'), ('ri', 'ga'), ('os', 'lo'), ('hel', 'sinki'), ('mad', 'rid')]
+GAPS = (250, 300, 350, 400, 450, 500)
+TRIED = {}
+
+
+def ended(kind, label, want):
+    """Wait for the answer. It must be this city, not an error and not an endless search."""
+    t, s = answer(30); right = bool(t) and want in t[0].lower(); error = any("Can't reach" in x or 'Can’t reach' in x for x in t)
+    if want == 'wien': right = bool(t) and ('wien' in t[0].lower() or 'vienna' in t[0].lower() or 'Austria' in ' '.join(t[:8]))
+    TRIED.setdefault(kind, []).append((s, right, error)); log(f'{kind}: {label} {s:.1f}s {"ok" if right else "BAD"} {t[:3]}')
+    if not right: check(f'{kind}: {label}', False, f'{s:.1f}s {t[:4]} [{shot(f"bad {kind} {label}")}]')
+    return right
+
+
+def tally(kind):
+    r = TRIED[kind]; sec = sorted(x[0] for x in r); check(f'{kind}: all {len(r)} searches answered', all(x[1] for x in r), f'errors {sum(x[2] for x in r)}, wrong or none {sum(not x[1] for x in r)} of {len(r)}, median {sec[len(sec) // 2]:.1f}s, slowest {sec[-3:]}')
+
+
+def typing_ready():
+    ready_city(); a11y.helper(); a11y.services('Reader'); adb('push', build('inj.jar'), '/data/local/tmp/inj.jar'); weather_field(); shot('weather field')
+
+
+def typing_pauses():
+    for i in range(6):
+        for j, (head, tail) in enumerate(TOWNS):
+            gap = GAPS[(i + j) % 6]; inject(f'{press(head)} w {gap} {press(tail)}'); ended('one pause', f'{head}-{gap}-{tail}', head + tail); inject(wipe(9)); time.sleep(0.2)
+    shot('after the pauses'); tally('one pause')
+    for i, (head, tail) in enumerate(TOWNS):
+        a, b = GAPS[i % 6], GAPS[(i + 3) % 6]; word = head + tail; inject(f'{press(word[:2])} w {a} {press(word[2:3])} w {b} {press(word[3:])}'); ended('two pauses', f'{word} {a} {b}', word); inject(wipe(9)); time.sleep(0.2)
+    tally('two pauses')
+
+
+def typing_fast():
+    for each in (30, 60, 110):
+        for head, tail in TOWNS[:5]: inject(press(head + tail, each)); ended('no pause', f'{head}{tail} {each} ms a key', head + tail); inject(wipe(9)); time.sleep(0.2)
+    tally('no pause')
+    for wrong, n, rest, want in (('talinn', 3, 'linn', 'tallinn'), ('oslp', 1, 'o', 'oslo'), ('bergne', 2, 'en', 'bergen'), ('wien', 4, 'porto', 'porto'), ('mardid', 4, 'drid', 'madrid'), ('rigaa', 1, '', 'riga')):
+        for gap in (60, 320, 700): inject(f'{press(wrong)} w {gap} {wipe(n)} {press(rest)}'); ended('corrected', f'{wrong} to {want} after {gap}', want); inject(wipe(9)); time.sleep(0.2)
+    tally('corrected')
+
+
+def typing_closed():
+    """Close the sheet while a search is under way and search again at once."""
+    for i, (gap, how) in enumerate([(g, h) for h in ('back', 'home') for g in (60, 250, 350, 500, 900)]):
+        head, tail = TOWNS[i % 8]; other = ''.join(TOWNS[(i + 3) % 8]); inject(f'{press(head)} w {gap} k 4 w 120 k 4' if how == 'back' else f'{press(head)} w {gap} k 3')
+        if how == 'back':
+            time.sleep(0.4)
+            if a11y.ask('act', dict(cls='EditText', do='find', pkg=PKG)).get('ok'): key('BACK')
+            a11y.act('Weather', how='in', wait=0.5); a11y.act('', 'click', cls='EditText', wait=0.4)
+        else: weather_field()
+        left = found(); inject(press(other)); ended('closed and again', f'{head} {gap} {how} then {other}', other); check('nothing left of the old search', not left, left) if left else None; inject(wipe(9)); time.sleep(0.2)
+    tally('closed and again'); shot('at the end')
+    # Two cities one after the other without waiting, then an empty field.
+    inject(f'{press("berlin")} w 330 {wipe(6)}'); time.sleep(6); check('an emptied field stays empty', found() == [], found()); home()
 
 
 def city_a(): ready_city(); cities('en-US,de-DE', ('Wien', 'Tallinn', 'Tartu')); STATE_READER.append(1); cities('en-US,et-EE', ('Tallinn', 'Tartu')); cities('en-US', ('Tallinn', 'Tartu')); quickly()
@@ -584,7 +647,7 @@ def letters_ink():
 
 
 main({
-    'city-a': [city_a], 'typing': [letters_and_words], 'city-b': [city_b], 'city-c': [city_c], 'units': [units], 'double': [double_none, double_app, double_lock], 'letters': [letters_ready, letters_draw, letters_open, letters_ink],
+    'city-a': [city_a], 'typing': [letters_and_words], 'keys': [typing_ready, typing_pauses, typing_fast, typing_closed], 'city-b': [city_b], 'city-c': [city_c], 'units': [units], 'double': [double_none, double_app, double_lock], 'letters': [letters_ready, letters_draw, letters_open, letters_ink],
     'home': [ready, number, alignment, lock_layout, clock_date, status_bar, placement, weather, home_survives, weather_off],
     'look': [ready, themes, schedule, text_sizes, fonts, font_file, icons, wallpapers, look_survives],
     'rest': [ready, swipe_rows, tap_rows, gestures_survive, list_rows, contacts, history, hidden, list_survives],
