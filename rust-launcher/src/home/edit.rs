@@ -16,7 +16,11 @@ pub(super) fn tap(ui: &mut Ui, number: usize) -> Result {
         return ui.sheet(|ui, sheet| {
             sheet.pane_name(ui, &folder.name)?;
             for link in folder.links {
-                sheet.row(ui, Row::new(&link.name), move |ui| link.launch(ui))?;
+                let mut row = Row::new(&link.name);
+                if let Some(user) = link.profile(ui.state.user) {
+                    row = row.summary(&ui.s(ui.profile_name(user)));
+                }
+                sheet.row(ui, row, move |ui| link.launch(ui))?;
             }
             Ok(())
         });

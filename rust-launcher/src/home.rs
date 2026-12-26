@@ -177,6 +177,14 @@ fn shortcut<'j>(
             "menu_add_shortcut"
         });
         ui.title(&label, sp)?
+    } else if item.folder.is_none()
+        && let Some(user) = item.link.profile(ui.state.user)
+    {
+        // The dot and the words that mark a work app in the app list.
+        let text = ui.title(&format!("• {}", item.title()), sp)?;
+        let profile = ui.s(ui.profile_name(user));
+        ui.describe(&text, &format!("{} · {profile}", item.title()))?;
+        text
     } else {
         ui.title(item.title(), sp)?
     };

@@ -7,7 +7,7 @@ mod list;
 use crate::{Obj, Page, Result, Ui, bridge, drawer, home::HomeCandidate};
 pub(crate) use icons::Icons;
 use jni::{JNIEnv, objects::JString};
-pub(crate) use list::{collator, sort_key};
+pub(crate) use list::{collator, profile_id, sort_key};
 use std::sync::atomic::{AtomicI64, Ordering};
 
 // The usage lookback lives across activities. A display change or a freshly
@@ -143,6 +143,42 @@ fn find_app<'a>(apps: &'a [App], user: i32, key: &str) -> Option<&'a App> {
         .or_else(|| matches().next())
 }
 
+fn user_handle<'j>(env: &mut JNIEnv<'j>, id: i32) -> Result<Obj<'j>> {
+    let uid = id
+        .checked_mul(100_000)
+        .filter(|n| *n >= 0)
+        .ok_or(jni::errors::Error::NullPtr("invalid user"))?;
+    env.call_static_method(
+        "android/os/UserHandle",
+        "getUserHandleForUid",
+        "(I)Landroid/os/UserHandle;",
+        &[uid.into()],
+    )?
+    .l()
+}
+
+/// The profile that a broadcast says was removed, not just locked or paused.
+fn removed_profile(ui: &mut Ui, intent: &Obj) -> Result<Option<i32>> {
+    let action = ui
+        .env
+        .call_method(intent, "getAction", "()Ljava/lang/String;", &[])?
+        .l()?;
+    if !java_string(ui.env, action)?.ends_with("PROFILE_REMOVED") {
+        return Ok(None);
+    }
+    let key = ui.js("android.intent.extra.USER")?;
+    let user = ui
+        .env
+        .call_method(
+            intent,
+            "getParcelableExtra",
+            "(Ljava/lang/String;)Landroid/os/Parcelable;",
+            &[(&key).into()],
+        )?
+        .l()?;
+    Ok(list::profile_id(&bridge::to_string(ui.env, &user)?))
+}
+
 fn upgrade_hidden(
     hidden: std::collections::BTreeSet<String>,
     owner: i32,
@@ -159,15 +195,16 @@ fn upgrade_hidden(
         .collect()
 }
 
+/// The clocks Parem picks by itself on a new install, best first.
+pub(crate) const CLOCKS: [&str; 4] = [
+    "com.google.android.deskclock",
+    "com.sec.android.app.clockpackage",
+    "com.oneplus.deskclock",
+    "com.miui.clock",
+];
+
 fn preferred_clock(apps: &[App], owner: i32) -> Option<&App> {
-    [
-        "com.google.android.deskclock",
-        "com.sec.android.app.clockpackage",
-        "com.oneplus.deskclock",
-        "com.miui.clock",
-    ]
-    .iter()
-    .find_map(|&package| {
+    CLOCKS.iter().find_map(|&package| {
         apps.iter().find(|app| {
             app.package == package && app.user == owner && !app.private && !app.activity.is_empty()
         })
@@ -190,19 +227,18 @@ impl<'j> Ui<'_, 'j> {
         }
         app.label.clone()
     }
+    /// The string key for a profile that is not the user's own.
+    pub(crate) fn profile_name(&self, user: i32) -> &'static str {
+        if self.state.private_users.contains(&user) {
+            "private_space"
+        } else if self.state.clone_users.contains(&user) {
+            "a11y_clone_profile"
+        } else {
+            "a11y_work_profile"
+        }
+    }
     pub fn user_handle(&mut self, id: i32) -> Result<Obj<'j>> {
-        let uid = id
-            .checked_mul(100_000)
-            .filter(|n| *n >= 0)
-            .ok_or(jni::errors::Error::NullPtr("invalid user"))?;
-        self.env
-            .call_static_method(
-                "android/os/UserHandle",
-                "getUserHandleForUid",
-                "(I)Landroid/os/UserHandle;",
-                &[uid.into()],
-            )?
-            .l()
+        user_handle(self.env, id)
     }
     fn component(&mut self, app: &App) -> Result<Obj<'j>> {
         let package = self.js(&app.package)?;
@@ -229,10 +265,12 @@ impl<'j> Ui<'_, 'j> {
         self.state.monitor = Some(self.env.new_global_ref(callback)?);
         Ok(())
     }
-    // Private Space locks and unlocks need not deliver a package callback.
-    // Keep this receiver for the activity lifetime, including trips to Settings.
+    // Private Space locks and unlocks need not deliver a package callback, and
+    // removing a profile delivers none. Keep this receiver for the activity
+    // lifetime, including trips to Settings.
     fn register_profiles(&mut self) -> Result {
-        const NOT_EXPORTED: i32 = 4;
+        // Only the Android system sends these protected broadcasts.
+        let flags: i32 = if self.state.sdk >= 33 { 4 } else { 0 };
         let receiver = self.env.new_object(
             "com/parem/launcher/rust/ProfileChanges",
             "(Landroid/app/Activity;)V",
@@ -245,6 +283,9 @@ impl<'j> Ui<'_, 'j> {
         for action in [
             "android.intent.action.PROFILE_AVAILABLE",
             "android.intent.action.PROFILE_UNAVAILABLE",
+            // Before Android 12 only work profiles report their removal.
+            "android.intent.action.MANAGED_PROFILE_REMOVED",
+            "android.intent.action.PROFILE_REMOVED",
         ] {
             let name = self.js(action)?;
             self.env.call_method(
@@ -256,13 +297,13 @@ impl<'j> Ui<'_, 'j> {
         }
         self.env.call_method(self.activity, "registerReceiver",
             "(Landroid/content/BroadcastReceiver;Landroid/content/IntentFilter;I)Landroid/content/Intent;",
-            &[receiver.as_obj().into(), (&filter).into(), NOT_EXPORTED.into()])?;
+            &[receiver.as_obj().into(), (&filter).into(), flags.into()])?;
         self.state.profile_monitor = Some(receiver);
         Ok(())
     }
 
     fn watches_profiles(&self) -> bool {
-        self.state.sdk >= 35 && self.state.package != "com.parem.launcher.rust.isolated"
+        self.state.package != "com.parem.launcher.rust.isolated"
     }
 
     pub(super) fn profile_quiet(&mut self, user: i32) -> Result<bool> {
@@ -378,6 +419,18 @@ impl<'j> Ui<'_, 'j> {
         }
         Ok(())
     }
+    pub(crate) fn profiles_changed(&mut self, intent: &Obj) -> Result {
+        self.invalidate_profiles()?;
+        // The rescan drops its apps. Its shortcuts can never open again.
+        if let Some(user) = removed_profile(self, intent)?
+            && user != self.state.user
+            && HomeCandidate::clear_profile(self, user)?
+            && self.state.page == Page::Home
+        {
+            self.home_apps_ready(true, false)?;
+        }
+        Ok(())
+    }
     pub fn hide_private_apps(&mut self) -> Result {
         if self.state.apps.iter().any(|a| a.private) {
             self.state.apps.retain(|a| !a.private);
@@ -408,16 +461,6 @@ impl<'j> Ui<'_, 'j> {
         let owner = self.state.user;
         let package = self.state.package.clone();
         let stamp = package_stamp();
-        let visit = self.state.visit;
-        let prior = if HomeCandidate::tracking(self) {
-            self.state
-                .home_candidates
-                .iter()
-                .map(|c| c.package().to_owned())
-                .collect()
-        } else {
-            Vec::new()
-        };
         self.state.apps_ready = false;
         self.state.stale = false;
         self.state.loading_apps = true;
@@ -431,7 +474,7 @@ impl<'j> Ui<'_, 'j> {
                     }
                     let removed = if stamp == package_stamp() {
                         snapshot
-                            .removed(env, ctx, sdk, owner, prior)
+                            .removed(env, ctx, sdk, owner, HomeCandidate::seen())
                             .unwrap_or_else(|e| {
                                 // Discovery is still valid when confirmation is unavailable.
                                 bridge::report(env, "Home package check", Some(&e));
@@ -440,6 +483,7 @@ impl<'j> Ui<'_, 'j> {
                     } else {
                         Vec::new()
                     };
+                    HomeCandidate::remember(&snapshot.apps);
                     Ok((snapshot, removed))
                 },
                 move |ui, (mut snapshot, removed)| {
@@ -450,6 +494,7 @@ impl<'j> Ui<'_, 'j> {
                     ui.state.loading_apps = false;
                     ui.state.profiles = snapshot.profiles;
                     ui.state.private_users = snapshot.private;
+                    ui.state.clone_users = snapshot.clones;
                     if !ui.state.resumed {
                         snapshot.apps.retain(|a| !a.private);
                     }
@@ -473,23 +518,15 @@ impl<'j> Ui<'_, 'j> {
                         ui.save_app_link("CLOCK_APP", Some(clock))?;
                     }
                     ui.state.apps_ready = snapshot.complete;
-                    ui.state.stale = !snapshot.complete;
+                    ui.state.stale = !snapshot.complete || !current;
+                    // Saved slots do not depend on what is on screen, so this
+                    // also runs after the user has moved on.
                     let cleared = !removed.is_empty()
                         && current
-                        && snapshot.complete
-                        && visit == ui.state.visit
-                        && matches!(ui.state.page, Page::Home | Page::Drawer | Page::Hidden)
-                        && ui.state.dialogs.is_empty()
-                        && HomeCandidate::tracking(ui)
                         && HomeCandidate::clear(ui, &removed).unwrap_or_else(|e| {
                             bridge::report(ui.env, "Home slot check", Some(&e));
                             false
                         });
-                    ui.state.home_candidates = if current {
-                        HomeCandidate::observe(ui)
-                    } else {
-                        Vec::new()
-                    };
                     match ui.state.page {
                         Page::Home => ui.home_apps_ready(cleared, icons_changed)?,
                         Page::Widgets => crate::widgets::profiles_ready(ui)?,
@@ -512,7 +549,8 @@ impl<'j> Ui<'_, 'j> {
 
     fn home_apps_ready(&mut self, cleared: bool, icons_changed: bool) -> Result {
         if cleared || icons_changed {
-            if !self.state.dialogs.is_empty() {
+            // Home is drawn again after a sheet closes or on the next resume.
+            if !self.state.dialogs.is_empty() || (cleared && !self.state.resumed) {
                 self.state.refresh_pending = true;
                 return Ok(());
             }

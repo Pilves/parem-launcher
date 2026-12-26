@@ -350,8 +350,9 @@ fn picker_selection(ui: &mut Ui) -> Option<String> {
     let item = rows.get(pos)?;
     let mut label = format!("\u{2068}{}\u{2069}", item.title);
     if item.app.user != ui.state.user {
+        let profile = ui.profile_name(item.app.user);
         label.push_str(" · ");
-        label.push_str(&ui.s("a11y_work_profile"));
+        label.push_str(&ui.s(profile));
     }
     Some(format_hint(&ui.s("picker_current_app"), &[&label]))
 }
@@ -631,13 +632,10 @@ fn bind<'j>(ui: &mut Ui<'_, 'j>, pos: i32, recycled: Obj<'j>) -> Result<Obj<'j>>
         && let app = &ui.state.drawer.apps[index].app
         && app.user != ui.state.user
     {
+        let profile = ui.profile_name(app.user);
         name.insert_str(0, "• ");
         accessible.push_str(" · ");
-        accessible.push_str(&ui.s(if app.private {
-            "private_space"
-        } else {
-            "a11y_work_profile"
-        }));
+        accessible.push_str(&ui.s(profile));
     }
     if !extra.is_empty() {
         accessible.push_str(" · ");

@@ -123,8 +123,7 @@ pub(crate) fn activity_result(ui: &mut Ui, request: i32, result: i32) -> Result<
     if result == -1 {
         ui.state.drawer.auto_launch = false;
         // Some installers omit the package-changed callback, so mark the list
-        // stale. The result arrives before onResume, which then rescans. A scan
-        // started here, still paused, would leave the app's shortcut on Home.
+        // stale. The result arrives before onResume, which then rescans.
         ui.invalidate_apps()?;
         // The first resume of a recreated activity does not rescan.
         if !ui.state.initialized {
