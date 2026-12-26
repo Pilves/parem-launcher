@@ -384,30 +384,41 @@ def dismiss_off():
     post('mail', 1, 'New letter', when=ms()); post('shop', 1, 'New item', when=ms()); watch('new posts under dismissed keys show', ['mail:1', 'shop:1'])
 
 
-def spots():
-    """Where the four taps go that turn the filter off and on."""
-    quiet_settings(); off = find('Turn off filter').centre; tap('Turn off filter'); time.sleep(3)
-    row = find('Quiet notifications').centre; tap('Quiet notifications'); time.sleep(0.6); go = find('Continue').centre; tap('Continue'); time.sleep(0.6)
-    yes = find('Agree').centre; tap('Agree'); time.sleep(3); return off, row, go, yes
+def agree():
+    """The last button. Android 16 takes the access away when the filter goes off, and then it opens Android's page."""
+    n = find('Agree') or find('Agree and open settings'); return n
+
+
+def finish_on():
+    """Complete whatever is left of turning the filter on."""
+    n = find('Continue')
+    if n: tap(n); time.sleep(0.8)
+    n = agree()
+    if n: tap(n); time.sleep(1.5)
+    if 'settings' in top().lower():
+        shot('access-again'); sh('cmd notification allow_listener ' + LISTENER); key('BACK'); time.sleep(1); return 'access had to be given again'
+    return 'by hand' if n else ''
 
 
 def quick():
-    """Off and on again within the two seconds the listener may stay, and just after. Small text and no animations, so that every button is there at once."""
-    fresh(); sh('wm density 260'); sh('settings put system font_scale 0.85')
+    """Off and on again within the two seconds the listener may stay, and just after. Smaller text and no animations, so that every button is there at once."""
+    fresh(); sh('wm density 340'); sh('settings put system font_scale 0.85')
     for a in ('window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'): sh(f'settings put global {a} 0')
-    time.sleep(2); go_home(); s = spots(); check('on again the normal way', None, s)
-    for plan in ((0.4, 0.9, 1.4), (0.5, 1.1, 1.7), (0.4, 0.9, 1.4), (2.3, 2.9, 3.5)):
+    time.sleep(3); go_home(); quiet_settings(); off = find('Turn off filter').centre; tap('Turn off filter'); time.sleep(3)
+    row = find('Quiet notifications').centre; tap('Quiet notifications'); time.sleep(0.8); go = find('Continue').centre; tap('Continue'); time.sleep(0.8)
+    n = agree(); yes = n.centre; check('the last button after turning off', None, n.text); shot('quick-disclosure'); r = finish_on(); time.sleep(2); check('on again the normal way', None, (r, off, row, go, yes))
+    for plan in ((0.3, 1.1, 1.6), (0.3, 1.2, 1.75), (0.3, 1.35, 1.9), (0.3, 1.5, 2.3), (2.4, 3.6, 4.6)):
         t = ms(); n = f'{plan[-1]}'
-        post('shop', 7, 'Dismissed ' + n, when=t); time.sleep(1.5); quiet_list('quick-' + n); tap('Dismiss all'); time.sleep(0.6); post('mail', 7, 'Waiting ' + n, when=t); time.sleep(1.5)
-        quiet_settings(); off, row, go, yes = s; adb('logcat', '-b', 'events', '-c')
+        post('shop', 7, 'Dismissed ' + n, when=t); time.sleep(1.5); quiet_list('quick-' + n); tap('Dismiss all'); time.sleep(0.6); post('mail', 7, 'Waiting ' + n, when=t); time.sleep(1.5); a, h = map(lab, state()); check(f'{n}s: both held first', 'shop:7' in h and 'mail:7' in h, dict(shade=a, held=h))
+        quiet_settings()
         sh(f'input tap {off[0]} {off[1]} & ' + ' '.join(f'(sleep {w}; input tap {x} {y}) &' for w, (x, y) in zip(plan, (row, go, yes))) + ' wait')
-        time.sleep(0.3); shot('quick-after-' + n); back_on = not find('Agree') and not find('Continue')
-        time.sleep(4); shot('quick-settled-' + n, dump=True); on = find('Quiet notifications'); on = on and [x.text for x in tree() if x.text in ('On', 'Off') and abs(x.centre[1] - on.centre[1]) < 60]
-        a, h = map(lab, state()); check(f'off and on again after {n}s: the taps went through', bool(back_on and on == ['On']) or None, on)
-        check(f'{n}s: dismissed item gone, waiting one back', 'shop:7' not in a and 'mail:7' in a, dict(shade=a, held=h))
+        time.sleep(0.4); shot('quick-after-' + n); left = [x for x in ('Continue', 'Agree', 'Agree and open settings') if find(x)]; page = top()
+        check(f'off and on again after {n}s: the taps went through', (not left and PKG in page) or None, (left, page)); r = finish_on(); time.sleep(4); shot('quick-settled-' + n, dump=True)
+        a, h = map(lab, state()); check(f'{n}s: dismissed item gone, waiting one back {r}', 'shop:7' not in a and 'mail:7' in a, dict(shade=a, held=h))
         t = ms(); post('chat', 9, 'After ' + n, style='chat', when=t); time.sleep(2); a, h = map(lab, state('quick-' + n))
-        check(f'{n}s: a new item is held', 'chat:9' in h and 'chat:9' not in a, dict(shade=a, held=h)); count(f'{n}s: it is counted', 1); listed(f'{n}s: it is listed', ['After ' + n], 'quick-after-' + n)
+        check(f'{n}s: a new item is held {r}', 'chat:9' in h and 'chat:9' not in a, dict(shade=a, held=h)); count(f'{n}s: it is counted', 1); listed(f'{n}s: it is listed', ['After ' + n], 'quick-after-' + n)
         for app, i in (('chat', 9), ('mail', 7)): post(app, i, 'x', cancel=True)
+        go_home()
         if held_line(): quiet_list('quick-clear-' + n); tap('Dismiss all', scroll=False); time.sleep(0.5)
     sh('wm density reset'); sh('settings put system font_scale 1.0')
 

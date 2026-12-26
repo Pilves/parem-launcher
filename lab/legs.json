@@ -1,8 +1,8 @@
 [
- {"name": "api30-rest", "api": 30, "part": "dismiss+quick+user+eight"},
- {"name": "api31-rest", "api": 31, "part": "dismiss+quick+rules+count"},
- {"name": "api34-rest", "api": 34, "part": "quick+late+user"},
- {"name": "api35-all", "api": 35, "part": "groups+second+user+eight"},
- {"name": "api36-rest", "api": 36, "part": "quick+rules+time+late"},
- {"name": "api36-update", "api": 36, "part": "update"}
+ {"name": "api30-quick", "api": 30, "part": "quick"},
+ {"name": "api34-quick", "api": 34, "part": "quick"},
+ {"name": "api36-quick", "api": 36, "part": "quick"},
+ {"name": "api33-rest", "api": 33, "part": "dismiss+eight"},
+ {"name": "api29-rest", "api": 29, "part": "eight+user"},
+ {"name": "api31-quick", "api": 31, "part": "quick"}
 ]
