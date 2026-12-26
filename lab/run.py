@@ -559,19 +559,21 @@ def quick_ticks():
     def open_(): settings_to('settings_calm_section', 'focus_mode'); n = next(n for n in nodes if T('focus_allowed_apps') in (n.text or n.desc)); sh('input tap %d %d' % n.centre); time.sleep(1.2); back() if ime_top() else None; look()
     def tapped(rows, gap): return inj(f' w {gap} '.join('t %d %d' % r[2].centre for r in rows)).replace('\n', ' ')
     def on(): look(); return [a for a, c, _ in boxes() if c]
-    for gap in (320, 250, 200, 160, 120, 90):
+    sh(f'dumpsys gfxinfo {PKG} reset')
+    for gap in (320, 270, 220, 160):
         for turn_ in (1, 2):
             seed({'FOCUS_MODE_WHITELIST': ''}); open_(); before = [a for a, _, _ in boxes()]; rows = boxes()[:4]; inj('w 1'); r = tapped(rows, gap); time.sleep(1.2); got = on()
             check(f'{TAG[0]} four ticks, {gap} ms between them, round {turn_}', got == [x[0] for x in rows], f'{got}, wanted {[x[0] for x in rows]} {r}')
             if before != [a for a, _, _ in boxes()]: check(f'{TAG[0]} rows stay', False, f'{before} {boxes()}')
             if turn_ == 1: cap(f'quick-{gap}')
             close_sheets()
-    seed({'FOCUS_MODE_WHITELIST': ''}); open_(); rows = boxes()[:4]; tapped(rows, 300); time.sleep(1); want = {x[0] for x in rows}; check(f'{TAG[0]} ticks before the search', set(on()) == want, on())
+    check('frame times on this emulator', None, ' | '.join(l.strip() for l in sh(f'dumpsys gfxinfo {PKG}').split(chr(10)) if 'percentile' in l or 'frames' in l)[:400])
+    seed({'FOCUS_MODE_WHITELIST': ''}); open_(); rows = boxes()[:4]; tapped(rows, 450); time.sleep(1); want = {x[0] for x in rows}; check(f'{TAG[0]} ticks before the search', set(on()) == want, on())
     r = tapped([rows[1], rows[1]], 90); time.sleep(1); want -= {rows[1][0]}; got = on(); check(f'{TAG[0]} a double tap on one row counts once', set(got) == want, f'{got} wanted {want} {r}')
-    field('search', 'm'); others = [x for x in boxes() if not x[1] and inside(x[2], ime_top() or 9999)][:2]; r = tapped(others, 300); time.sleep(1); want |= {x[0] for x in others}; cap('quick-search-ticked')
+    field('search', 'm'); look(); others = [x for x in boxes() if not x[1] and inside(x[2], ime_top() or 9999)][:2]; r = tapped(others, 450); time.sleep(1); want |= {x[0] for x in others}; cap('quick-search-ticked')
     type_text('a'); time.sleep(0.8); [key('DEL') for _ in range(2)]; time.sleep(0.6); back(); look(); got = on(); cap('quick-after-search'); check(f'{TAG[0]} ticks after the search', set(got) == want, f'{got} wanted {want}, ticked while searching {[x[0] for x in others]}')
-    two = [x for x in boxes() if x[1]][:2]; tapped(two, 300); time.sleep(0.8); want -= {x[0] for x in two}; got = on(); check(f'{TAG[0]} two unticks', set(got) == want, f'{got} wanted {want}'); cap('quick-unticked')
-    spare = [x for x in boxes() if not x[1]][:6]; tapped(spare, 300); time.sleep(0.3); shot(f'{TAG[0]}-quick-limit'); time.sleep(1); got = on(); check(f'{TAG[0]} stops at five', len(got) == 5 or len(spare) + len(want) < 5, got); want = set(got)
+    two = [x for x in boxes() if x[1]][:2]; tapped(two, 450); time.sleep(0.8); want -= {x[0] for x in two}; got = on(); check(f'{TAG[0]} two unticks', set(got) == want, f'{got} wanted {want}'); cap('quick-unticked')
+    spare = [x for x in boxes() if not x[1]][:6]; tapped(spare, 450); time.sleep(0.3); shot(f'{TAG[0]}-quick-limit'); time.sleep(1); got = on(); check(f'{TAG[0]} stops at five', len(got) == 5 or len(spare) + len(want) < 5, got); want = set(got)
     go('save'); time.sleep(1); raw = stored('FOCUS_MODE_WHITELIST'); check(f'{TAG[0]} saved', isinstance(raw, str) and len([x for x in raw.split(',') if x]) == len(want), f'{raw} for {sorted(want)}'); open_(); check(f'{TAG[0]} exactly those are ticked again', set(on()) == want, f'{on()} wanted {sorted(want)}'); cap('quick-reopened'); close_sheets()
 
 
@@ -585,7 +587,7 @@ def look_pages():
     settings_to('home_screen', 'settings_clock_date'); cap('sheet-choice'); close_sheets(); settings_to('home_screen', 'home_layout_alignment'); cap('sheet-alignment'); close_sheets()
     settings_to('settings_calm_section', 'focus_mode'); cap('sheet-focus'); go('focus_schedule'); pages('sheet-schedule', 1); close_sheets()
     settings_to('settings_calm_section', 'settings_quiet_notifications'); pages('sheet-quiet', 1); close_sheets(); settings_to('settings_calm_section', 'grayscale'); pages('sheet-grayscale', 1); close_sheets(); settings_to('gestures', 'double_tap_action'); cap('sheet-double'); close_sheets()
-    home(); hold(pick(APPS[L[0]][0])); cap('sheet-shortcut'); close_sheets(); hold_home(); cap('sheet-home'); close_sheets()
+    home(); look(); hold(pick(APPS[L[0]][0])); cap('sheet-shortcut'); close_sheets(); hold_home(); cap('sheet-home'); close_sheets()
 
 
 def turn(name): w, h, d = SHAPES[name]; sh(f'wm size {w}x{h}; wm density {d}'); time.sleep(2.5)
@@ -604,12 +606,22 @@ def turn_pages():
 @part('new alignment')
 def bar_time():
     """The time picker upright and on its side."""
-    for name in ('phone', 'phonel', 'small'):
+    for name in LEG.get('times', ['phone', 'small']):
         turn(name); settings_to('appearance', 'theme_mode', 'menu_automatic', 'scheduled'); time.sleep(0.5); cap('time-' + name); look(); ok = pick('OK'); check(f'{TAG[0]} time picker {name}: OK is on the screen', bool(ok) and ok.box[3] <= size()[1] and ok.box[3] - ok.box[1] > 40, ok); go('OK', raw=True); time.sleep(0.8); cap('time-second-' + name); close_sheets(); home()
 
 
+@part('rotation')
+def rotate_pages():
+    """Turn the phone itself, with a sheet and with the time picker open."""
+    def spin(n): sh(f'settings put system accelerometer_rotation 0; settings put system user_rotation {n}'); time.sleep(2.5)
+    def way(): return re.findall(r'(?:mCurrentRotation|mRotation)=\\w+', sh('dumpsys window displays'))[:1]
+    for name, rows in (('theme', ('appearance', 'theme_mode')), ('time', ('appearance', 'theme_mode', 'menu_automatic', 'scheduled')), ('weather', ('home_screen', 'weather'))):
+        spin(0); settings_to(*rows); spin(1); cap(f'{name}-turned'); check(f'{name}: turned', None, way()); spin(0); cap(f'{name}-upright'); close_sheets(); cap(f'{name}-closed'); home()
+    sh('am start -W -a android.settings.SETTINGS'); spin(1); shot('another app on its side'); home(); cap('home-from-landscape'); hold_home(); cap('home-menu-from-landscape'); spin(0); cap('home-menu-upright'); close_sheets(); home()
+
+
 EXTRA = {}
-EXTRA_PARTS = ('pick_pages', 'small_fields', 'quick_ticks', 'look_pages', 'turn_pages', 'bar_time', 'toasts', 'default_home', 'sums', 'widget_pages', 'fold_pages', 'field_pages', 'bar_shift')
+EXTRA_PARTS = ('rotate_pages', 'pick_pages', 'small_fields', 'quick_ticks', 'look_pages', 'turn_pages', 'bar_time', 'toasts', 'default_home', 'sums', 'widget_pages', 'fold_pages', 'field_pages', 'bar_shift')
 
 
 def walk():

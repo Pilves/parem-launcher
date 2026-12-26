@@ -1,26 +1,74 @@
 [
  {
-  "name": "api34-de",
+  "name": "api34-quick",
   "api": 34,
-  "part": "look_pages",
+  "part": "quick_ticks",
   "runs": [
    {
     "shape": "phone",
-    "font": 1.3,
-    "lang": "de",
-    "prefs": {}
-   },
-   {
-    "shape": "phone",
-    "font": 2.0,
-    "lang": "de",
+    "font": 1.0,
+    "lang": "en",
     "prefs": {}
    }
   ]
  },
  {
-  "name": "api36-rtl",
+  "name": "api34-tab600",
+  "api": 34,
+  "part": "turn_pages+bar_time",
+  "turns": [
+   "tab600p",
+   "tab600l"
+  ],
+  "times": [
+   "tab600l",
+   "tab600p",
+   "small"
+  ],
+  "runs": [
+   {
+    "shape": "tab600p",
+    "font": 1.0,
+    "lang": "en",
+    "prefs": {}
+   }
+  ]
+ },
+ {
+  "name": "api36-rotate",
   "api": 36,
+  "part": "rotate_pages+bar_time",
+  "runs": [
+   {
+    "shape": "phone",
+    "font": 1.0,
+    "lang": "en",
+    "prefs": {}
+   }
+  ]
+ },
+ {
+  "name": "api30-look",
+  "api": 30,
+  "part": "look_pages+bar_time",
+  "runs": [
+   {
+    "shape": "phone",
+    "font": 1.0,
+    "lang": "en",
+    "prefs": {}
+   },
+   {
+    "shape": "small",
+    "font": 1.3,
+    "lang": "en",
+    "prefs": {}
+   }
+  ]
+ },
+ {
+  "name": "api34-rtl",
+  "api": 34,
   "part": "look_pages",
   "runs": [
    {
@@ -30,67 +78,24 @@
     "prefs": {}
    },
    {
-    "shape": "phone",
-    "font": 1.0,
+    "shape": "small",
+    "font": 1.3,
     "lang": "he",
     "prefs": {}
    }
   ]
  },
  {
-  "name": "api34-tab",
-  "api": 34,
-  "part": "turn_pages",
-  "turns": [
-   "tab840l",
-   "tab840p"
-  ],
-  "runs": [
-   {
-    "shape": "tab840l",
-    "font": 1.0,
-    "lang": "en",
-    "prefs": {}
-   }
-  ]
- },
- {
-  "name": "api36-land",
+  "name": "api36-fold",
   "api": 36,
   "part": "turn_pages",
   "turns": [
-   "phonel",
-   "phone"
+   "foldopen",
+   "foldshut"
   ],
   "runs": [
    {
-    "shape": "phonel",
-    "font": 1.0,
-    "lang": "en",
-    "prefs": {}
-   }
-  ]
- },
- {
-  "name": "api34-quick",
-  "api": 34,
-  "part": "quick_ticks+bar_time",
-  "runs": [
-   {
-    "shape": "phone",
-    "font": 1.0,
-    "lang": "en",
-    "prefs": {}
-   }
-  ]
- },
- {
-  "name": "api36-quick",
-  "api": 36,
-  "part": "quick_ticks+small_fields+bar_time",
-  "runs": [
-   {
-    "shape": "phone",
+    "shape": "foldopen",
     "font": 1.0,
     "lang": "en",
     "prefs": {}
