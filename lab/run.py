@@ -106,7 +106,7 @@ def daily():
     while not pref(NEW, 'DAILY_WALLPAPER_URL') and time.time() - t < 60: time.sleep(2)
     check('photo set', bool(pref(NEW, 'DAILY_WALLPAPER_URL')), f"{time.time() - t:.0f} s {pref(NEW, 'DAILY_WALLPAPER_URL')}"); time.sleep(4); shot('after daily on'); leave()
     picture('look')
-    seed(OLD, DIM_WALLPAPER=True); both('daily on'); check('texts new', None, boxes('new-daily', NEW)); bring(OLD); check('texts old', None, boxes('old-daily', OLD))
+    seed(OLD, DIM_WALLPAPER=True); both('daily on'); bring(NEW); time.sleep(1); check('texts new', None, boxes('new-daily', NEW)); bring(OLD); time.sleep(1); check('texts old', None, boxes('old-daily', OLD))
     settings(NEW, 'Appearance'); tap('Dim wallpaper'); time.sleep(1); shot('dim row'); leave(); check('dim now', None, pref(NEW, 'DIM_WALLPAPER'))
     seed(OLD, DIM_WALLPAPER=False); both('daily on dim off')
     settings(NEW, 'Appearance'); tap('Dim wallpaper'); time.sleep(1); leave(); check('dim now', None, pref(NEW, 'DIM_WALLPAPER')); seed(OLD, DIM_WALLPAPER=True); both('daily on dim on')
