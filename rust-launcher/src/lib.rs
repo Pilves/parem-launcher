@@ -218,7 +218,7 @@ impl Ui<'_, '_> {
             self.state.night_mode,
             self.int("APP_THEME", 2) == -1,
         ) {
-            self.night_mode_changed(self.state.night_mode == 0x20)?;
+            self.night_mode_changed()?;
         }
         if self.state.dialogs.is_empty() {
             self.refresh()?;
