@@ -45,7 +45,7 @@ def focus_end_early():
 
 def end_focus(name):
     home(); home_menu(); tap('Focus', exact=False); time.sleep(0.8); shot(name + ' sheet', dump=True)
-    tap('Disable'); time.sleep(6.5); shot(name + ' question', dump=True)
+    tap('End focus'); time.sleep(6.5); shot(name + ' question', dump=True)
     tap('End focus'); time.sleep(1); home(); shot(name + ' done')
 
 
@@ -259,14 +259,14 @@ def events(tag):
     say(tag, '\n'.join(e[-12:]))
 
 
-def graph(name, close=True):
+def graph(name, close=True, real=False):
     """Open the 7-day sheet from Home and read every day."""
     home(); n = next((x for x in tree() if x.desc.startswith('Screen time today')), None)
     if not n: check(name + ': no screen time on Home', None, seen()); return []
     tap(n); time.sleep(2.5); nodes = tree(); shot(name)
-    days = [x.desc for x in nodes if x.pkg == PKG and re.search(r', .*(minutes|hours)', x.desc)]
+    days = [x.desc for x in nodes if x.pkg == PKG and re.search(r', .*(minute|hour)', x.desc)]
     rest = [x.text for x in nodes if x.pkg == PKG and x.text]
-    check(name, None, f'{days} | {rest}')
+    check(name + (' text' if real else ''), None, f'{days} | {rest}')
     if close: key('BACK'); home()
     return days
 
@@ -317,7 +317,7 @@ def week():
     opens('real use of Clock', True); sh('am start -W -a android.settings.SETTINGS'); time.sleep(2); home()
     today = datetime(y, m, d); at = lambda back, h, mi=0: int((today - timedelta(days=back) + timedelta(hours=h, minutes=mi)).replace(tzinfo=ZoneInfo(z)).timestamp())
     S = [('A', at(k, 10), at(k, 12)) for k in range(7, 14)]
-    S += [('A', at(6, 9), at(6, 12)), ('B', at(5, 9), at(5, 10)), ('A', at(4, 22, 30), at(3, 5)), ('B', at(2, 18), at(2, 18, 35)),
+    S += [('A', at(6, 9), at(6, 12)), ('B', at(5, 9), at(5, 10)), ('A', at(4, 22, 30), at(3, 5)), ('B', at(2, 18), at(2, 18, 0) + 30),
           ('A', at(1, 23), at(0, 1, 30)), ('B', at(0, 9), at(0, 9, 45))]
     if not rewrite(S): return
     STATE['S'] = S; shot('week home'); check('week home', None, seen()); compare('week in its own zone')
@@ -334,10 +334,10 @@ def graph_open(name):
 
 def compare(name):
     s = seen(); nodes = graph_open(name); key('BACK'); home(); now = epoch(); today = local(now)
-    got = [x.desc for x in nodes if re.search(r', .*(minutes|hours)', x.desc)]; want = []
+    got = [x.desc for x in nodes if re.search(r', .*(minute|hour)', x.desc)]; want = []
     for back in range(6, -1, -1):
         d = (today - timedelta(days=back)).replace(tzinfo=None, hour=0, minute=0, second=0); want.append(sum(expected(STATE['S'], d, now).values()) // 60)
-    num = lambda t: int((re.search(r'(\d+) hours', t) or [0, 0])[1]) * 60 + int((re.search(r'(\d+) minutes', t) or [0, 0])[1])
+    num = lambda t: int((re.search(r'(\d+) hour', t) or [0, 0])[1]) * 60 + int((re.search(r'(?<!under )(\d+) minute', t) or [0, 0])[1])
     have = [num(t) for t in got]; ok = len(have) == 7 and all(abs(a - b) <= 2 for a, b in zip(have, want))
     check(name + ' is right', ok, f'{got} want {want}'); check(name + ' Home total', abs((minutes(s['usage']) or 0) - want[-1]) <= 2, f'{s} want {want[-1]}')
 
@@ -394,8 +394,137 @@ def usage_revoke():
     tap('App limits', exact=False); time.sleep(1); shot('limits without access'); check('limits', None, texts(pkg=PKG)[:14]); allow(); home()
 
 
+# ---------------------------------------------------------------- retest: Focus lengths
+STEPS = {25: (), 60: ('1 hour',), 120: ('1 hour', '2 hours')}
+END = 'FOCUS_MODE_END_TIME'
+
+
+def focus_sheet():
+    home(); home_menu(); tap('Settings'); tap('Calm', exact=False); time.sleep(0.4); tap('Focus mode', exact=False); time.sleep(0.6)
+
+
+def start_focus(mins, name=''):
+    """Through Settings › Calm › Focus mode › Start…, as a person does."""
+    focus_sheet(); tap('Start…', scroll=False); time.sleep(0.8)
+    for s in STEPS[mins]: tap(s, scroll=False); time.sleep(0.6)
+    if name: shot(name)
+    t = epoch(); tap('Enable', scroll=False); time.sleep(1); end = int(pref(END) or 0) // 1000
+    check(f'{mins} minutes started', abs(end - t - mins * 60) < 6 and pref('FOCUS_MODE_ENABLED') == 'true', f'{end - t} s, wanted {mins * 60}'); home(); return end
+
+
+def durations():
+    clock(2027, 1, 20, 8, 0)
+    for mins in (25, 60, 120):
+        end = start_focus(mins, f'choose {mins}'); opens(f'{mins} min: blocked at the start', False); check(f'{mins} min: status', None, focus_status(f'{mins} min menu'))
+        set_epoch(end - mins * 30); opens(f'{mins} min: blocked half way', False)
+        set_epoch(end - 22); opens(f'{mins} min: blocked near the end', False); check(f'{mins} min: status near the end', None, focus_status())
+        time.sleep(max(0, end + 1 - epoch())); opens(f'{mins} min: open after the end', True); check(f'{mins} min: stored state', None, f'{pref("FOCUS_MODE_ENABLED")} {pref(END)}')
+
+
+def steps_back():
+    """What a changed clock does to a running session. A step of an hour can end only a session of two hours."""
+    want = {(25, 3600): True, (60, 3600): True, (120, 120): True, (25, 86400): False, (60, 86400): False, (120, 86400): False}
+    for mins, step in ((25, 3600), (60, 3600), (120, 3600), (120, 120), (25, 86400), (60, 86400), (120, 86400)):
+        clock(2027, 1, 21, 12, 0); start_focus(mins); t = epoch(); set_epoch(t - step); name = f'{mins} min, clock back {step // 60} min'
+        on = not opens(name, not want.get((mins, step), True)); check(name + ': status', None, f'on {on}, {focus_status(name)}, enabled {pref("FOCUS_MODE_ENABLED")}')
+        set_epoch(t + 60); on = not opens(name + ', then right again', not want.get((mins, step), True)); check(name + ': status when right again', None, f'on {on}, {focus_status()}')
+        setprefs(FOCUS_MODE_ENABLED=False)
+
+
+def zone_moves():
+    clock(2027, 1, 21, 12, 0); end = start_focus(60)
+    for z in ('Etc/GMT+6', 'Etc/GMT-10', NY, TAL): zone(z); time.sleep(1); opens(f'60 min in {z}', False); check(f'60 min status in {z}', None, f'{(end - epoch()) // 60} min left, {focus_status()} {seen()}')
+    set_epoch(end + 1); opens('60 min over after the journeys', True)
+
+
+def schedule_steps():
+    """A window from 9 to 17 on every day, with the clock moved while it runs."""
+    clock(2027, 1, 21, 12, 0); setprefs(FOCUS_MODE_ENABLED=False, FOCUS_SCHEDULE='127,540,1020', FOCUS_SCHEDULE_ENABLED=True, FOCUS_SCHEDULE_SKIP_UNTIL=(0,)); opens('window at 12 00', False)
+    t = epoch(); set_epoch(t - 3600); opens('window, clock back 1 h', False); check('window status', None, focus_status()); set_epoch(t - 86400); opens('window, clock back 1 day', False); set_epoch(t); opens('window, right again', False)
+    zone(NY); opens('window, now 05 00 in New York', True); zone(TAL); opens('window, back in Tallinn', False)
+    clock(2027, 1, 21, 16, 59, 35); opens('window, last minute', False); until(17, 0, 1); opens('window over', True); setprefs(FOCUS_SCHEDULE_ENABLED=False)
+
+
+# ---------------------------------------------------------------- retest: midnight
+DUO = 'lab.duo'
+
+
+def duo_ready():
+    install(build('lab-duo.apk')); setprefs(BAD_HABIT_APPS=f'{DUO}=60', APP_DRAWER_SORT_BY_USAGE=True); home(); graph('first day graph', real=True)
+
+
+def floor(s): return int(max(0, s) // 60)
+
+
+def over_midnight(name, second=None, finish=False, first=False):
+    """Lab Duo from 23:57:30 to 00:02:30; its second screen opens after this many seconds."""
+    if not first or API < 35: d = local(); clock(d.year, d.month, d.day, 23, 56, 50) if first or d.hour < 23 else None
+    home(); before = minutes(seen()['usage']); until(23, 57, 30); a = epoch()
+    sh(f'am start -W -n {DUO}/lab.Main' + (f' --ei second {second}' if second is not None else '') + (' --ez finish true' if finish else '')); time.sleep(3); shot(name + ' open')
+    until(0, 2, 30); f = front(); b = epoch(); home(); time.sleep(3); s = seen(); shot(name + ' Home', dump=True); mid = midnight(local(b).replace(tzinfo=None)); y, t = mid - a, b - mid
+    check(name + ': the app stayed open', DUO in f, f); events(re.sub(r'\W+', '-', name)); raw = sh(f'dumpsys usagestats {DUO}'); (OUT / (re.sub(r'\W+', '-', name) + '.txt')).write_text(raw)
+    check(name + ': Home', minutes(s['usage']) in (floor(t), floor(t + 8)), f'{s} real {t} s')
+    swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1.5); r = next((x for x in texts(pkg=PKG) if x.startswith('Lab Duo · ')), None); shot(name + ' app list'); check(name + ': row in the app list', bool(r) and minutes(r.split(' · ')[1]) == floor(t), f'{r} real {t} s'); home()
+    home_menu(); tap('Settings'); tap('Calm', exact=False); tap('App limits', exact=False); time.sleep(1); l = [x for x in texts(pkg=PKG) if 'Duo' in x]; check(name + ': App limits row', None, l); shot(name + ' limits'); home()
+    days = graph(name + ': graph', real=True); num = lambda x: int((re.search(r'(\d+) hour', x) or [0, 0])[1]) * 60 + int((re.search(r'(?<!under )(\d+) minute', x) or [0, 0])[1])
+    got = [num(x) for x in days[-2:]]; check(name + ': graph', len(got) == 2 and got[0] in (floor(y) + SPENT.get('y', 0), floor(y) + SPENT.get('y', 0) + 1) and got[1] in (floor(t), floor(t + 8)), f'{days[-2:]} real {y} s and {t} s, earlier that day about {SPENT.get("y", 0)} min'); SPENT['y'] = floor(t)
+
+
+SPENT = {}
+
+
+def spans():
+    if API >= 35: fresh_log(); setprefs(X_LAB=1); home()
+    else: clock(2027, 1, 14, 23, 56, 20)
+    kinds = {'second screen at 23 58 30': dict(second=60), 'second screen at 23 59 59': dict(second=149), 'first screen closes at 23 59 30': dict(second=120, finish=True), 'one screen': {}}
+    for i, k in enumerate(LEG['spans']): over_midnight(k, first=i == 0, **kinds[k])
+
+
+# ---------------------------------------------------------------- retest: the graph with large text, and an update
+def dp360(): sh('wm size 1080x2340; wm density 480'); time.sleep(3)
+
+
+def graph_fonts():
+    dp360()
+    for f in (1.0, 1.3, 1.5, 2.0):
+        sh(f'settings put system font_scale {f}'); time.sleep(3); home(); time.sleep(1); n = next((x for x in tree() if x.desc.startswith('Screen time today')), None)
+        shot(f'Home font {f}'); tap(n); time.sleep(3); shot(f'graph font {f}', dump=True); swipe(0.5, 0.7, 0.5, 0.3); shot(f'graph font {f} scrolled'); key('BACK'); home()
+    sh('settings put system font_scale 1.0; wm size reset; wm density reset'); time.sleep(2)
+
+
+def day_list(name):
+    s = seen(); nodes = graph_open(name); key('BACK'); home(); return s['usage'], [x.desc for x in nodes if re.search(r', .*(minute|hour)', x.desc)], [x.text for x in nodes if x.text][:14]
+
+
+def update():
+    """7.1.3 with a week of use and Focus running, then the new build over it."""
+    week(); old = day_list('7.1.3 graph'); check('7.1.3 numbers', None, old); sh(f'pm grant {PKG} android.permission.WRITE_SECURE_SETTINGS'); setprefs(GRAYSCALE_ON_FOCUS=True)
+    end = start_focus(60, '7.1.3 choose'); opens('7.1.3 blocked', False); check('7.1.3 gray', gray().endswith('1'), gray()); keep = {k: pref(k) for k in (END, 'FOCUS_MODE_ENABLED', 'CACHED_USAGE_STATS', 'SCREEN_TIME_LAST_UPDATED')}
+    away(); r = adb('install', '-r', '-d', build('new.apk'), timeout=180); check('updated', 'Success' in r, r); time.sleep(3); check('gray right after the update', gray().endswith('1'), f'{gray()} {front()}'); home(); time.sleep(4); shot('new Home'); s = seen()
+    check('Focus kept its end', pref(END) == keep[END] and pref('FOCUS_MODE_ENABLED') == 'true', f'{pref(END)} was {keep[END]}'); opens('new blocked', False); check('new status', None, focus_status('new menu')); check('gray in the new build', gray().endswith('1'), gray())
+    new = day_list('new graph'); check('Home total after the update', None, f'{old[0]} -> {new[0]} {s}'); compare('week after the update'); check('earlier days kept', len(new[1]) == 7, f'{old[1]}\n{new[1]}\n{new[2]}')
+    away(); set_epoch(end - 20); check('still gray near the end', gray().endswith('1'), gray()); opens('new blocked near the end', False); time.sleep(max(0, end + 2 - epoch())); time.sleep(3); opens('open after the end', True); check('color after the end', gray().endswith('0'), gray())
+
+
+def hold():
+    """The whole session in real time, with another app in front most of the time."""
+    mins = LEG['mins']; sh(f'pm grant {PKG} android.permission.WRITE_SECURE_SETTINGS'); setprefs(GRAYSCALE_ON_FOCUS=True); zone('Etc/UTC'); end = start_focus(mins); t0 = time.time(); bad = []; n = 0
+    away()
+    while time.time() - t0 < mins * 60 - 50:
+        time.sleep(30); g = gray(); n += 1
+        if not g.endswith('1'): bad.append((round(time.time() - t0), g))
+        if n % 16 == 0: opens(f'blocked after {(time.time() - t0) / 60:.0f} min', False); away()
+    check(f'{mins} minutes: gray all the time', not bad, f'{n} looks, {bad[:5]}'); opens('blocked in the last minute', False); away(); late = None
+    while time.time() - t0 < mins * 60 + 600 and late is None:
+        if gray().endswith('0'): late = time.time() - t0 - mins * 60
+        else: time.sleep(2)
+    check('color after the end, in another app', late is not None and -3 < late < 90, f'{late} s after the end, {gray()}'); opens('open after the end', True)
+
+
 main({'focus': [ready, focus_normal, focus_night, focus_end_early, focus_timer, focus_dst, focus_gap, focus_ui],
       'reboot': [ready, reboot_inside], 'theme': [ready, theme_ui, theme_times, theme_job, theme_sun, theme_newyork, hours, focus_gap],
       'usage': [ready, usage_midnight, usage_day_change_on_home, usage_steps, usage_zones, usage_revoke],
       'usage36': [ready, fresh_log, usage_midnight, usage_day_change_on_home, usage_zones, usage_revoke],
-      'week': [ready, week, week_zones, week_limit], 'zones': [ready, week, week_zone_change], 'gray': [ready, gray_end], 'reuse': [ready, reuse]})
+      'week': [ready, week, week_zones, week_limit], 'zones': [ready, week, week_zone_change], 'gray': [ready, gray_end], 'reuse': [ready, reuse],
+      'length': [ready, durations, zone_moves, schedule_steps], 'steps': [ready, steps_back, focus_normal, focus_night, focus_end_early],
+      'spans': [ready, duo_ready, spans], 'large': [ready, week, graph_fonts], 'update': [ready, update], 'hold': [ready, hold]})

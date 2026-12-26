@@ -1,3 +1,5 @@
+import json, os
+if json.loads(os.environ.get('LEG_JSON', '{}')).get('release'): os.environ['LAB_PKG'] = 'com.parem.launcher'
 from lab import *
 from datetime import datetime, timedelta, timezone
 from zoneinfo import ZoneInfo
@@ -97,11 +99,15 @@ def minutes(text):
 APPS = [('com.google.android.deskclock', 'com.android.deskclock.DeskClock'), ('com.android.deskclock', 'com.android.deskclock.DeskClock')]
 
 
+def first(apk):
+    install(build(apk)); launch(); tap('Not now'); tap('Done'); set_home(); key('HOME'); time.sleep(1)
+
+
 def ready():
     """Finished Home, root, manual time, one shortcut to Clock."""
     check('root', root()); boot_ready()
     sh('settings put global auto_time 0; settings put global auto_time_zone 0; settings put system time_12_24 24')
-    zone(TAL); finish_setup()
+    zone(TAL); finish_setup() if not LEG.get('apk') else first(LEG['apk'])
     pkgs = sh('pm list packages'); p = next((a for a in APPS if a[0] + '\n' in pkgs + '\n'), None)
     act = sh(f'cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.LAUNCHER {p[0]}').split('\n')[-1]
     STATE.update(app=p[0], act=act.split('/')[1])
