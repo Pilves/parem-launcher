@@ -12,7 +12,7 @@ SHAPES = {
     'narrow': (640, 1280, 320), 'big': (1080, 2400, 540), 'phone': (1080, 2400, 420),
     'tab600p': (1200, 1920, 320), 'tab600l': (1920, 1200, 320),
     'tab840p': (1680, 2560, 320), 'tab840l': (2560, 1680, 320),
-    'foldopen': (1840, 2208, 420), 'foldshut': (1080, 2092, 420),
+    'foldopen': (1840, 2208, 420), 'foldshut': (1080, 2092, 420), 'phonel': (2400, 1080, 420),
 }
 APPS = {
     'en': ['Phone', 'Messages', 'Authenticator', 'Google Play Store', 'Calendar and reminders for the family', 'Camera', 'Maps', 'Podcasts'],
@@ -20,6 +20,7 @@ APPS = {
     'et': ['Telefon', 'Sõnumid', 'Autentimisrakendus', 'Google Play pood', 'Kalender ja meeldetuletused', 'Kaamera', 'Kaardid', 'Rongipiletid'],
     'ar': ['الهاتف', 'الرسائل', 'Authenticator', 'متجر Google Play', 'التقويم والتذكيرات العائلية', 'الكاميرا', 'خرائط', 'Podcasts'],
 }
+APPS['he'] = ['טלפון', 'הודעות', 'Authenticator', 'Google Play', 'לוח שנה ותזכורות למשפחה', 'מצלמה', 'מפות', 'Podcasts']
 L = ['en']
 TAG = ['']
 nodes = []
@@ -249,7 +250,7 @@ def home_pages():
 def hold_home():
     """Hold a point of Home without a label on it."""
     home(); look()
-    w, h = size(); x = int(w * (0.06 if L[0] == 'ar' else 0.94))
+    w, h = size(); x = int(w * (0.06 if L[0] in ('ar', 'he') else 0.94))
     taken = [n.box for n in nodes if n.pkg == PKG and (n.text or n.desc)]
     y = next((int(h * f / 100) for f in range(30, 85, 3)
               if not any(l <= x <= r and t - 12 <= h * f / 100 <= b + 12 for l, t, r, b in taken)), h // 2)
@@ -459,8 +460,146 @@ def bar_shift():
     go('theme_mode'); cap('bar-sheet'); close_sheets(); home(); cap('bar-home'); hold_home(); cap('bar-home-menu'); close_sheets()
 
 
+# ---- retest: pickers and fields with the keyboard up ----
+def ime_top():
+    """Where the keyboard starts, or None. Read from the window manager, since the node list knows only one window."""
+    raw = sh('dumpsys window InputMethod'); h = size()[1]
+    if 'isVisible=true' not in raw and 'mHasSurface=true' not in raw: return None
+    g = re.search(r'mGivenContentInsets=\[\d+,(\d+)\]', raw); f = re.search(r' (?:mFrame|frame)=\[(-?\d+),(-?\d+)\]\[(\d+),(\d+)\]', raw)
+    y = (int(g.group(1)) if g else 0) + (int(f.group(2)) if f else 0)
+    return y if 0 < y < h else None
+
+
+def inside(n, top): l, t, r, b = n.box; return b - t > 20 and (t + b) / 2 < top
+
+
+def edit(): return next((n for n in nodes if n.cls == 'EditText' and n.pkg == PKG), None)
+
+
+def results(name, wanted=1):
+    """Rows of apps or places above the keyboard, without touching anything."""
+    top = ime_top(); look(); e = edit(); h = size()[1]; limit = top or h
+    below = [n for n in nodes if n.pkg == PKG and e and n.box[1] >= e.box[3] - 4 and n.text and n.cls in ('CheckBox', 'TextView') and n.text.split('\n')[0] not in (T('a11y_all_apps'), T('cancel'), T('save')) and not n.text.startswith('Selected')]
+    ok = [n.text.replace('\n', ' ')[:24] for n in below if inside(n, limit)]; stem = cap(name)
+    check(f'{TAG[0]} {name}: results above the keyboard', len(ok) >= wanted, f'keyboard {top} of {h}, field {e and e.box}, seen {ok[:5]}, hidden {len(below) - len(ok)} [{stem}]')
+    return top
+
+
+def buttons(name, *labels):
+    """Are the sheet's buttons above the keyboard at once, or after scrolling the sheet?"""
+    top = ime_top() or size()[1]; look()
+    def there(): return [x for x in labels if (n := pick(x)) and inside(n, ime_top() or size()[1])]
+    first = there(); after = first
+    for _ in range(3):
+        if len(after) == len(labels): break
+        e = edit(); x = size()[0] // 2; a = min(top - 30, (e.box[3] if e else top) - 10); sh(f'input swipe {x} {a} {x} {max(80, a - 420)} 500'); time.sleep(0.6); look(); after = there()
+    stem = cap(name + '-buttons'); check(f'{TAG[0]} {name}: buttons', len(after) == len(labels), f'at once {first}, after scrolling {after}, wanted {list(labels)} [{stem}]')
+
+
+def line_up(name):
+    """Left edge of the text of title, field and buttons, in dp."""
+    d = SHAPES[TAG[0].split('-')[0]][2] / 160; rows = [(n.cls, (n.text or n.desc)[:18].replace('\n', ' '), round(n.box[0] / d), round((size()[0] - n.box[2]) / d)) for n in nodes if n.pkg == PKG and (n.text or n.desc)]
+    check(f'{TAG[0]} {name}: edges in dp', None, rows[:9])
+
+
+def settings_to(*rows):
+    open_settings()
+    for r in rows: look(); go(r); time.sleep(0.4)
+    time.sleep(0.6); look()
+
+
+def field(name, typed='', wait=1.0):
+    e = edit() or (look(), edit())[1]
+    sh('input tap %d %d' % e.centre); time.sleep(1.2)
+    if typed: type_text(typed); time.sleep(wait)
+
+
+@part('pickers')
+def pick_pages():
+    set_home()
+    settings_to('settings_calm_section', 'focus_mode'); n = next(n for n in nodes if T('focus_allowed_apps') in (n.text or n.desc)); sh('input tap %d %d' % n.centre); time.sleep(1.2); look(); line_up('focus picker')
+    field('focus'); results('focus-empty'); type_text('c'); time.sleep(0.8); results('focus-c')
+    n = next((n for n in nodes if n.cls == 'CheckBox' and inside(n, ime_top() or 9999)), None)
+    if n: sh('input tap %d %d' % n.centre); time.sleep(0.8); results('focus-ticked'); type_text('a'); time.sleep(0.8); results('focus-ca', 2); type_text('zz'); time.sleep(0.8); results('focus-none')
+    buttons('focus', T('cancel'), T('save')); close_sheets()
+    settings_to('settings_calm_section', 'app_limits'); go('menu_add_app'); time.sleep(1); look(); field('limit', 'ca'); results('limit-ca'); close_sheets()
+    settings_to('settings_calm_section', 'settings_quiet_notifications'); go('quiet_continue') if not edit() and pick(T('quiet_continue')) else None; time.sleep(0.8); look()
+    if edit(): field('quiet', 'ca'); results('quiet-ca'); buttons('quiet', T('cancel'), T('quiet_continue'))
+    else: cap('quiet-without-field')
+    close_sheets()
+    settings_to('home_screen', 'weather'); line_up('weather'); field('weather', 'Tart', 5); results('weather-tart', 2); type_text('u'); time.sleep(5); results('weather-tartu'); type_text('zzz'); time.sleep(6); results('weather-nothing'); close_sheets(); home(); look()
+    n = pick(APPS[L[0]][0]); hold(n); look(); go('menu_replace'); look(); go('create_folder'); time.sleep(0.8); look(); line_up('folder'); field('folder'); buttons('folder', T('save'))
+    back(); look(); go('select_apps'); time.sleep(1); look(); field('folder-apps', 'ca'); results('folder-ca'); buttons('folder-apps', T('cancel'), T('quiet_continue')); close_sheets()
+
+
+@part('small fields')
+def small_fields():
+    home(); look(); hold(pick(APPS[L[0]][0])); look(); go('app_menu_rename_home'); time.sleep(1.2); look(); line_up('rename'); field('rename'); buttons('rename', T('save')); close_sheets(); home(); look()
+    hold(pick(APPS[L[0]][0])); look(); go('menu_replace'); look(); go('add_website'); time.sleep(1); look(); line_up('website'); field('website'); cap('website'); buttons('website', T('save') if pick(T('save')) else T('add')); close_sheets(); home()
+
+
+def inj(line): return sh('CLASSPATH=/data/local/tmp/inj.jar app_process / Inj ' + line, timeout=60)
+
+
+def boxes(): return [(n.text.split('\n')[0], n.checked, n) for n in nodes if n.cls == 'CheckBox' and n.pkg == PKG]
+
+
+def stored(key):
+    raw = sh(f'run-as {PKG} cat {FILE}'); e = next((e for e in ET.fromstring(raw) if e.get('name') == key), None)
+    return None if e is None else (e.get('value') or e.text or [c.text for c in e])
+
+
+@part('quick ticks')
+def quick_ticks():
+    adb('push', next(pathlib.Path('apk').rglob('inj.jar')), '/data/local/tmp/inj.jar'); set_home(); seed({'FOCUS_MODE_WHITELIST': ''})
+    def open_(): settings_to('settings_calm_section', 'focus_mode'); n = next(n for n in nodes if T('focus_allowed_apps') in (n.text or n.desc)); sh('input tap %d %d' % n.centre); time.sleep(1.2); back() if ime_top() else None; look()
+    def tapped(rows, gap): return inj(f' w {gap} '.join('t %d %d' % r[2].centre for r in rows)).replace('\n', ' ')
+    def on(): look(); return [a for a, c, _ in boxes() if c]
+    open_(); before = [a for a, _, _ in boxes()]; rows = [r for r in boxes()][:4]; r = tapped(rows, 90); time.sleep(1); got = on()
+    check(f'{TAG[0]} four quick ticks', got == [x[0] for x in rows], f'{got}, wanted {[x[0] for x in rows]} {r}'); check(f'{TAG[0]} rows stay', before == [a for a, _, _ in boxes()], [a for a, _, _ in boxes()]); cap('quick-four')
+    r = tapped([rows[1], rows[1]], 90); time.sleep(1); got = on(); check(f'{TAG[0]} a double tap on one row counts once', rows[1][0] not in got and len(got) == 3, f'{got} {r}')
+    field('search', 'c'); results('quick-search'); others = [x for x in boxes() if not x[1] and inside(x[2], ime_top() or 9999)][:2]; r = tapped(others, 120); time.sleep(1); look(); got = [a for a, c, _ in boxes() if c]; check(f'{TAG[0]} two quick ticks while searching', all(x[0] in got for x in others), f'{got} wanted also {[x[0] for x in others]} {r}'); cap('quick-search-ticked')
+    type_text('a'); time.sleep(0.8); results('quick-search-2'); [key('DEL') for _ in range(2)]; time.sleep(0.6); back(); look(); got = on(); cap('quick-after-search'); want = {rows[0][0], rows[2][0], rows[3][0], *[x[0] for x in others]}; check(f'{TAG[0]} ticks after the search', set(got) == want, f'{got} wanted {want}')
+    r = tapped([x for x in boxes() if x[0] in (rows[0][0], rows[2][0])], 90); time.sleep(0.8); want -= {rows[0][0], rows[2][0]}; got = on(); check(f'{TAG[0]} two quick unticks', set(got) == want, f'{got} wanted {want}'); cap('quick-unticked')
+    spare = [x for x in boxes() if not x[1]][:5]; r = tapped(spare, 90); time.sleep(0.4); shot(f'{TAG[0]}-quick-limit'); time.sleep(1); got = on(); check(f'{TAG[0]} never more than five', len(got) <= 5, got); want = set(got)
+    go('save'); time.sleep(1); raw = stored('FOCUS_MODE_WHITELIST'); check(f'{TAG[0]} saved', isinstance(raw, str) and len([x for x in raw.split(',') if x]) == len(want), f'{raw} for {sorted(want)}'); open_(); check(f'{TAG[0]} exactly those are ticked again', set(on()) == want, f'{on()} wanted {sorted(want)}'); cap('quick-reopened'); close_sheets()
+
+
+# ---- retest: settings pages, turning, directions ----
+@part('settings look')
+def look_pages():
+    set_home(); open_settings(); cap('topics')
+    for g in ('home_screen', 'appearance', 'gestures', 'settings_app_list_search', 'settings_calm_section', 'settings_backup_android'):
+        look(); go(g); pages('topic-' + g, 2); back(); look()
+    settings_to('appearance', 'theme_mode'); cap('sheet-theme'); go('menu_automatic'); look(); go('scheduled'); time.sleep(0.8); cap('time'); close_sheets()
+    settings_to('home_screen', 'settings_clock_date'); cap('sheet-choice'); close_sheets(); settings_to('home_screen', 'home_layout_alignment'); cap('sheet-alignment'); close_sheets()
+    settings_to('settings_calm_section', 'focus_mode'); cap('sheet-focus'); go('focus_schedule'); pages('sheet-schedule', 1); close_sheets()
+    settings_to('settings_calm_section', 'settings_quiet_notifications'); pages('sheet-quiet', 1); close_sheets(); settings_to('settings_calm_section', 'grayscale'); pages('sheet-grayscale', 1); close_sheets(); settings_to('gestures', 'double_tap_action'); cap('sheet-double'); close_sheets()
+    home(); hold(pick(APPS[L[0]][0])); cap('sheet-shortcut'); close_sheets(); hold_home(); cap('sheet-home'); close_sheets()
+
+
+def turn(name): w, h, d = SHAPES[name]; sh(f'wm size {w}x{h}; wm density {d}'); time.sleep(2.5)
+
+
+@part('turning')
+def turn_pages():
+    """Open a sheet, turn, look at the page behind, turn back, close."""
+    a, b = LEG['turns']; set_home(); turn(a)
+    def width(): look(); r = [n.box for n in nodes if n.pkg == PKG and n.cls in ('LinearLayout', 'Switch', 'Button', 'ListView') and n.clickable]; return max((x[2] - x[0] for x in r), default=0)
+    for name, rows, back_ in (('settings', ('appearance', 'theme_mode'), 0), ('time', ('appearance', 'theme_mode', 'menu_automatic', 'scheduled'), 0), ('steps', ('appearance', 'text_size'), 0), ('focus', ('settings_calm_section', 'focus_mode', 'menu_start'), 0), ('weather', ('home_screen', 'weather'), 0)):
+        turn(a); settings_to(*rows); cap(f'{name}-{a}'); turn(b); cap(f'{name}-{b}'); turn(a); cap(f'{name}-back'); turn(b); close_sheets(); cap(f'{name}-closed'); home()
+    turn(a); drawer(); back(); look(); hold(listed()[1]); cap(f'list-{a}'); turn(b); cap(f'list-{b}'); close_sheets(); cap('list-closed'); home(); turn(a); hold_home(); cap(f'home-{a}'); turn(b); cap(f'home-{b}'); close_sheets(); cap('home-closed'); home(); turn(a)
+
+
+@part('new alignment')
+def bar_time():
+    """The time picker upright and on its side."""
+    for name in ('phone', 'phonel', 'small'):
+        turn(name); settings_to('appearance', 'theme_mode', 'menu_automatic', 'scheduled'); time.sleep(0.5); cap('time-' + name); look(); ok = pick('OK'); check(f'{TAG[0]} time picker {name}: OK is on the screen', bool(ok) and ok.box[3] <= size()[1] and ok.box[3] - ok.box[1] > 40, ok); go('OK', raw=True); time.sleep(0.8); cap('time-second-' + name); close_sheets(); home()
+
+
 EXTRA = {}
-EXTRA_PARTS = ('toasts', 'default_home', 'sums', 'widget_pages', 'fold_pages', 'field_pages', 'bar_shift')
+EXTRA_PARTS = ('pick_pages', 'small_fields', 'quick_ticks', 'look_pages', 'turn_pages', 'bar_time', 'toasts', 'default_home', 'sums', 'widget_pages', 'fold_pages', 'field_pages', 'bar_shift')
 
 
 def walk():

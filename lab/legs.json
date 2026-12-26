@@ -1,8 +1,27 @@
 [
  {
-  "name": "api34-narrow-main",
-  "api": 34,
-  "part": "main",
+  "name": "api29-small",
+  "api": 29,
+  "part": "pick_pages+small_fields+quick_ticks",
+  "runs": [
+   {
+    "shape": "small",
+    "font": 1.3,
+    "lang": "en",
+    "prefs": {}
+   },
+   {
+    "shape": "small",
+    "font": 2.0,
+    "lang": "en",
+    "prefs": {}
+   }
+  ]
+ },
+ {
+  "name": "api29-narrow",
+  "api": 29,
+  "part": "pick_pages+small_fields",
   "runs": [
    {
     "shape": "narrow",
@@ -19,9 +38,28 @@
   ]
  },
  {
-  "name": "api34-narrow-settings",
+  "name": "api34-small",
   "api": 34,
-  "part": "settings",
+  "part": "pick_pages+small_fields+quick_ticks",
+  "runs": [
+   {
+    "shape": "small",
+    "font": 1.3,
+    "lang": "en",
+    "prefs": {}
+   },
+   {
+    "shape": "small",
+    "font": 2.0,
+    "lang": "en",
+    "prefs": {}
+   }
+  ]
+ },
+ {
+  "name": "api34-narrow",
+  "api": 34,
+  "part": "pick_pages+small_fields",
   "runs": [
    {
     "shape": "narrow",
@@ -38,25 +76,38 @@
   ]
  },
  {
-  "name": "api36-fields",
+  "name": "api36-small",
   "api": 36,
-  "part": "field_pages",
+  "part": "pick_pages+small_fields+quick_ticks",
   "runs": [
    {
-    "shape": "phone",
-    "font": 1.0,
+    "shape": "small",
+    "font": 1.3,
     "lang": "en",
     "prefs": {}
    },
    {
-    "shape": "big",
-    "font": 1.0,
+    "shape": "small",
+    "font": 2.0,
+    "lang": "en",
+    "prefs": {}
+   }
+  ]
+ },
+ {
+  "name": "api36-narrow",
+  "api": 36,
+  "part": "pick_pages+small_fields",
+  "runs": [
+   {
+    "shape": "narrow",
+    "font": 1.3,
     "lang": "en",
     "prefs": {}
    },
    {
     "shape": "narrow",
-    "font": 1.3,
+    "font": 2.0,
     "lang": "en",
     "prefs": {}
    }
