@@ -161,7 +161,7 @@ def drawer():
 
 
 def double():
-    w, h = size(); x, y = int(w * 0.85), int(h * 0.66); sh(f'input tap {x} {y}; {"" if API == 30 else "sleep 0.07;"} input tap {x} {y}'); time.sleep(0.3)
+    w, h = size(); x, y = int(w * 0.85), int(h * 0.66); sh(f'(input tap {x} {y} &); sleep 0.13; input tap {x} {y}' if API == 30 else f'input tap {x} {y}; sleep 0.07; input tap {x} {y}'); time.sleep(0.3)
 
 
 def letter_l():
@@ -236,7 +236,7 @@ def focus_reach():
     go('allowed app by search', 'opened', lambda: (drawer(), typed('plain')))
     go('phone app from the list', 'other', lambda: (drawer(), typed('phone')))
     go('typed 112', None, lambda: (drawer(), typed('112'), time.sleep(0.6), shot('typed-112', dump=True), key('ENTER')))
-    go('Android Settings by search', None, lambda: (drawer(), typed('setting'), time.sleep(0.6), shot('typed-settings', dump=True), tap(row('Settings'))))
+    go('Android Settings by search', None, lambda: (drawer(), typed('setting'), time.sleep(0.6), shot('typed-settings', dump=True), row('Settings') and 'Slot' not in page() and tap(row('Settings'))))
     go('command: timer', None, lambda: (drawer(), typed('timer 1m'), key('ENTER')))
     go('web search', None, lambda: (drawer(), typed(' hello'), time.sleep(0.4), key('ENTER')))
     go('typed 1123', 'other', lambda: (drawer(), typed('1123'), time.sleep(0.6), shot('typed-1123'), key('ENTER')))
@@ -347,6 +347,7 @@ def limit_leaving():
 
 # ---- a new install: clock, date and swipes as they come ----
 def plain():
+    if LEG.get('search'): sh('pm enable com.google.android.googlequicksearchbox'); time.sleep(3)
     sh('am start -W -n com.google.android.deskclock/com.android.deskclock.DeskClock'); time.sleep(2)
     check('android', None, sh('getprop ro.build.version.release')); helpers(); install(); launch(); tap('Not now'); tap('Done'); set_home(); go_home(); time.sleep(2); shot('home', dump=True)
     check('clock and calendar apps', None, {k: v for k, v in pref_all().items() if k.startswith(('CLOCK_APP', 'CALENDAR_APP'))})
@@ -406,6 +407,8 @@ def tablet_pause():
             n = wait('Open Lab Target', 8)
             if n: tap(n); time.sleep(1.2)
             check('  opens after turning', T in top(), f'{top()} {page()}'); go_home(); shot('home-turned'); rotate(0)
+    go_home(); drawer(); typed('lab'); time.sleep(1); hold(row('Lab Target')); time.sleep(0.5); rotate(1); time.sleep(1); shot('menu-turned', dump=True)
+    key('BACK'); time.sleep(1); shot('list-after-menu', dump=True); rotate(0); time.sleep(1); shot('list-turned-back', dump=True); go_home()
     go('turn, then Back', 'sheet', ROUTES['single match']); rotate(1); key('BACK'); time.sleep(0.8); check('  page', None, f'{page()} [{shot("turned-then-back")}]'); rotate(0)
 
 
@@ -484,10 +487,12 @@ def elsewhere():
     go('away during the pause', 'sheet', ROUTES['home shortcut']); sh('am start -a android.settings.SETTINGS'); time.sleep(6)
     key('BACK'); time.sleep(1); check('  returned with Back', None, f'{top()} {page()} [{shot("returned", dump=True)}]')
     go('early taps', 'sheet', ROUTES['home shortcut'])
-    n = find('Open Lab Target in', exact=False)
+    n = find('Open Lab Target') or find('Open Lab Target in', exact=False)
     if n:
-        for _ in range(6): sh('input tap %d %d' % n.centre)
-        check('  early taps do nothing', None, f'{top()} [{shot("early-taps")}]')
+        x, y = n.centre; go_home(); a, b = find('Slot target').centre
+        sh(f'input tap {a} {b}; sleep 0.8; ' + f'input tap {x} {y}; sleep 0.3; ' * 5)
+        check('  early taps do nothing', T not in top(), f'{top()} [{shot("early-taps")}]')
+        time.sleep(4); check('  pause still there', 'Why' in str(texts(pkg=PKG)), page()); tap('Open Lab Target', scroll=False); time.sleep(1); check('  opens once ready', T in top(), top())
 
 
 def focus_end():
