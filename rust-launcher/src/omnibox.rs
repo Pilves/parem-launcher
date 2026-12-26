@@ -454,6 +454,26 @@ mod tests {
     }
 
     #[test]
+    fn grouped_amounts_and_unit_symbols_convert() {
+        assert_eq!(
+            resolve_number("1,234.56 usd to eur"),
+            Some(Numeric::Currency {
+                amount: 1234.56,
+                from: "USD".into(),
+                to: "EUR".into()
+            })
+        );
+        assert_eq!(
+            resolve_number("20 °C in F"),
+            Some(Numeric::Value("68 °F".into()))
+        );
+        assert_eq!(
+            resolve_number("5 m/s in m/s"),
+            Some(Numeric::Value("5 m/s".into()))
+        );
+    }
+
+    #[test]
     fn normalization_borrows_unchanged_queries_and_keeps_dial_separators() {
         for text in ["Notes", "Õhtune aeg", "東京", "كلمات", "100\u{a0}200"] {
             assert!(matches!(digits(text), Cow::Borrowed(_)));
