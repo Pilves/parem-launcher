@@ -372,6 +372,31 @@ def race():
                     if seen: break
 
 
+def race_cold():
+    """The same with an app that has to start first, as when it was not used for a while."""
+    plain_apps(); app = 'com.google.android.documentsui'; stock_home = 'com.google.android.apps.nexuslauncher'
+    for home, component, typing in ((PKG, f'{PKG}/{ACTIVITY}', '1'), (stock_home, stock_home + '/.NexusLauncherActivity', '0'), (PKG, f'{PKG}/{ACTIVITY}', '0')):
+        sh('cmd package set-home-activity ' + component); time.sleep(1); key('HOME'); time.sleep(2); seen = []
+        for i in range(30):
+            sh(f'am force-stop {app}'); time.sleep(0.4); name = f'c{len(RAW)}x{i}'
+            cast('lab.RACE', id=name, home=home, app=app, delay=str(300 + (i % 15) * 45), type=typing); seen += collect(name, 25)
+            if seen and seen[-1].get('stuck'):
+                shot('cold-stuck-' + home[-12:]); (OUT / f'window-{name}.txt').write_text(sh('dumpsys window windows') + sh('dumpsys SurfaceFlinger --list'))
+                for what, how in (('swipe up', lambda: swipe(0.5, 0.8, 0.5, 0.3)), ('screen off and on', lambda: (key('SLEEP'), time.sleep(2), key('WAKEUP'), sh('wm dismiss-keyguard'))), ('another app and Home', lambda: (sh('am start -a android.settings.SETTINGS'), time.sleep(4), key('HOME')))):
+                    how(); time.sleep(3); there = texts(pkg=home); check(f'{home} stuck, after {what}', None, there[:6]); shot('cold-after-' + what)
+                    if there: break
+                break
+        lost = [r for r in seen if r.get('front') == home and not r.get('shown')]
+        check(f'cold race {home} typing={typing}', None if not lost else False, f'{len(seen)} turns, lost {lost}, fronts {sorted({r.get("front") for r in seen})}')
+    sh(f'cmd package set-home-activity {PKG}/{ACTIVITY}'); key('HOME')
+
+
+def no_search_app():
+    sh(f'pm disable {HELPER}/.Search; pm disable {HELPER}/.Web; pm enable com.android.chrome'); time.sleep(3)
+    check('browser there', None, sh('cmd package resolve-activity --brief -a android.intent.action.VIEW -d https://example.com') + ' / ' + sh('cmd package resolve-activity --brief -a android.intent.action.WEB_SEARCH'))
+    r = batch([dict(q='what is tea', act='enter')])[0]; shot('no-search-app'); check('web search without a search app', None, brief(r) + ' -> ' + top())
+
+
 def plain_apps():
     for a in ('AppZorblax', 'AppZorba', 'AppOun', 'AppGross', 'App2048', 'AppRow', 'AppQuokka'): sh(f'pm disable {HELPER}/.{a}')
     key('HOME'); time.sleep(3)
@@ -413,6 +438,11 @@ def to_setting(name):
     r = batch([dict(q=name, act='tip', after=1500, paste=True)])[0]; return r
 
 
+def row(name):
+    n = next((x for x in tree() if x.pkg == PKG and any(t == name or t.startswith((name + ',', name + '\n')) for t in (x.text, x.desc))), None)
+    tap(n or name)
+
+
 def answer(pattern):
     """The permission dialog hides from other readers, so use uiautomator."""
     seen = slow_tree(); b = next((x for x in seen if x.clickable and re.match(pattern, x.text)), None)
@@ -434,7 +464,7 @@ def contacts_refuse():
     cases('contacts off', [('zelda', '', {'tip': 'Search the web: zelda'})])
     check('to contact search', None, brief(to_setting('contact search'))); shot('contact-row', dump=True)
     for n in (1, 2, 3):
-        tap('Contact search'); shot(f'contact-disclosure-{n}'); check(f'sheet {n}', None, texts()[:14])
+        row('Contact search'); shot(f'contact-disclosure-{n}'); check(f'sheet {n}', None, texts()[:14])
         if not find('Agree'): break
         tap('Agree'); time.sleep(1.5); shot(f'contact-prompt-{n}'); answer(r'(Don.t allow|Deny)')
         shot(f'contact-refused-{n}'); check(f'refused {n}', None, texts(pkg=PKG)[:14])
@@ -445,7 +475,7 @@ def contacts_refuse():
 
 def contacts_allow():
     sh(f'pm clear-permission-flags {PKG} android.permission.READ_CONTACTS user-set; pm clear-permission-flags {PKG} android.permission.READ_CONTACTS user-fixed')
-    to_setting('contact search'); tap('Contact search'); tap('Agree'); time.sleep(1.5); shot('contact-prompt-allow')
+    to_setting('contact search'); row('Contact search'); tap('Agree'); time.sleep(1.5); shot('contact-prompt-allow')
     answer('Allow$')
     time.sleep(1.5); shot('contact-allowed')
     def tel(n): return {'to': 'Phone', 'action': 'android.intent.action.DIAL', 'ssp': n}
@@ -465,15 +495,15 @@ def contacts_revoke():
 
 
 def history():
-    check('to history', None, brief(to_setting('search history'))); tap('Search history'); shot('history-on')
+    check('to history', None, brief(to_setting('search history'))); row('Search history'); shot('history-on')
     cases('history', [('2+2', 'enter', None), (' weather tallinn', 'enter', None), ('!w calm', 'enter', None), ('what is tea', 'enter', None), ('zorba m', '', None), ('5 km to mi', 'tip', None), ('10 m in cm', 'enter', None), ('alarm 7:30', 'enter', None), ('0612 3456', 'enter', None)])
     key('HOME'); swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1.5); shot('history-recent', dump=True); check('recent', None, texts(pkg=PKG)[:12])
     n = find('“what is tea”') or find('“ weather tallinn”')
     if n: tap(n); time.sleep(1); shot('history-tapped'); check('tapped', None, texts(pkg=PKG)[:6]); tap('Clear query'); time.sleep(0.7); shot('history-cleared-field'); check('after clear', None, texts(pkg=PKG)[:10])
-    key('HOME'); to_setting('search history'); tap('Search history'); shot('history-sheet'); check('sheet', None, texts(pkg=PKG)[:8])
+    key('HOME'); to_setting('search history'); row('Search history'); shot('history-sheet'); check('sheet', None, texts(pkg=PKG)[:8])
     tap('Clear history'); shot('history-cleared'); key('HOME'); swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1.5); shot('history-empty'); check('recent after clear', not find('Recent'), texts(pkg=PKG)[:8])
     check('stored history', None, [l for v in prefs().values() for l in v.split('\n') if 'OMNIBOX_HISTORY' in l])
-    batch([dict(q=' secret words', act='enter')]); key('HOME'); to_setting('search history'); tap('Search history'); tap('Turn off'  , exact=False); shot('history-off')
+    batch([dict(q=' secret words', act='enter')]); key('HOME'); to_setting('search history'); row('Search history'); tap('Turn off'  , exact=False); shot('history-off')
     check('history gone', not any('secret words' in v for v in prefs().values()), ''); key('HOME')
 
 
@@ -482,5 +512,5 @@ main({'catch': [live_rates, start_after_live, readme, currency, quick, phone_web
       'calendar': [start_real, calendars],
       'language': [start_catch, languages],
       'net': [live_rates, plain_apps, typed_settings],
-      'race': [start, race],
-      'people': [start_catch, contacts_prepare, contacts_refuse, contacts_allow, contacts_revoke, history, offline]})
+      'race': [start, race_cold, no_search_app, calendars],
+      'people': [start_catch, contacts_prepare, contacts_refuse, contacts_allow, contacts_revoke, history, offline, no_search_app]})

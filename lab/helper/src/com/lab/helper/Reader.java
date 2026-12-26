@@ -47,7 +47,8 @@ public class Reader extends AccessibilityService {
                         setResultData("up " + (Keys.self != null) + " " + Keys.client());
                     } else if ("lab.RACE".equals(intent.getAction())) {
                         String id = intent.getStringExtra("id"), home = intent.getStringExtra("home"), app = intent.getStringExtra("app");
-                        new Thread(() -> race(id, home, app)).start();
+                        String one = intent.getStringExtra("delay"); boolean typing = "1".equals(intent.getStringExtra("type"));
+                        new Thread(() -> { if (one == null) race(id, home, app); else once(id, home, app, Integer.parseInt(one), typing); }).start();
                         setResultData("ok");
                     } else if ("lab.GET".equals(intent.getAction())) {
                         PendingResult later = goAsync();
@@ -265,6 +266,19 @@ public class Reader extends AccessibilityService {
             say(id, out);
         }
         Log.i("LABOUT", id + " END");
+    }
+
+    /** One cold start, from the search field or from here, with Home pressed after the delay. */
+    private void once(String id, String home, String app, int delay, boolean typing) {
+        JSONObject out = new JSONObject();
+        try {
+            if (typing) { target = home; out.put("open", open()); Keys.on(in -> in.commitText("f", 1)); }
+            else startActivity(getPackageManager().getLaunchIntentForPackage(app).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK));
+            nap(delay); performGlobalAction(GLOBAL_ACTION_HOME); nap(2300);
+            out.put("delay", delay).put("shown", root(home) != null).put("front", front());
+            if (root(home) == null && home.equals(front())) { performGlobalAction(GLOBAL_ACTION_HOME); nap(2000); out.put("stuck", root(home) == null); }
+        } catch (Exception e) { try { out.put("error", e.toString()); } catch (Exception ignored) { } }
+        say(id, out); Log.i("LABOUT", id + " END");
     }
 
     /** Opens an app and presses Home shortly after. Says whether the home screen is really on the display. */
