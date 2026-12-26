@@ -183,11 +183,13 @@ pub(crate) struct Snoozed<'a> {
 /// Android 14 it then snoozes every child that is posted or comes back while
 /// the summary is away, until the summary is due and without a word to
 /// listeners. Find those children, with the time to store for them.
-pub(crate) fn dragged(items: &[Snoozed], now: i64) -> Vec<(usize, i64)> {
+pub(crate) fn dragged(items: &[Snoozed], now: i64, lifetime: i64) -> Vec<(usize, i64)> {
     let mut found = Vec::new();
     for (i, item) in items.iter().enumerate() {
-        let on_time = |at: i64| now.wrapping_sub(at) <= HOLD_MS + HOLD_EARLY_MS;
-        if item.summary || item.at.is_some_and(on_time) {
+        // An item a few minutes late may still come back on its own. With
+        // another time stored it would be held again, see `hold_ended`.
+        let live = |at: i64| snooze_live(at, now, lifetime);
+        if item.summary || item.at.is_some_and(live) {
             continue;
         }
         let related = |other: &&Snoozed| other.group == item.group;
@@ -207,26 +209,28 @@ pub(crate) fn dragged(items: &[Snoozed], now: i64) -> Vec<(usize, i64)> {
 /// The snooze calls that give held items a new hold, as (index, hold). `hold`
 /// is None for an item that stays as it is. A summary goes before its children
 /// and is due with the first of them. If it were due later, Android could hide
-/// a returning child again with it, see `dragged`.
+/// a returning child again with it, see `dragged`. For the same reason, a group
+/// with an item the user snoozed keeps its summary, unless that returns now.
 pub(crate) fn rehold(items: &[Snoozed], hold: impl Fn(usize) -> Option<i64>) -> Vec<(usize, i64)> {
-    let mut children = Vec::new();
-    for (i, item) in items.iter().enumerate() {
-        if !item.summary
-            && let Some(hold) = hold(i)
-        {
-            children.push((i, hold));
-        }
-    }
+    let ours = |i: usize| items[i].at.and_then(|_| hold(i));
     let mut calls = Vec::new();
     for (i, item) in items.iter().enumerate() {
-        let first = children
+        if !item.summary {
+            continue;
+        }
+        let related = |other: &usize| items[*other].group == item.group;
+        let first = (0..items.len()).filter(related).filter_map(ours).min();
+        let shared = items
             .iter()
-            .filter(|(child, _)| item.summary && items[*child].group == item.group)
-            .map(|&(_, hold)| hold)
-            .min();
+            .any(|other| !other.summary && other.at.is_none() && other.group == item.group);
+        let first = first.filter(|&hold| hold == 1 || !shared);
         calls.extend(first.map(|hold| (i, hold)));
     }
-    calls.extend(children);
+    for (i, item) in items.iter().enumerate() {
+        if !item.summary {
+            calls.extend(ours(i).map(|hold| (i, hold)));
+        }
+    }
     calls
 }
 
@@ -409,11 +413,28 @@ mod tests {
             [(2, 20), (0, 50), (3, 20), (4, 5)]
         );
         assert!(rehold(&items, |_| None).is_empty());
+        // A held item that its app has since made the summary of its group.
+        let items = [
+            snoozed("mail", false, Some(0)),
+            snoozed("mail", true, Some(0)),
+        ];
+        assert_eq!(rehold(&items, |i| Some([20, 30][i])), [(1, 20), (0, 20)]);
+    }
+
+    #[test]
+    fn a_summary_cannot_keep_an_item_the_user_snoozed_away_longer() {
+        let items = [
+            snoozed("chat", true, None),
+            snoozed("chat", false, Some(0)),
+            snoozed("chat", false, None),
+        ];
+        assert_eq!(rehold(&items, |_| Some(50)), [(1, 50)]);
+        assert_eq!(rehold(&items, |_| Some(1)), [(0, 1), (1, 1)]);
     }
 
     #[test]
     fn children_hidden_with_their_summary_take_its_time() {
-        let late = HOLD_MS + HOLD_EARLY_MS;
+        let lifetime = HOLD_MS + 10 * 60_000;
         let items = [
             snoozed("chat", true, None),
             snoozed("chat", false, Some(100)),
@@ -426,11 +447,14 @@ mod tests {
             snoozed("shop", false, Some(100)),
             snoozed("shop", false, None),
         ];
-        assert_eq!(dragged(&items, late + 10), [(2, 100)]);
-        // The first child was due a minute ago and is still hidden.
-        assert_eq!(dragged(&items, late + 11), [(2, 100), (3, 100)]);
+        assert_eq!(dragged(&items, lifetime + 10, lifetime), [(2, 100)]);
+        // The first child was due ten minutes ago and is still hidden.
+        assert_eq!(
+            dragged(&items, lifetime + 11, lifetime),
+            [(2, 100), (3, 100)]
+        );
         // Nothing in the group is due later than an overdue item.
-        assert!(dragged(&items[..2], i64::MAX).is_empty());
+        assert!(dragged(&items[..2], i64::MAX, lifetime).is_empty());
     }
 
     #[test]

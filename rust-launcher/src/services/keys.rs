@@ -8,7 +8,7 @@ const FILE: &str = "com.parem.launcher.quiet_keys";
 const LEGACY: &str = "SNOOZED_KEYS";
 const SNOOZED: &str = "snoozed:";
 const DISMISSED: &str = "dismissed:";
-const LIFETIME_MS: i64 = policy::HOLD_MS + 10 * 60_000;
+pub(super) const LIFETIME_MS: i64 = policy::HOLD_MS + 10 * 60_000;
 
 #[derive(Default)]
 pub(super) struct Tracked {

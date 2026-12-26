@@ -522,9 +522,10 @@ impl Ui<'_, '_> {
             return;
         };
         let asked = listener::ask();
+        let shown = listener::shown();
         if let Err(error) = self.persistent(|ui| {
             ui.background_work(
-                move |env, _| listener::count(env, active.as_obj()),
+                move |env, _| listener::count(env, active.as_obj(), shown.as_ref()),
                 move |ui, (count, first)| {
                     if !listener::answer(asked, count) {
                         return Ok(());
