@@ -144,7 +144,7 @@ fn alignment(ui: &Ui) -> i32 {
     ui.int("HOME_ALIGNMENT", START) & 0x0080_0007
 }
 
-fn shadow(ui: &mut Ui, view: &Obj) -> Result {
+pub(crate) fn shadow(ui: &mut Ui, view: &Obj) -> Result {
     if ui.state.eink {
         return Ok(());
     }

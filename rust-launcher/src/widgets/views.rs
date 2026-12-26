@@ -471,6 +471,12 @@ fn query(ui: &mut Ui, surface: Surface, ids: Vec<i32>) -> Result {
                 let placeholder = ui.text(&label, 16.)?;
                 if let Some(color) = backdrop(&store, id) {
                     ui.color(&placeholder, color ^ 0x00ffffff)?;
+                } else if surface == Surface::Home {
+                    // Home was drawn before this reply. Match its text again.
+                    ui.on_wallpaper(|ui| {
+                        ui.color(&placeholder, ui.state.fg)?;
+                        home::shadow(ui, &placeholder)
+                    })?;
                 }
                 ui.gravity(&placeholder, 17)?;
                 ui.on_click(&placeholder, move |ui| options(ui, id))?;
