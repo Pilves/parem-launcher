@@ -73,6 +73,21 @@ def hear(name, text, hold=0, wait=1.6, **q):
     act(text, 'a11yfocus', wait=0.9, **q); return heard(name, lambda: F.double(hold), wait)
 
 
+def swipe_to(text, n=16):
+    """Reach something the way a person does, so TalkBack remembers the place."""
+    seen = []
+    for i in range(n):
+        f = focused('a11yfocused')
+        if f and text.lower() in (f['desc'] + ' ' + f['text']).lower(): return i
+        F.right(); time.sleep(0.55); seen.append(say(focused('a11yfocused')))
+    raise AssertionError(f'{text!r} not reached by swiping: {seen}')
+
+
+def go_on(name, text, hold=0, wait=1.8):
+    n = swipe_to(text); ev = heard(name, lambda: F.double(hold), wait); f = say(focused('a11yfocused'))
+    check(f'{name}: TalkBack is on', None, f'{f} (after {n} swipes)'); return ev
+
+
 def tb_setup():
     tour('setup', 6); hear('Not now', 'Not now'); snap('tb-setup-2'); tour('setup-2', 6)
     hear('open the guide', 'Feature guide (optional)', how='in'); tour('guide', 4); hear('Set up Calm', 'Set up Calm'); snap('tb-setup-calm'); tour('setup-calm', 8)
@@ -94,45 +109,46 @@ def tb_drawer():
 
 
 def tb_shortcuts():
-    hear('Add shortcut', 'Add shortcut'); tour('slot choices', 5); hear('App', 'App', wait=2.2); snap('tb-picker'); tour('picker', 5); heard('typed clo in the picker', lambda: act('', 'settext', cls='EditText', value='clo'), 2); hear('Clock', 'Clock', wait=2.2); snap('tb-one'); check('focus after adding', None, say(focused('a11yfocused')))
-    hear('hold on Clock', 'Clock', hold=1.2); tour('slot menu', 6)
+    go_on('Add shortcut', 'Add shortcut'); go_on('App', 'App', wait=2.2); snap('tb-picker'); heard('typed clo in the picker', lambda: act('', 'settext', cls='EditText', value='clo'), 2); go_on('Clock', 'Clock', wait=2.2); snap('tb-one')
+    go_on('Add another', 'Add shortcut'); go_on('App again', 'App', wait=2.2); go_on('Calendar', 'Calendar', wait=2.2)
 
 
 def tb_undo():
-    go_home(); hear('hold on Clock again', 'Clock', hold=1.2); t = time.time(); hear('Remove from home', 'Remove from home', wait=1.2); snap('tb-undo'); rows = tour('to Undo', 7, 'Undo'); check('Undo reached', any('Undo' in r for r in rows), f'{time.time() - t:.1f} s after the first swipe towards Remove')
-    heard('Undo', lambda: F.double()); check('Clock is back', has('Clock'), words()); 
-    act('Clock', 'long'); hear('Remove again', 'Remove from home', wait=0.8); act('Calm', 'find', need=False, scroll=False); heard('the strip goes away', lambda: None, 8); snap('tb-undo-gone'); check('focus after the strip', None, say(focused('a11yfocused')))
+    go_home(); go_on('hold on Clock', 'Clock', hold=1.2); tour('slot menu', 6); go_on('Remove from home', 'Remove from home', wait=0.9); t = time.time(); snap('tb-undo'); rows = tour('to Undo', 8, 'Undo'); check('Undo reached', any('Undo' in r for r in rows), f'{len(rows)} swipes, {time.time() - t:.1f} s')
+    heard('Undo', lambda: F.double()); check('Clock is back', has('Clock'), words()); check('focus after Undo', None, say(focused('a11yfocused')))
+    go_on('hold on Clock again', 'Clock', hold=1.2); swipe_to('Remove from home'); F.double(); time.sleep(1.2); F.right(); time.sleep(0.6); F.right(); time.sleep(0.6); check('focus before the strip goes', None, say(focused('a11yfocused'))); heard('the strip goes away', lambda: None, 7); snap('tb-undo-gone'); check('focus after the strip', None, say(focused('a11yfocused')))
 
 
 def tb_settings():
-    go_home(); heard('Settings action', lambda: act('Add shortcut', 'label', label='Settings'), 1.5); tour('settings', 9)
-    hear('Home screen', 'Home screen', how='in'); tour('settings home', 9); hear('Status bar switch', 'Status bar'); hear('Status bar switch again', 'Status bar'); hear('Clock and date', 'Clock and date'); tour('choice', 5); hear('Date only', 'Date only'); check('focus after the choice', None, say(focused('a11yfocused')))
-    hear('Apps on home screen', 'Apps on home screen'); snap('tb-steps'); tour('steps', 6); hear('step up', '5'); hear('Save', 'Save'); heard('Back to settings', lambda: key('BACK')); check('focus after Back', None, say(focused('a11yfocused')))
+    go_home(); heard('Settings action', lambda: act('Add shortcut', 'label', label='Settings'), 1.5); go_on('Home screen', 'Home screen'); go_on('Status bar switch', 'Status bar'); go_on('Status bar switch again', 'Status bar')
+    go_on('Clock and date', 'Clock and date'); go_on('Date only', 'Date only'); go_on('Apps on home screen', 'Apps on home screen'); go_on('step up', '5'); go_on('Save', 'Save'); heard('Back to settings', lambda: key('BACK')); check('focus after Back', None, say(focused('a11yfocused')))
+    go_on('Gestures', 'Gestures'); go_on('Gesture letters', 'Gesture letters'); go_on('Gesture letters again', 'Gesture letters'); snap('tb-letters'); tour('letters', 5); heard('Back', lambda: key('BACK')); check('focus after the letters', None, say(focused('a11yfocused')))
 
 
-def calm(): go_home(); act(sh('date +%H:%M'), 'label', label='Settings', need=False, scroll=False); act('Add shortcut', 'label', label='Settings', need=False, scroll=False, wait=1); act('Calm', how='in', wait=1.2)
+def calm(): go_home(); act('Add shortcut', 'label', label='Settings', wait=1); go_on('Calm', 'Calm')
 
 
 def tb_focus():
-    calm(); hear('Focus mode', 'Focus mode'); tour('focus', 5); hear('Start', 'Start…'); tour('start', 5); heard('Back', lambda: key('BACK')); hear('Schedule', 'Schedule', how='in'); snap('tb-schedule'); tour('schedule', 5)
-    hear('schedule toggle', 'Off'); snap('tb-schedule-on'); hear('Add window', 'Add window'); tour('days', 5); hear('untick Mon', 'Mon'); hear('OK days', 'OK', wait=2); snap('tb-time'); tour('time', 7); hear('OK start', 'OK', wait=2, pkg=''); hear('OK end', 'OK', wait=2, pkg=''); tour('schedule filled', 6)
+    calm(); go_on('Focus mode', 'Focus mode'); tour('focus', 5); go_on('Start', 'Start'); tour('start', 5); heard('Back', lambda: key('BACK')); check('focus after Back from Start', None, say(focused('a11yfocused')))
+    go_on('Allowed apps', 'Allowed apps', wait=2.2); tour('allowed apps', 6); go_on('tick Calendar', 'Calendar'); go_on('tick Camera', 'Camera'); act('Save', 'a11yfocus'); heard('Save', lambda: F.double(), 2); snap('tb-allowed')
+    go_on('Schedule', 'Schedule'); snap('tb-schedule'); tour('schedule', 5); go_on('schedule toggle', 'Off'); go_on('Add window', 'Add window'); tour('days', 4); go_on('untick Mon', 'Mon'); go_on('OK days', 'OK', wait=2); snap('tb-time'); tour('time', 8); act('OK', wait=1.5, pkg=''); act('OK', wait=1.5, pkg=''); tour('schedule filled', 7)
 
 
 def tb_limits():
-    calm(); hear('App limits', 'App limits'); hear('Add app', 'Add app…', wait=2); tour('add app', 5); hear('Calendar', 'Calendar', wait=2); tour('limit', 5); hear('Pause only', 'Pause only', wait=2); tour('limits', 4)
+    calm(); go_on('App limits', 'App limits'); go_on('Add app', 'Add app', wait=2.2); go_on('Calendar', 'Calendar', wait=2); tour('limit', 5); go_on('Pause only', 'Pause only', wait=2); tour('limits', 4); heard('Back', lambda: key('BACK')); check('focus after limits', None, say(focused('a11yfocused')))
 
 
 def tb_pause():
-    go_home(); act('All apps', wait=1.5); hear('open a paused app', 'Calendar', wait=9); snap('tb-pause'); tour('pause', 5); hear('Go back', 'Go back')
+    go_home(); act('All apps', wait=1.5); go_on('open a paused app', 'Calendar', wait=9); snap('tb-pause'); tour('pause', 5); go_on('Go back', 'Go back')
 
 
 def tb_graph():
-    calm(); hear('This week', 'This week', wait=3.5); snap('tb-graph'); tour('graph', 16); hear('pick today', 'today,', how='in'); tour('graph day', 6)
+    calm(); go_on('This week', 'This week', wait=3.5); snap('tb-graph'); tour('graph', 18); go_on('pick today', 'today,'); tour('graph day', 6)
 
 
 def tb_widgets():
-    go_home(); heard('widget space', lambda: act('Add shortcut', 'label', label='Open widget space'), 1.6); snap('tb-widgets'); tour('widget space', 4); hear('Add widget', 'Add widget', wait=3.5); tour('widget picker', 8)
-    heard('typed clock', lambda: act('', 'settext', cls='EditText', value='clock'), 2); hear('Digital', 'Digital', how='in', wait=3.5); snap('tb-widget'); tour('widget added', 7); hear('Widget options', 'Widget 1 options'); tour('widget options', 9); hear('Widget height', 'Widget height', how='in'); tour('widget height', 5); heard('Back', lambda: key('BACK')); hear('Move to Home', 'Move to Home', how='in'); snap('tb-widget-moved')
+    go_home(); heard('widget space', lambda: act('Add shortcut', 'label', label='Open widget space'), 1.6); snap('tb-widgets'); tour('widget space', 4); go_on('Add widget', 'Add widget', wait=3.5); tour('widget picker', 8)
+    heard('typed clock', lambda: act('', 'settext', cls='EditText', value='clock'), 2); go_on('Digital', 'Digital', wait=3.5); snap('tb-widget'); tour('widget added', 7); go_on('Widget options', 'Widget 1 options'); tour('widget options', 9); go_on('Widget height', 'Widget height'); tour('widget height', 5); heard('Back', lambda: key('BACK')); go_on('Move to Home', 'Move to Home'); snap('tb-widget-moved')
 
 
 # ======== The same screens by node actions only, with a stand-in screen reader ========
@@ -151,6 +167,12 @@ def n_menu():
     for label, want in (('Settings', 'Appearance'), ('Open widget space', 'Add widget'), ('Add widget', 'Search widgets…'), ('All apps', 'Search apps…')):
         act('Add shortcut', 'label', label=label, wait=1.5); check('action ' + label, until(want, 6, how='in'), words()[:8]); go_home()
     act('Add shortcut', 'label', label='Notifications', wait=1.5); snap('shade'); check('action Notifications', None, sh('dumpsys window | grep mCurrentFocus')); go_home()
+
+
+def n_swipes():
+    names = lambda: sorted({a.split(':', 1)[1] for n in nodes() for a in n['actions'] if ':' in a})
+    open_settings('Gestures'); act('Swipe left action', how='in'); act('Open app'); time.sleep(0.8); act('Calendar', wait=1); go_home(); check('swipe left opens Calendar: action offered', 'Open Calendar' in names(), names())
+    open_settings('Gestures'); act('Swipe left action', how='in'); act('Choose action', how='in'); act('Device'); act('Flashlight'); go_home(); check('swipe left is Flashlight: action offered', None, names())
 
 
 def n_shortcuts():
@@ -304,7 +326,7 @@ def k_steps():
 
 def k_calm():
     to_settings('Calm'); reach('This week', 'DPAD_DOWN', 12); step('ENTER'); time.sleep(2.5); trail('graph', 'TAB', 9); snap('k-graph'); after('Enter on a day', 'ENTER'); snap('k-graph-day'); esc('the graph', 'This week vs last week'); reach('Focus mode', 'DPAD_UP', 12); step('ENTER'); trail('focus sheet', 'DPAD_DOWN', 4)
-    reach('Allowed apps', 'DPAD_UP', 5); step('ENTER'); time.sleep(1); trail('checklist', 'TAB', 6); snap('k-checklist'); trail('checklist', 'DPAD_DOWN', 4); snap('k-checklist-2'); after('Space', 'SPACE'); snap('k-checklist-3'); trail('to Save', 'TAB', 6); go_home()
+    reach('Allowed apps', 'DPAD_UP', 5); step('ENTER'); time.sleep(1); trail('checklist', 'TAB', 6); snap('k-checklist'); trail('checklist', 'DPAD_DOWN', 4); snap('k-checklist-2'); before = [w for w in words() if 'elected' in w]; after('Enter ticks', 'ENTER'); snap('k-checklist-3'); check('ticked', None, f"{before} -> {[w for w in words() if 'elected' in w]}"); check('TAB presses from the list to Save', None, reach('Save', 'TAB', 40)); go_home()
 
 
 def k_other():
@@ -316,7 +338,7 @@ def k_other():
 # ======== Parem's lock service ========
 def awake(): return 'Awake' in sh('dumpsys power | grep mWakefulness=')
 def wake(): sh('input keyevent KEYCODE_WAKEUP'); time.sleep(0.8); sh('wm dismiss-keyguard'); time.sleep(1.2)
-def twice(): w, h = size(); p = f'{int(w * 0.8)} {int(h * 0.42)}'; sh(f'input tap {p}; input tap {p}'); time.sleep(2)
+def twice(): w, h = size(); p = f'{int(w * 0.8)} {int(h * 0.42)}'; sh(f'input tap {p}; sleep 0.09; input tap {p}'); time.sleep(2)
 
 
 def lock_try(name, want=True):
@@ -361,7 +383,7 @@ def l_off():
 
 def l_admin():
     tap('Lock without accessibility (PIN after every lock)'); time.sleep(1.5); shot('admin', dump=True); check('device admin page', None, texts()[:14])
-    n = next((x for x in tree() if 'ctivate' in x.text and 'device admin' in x.text.lower() and x.clickable), None); tap(n); time.sleep(1.2); shot('admin-on'); check('admin row', None, [t for t in texts(pkg=PKG) if 'admin' in t or 'PIN' in t]); lock_try('with device admin')
+    n = next((x for x in tree() if 'ctivate this' in x.text), None); tap(n); time.sleep(1.2); shot('admin-on'); check('admin row', None, [t for t in texts(pkg=PKG) if 'admin' in t or 'PIN' in t]); lock_try('with device admin')
     home_menu(); tap('Settings'); tap('Gestures'); tap('Lock uses device admin (PIN after each lock): turn off'); time.sleep(1); shot('admin-off'); check('admin removed', PKG not in sh('dumpsys device_policy | grep -A3 "Enabled Device Admins"'), sh('dumpsys device_policy | grep -A3 "Enabled Device Admins"'))
 
 
@@ -382,21 +404,23 @@ def v_start():
     ready('Reader', usage=True); act('Add shortcut'); act('App'); act('Clock', wait=1); STATE['look'] = 'dark'; show_all()
 
 
-def v_light(): put_pref(APP_THEME=1); time.sleep(1); STATE['look'] = 'light'; show_all()
+def theme(name): go_home(); home_menu(); act('Settings'); act('Appearance', how='in'); act('Theme mode'); act(name, wait=1); go_home(); time.sleep(0.8)
 
 
-def ink(theme):
-    put_pref(APP_THEME=theme); time.sleep(1); set_static('Landroid/os/Build;', 'BRAND', 'onyx'); night = 'yes' if 'night: no' in sh('cmd uimode night').lower() or 'no' in sh('cmd uimode night').lower() else 'no'
-    sh('cmd uimode night ' + night); time.sleep(1.5); go_home()
+def v_light(): theme('Light'); STATE['look'] = 'light'; show_all()
 
 
-def v_ink(): ready('Reader', usage=True); act('Add shortcut'); act('App'); act('Clock', wait=1); ink(1); STATE['look'] = 'ink'; show_all()
-def v_ink_dark(): ink(2); STATE['look'] = 'inkdark'; show_all()
+def v_ink():
+    ready('Reader', usage=True); act('Add shortcut'); act('App'); act('Clock', wait=1); theme('Light'); set_static('Landroid/os/Build;', 'BRAND', 'onyx')
+    sh('cmd uimode night yes'); time.sleep(1.5); STATE['look'] = 'ink'; show_all()
+
+
+def v_ink_dark(): theme('Dark'); STATE['look'] = 'inkdark'; show_all()
 
 
 def v_still():
     for k in ('window_animation_scale', 'transition_animation_scale', 'animator_duration_scale'): sh(f'settings put global {k} 0')
-    put_pref(APP_THEME=2); STATE['look'] = 'still'; show_all()
+    theme('Dark'); STATE['look'] = 'still'; show_all()
     go_home(); home_menu(); w, h = size(); swipe(0.5, 0.8, 0.5, 0.97, 250); seen('dragged'); check('a drag closes the sheet', not has('Focus for 25 min'), words()[:6]); act('Add shortcut', 'label', label='Open widget space', wait=1); seen('widgets'); swipe(0.8, 0.4, 0.2, 0.4, 200); seen('swiped back'); check('a swipe leaves Widget space', has('Clock'), words()[:6])
 
 
@@ -404,7 +428,7 @@ main({
     'tb1': [tb_on, tb_setup, tb_home, tb_drawer],
     'tb2': [tb_home_ready, tb_shortcuts, tb_undo, tb_settings],
     'tb3': [tb_home_ready, tb_focus, tb_limits, tb_pause, tb_graph, tb_widgets],
-    'nodesA': [n_setup, n_menu, n_shortcuts, n_folder, n_drawer],
+    'nodesA': [n_setup, n_menu, n_swipes, n_shortcuts, n_folder, n_drawer],
     'nodesB': [n_settings, n_choices, n_gestures, n_focus, n_limits, n_pause, n_graph, n_widgets],
     'keys': [k_setup, k_home, k_drawer, k_search_settings, k_settings, k_steps, k_calm, k_other],
     'lock': [l_consent, l_choose, l_android, l_works, l_off, l_admin],
