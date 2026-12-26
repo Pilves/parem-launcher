@@ -9,6 +9,8 @@ U = 'UserHandle{0}'
 
 # ---- preferences: only Home layout and gestures are written directly ----
 def seed(values):
+    sh('am start -W -a android.settings.SETTINGS'); time.sleep(0.8)  # the Home app in front would restart at once and see an empty file
+    sh(f'am force-stop {PKG}'); time.sleep(0.4)
     raw = sh(f'run-as {PKG} cat {FILE}'); r = ET.fromstring(raw)
     for k, v in values.items():
         for e in [e for e in r if e.get('name') == k]: r.remove(e)
@@ -540,10 +542,10 @@ def messages():
     for f in (1.0, 1.3, 2.0):
         font(f)
         for kind, values in focus_kinds().items():
-            seed({**NOFOCUS, **values}); go_home(); clear_toast(); tap('Slot target', scroll=False); time.sleep(0.5); up = toast_up()
-            check(f'font {f}, {kind}: message', up and T not in top(), f'toast {up} {top()} [{shot(f"toast {f} {kind}")}]')
-        seed({**NOFOCUS, 'FOCUS_MODE_WHITELIST': ''}); go_home(); clear_toast(); menu(); shot(f'menu {f}'); tap('Focus for 25 min', scroll=False); time.sleep(0.3); up = toast_up()
-        check(f'font {f}, started without allowed apps: message', up, f'toast {up} [{shot(f"toast {f} calls only")}] {calm_prefs()}')
+            seed({**NOFOCUS, **values}); go_home(); clear_toast(); tap('Slot target', scroll=False); pic = shot(f'toast {f} {kind}'); up = toast_up()
+            check(f'font {f}, {kind}: message', up and T not in top(), f'toast {up} {top()} [{pic}]')
+        seed({**NOFOCUS, 'FOCUS_MODE_WHITELIST': ''}); go_home(); clear_toast(); menu(); shot(f'menu {f}'); tap('Focus for 25 min', scroll=False); pic = shot(f'toast {f} calls only'); up = toast_up()
+        check(f'font {f}, started without allowed apps: message', up, f'toast {up} [{pic}] {calm_prefs()}')
     font(1.0)
 
 
@@ -585,7 +587,9 @@ def lock_off():
         check(f'font {f}: disclosure text', text and set(parts) <= {'Parem’s'}, f'missing {parts} | {text}')
         check(f'font {f}: buttons on screen', all(ok(b) for b in rows_.values()) if f < 2 else None, f'{rows_} body {body.box if body else None} [{s}]')
         if not all(ok(b) for b in rows_.values()):
-            swipe(0.5, 0.8, 0.5, 0.3); time.sleep(0.6); check(f'font {f}: buttons after a swipe', bool(find('Not now')), f'{[(x, find(x)) for x in rows_]} [{shot(f"lock off {f} scrolled")}]')
+            n = 0
+            while n < 6 and not ok((find('Not now') or Node(bounds='[0,0][0,0]')).box): swipe(0.5, 0.8, 0.5, 0.3); n += 1
+            check(f'font {f}: buttons after {n} swipes', n < 6, f'{[(x, find(x)) for x in rows_]} [{shot(f"lock off {f} scrolled")}]')
         key('BACK'); time.sleep(0.6); check(f'font {f}: Back closes it', page() == 'home', page())
     font(1.0); seed({'DOUBLE_TAP_ACTION': 0})
 
@@ -622,7 +626,7 @@ def allowed_open(name, home=True):
     clear_toast()
     if home: go_home()
     else: sh('am start -a android.settings.SETTINGS'); time.sleep(1); launch()
-    menu(); tap('Focus mode', scroll=False); time.sleep(0.6); n = find('Allowed apps', exact=False); count = (n.text or n.desc) if n else None; shot(name + ' sheet'); tap(n); time.sleep(0.8); shot(name + ' list', dump=True)
+    menu(); tap('Settings', scroll=False); tap('Calm'); time.sleep(0.4); tap('Focus mode'); time.sleep(0.6); n = find('Allowed apps', exact=False); count = (n.text or n.desc) if n else None; shot(name + ' sheet'); tap(n); time.sleep(0.8); shot(name + ' list', dump=True)
     leak(name); return count
 
 
