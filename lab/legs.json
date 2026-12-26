@@ -1,2 +1,2 @@
-[{"name": "s36-stuck", "api": 36, "part": "stuck"}, {"name": "s35-stuck", "api": 35, "part": "stuck"},
- {"name": "s33-stuck", "api": 33, "part": "stuck"}, {"name": "s29-stuck", "api": 29, "part": "stuck"}]
+[{"name": "s36-seq-a", "api": 36, "part": "seq-a"}, {"name": "s33-seq-a", "api": 33, "part": "seq-a"}, {"name": "s29-seq-a", "api": 29, "part": "seq-a"},
+ {"name": "s36-seq-b", "api": 36, "part": "seq-b"}, {"name": "s33-seq-b", "api": 33, "part": "seq-b"}, {"name": "s29-seq-b", "api": 29, "part": "seq-b"}]

@@ -356,7 +356,10 @@ def rates_twice():
         field(); type_text('100 eur in usd'); time.sleep(6); shot(f'rates {i}'); t = texts(pkg=PKG)
         check(f'rates {i}', any('USD ·' in x for x in t), t[:4])
         if i == 1: time.sleep(32)
-    topic(HS); tap('Weather'); tap('Search city', exact=False); type_text('Tartu'); time.sleep(4); check('weather search works here', any('Estonia' in x for x in texts(pkg=PKG)), texts(pkg=PKG)[-6:])
+    topic(HS); tap('Weather'); tap('Search city', exact=False); type_text('Tartu'); a = time.time(); time.sleep(4); t = texts(pkg=PKG); check('weather search works here', any('Estonia' in x for x in t), t[-4:]); shot('weather first look')
+    while time.time() - a < 45 and 'Searching…' in t: time.sleep(0.5); t = texts(pkg=PKG)
+    check('weather search in the end', 'Searching…' not in t, f'{time.time() - a:.0f}s {t[-4:]}'); shot('weather end')
+    if 'Searching…' in t: type_text('u'); time.sleep(1); key('DEL'); time.sleep(5); t = texts(pkg=PKG); check('typing again helps', 'Searching…' not in t, t[-4:]); shot('weather typed again')
 
 
 def weather_times():
