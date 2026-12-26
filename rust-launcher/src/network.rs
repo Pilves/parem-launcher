@@ -16,8 +16,6 @@ pub(crate) struct State {
     /// When the running forecast request started, so that going Home again
     /// does not send a second one. Zero once it has failed.
     weather_checked: i64,
-    /// The latest place search; an older reply is dropped.
-    search: u64,
 }
 
 impl State {

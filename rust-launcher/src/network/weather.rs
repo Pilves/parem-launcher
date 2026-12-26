@@ -3,7 +3,10 @@
 use super::{http, theme};
 use crate::{MATCH, Obj, Result, Ui, WRAP, now_ms, preferences, wellbeing};
 use serde_json::Value;
-use std::cmp::Reverse;
+use std::{
+    cmp::Reverse,
+    sync::atomic::{AtomicU64, Ordering},
+};
 
 const ENABLED: &str = "WEATHER_ENABLED";
 const LAT: &str = "WEATHER_LAT";
@@ -34,6 +37,10 @@ const SEARCH: i32 = 6101;
 const STATUS: i32 = 6102;
 const RESULTS: i32 = 6103;
 const RESULTS_DP: i32 = 250;
+
+/// The latest place search. An older one sends nothing more, and its reply
+/// is dropped.
+static LATEST_SEARCH: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct City {
@@ -160,11 +167,11 @@ fn languages(tags: &str) -> Vec<&str> {
             codes.push(code);
         }
     }
+    codes.truncate(MAX_LANGUAGES);
     if !codes.contains(&"en") {
         codes.truncate(MAX_LANGUAGES - 1);
         codes.push("en");
     }
-    codes.truncate(MAX_LANGUAGES);
     codes
 }
 
@@ -318,7 +325,11 @@ fn fetch(env: &mut jni::JNIEnv, lat: f64, lng: f64) -> Option<f64> {
 
 /// The places found, the likeliest first, and whether a city by that name is
 /// among them. None when the service cannot be reached.
-fn search(env: &mut jni::JNIEnv, query: &str) -> Option<(Vec<City>, bool)> {
+fn search(
+    env: &mut jni::JNIEnv,
+    query: &str,
+    active: &impl Fn() -> bool,
+) -> Option<(Vec<City>, bool)> {
     let query = trim(query);
     let mut cities = Vec::new();
     if query.is_empty() {
@@ -331,7 +342,7 @@ fn search(env: &mut jni::JNIEnv, query: &str) -> Option<(Vec<City>, bool)> {
         asked.extend(full.clone());
         for name in full.into_iter().chain([query.to_owned()]) {
             let url = search_url(&name, language);
-            let reply = http::text(env, &url, MAX_BYTES, 10_000);
+            let reply = http::text_while(env, &url, MAX_BYTES, 10_000, active);
             let Some(found) = reply.and_then(|body| parse_cities(&body)) else {
                 // What an earlier language found is better than an error.
                 if cities.is_empty() {
@@ -534,8 +545,8 @@ impl Ui<'_, '_> {
 
     /// A search 300 ms after the last keystroke; a newer one supersedes it.
     fn search_changed(&mut self, query: String) -> Result {
-        self.state.network.search = self.state.network.search.wrapping_add(1);
-        let generation = self.state.network.search;
+        let generation = LATEST_SEARCH.fetch_add(1, Ordering::Relaxed) + 1;
+        let active = move || LATEST_SEARCH.load(Ordering::Relaxed) == generation;
         if query.encode_utf16().count() < 2 {
             self.show_cities(&[])?;
             return self.status(None);
@@ -543,14 +554,14 @@ impl Ui<'_, '_> {
         let searching = self.s("searching");
         self.status(Some(&searching))?;
         self.after(300, move |ui| {
-            if ui.state.network.search != generation {
+            if !active() {
                 return Ok(());
             }
             let query = query.clone();
             ui.background_work(
-                move |env, _| Ok(search(env, &query)),
+                move |env, _| Ok(search(env, &query, &active)),
                 move |ui, reply| {
-                    if ui.state.network.search != generation || ui.find(RESULTS)?.is_null() {
+                    if !active() || ui.find(RESULTS)?.is_null() {
                         return Ok(());
                     }
                     let Some((cities, settled)) = reply else {
@@ -851,6 +862,7 @@ mod tests {
         assert_eq!(languages("de,en-US-u-mu-celsius"), ["de", "en"]);
         assert_eq!(languages("et,ru,fi,sv"), ["et", "ru", "en"]);
         assert_eq!(languages("et,ru,en,sv"), ["et", "ru", "en"]);
+        assert_eq!(languages("et,ru,fi,en"), ["et", "ru", "en"]);
         for unknown in ["", "und", "und-US"] {
             assert_eq!(languages(unknown), ["en"], "{unknown}");
         }
