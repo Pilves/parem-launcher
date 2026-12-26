@@ -152,14 +152,13 @@ pub(crate) fn spec_of(row: Row) -> &'static Spec {
     &ROWS[index(row)]
 }
 
-/// Row margins in dp (start, top, bottom) where the layout overrides SettingsRow.
-pub(crate) fn margins(row: Row) -> (i32, i32, i32) {
+/// Row margins in dp (top, bottom) where the layout overrides SettingsRow.
+pub(crate) fn margins(row: Row) -> (i32, i32) {
     match row {
-        Row::DoubleTap => (8, 12, 0),
-        Row::WidgetPlacement | Row::Weather | Row::GestureLetters => (0, 12, 4),
-        Row::HiddenApps | Row::CrashReports => (0, 4, 0),
-        Row::StatusBar => (0, 16, 0),
-        _ => (0, 12, 0),
+        Row::WidgetPlacement | Row::Weather | Row::GestureLetters => (12, 4),
+        Row::HiddenApps | Row::CrashReports => (4, 0),
+        Row::StatusBar => (16, 0),
+        _ => (12, 0),
     }
 }
 
@@ -404,7 +403,7 @@ pub(crate) const DATE_TIME_OPTIONS: [(&str, i32); 3] = [("on", 1), ("off", 0), (
 
 pub(crate) fn date_time_label(value: i32) -> &'static str {
     match value {
-        2 => "date",
+        2 => "date_only",
         1 => "on",
         _ => "off",
     }
@@ -890,7 +889,7 @@ mod tests {
     #[test]
     fn option_numbers_show_their_labels() {
         let f = Facts::default();
-        for (n, label) in [(0, "off"), (1, "on"), (2, "date"), (7, "off")] {
+        for (n, label) in [(0, "off"), (1, "on"), (2, "date_only"), (7, "off")] {
             let p = [("DATE_TIME_VISIBILITY", Value::Int(n))];
             assert_eq!(shown(Row::DateTime, &p, &f), Some(Text::Res(label)));
         }

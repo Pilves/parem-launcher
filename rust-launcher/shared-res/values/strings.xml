@@ -74,7 +74,6 @@
     <string name="accessibility_service_description">Lets the double tap or swipe gesture lock your screen. The service only sees taps inside Parem, ignores all of them except its own invisible lock area, and cannot read your screen. Nothing it sees is stored or sent anywhere.</string>
     <string name="close">Close</string>
     <string name="not_now">Not now</string>
-    <string name="date">Date</string>
     <string name="date_only">Date only</string>
     <string name="please_set_parem_as_default_first">Set Parem as default home first</string>
     <string name="hidden_apps_message">Hidden. Find it under Hidden apps in Settings.</string>
@@ -212,6 +211,7 @@
     <string name="search_city">Search city\u2026</string>
     <string name="searching">Searching\u2026</string>
     <string name="no_results">No results found</string>
+    <string name="weather_try_english">Not listed? Try the city\'s English name.</string>
     <string name="current_city">Current: %s</string>
 
     <!-- App Limits -->
@@ -257,7 +257,8 @@
     <string name="weekly_review_no_history">Not enough history yet to compare with last week</string>
     <string name="weekly_review_riser">Most up: %1$s, +%2$s/day</string>
     <string name="weekly_review_faller">Most down: %1$s, \u2212%2$s/day</string>
-    <string name="apps_dont_fit">Only %1$d apps fit — resize or remove widgets first</string>
+    <string name="apps_dont_fit">Only %1$d fit now. Smaller text or fewer widgets make room for more.</string>
+    <string name="apps_now_set_to">It is set to %1$d now.</string>
     <string name="home_apps_hidden">Only %1$d apps fit — hidden: %2$s. Resize or remove widgets, or lower Apps on home screen</string>
     <string name="widget_doesnt_fit">No room on Home. Make a widget shorter or lower Apps on home screen in Settings.</string>
     <string name="folder_name_hint">Social, Work, etc.</string>
@@ -421,13 +422,13 @@
     <string name="onboarding_guide_appearance_body">Open Settings › Appearance to change the theme, wallpaper, text or icons. Automatic themes can follow Android, a schedule or sunrise and sunset.\n\nUse Home screen to change the layout, clock, weather, status bar or widget placement.\n\nText follows the Android font size. Parem reduces motion when Android animations are off.</string>
     <string name="onboarding_guide_data">Backup, privacy and switching back</string>
     <string name="onboarding_guide_data_body">Backup: Android cloud backup leaves Parem out. Under Settings › Backup &amp; Android, use Export settings before you move phones, then Import settings. Import replaces your settings. Widgets, a custom font file, access grants and search history do not transfer, and weather and daily wallpaper have to be turned on again. The file includes your weather city and its coordinates.\n\nCrash reports: off by default, in Settings › About Parem Launcher. If on, Parem saves a report when its own code hits an internal error. It stays on this phone until you send, discard or close it.\n\nPrivacy: app usage, contact matching and notification filtering happen on this phone. Weather, currency rates and daily wallpaper make network requests. Web searches open your browser.\n\nSwitching back: your apps stay installed. Pick another home app in Android Settings › Apps › Default apps › Home app. Names vary by phone.</string>
-    <string name="weather_disclosure">Your search, your language and the chosen place\'s rounded coordinates are sent to Open-Meteo.</string>
+    <string name="weather_disclosure">Your search, your languages and the chosen place\'s rounded coordinates are sent to Open-Meteo.</string>
     <string name="daily_wallpaper_disclosure">The day\'s photo replaces the wallpaper on your home and lock screens. Turning this off leaves the last photo in place.\n\nYour phone regularly downloads a list of photos from GitHub Pages and the day\'s photo from Unsplash or Pexels. These sites see your IP address.</string>
     <string name="turn_on">Turn on</string>
     <string name="weather_credit">Weather data by Open-Meteo.com. Location data by GeoNames via Open-Meteo.</string>
     <string name="agree">Agree</string>
     <string name="contact_search_disclosure">Contact search reads names and phone numbers from your contacts, only on this phone, to match what you type. Parem never saves or sends them.</string>
-    <string name="pause_only">Pause only</string>
+    <string name="pause_only">Mindful pause only</string>
     <string name="add_another_app">Add another app…</string>
     <string name="focus_end_early">End focus early?</string>
     <string name="focus_end_wait">End focus in %1$d…</string>
@@ -457,7 +458,7 @@
     <string name="settings_hint_appearance">Light or dark theme, text size, font, icons, wallpaper</string>
     <string name="settings_hint_gestures">Swipe left, right and down, double tap, letters</string>
     <string name="settings_hint_app_list">Hidden apps, sorting, auto-open, keyboard, contacts, history</string>
-    <string name="settings_hint_calm">Focus, screen time, app limits, mindful pause, quiet notifications, grayscale</string>
+    <string name="settings_hint_calm">Focus, screen time, app limits with mindful pause, quiet notifications, grayscale</string>
     <string name="settings_hint_backup">Export, import, default home app, app info</string>
     <string name="settings_hint_about">Feedback, privacy, crash reports, licences</string>
     <string name="settings_default_home">Default home app</string>
@@ -518,7 +519,7 @@
     <string name="menu_duration">Duration…</string>
     <string name="menu_edit_widget">Edit widget</string>
     <string name="menu_edit_window">Edit days and times</string>
-    <string name="menu_hidden_search">Search hidden apps…</string>
+    <string name="menu_hidden_search">Hidden apps…</string>
     <string name="menu_home_apps">Home &amp; apps</string>
     <string name="menu_horizontal">Horizontal position</string>
     <string name="menu_manage_app">Manage app</string>

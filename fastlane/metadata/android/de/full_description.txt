@@ -31,7 +31,7 @@ Klartext: Limits, Pause und Fokus gelten nur für Apps, die über Parem geöffne
 Kein Konto, kein eigener Server, kein Analyse-, Werbe- oder Tracking-Code. Der Quellcode ist öffentlich, du musst mir also nicht glauben. Kontaktsuche (optional), Benachrichtigungen und App-Suche werden auf dem Smartphone verarbeitet, und Parem fragt nie nach deinem Standort.
 
 Online geht Parem hierfür:
-• Wetter, standardmäßig aus: Die gesuchte und gewählte Stadt und deine Sprache gehen an Open-Meteo.
+• Wetter, standardmäßig aus: Die gesuchte und gewählte Stadt und deine Sprachen gehen an Open-Meteo.
 • Tägliches Hintergrundbild, standardmäßig aus: Liste von GitHub, dann Bilder von Drittanbietern.
 • Wechselkurse, bei einer Umrechnung: höchstens täglich ein fester Download der EZB-Kurse, ohne deine Eingabe.
 

@@ -1,8 +1,12 @@
 //! Open-Meteo weather and place search, ported from WeatherManager,
 //! WeatherPrivacy, WeatherStaleness and WeatherSettingsDialog.
 use super::{http, theme};
-use crate::{MATCH, Result, Ui, WRAP, now_ms, preferences, wellbeing};
+use crate::{MATCH, Obj, Result, Ui, WRAP, now_ms, preferences, wellbeing};
 use serde_json::Value;
+use std::{
+    cmp::Reverse,
+    sync::atomic::{AtomicU64, Ordering},
+};
 
 const ENABLED: &str = "WEATHER_ENABLED";
 const LAT: &str = "WEATHER_LAT";
@@ -23,11 +27,20 @@ const FAHRENHEIT: &[&str] = &[
 ];
 // A forecast is under 1 KB, ten places with postcodes tens of KB.
 const MAX_BYTES: usize = 256 * 1024;
+// A place this large settles a search. For a smaller one the same name is
+// worth asking for in another language, where it may be a city.
+const CITY_PEOPLE: i64 = 50_000;
+const MAX_LANGUAGES: usize = 3;
 
 // View ids of the weather sheet.
 const SEARCH: i32 = 6101;
 const STATUS: i32 = 6102;
 const RESULTS: i32 = 6103;
+const RESULTS_DP: i32 = 250;
+
+/// The latest place search. An older one sends nothing more, and its reply
+/// is dropped.
+static LATEST_SEARCH: AtomicU64 = AtomicU64::new(0);
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct City {
@@ -36,18 +49,48 @@ pub(crate) struct City {
     pub admin1: String,
     pub latitude: f64,
     pub longitude: f64,
+    pub population: i64,
 }
 
 impl City {
     pub(crate) fn display_name(&self) -> String {
         let mut text = self.name.clone();
         for part in [&self.admin1, &self.country] {
-            if !part.is_empty() {
+            // Tartu lies in the region Tartu, Luxembourg in Luxembourg.
+            if !part.is_empty() && *part != self.name {
                 text.push_str(", ");
                 text.push_str(part);
             }
         }
         text
+    }
+
+    /// The name only starts with what was typed, as Tartus does for Tartu.
+    /// Munich for München does not: that is the same place by another name.
+    fn longer(&self, asked: &[String]) -> bool {
+        let name = self.name.to_lowercase();
+        let asked: Vec<_> = asked.iter().map(|name| name.to_lowercase()).collect();
+        !asked.contains(&name) && asked.iter().any(|start| name.starts_with(start))
+    }
+}
+
+/// Whether the list holds a city by the name that was asked for.
+fn settled(cities: &[City], asked: &[String]) -> bool {
+    cities
+        .iter()
+        .any(|city| city.population >= CITY_PEOPLE && !city.longer(asked))
+}
+
+/// Adds the places that another language found too only once.
+fn merge(cities: &mut Vec<City>, found: Vec<City>) {
+    for city in found {
+        let place = (city.latitude, city.longitude);
+        if !cities
+            .iter()
+            .any(|known| (known.latitude, known.longitude) == place)
+        {
+            cities.push(city);
+        }
     }
 }
 
@@ -69,21 +112,67 @@ fn language_tags(env: &mut jni::JNIEnv) -> String {
                 &[],
             )?
             .l()?;
-        let tags = env
-            .call_method(&list, "toLanguageTags", "()Ljava/lang/String;", &[])?
-            .l()?;
-        crate::bridge::to_string(env, &tags)
+        tags(env, &list)
     });
     http::clear(env);
     tags.unwrap_or_default()
 }
 
-/// The first language, or English. Tags already have he where Java says iw.
-fn language(tags: &str) -> &str {
-    match tags.split(['-', ',']).next() {
-        None | Some("" | "und") => "en",
-        Some(code) => code,
+fn tags(env: &mut jni::JNIEnv, list: &Obj) -> Result<String> {
+    let tags = env
+        .call_method(list, "toLanguageTags", "()Ljava/lang/String;", &[])?
+        .l()?;
+    crate::bridge::to_string(env, &tags)
+}
+
+/// The phone's languages without one chosen only for Parem: English (United
+/// States) as the app's language does not move the phone out of Estonia.
+fn phone_tags(ui: &mut Ui) -> String {
+    // Android 13 brought both languages per app and this list.
+    if ui.state.sdk < 33 {
+        return language_tags(ui.env);
     }
+    let activity = ui.activity;
+    let tags = ui.env.with_local_frame(8, |env| -> Result<String> {
+        let service = env.new_string("locale")?;
+        let manager = env
+            .call_method(
+                activity,
+                "getSystemService",
+                "(Ljava/lang/String;)Ljava/lang/Object;",
+                &[(&service).into()],
+            )?
+            .l()?;
+        let list = env
+            .call_method(
+                &manager,
+                "getSystemLocales",
+                "()Landroid/os/LocaleList;",
+                &[],
+            )?
+            .l()?;
+        tags(env, &list)
+    });
+    http::clear(ui.env);
+    tags.unwrap_or_default()
+}
+
+/// The languages to search in: the phone's own in their order, then English.
+/// Tags already have he where Java says iw.
+fn languages(tags: &str) -> Vec<&str> {
+    let mut codes = Vec::new();
+    for tag in tags.split(',') {
+        let code = tag.split('-').next().unwrap_or_default();
+        if !matches!(code, "" | "und") && !codes.contains(&code) {
+            codes.push(code);
+        }
+    }
+    codes.truncate(MAX_LANGUAGES);
+    if !codes.contains(&"en") {
+        codes.truncate(MAX_LANGUAGES - 1);
+        codes.push("en");
+    }
+    codes
 }
 
 /// The region of a tag such as en-US, zh-Hans-CN or es-419.
@@ -148,7 +237,8 @@ fn trim(text: &str) -> &str {
     text.trim_matches(white)
 }
 
-/// Open-Meteo matches names in the given language and the local one.
+/// Open-Meteo matches names in the given language, and only for some places
+/// the local one too.
 fn search_url(query: &str, language: &str) -> String {
     format!(
         "https://geocoding-api.open-meteo.com/v1/search?name={}&count=10&language={language}&format=json",
@@ -156,14 +246,20 @@ fn search_url(query: &str, language: &str) -> String {
     )
 }
 
-/// Open-Meteo matches two characters only against a complete name, and in
-/// Japanese it lists most cities with their suffix: 大阪市 but not 大阪.
-fn japanese_city(query: &str, language: &str) -> Option<String> {
-    let query = trim(query);
-    if language != "ja" || query.chars().count() != 2 {
+/// Open-Meteo matches two characters only against a complete name, and lists
+/// many East Asian cities with their suffix: 大阪市 but not 大阪.
+fn full_name(query: &str, language: &str) -> Option<String> {
+    if query.is_ascii() || query.chars().count() != 2 {
         return None;
     }
-    let suffix = if query == "東京" { '都' } else { '市' };
+    let suffix = match (language, query) {
+        ("ja", "東京") => "都",
+        ("ja" | "zh", _) => "市",
+        ("ko", "서울") => "특별시",
+        ("ko", "부산" | "대구" | "인천" | "광주" | "대전" | "울산") => "광역시",
+        ("ko", _) => "시",
+        _ => return None,
+    };
     Some(format!("{query}{suffix}"))
 }
 
@@ -203,6 +299,7 @@ fn parse_cities(body: &str) -> Option<Vec<City>> {
                 admin1: text(o, "admin1"),
                 latitude: number(o.get("latitude")).unwrap_or(0.0),
                 longitude: number(o.get("longitude")).unwrap_or(0.0),
+                population: number(o.get("population")).unwrap_or(0.0) as i64,
             })
         })
         .collect()
@@ -226,23 +323,42 @@ fn fetch(env: &mut jni::JNIEnv, lat: f64, lng: f64) -> Option<f64> {
     parse_forecast(&http::text(env, &url, MAX_BYTES, 15_000)?)
 }
 
-fn search(env: &mut jni::JNIEnv, query: &str) -> Option<Vec<City>> {
-    if trim(query).is_empty() {
-        return Some(Vec::new());
+/// The places found, the likeliest first, and whether a city by that name is
+/// among them. None when the service cannot be reached.
+fn search(
+    env: &mut jni::JNIEnv,
+    query: &str,
+    active: &impl Fn() -> bool,
+) -> Option<(Vec<City>, bool)> {
+    let query = trim(query);
+    let mut cities = Vec::new();
+    if query.is_empty() {
+        return Some((cities, true));
     }
     let tags = language_tags(env);
-    let language = language(&tags);
-    let mut ask = |name: &str| {
-        let url = search_url(name, language);
-        parse_cities(&http::text(env, &url, MAX_BYTES, 10_000)?)
-    };
-    if let Some(name) = japanese_city(query, language) {
-        let cities = ask(&name)?;
-        if !cities.is_empty() {
-            return Some(cities);
+    let mut asked = vec![query.to_owned()];
+    'asking: for language in languages(&tags) {
+        let full = full_name(query, language);
+        asked.extend(full.clone());
+        for name in full.into_iter().chain([query.to_owned()]) {
+            let url = search_url(&name, language);
+            let reply = http::text_while(env, &url, MAX_BYTES, 10_000, active);
+            let Some(found) = reply.and_then(|body| parse_cities(&body)) else {
+                // What an earlier language found is better than an error.
+                if cities.is_empty() {
+                    return None;
+                }
+                break 'asking;
+            };
+            merge(&mut cities, found);
+            if settled(&cities, &asked) {
+                break 'asking;
+            }
         }
     }
-    ask(query)
+    cities.sort_by_key(|city| (city.longer(&asked), Reverse(city.population)));
+    let settled = settled(&cities, &asked);
+    Some((cities, settled))
 }
 
 /// What home shows: the reading, and whether it is dimmed as stale. None when
@@ -260,7 +376,7 @@ pub(crate) fn reading(ui: &mut Ui) -> Option<(String, bool)> {
     if level == 2 {
         return None;
     }
-    let fahrenheit = uses_fahrenheit(&language_tags(ui.env));
+    let fahrenheit = uses_fahrenheit(&phone_tags(ui));
     Some((format_temperature(celsius, fahrenheit), level == 1))
 }
 
@@ -397,9 +513,12 @@ impl Ui<'_, '_> {
             sheet.title(ui, &title)?;
             sheet.message(ui, &disclosure)?;
             sheet.message(ui, &credit)?;
+            // A field insets its own text by 4dp, which the other views match.
             let content = ui.column()?;
+            ui.pad(&content, 20, 0, 20, 0)?;
             if let Some(current) = current {
                 let label = ui.text(&current, 14.0)?;
+                ui.pad(&label, 4, 0, 4, 0)?;
                 let muted = ui.state.muted;
                 ui.color(&label, muted)?;
                 ui.add(&content, &label, MATCH, WRAP)?;
@@ -410,13 +529,14 @@ impl Ui<'_, '_> {
             ui.set_id(&edit, SEARCH)?;
             ui.add(&content, &edit, MATCH, WRAP)?;
             let status = ui.text("", 14.0)?;
+            ui.pad(&status, 4, 4, 4, 4)?;
             ui.set_id(&status, STATUS)?;
             visible(ui, &status, false)?;
             ui.add(&content, &status, MATCH, WRAP)?;
             let list = ui.column()?;
             ui.set_id(&list, RESULTS)?;
             let scroll = ui.scroll(&list)?;
-            let height = ui.dp(250);
+            let height = ui.dp(RESULTS_DP);
             ui.add(&content, &scroll, MATCH, height)?;
             sheet.view(ui, &content)?;
             ui.on_change(&edit, |ui, text| ui.search_changed(text))
@@ -425,8 +545,8 @@ impl Ui<'_, '_> {
 
     /// A search 300 ms after the last keystroke; a newer one supersedes it.
     fn search_changed(&mut self, query: String) -> Result {
-        self.state.network.search = self.state.network.search.wrapping_add(1);
-        let generation = self.state.network.search;
+        let generation = LATEST_SEARCH.fetch_add(1, Ordering::Relaxed) + 1;
+        let active = move || LATEST_SEARCH.load(Ordering::Relaxed) == generation;
         if query.encode_utf16().count() < 2 {
             self.show_cities(&[])?;
             return self.status(None);
@@ -434,29 +554,30 @@ impl Ui<'_, '_> {
         let searching = self.s("searching");
         self.status(Some(&searching))?;
         self.after(300, move |ui| {
-            if ui.state.network.search != generation {
+            if !active() {
                 return Ok(());
             }
             let query = query.clone();
             ui.background_work(
-                move |env, _| Ok(search(env, &query)),
-                move |ui, cities| {
-                    if ui.state.network.search != generation || ui.find(RESULTS)?.is_null() {
+                move |env, _| Ok(search(env, &query, &active)),
+                move |ui, reply| {
+                    if !active() || ui.find(RESULTS)?.is_null() {
                         return Ok(());
                     }
-                    let found = cities.as_deref().unwrap_or_default();
-                    ui.show_cities(found)?;
-                    match cities {
-                        None => {
-                            let text = ui.s("weather_search_failed");
-                            ui.status(Some(&text))
-                        }
-                        Some(list) if list.is_empty() => {
-                            let text = ui.s("no_results");
-                            ui.status(Some(&text))
-                        }
-                        Some(_) => ui.status(None),
+                    let Some((cities, settled)) = reply else {
+                        ui.show_cities(&[])?;
+                        let text = ui.s("weather_search_failed");
+                        return ui.status(Some(&text));
+                    };
+                    ui.show_cities(&cities)?;
+                    if settled {
+                        return ui.status(None);
                     }
+                    let mut text = ui.s("weather_try_english");
+                    if cities.is_empty() {
+                        text = format!("{}\n{text}", ui.s("no_results"));
+                    }
+                    ui.status(Some(&text))
                 },
             )
         })
@@ -470,7 +591,11 @@ impl Ui<'_, '_> {
         if let Some(text) = text {
             self.set_text(&view, text)?;
         }
-        visible(self, &view, text.is_some())
+        visible(self, &view, text.is_some())?;
+        // At large text sizes the field sits right above the keyboard.
+        let field = self.find(SEARCH)?;
+        let below = self.dp(RESULTS_DP);
+        self.show_below(&field, below)
     }
 
     fn show_cities(&mut self, cities: &[City]) -> Result {
@@ -483,7 +608,7 @@ impl Ui<'_, '_> {
         self.rows(|ui| {
             for city in cities {
                 let row = ui.column()?;
-                ui.pad(&row, 8, 10, 8, 10)?;
+                ui.pad(&row, 4, 10, 4, 10)?;
                 let min = ui.dp(48);
                 ui.env
                     .call_method(&row, "setMinimumHeight", "(I)V", &[min.into()])?;
@@ -517,7 +642,7 @@ impl Ui<'_, '_> {
     }
 }
 
-fn visible(ui: &mut Ui, view: &crate::Obj, shown: bool) -> Result {
+fn visible(ui: &mut Ui, view: &Obj, shown: bool) -> Result {
     let value = if shown { 0 } else { 8 };
     ui.env
         .call_method(view, "setVisibility", "(I)V", &[value.into()])?;
@@ -649,17 +774,74 @@ mod tests {
 
     #[test]
     fn place_search_replies() {
-        let body = r#"{"results":[{"name":"Tallinn","latitude":59.43696,"longitude":24.75353,"country":"Estonia","admin1":"Harjumaa"},{"name":"Tartu"}]}"#;
+        let body = r#"{"results":[{"name":"Tallinn","latitude":59.43696,"longitude":24.75353,"country":"Estonia","admin1":"Harjumaa","population":394024},{"name":"Tartu"}]}"#;
         let cities = parse_cities(body).unwrap();
         assert_eq!(cities[0].display_name(), "Tallinn, Harjumaa, Estonia");
         assert_eq!(cities[1].display_name(), "Tartu");
         assert_eq!((cities[1].latitude, cities[1].longitude), (0.0, 0.0));
+        assert_eq!((cities[0].population, cities[1].population), (394_024, 0));
         assert_eq!(
             parse_cities(r#"{"generationtime_ms":0.5}"#),
             Some(Vec::new())
         );
         assert_eq!(parse_cities(r#"{"results":[1]}"#), None);
         assert_eq!(parse_cities("<html>"), None);
+    }
+
+    fn city(name: &str, population: i64, latitude: f64) -> City {
+        City {
+            name: name.into(),
+            country: String::new(),
+            admin1: String::new(),
+            latitude,
+            longitude: 0.0,
+            population,
+        }
+    }
+
+    #[test]
+    fn a_region_or_country_named_like_the_city_is_left_out() {
+        let tartu = City {
+            admin1: "Tartu".into(),
+            country: "Estonia".into(),
+            ..city("Tartu", 0, 0.0)
+        };
+        assert_eq!(tartu.display_name(), "Tartu, Estonia");
+        let singapore = City {
+            country: "Singapore".into(),
+            ..city("Singapore", 0, 0.0)
+        };
+        assert_eq!(singapore.display_name(), "Singapore");
+    }
+
+    #[test]
+    fn a_city_by_the_typed_name_settles_the_search() {
+        let asked = |name: &str| [name.to_owned()];
+        // Phones in English list only small places for Wien.
+        assert!(!settled(&[city("Wien", 0, 44.0)], &asked("Wien")));
+        assert!(settled(&[city("Wien", 1_691_468, 48.2)], &asked("wien")));
+        // Another name of the same place counts, a longer name does not.
+        assert!(settled(
+            &[city("Munich", 1_260_391, 48.1)],
+            &asked("München")
+        ));
+        assert!(!settled(&[city("Tartus", 115_769, 34.9)], &asked("Tartu")));
+        assert!(!settled(&[], &asked("Wien")));
+        // A name sent with its suffix is the name that was meant.
+        let osaka = [city("大阪市", 2_592_413, 34.7)];
+        assert!(!settled(&osaka, &asked("大阪")));
+        assert!(settled(&osaka, &["大阪".into(), "大阪市".into()]));
+    }
+
+    #[test]
+    fn places_found_in_two_languages_are_listed_once() {
+        let mut cities = vec![city("Vienna", 1_691_468, 48.2)];
+        merge(
+            &mut cities,
+            vec![city("Wien", 1_691_468, 48.2), city("Wien", 0, 44.0)],
+        );
+        let names: Vec<_> = cities.iter().map(|city| city.name.as_str()).collect();
+        assert_eq!(names, ["Vienna", "Wien"]);
     }
 
     #[test]
@@ -672,22 +854,35 @@ mod tests {
     }
 
     #[test]
-    fn place_names_are_searched_in_the_first_language() {
-        assert_eq!(language("pl-PL,en-US"), "pl");
-        assert_eq!(language("he"), "he");
-        assert_eq!(language("zh-Hans-CN"), "zh");
-        assert_eq!(language("de,en-US-u-mu-celsius"), "de");
+    fn place_names_are_searched_in_the_phones_languages_and_english() {
+        assert_eq!(languages("pl-PL,en-US"), ["pl", "en"]);
+        assert_eq!(languages("en-US,de-AT"), ["en", "de"]);
+        assert_eq!(languages("he"), ["he", "en"]);
+        assert_eq!(languages("zh-Hans-CN,zh-Hant-TW"), ["zh", "en"]);
+        assert_eq!(languages("de,en-US-u-mu-celsius"), ["de", "en"]);
+        assert_eq!(languages("et,ru,fi,sv"), ["et", "ru", "en"]);
+        assert_eq!(languages("et,ru,en,sv"), ["et", "ru", "en"]);
+        assert_eq!(languages("et,ru,fi,en"), ["et", "ru", "en"]);
         for unknown in ["", "und", "und-US"] {
-            assert_eq!(language(unknown), "en", "{unknown}");
+            assert_eq!(languages(unknown), ["en"], "{unknown}");
         }
     }
 
     #[test]
-    fn short_japanese_names_are_tried_as_cities_first() {
-        assert_eq!(japanese_city("東京", "ja").as_deref(), Some("東京都"));
-        assert_eq!(japanese_city(" 大阪 ", "ja").as_deref(), Some("大阪市"));
-        assert_eq!(japanese_city("名古屋", "ja"), None);
-        assert_eq!(japanese_city("北京", "zh"), None);
+    fn short_east_asian_names_are_tried_with_their_suffix() {
+        for (query, language, name) in [
+            ("東京", "ja", "東京都"),
+            ("大阪", "ja", "大阪市"),
+            ("台北", "zh", "台北市"),
+            ("서울", "ko", "서울특별시"),
+            ("부산", "ko", "부산광역시"),
+            ("수원", "ko", "수원시"),
+        ] {
+            assert_eq!(full_name(query, language).as_deref(), Some(name));
+        }
+        assert_eq!(full_name("名古屋", "ja"), None);
+        assert_eq!(full_name("東京", "en"), None);
+        assert_eq!(full_name("Oz", "ja"), None);
     }
 
     #[test]

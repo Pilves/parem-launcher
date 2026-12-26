@@ -25,7 +25,6 @@
     <string name="light">Világos</string>
     <string name="close">Bezárás</string>
     <string name="not_now">Később</string>
-    <string name="date">Dátum</string>
     <string name="date_only">Csak dátum</string>
     <string name="please_set_parem_as_default_first">Kérjük, állítsa be az Parem Launcher-t alapértelmezett indítóként</string>
     <string name="swipe_down_for">Simítson lefelé a következőért</string>

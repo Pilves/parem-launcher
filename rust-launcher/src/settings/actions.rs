@@ -200,13 +200,9 @@ pub(super) fn wallpaper_source(ui: &mut Ui) -> Result {
     ui.settings_link(&url)
 }
 
-/// The omnibox's quiet sub-settings open what the quiet sheet offers, or the
-/// sheet itself while the filter is not on.
+/// The omnibox's quiet sub-settings open what the quiet sheet offers while
+/// the filter is on.
 pub(super) fn quiet_control(ui: &mut Ui, target: Target) -> Result {
-    if !system::quiet_on(ui)? {
-        ui.quiet_settings()?;
-        return then_sync(ui);
-    }
     match target {
         Target::QuietAllowed => ui.quiet_allowed(),
         Target::QuietSilent => {
@@ -291,16 +287,21 @@ fn choose(
 fn home_apps(ui: &mut Ui) -> Result {
     let capacity = crate::home::capacity(ui).clamp(0, 8);
     let current = ui.int("HOME_APPS_NUM", 4);
-    let mut title = ui.s("apps_on_home_screen");
+    let title = ui.s("apps_on_home_screen");
+    let mut note = None;
     if capacity < 8 {
-        title.push_str(&format!(
-            "\n{}",
-            ui.s("apps_dont_fit").replace("%1$d", &capacity.to_string())
-        ));
+        let mut text = ui.s("apps_dont_fit").replace("%1$d", &capacity.to_string());
+        if current > capacity {
+            // The wheel cannot show the saved number, and Save replaces it.
+            let saved = ui.s("apps_now_set_to");
+            text = format!("{text} {}", saved.replace("%1$d", &current.to_string()));
+        }
+        note = Some(text);
     }
     let labels: Vec<_> = (0..=capacity).map(|x| x.to_string()).collect();
-    ui.steps(
+    ui.steps_with_note(
         &title,
+        note.as_deref(),
         &labels,
         current.max(0) as usize,
         "save",

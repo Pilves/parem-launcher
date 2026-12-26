@@ -223,6 +223,7 @@ impl Ui<'_, '_> {
         if self.state.dialogs.is_empty() {
             self.refresh()?;
         } else {
+            self.hold_page_width()?;
             self.state.refresh_pending = true;
         }
         self.reload_apps()

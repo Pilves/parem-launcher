@@ -170,7 +170,7 @@ fn rename(ui: &mut Ui, app: &App) -> Result {
         let edit = ui.rename_field(RENAME, &name)?;
         let target = app.clone();
         ui.on_edit(&edit, move |ui| save(ui, &target))?;
-        sheet.view(ui, &edit)?;
+        sheet.field(ui, &edit)?;
         let target = app.clone();
         let label = ui.s("save");
         sheet.row(ui, Row::new(&label).primary().keep_open(), move |ui| {

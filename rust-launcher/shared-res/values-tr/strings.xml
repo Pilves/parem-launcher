@@ -42,7 +42,6 @@
     <string name="light">Açık</string>
     <string name="close">Kapat</string>
     <string name="not_now">Şimdi değil</string>
-    <string name="date">Tarih</string>
     <string name="date_only">Sadece tarih</string>
     <string name="please_set_parem_as_default_first">Lütfen önce Parem Launcher\'ı varsayılan başlatıcınız olarak ayarlayın</string>
     <string name="app_not_found">Uygulama bulunamadı</string>

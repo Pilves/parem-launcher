@@ -23,6 +23,8 @@ const PRESSED: i32 = 0x0101_00a7;
 const FOCUSED: i32 = 0x0101_009c;
 /// Vertically centred, at the start of the line.
 const MIDDLE_START: i32 = 0x0080_0013;
+/// How far the scroller keeps its rows below the rounded corners.
+const TOP: i32 = 12;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Check {
@@ -436,6 +438,20 @@ fn margins<'j>(
     Ok(params)
 }
 
+/// Three rows of a list at the current text size. A keyboard can leave less
+/// than that, and then the whole sheet scrolls instead of the list shrinking.
+fn list_height(ui: &Ui) -> i32 {
+    let line = body(ui) * 1.2 * ui.state.scale * ui.state.system_scale;
+    ui.dp((3. * (28. + line).max(48.)) as i32)
+}
+
+/// START follows the direction of each text, so an untranslated label would
+/// sit on the wrong side of a right-to-left page. VIEW_START follows the page.
+pub(crate) fn align_start(ui: &mut Ui, view: &Obj) -> Result {
+    const VIEW_START: i32 = 5;
+    call(ui, view, "setTextAlignment", "(I)V", &[VIEW_START.into()])
+}
+
 fn heading(ui: &mut Ui, view: &Obj) -> Result {
     call(ui, view, "setAccessibilityHeading", "(Z)V", &[true.into()])
 }
@@ -523,9 +539,9 @@ impl<'j> Sheet<'j> {
         })
     }
 
-    /// Give an inner list at least one row and all spare height in a full sheet.
+    /// Give an inner list a few rows at least and all spare height in a full sheet.
     pub(crate) fn weighted(&mut self, ui: &mut Ui<'_, 'j>, list: &Obj) -> Result {
-        ui.weight(&self.column, list, MATCH, ui.dp(48), 1.)
+        ui.weight(&self.column, list, MATCH, list_height(ui), 1.)
     }
     pub(crate) fn pane_name(&self, ui: &mut Ui, title: &str) -> Result {
         let text = ui.js(title)?;
@@ -541,6 +557,7 @@ impl<'j> Sheet<'j> {
     pub(crate) fn title(&mut self, ui: &mut Ui<'_, 'j>, text: &str) -> Result {
         let size = if ui.state.tablet { 32. } else { 28. };
         let title = ui.text(text, size)?;
+        align_start(ui, &title)?;
         heading(ui, &title)?;
         ui.pad(&title, SIDE, 8, SIDE, 8)?;
         self.view(ui, &title)
@@ -548,6 +565,7 @@ impl<'j> Sheet<'j> {
     pub(crate) fn message(&mut self, ui: &mut Ui<'_, 'j>, text: &str) -> Result {
         let size = body(ui);
         let message = ui.text(text, size)?;
+        align_start(ui, &message)?;
         ui.pad(&message, SIDE, 8, SIDE, 16)?;
         self.view(ui, &message)
     }
@@ -555,6 +573,7 @@ impl<'j> Sheet<'j> {
     pub(crate) fn section(&mut self, ui: &mut Ui<'_, 'j>, text: &str) -> Result {
         self.gap(ui)?;
         let caption = ui.text(text, 14.)?;
+        align_start(ui, &caption)?;
         ui.color(&caption, ui.state.muted)?;
         ui.pad(&caption, SIDE, 0, SIDE, 8)?;
         heading(ui, &caption)?;
@@ -569,6 +588,11 @@ impl<'j> Sheet<'j> {
     }
     pub(crate) fn view(&mut self, ui: &mut Ui<'_, 'j>, view: &Obj) -> Result {
         ui.add(&self.column, view, MATCH, WRAP)
+    }
+    /// A text field. Android already insets its text and its line by 4dp.
+    pub(crate) fn field(&mut self, ui: &mut Ui<'_, 'j>, field: &Obj) -> Result {
+        let params = margins(ui, (MATCH, WRAP), [SIDE - 4, 0, SIDE - 4, 0])?;
+        add_with(ui, &self.column, field, &params)
     }
 
     pub(crate) fn row(
@@ -604,6 +628,7 @@ impl<'j> Sheet<'j> {
             None => {}
         }
         ui.describe(&view, &row.description())?;
+        align_start(ui, &view)?;
         ui.pad(&view, SIDE, 14, SIDE, 14)?;
         let effect = feedback(ui, filled.then_some(ui.state.accent))?;
         set_drawable(ui, &view, "setBackground", &effect)?;
@@ -685,6 +710,15 @@ impl<'j> Sheet<'j> {
             &[false.into()],
         )?;
         call(ui, &scroll, "setFillViewport", "(Z)V", &[fill.into()])?;
+        // With a keyboard the scroller can hold the focus before a row does.
+        // Lighting up the whole sheet would point at nothing.
+        call(
+            ui,
+            &scroll,
+            "setDefaultFocusHighlightEnabled",
+            "(Z)V",
+            &[false.into()],
+        )?;
         self.draggable(ui, &scroll)?;
         Ok(scroll)
     }
@@ -772,11 +806,26 @@ impl<'j> Ui<'_, 'j> {
         commit: &str,
         pick: impl Fn(&mut Ui, usize) -> Result + 'static,
     ) -> Result {
+        self.steps_with_note(title, None, labels, current, commit, pick)
+    }
+
+    pub(crate) fn steps_with_note(
+        &mut self,
+        title: &str,
+        note: Option<&str>,
+        labels: &[String],
+        current: usize,
+        commit: &str,
+        pick: impl Fn(&mut Ui, usize) -> Result + 'static,
+    ) -> Result {
         if labels.is_empty() {
             return Ok(());
         }
         self.child_sheet(|ui, sheet| {
             sheet.title(ui, title)?;
+            if let Some(note) = note {
+                sheet.message(ui, note)?;
+            }
             let wheel = ui.view("android/widget/NumberPicker")?;
             let values =
                 ui.env
@@ -827,6 +876,85 @@ impl<'j> Ui<'_, 'j> {
             })?;
             Ok(())
         })
+    }
+
+    /// Scrolls the open sheet until `below` pixels under a search field show,
+    /// or the field reaches the top. A sheet that shows both stays in place.
+    pub(crate) fn show_below(&mut self, field: &Obj, below: i32) -> Result {
+        if field.is_null() {
+            return Ok(());
+        }
+        let height = self.env.call_method(field, "getHeight", "()I", &[])?.i()?;
+        let top = -self.dp(TOP);
+        let area = self.env.new_object(
+            "android/graphics/Rect",
+            "(IIII)V",
+            &[0.into(), top.into(), 1.into(), (height + below).into()],
+        )?;
+        let at_once = self.still()?;
+        call(
+            self,
+            field,
+            "requestRectangleOnScreen",
+            "(Landroid/graphics/Rect;Z)Z",
+            &[(&area).into(), at_once.into()],
+        )
+    }
+
+    /// A page is drawn for one window width, and behind an open sheet it is
+    /// drawn again only once the sheet closes. After a turn its old side
+    /// margins would squeeze it to a few letters, so it keeps its old width.
+    pub(crate) fn hold_page_width(&mut self) -> Result {
+        const CONTENT: i32 = 0x0102_0002; // android.R.id.content
+        const CENTER_HORIZONTAL: i32 = 1;
+        if crate::widgets::Surface::for_page(self.state.page).is_some() {
+            return Ok(());
+        }
+        let mut page = get(
+            self,
+            self.activity,
+            "findViewById",
+            "(I)Landroid/view/View;",
+            &[CONTENT.into()],
+        )?;
+        // Android's content frame, the root that Ui::show adds, then the page.
+        for _ in 0..2 {
+            if page.is_null() {
+                return Ok(());
+            }
+            page = get(
+                self,
+                &page,
+                "getChildAt",
+                "(I)Landroid/view/View;",
+                &[0.into()],
+            )?;
+        }
+        if page.is_null() {
+            return Ok(());
+        }
+        let width = self.env.call_method(&page, "getWidth", "()I", &[])?.i()?;
+        let params = get(
+            self,
+            &page,
+            "getLayoutParams",
+            "()Landroid/view/ViewGroup$LayoutParams;",
+            &[],
+        )?;
+        // A second turn keeps the width the page was drawn for.
+        if width <= 0 || self.env.get_field(&params, "width", "I")?.i()? != MATCH {
+            return Ok(());
+        }
+        self.env.set_field(&params, "width", "I", width.into())?;
+        self.env
+            .set_field(&params, "gravity", "I", CENTER_HORIZONTAL.into())?;
+        call(
+            self,
+            &page,
+            "setLayoutParams",
+            "(Landroid/view/ViewGroup$LayoutParams;)V",
+            &[(&params).into()],
+        )
     }
 
     /// Whether a check box or radio row is on.
@@ -980,10 +1108,11 @@ impl<'j> Ui<'_, 'j> {
         done: impl Fn(&mut Ui, i32) -> Result + 'static,
     ) -> Result {
         self.child_modal(|ui| {
-            let style = if ui.state.dark {
-                "TimeDialogDark"
-            } else {
-                "TimeDialogLight"
+            let style = match (ui.state.eink, ui.state.dark) {
+                (false, true) => "TimeDialogDark",
+                (false, false) => "TimeDialogLight",
+                (true, true) => "TimeDialogInkDark",
+                (true, false) => "TimeDialogInkLight",
             };
             let style = resource(ui, style, "style")?;
             let builder = ui.env.new_object(
@@ -1004,6 +1133,8 @@ impl<'j> Ui<'_, 'j> {
                 &[(&context).into()],
             )?;
             ui.set_id(&picker, TIME)?;
+            // The picker starts with a filled header, right under the title.
+            ui.pad(&picker, 0, 12, 0, 0)?;
             let boxed = ui
                 .env
                 .call_static_method(
@@ -1126,11 +1257,26 @@ pub(crate) fn insets(env: &mut JNIEnv, root: &Obj, insets: &Obj) -> Result {
         navigation = env.get_field(&bars, "bottom", "I")?.i()?;
         keyboard = env.get_field(&ime, "bottom", "I")?.i()?;
     } else {
+        // Android 10 clears the stable insets before they reach this view, and
+        // without them the navigation bar would count as a keyboard.
+        let window = env
+            .call_method(
+                root,
+                "getRootWindowInsets",
+                "()Landroid/view/WindowInsets;",
+                &[],
+            )?
+            .l()?;
+        navigation = if window.is_null() {
+            0
+        } else {
+            env.call_method(&window, "getStableInsetBottom", "()I", &[])?
+                .i()?
+        };
         let mut edge = |name: &str| env.call_method(insets, name, "()I", &[])?.i();
         left = edge("getSystemWindowInsetLeft")?;
         top = edge("getSystemWindowInsetTop")?;
         right = edge("getSystemWindowInsetRight")?;
-        navigation = edge("getStableInsetBottom")?;
         let bottom = edge("getSystemWindowInsetBottom")?;
         keyboard = if bottom > navigation { bottom } else { 0 };
     }
@@ -1168,7 +1314,7 @@ pub(crate) fn insets(env: &mut JNIEnv, root: &Obj, insets: &Obj) -> Result {
         // Put both insets on the viewport so a row can never scroll
         // over the rounded corners or behind the navigation buttons.
         let bottom = if keyboard > 0 { 0 } else { navigation };
-        let padding = [0, dp(12), 0, bottom].map(JValue::Int);
+        let padding = [0, dp(TOP), 0, bottom].map(JValue::Int);
         env.call_method(&scroll, "setPadding", "(IIII)V", &padding)?;
         let wide = configuration(env, root, "screenWidthDp")? > 640;
         let params = env

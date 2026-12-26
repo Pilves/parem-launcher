@@ -136,7 +136,7 @@ Parem has no account, no server of its own, and no analytics, ad or tracking cod
 
 | Feature | When | What happens |
 |---|---|---|
-| Weather | Off by default | The place name you type and your language, then the rounded coordinates of the one you pick, go to Open-Meteo |
+| Weather | Off by default | The place name you type and your languages, then the rounded coordinates of the one you pick, go to Open-Meteo |
 | Daily wallpaper | Off by default | A list from GitHub, then images from third-party hosts |
 | Currency | When you type a conversion | A fixed download of European Central Bank rates, at most daily. Your query isn't in it |
 

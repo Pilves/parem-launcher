@@ -32,7 +32,7 @@ With notification access, Quiet notifications snoozes eligible alerts from apps 
 <b>What goes online?</b>
 Parem has no analytics or ad tracking. App search stays on your phone. Contact search is optional.
 
-Weather and daily wallpaper are off by default. Weather sends place searches, your language and rounded forecast coordinates to Open-Meteo. Wallpaper gets a list from GitHub and images from Unsplash or Pexels. For currency conversions, Parem downloads European Central Bank rates without sending your query. These services see your IP address. Web searches go to your browser or search app. You decide whether to share a crash report.
+Weather and daily wallpaper are off by default. Weather sends place searches, your languages and rounded forecast coordinates to Open-Meteo. Wallpaper gets a list from GitHub and images from Unsplash or Pexels. For currency conversions, Parem downloads European Central Bank rates without sending your query. These services see your IP address. Web searches go to your browser or search app. You decide whether to share a crash report.
 
 <b>Double tap to lock</b>
 This gesture is optional. With your consent, Parem uses Android’s accessibility service only to lock the screen. It can’t read your screen. The device admin alternative requires your PIN after locking. Turn it off in gesture settings before uninstalling.

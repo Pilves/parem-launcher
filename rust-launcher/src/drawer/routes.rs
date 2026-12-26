@@ -66,4 +66,6 @@ pub const SETTINGS: &[(&str, &[&str])] = &[
     ("gestures", &[]),
     ("settings_app_list_search", &[]),
     ("settings_backup_android", &[]),
+    ("menu_choose_wall", &[]),
+    ("a11y_app_info", &[]),
 ];
