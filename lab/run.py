@@ -1,9 +1,16 @@
+import os, json
+if json.loads(os.environ.get('LEG_JSON', '{}')).get('part') == 'update': os.environ['LAB_PKG'] = 'com.parem.launcher'
 from lab import *
 
 LISTENER = f'{PKG}/com.parem.launcher.helper.notifications.QuietNotificationListener'
 API = LEG.get('api', 0)
 NOW = 0
+HOUR = 3600
+HELD = r'Held notifications: (\d+)'
+APPS = ('chat', 'mail', 'news', 'shop')
 
+
+# ---------------------------------------------------------------- the helper apps and what Android holds
 
 def ms():
     return int(sh('date +%s')) * 1000
@@ -17,7 +24,13 @@ def post(app, id, title, **kw):
         elif isinstance(v, int): a += f' --ei {k} {v}'
         else: a += f" --es {k} '{str(v).replace(' ', '_')}'"
     r = sh(a)
-    if 'data="posted"' not in r: check(f'helper could not post {app} {id}', None, r)
+    if 'data="posted"' not in r and not kw.get('snooze'): check(f'helper could not post {app} {id}', None, r)
+    return r
+
+
+def chat(id, title, when, app='chat', group='g', **kw):
+    """A chat message the way chat apps post it: with its group summary."""
+    post(app, id, title, style='chat', when=when, group=group, sum=True, **kw)
 
 
 def short(key):
@@ -26,7 +39,7 @@ def short(key):
 
 
 def state(save=None):
-    """Keys in the shade and keys Android holds, as app:id."""
+    """Keys in the shade and keys Android holds."""
     raw = sh('dumpsys notification --noredact')
     if save: (OUT / f'dumpsys-{save}.txt').write_text(raw)
     lines = raw.split('\n')
@@ -46,9 +59,92 @@ def state(save=None):
     return active, held
 
 
+def due():
+    """When Android will bring each held item back, in seconds. Android 11 and later."""
+    raw = sh('dumpsys notification --noredact'); i = raw.find('Pending snoozed notifications')
+    return {} if i < 0 else {short(k): round(int(t) / 1000) for k, t in re.findall(r'(\d+\|lab\.\w+\|-?\d+\|[^ |]*\|\d+)\s+(?:until:\s*)?(\d{13})', raw[i:i + 6000])}
+
+
 def lab(keys):
     return sorted(short(k) for k in keys if '|lab.' in k)
 
+
+def now(): return float(sh('date +%s.%N')[:14])
+
+
+def watch(what, want, never=(), apart=(), limit=12, settle=4, name=None):
+    """Wait until everything wanted is in the shade and out of Android's snoozed list, then see that it stays."""
+    t0 = time.time(); came = {}; seen = set()
+    while True:
+        a, h = map(lab, state()); t = round(time.time() - t0, 1)
+        for k in a: came.setdefault(k, t)
+        seen |= {k for k in never if k in a}
+        if all(k in a and k not in h for k in want) or t > limit: break
+        time.sleep(0.2)
+    time.sleep(settle); a, h = map(lab, state(name))
+    ok = all(k in a and k not in h for k in want) and not any(k in a for k in never) and not any(k in h for k in apart)
+    return check(what, ok, dict(came={k: v for k, v in came.items() if k in want}, passing=sorted(seen), shade=a, held=h))
+
+
+def samples(seconds):
+    """What is in the shade, every time that changes."""
+    out, t0, last = [], time.time(), None
+    while time.time() - t0 < seconds:
+        a, h = map(lab, state())
+        if (a, h) != last: out.append((round(time.time() - t0, 1), a, h)); last = (a, h)
+    return out
+
+
+def snooze(app, id, minutes):
+    """The user snoozes an item in the shade."""
+    if API < 30: return post('news', id, 'x', snooze=int(minutes * 60000), app='lab.' + app)
+    key = next((k for k in state()[0] if short(k) == f'{app}:{id}'), None)
+    return sh(f"cmd notification snooze --for {int(minutes * 60000)} '{key}'") if key else 'not in the shade'
+
+
+def store():
+    """What Parem stored about its holds."""
+    f = 'shared_prefs/com.parem.launcher.quiet_keys.xml'
+    raw = sh(f'cat /data/data/{PKG}/{f}') if PKG == 'com.parem.launcher' else sh(f'run-as {PKG} cat {f}')
+    return {m[0].split('|')[0] + ' ' + short(m[0].split(':', 1)[1]): int(m[1]) for m in re.findall(r'name="([^"]+)" value="(\d+)"', raw)}
+
+
+# ---------------------------------------------------------------- time
+
+def goto(second):
+    sh(f'date @{int(second)}'); log('now', sh('date'))
+
+
+def jump(seconds): goto(int(sh('date +%s')) + seconds)
+
+
+def zone(lead):
+    """Make local time lead seconds before 18:00: by time zone, or by the clock from Android 14."""
+    global NOW
+    s = int(sh('date +%s')); sh('settings put global auto_time_zone 0'); sh('settings put global auto_time 0')
+    if API >= 34:
+        sh('cmd alarm set-timezone Etc/UTC')
+        t = s - s % 86400 + 18 * HOUR - lead
+        if t < s: t += 86400
+        goto(t); time.sleep(2); return
+    off = round((18 * HOUR - lead - s % 86400) / 60)
+    off = (off + 720) % 1440 - 720
+    NOW = off * 60
+    tz = 'GMT%s%02d:%02d' % ('+' if off >= 0 else '-', *divmod(abs(off), 60))
+    r = sh('cmd alarm set-timezone ' + tz); time.sleep(1)
+    check('time zone', None, f"{tz} {r} {sh('getprop persist.sys.timezone')} {sh('date')}")
+
+
+def local():
+    return (int(sh('date +%s')) + NOW) % 86400
+
+
+def six():
+    """The next 18:00 as an epoch second."""
+    s = int(sh('date +%s')); return s + (18 * HOUR - (s + NOW) % 86400) % 86400
+
+
+# ---------------------------------------------------------------- Parem
 
 def shade(name, dump=False):
     sh('cmd statusbar expand-notifications'); time.sleep(1.5)
@@ -59,7 +155,7 @@ def shade(name, dump=False):
 
 def held_line(nodes=None):
     for n in tree() if nodes is None else nodes:
-        m = re.fullmatch(r'(\d+) held', n.text)
+        m = re.search(HELD, n.text)
         if m: return int(m.group(1))
     return 0
 
@@ -68,379 +164,424 @@ def go_home():
     key('HOME'); time.sleep(1); key('HOME'); time.sleep(0.8)
 
 
+def count(what, want, seconds=6):
+    """The number on Home after returning to it."""
+    go_home(); t0 = time.time(); n = held_line()
+    while n != want and time.time() - t0 < seconds: n = held_line()
+    return check(what, n == want, f'{n}, wanted {want}, {time.time() - t0:.1f}s after returning')
+
+
 def quiet_settings():
-    go_home(); home_menu(); tap('Settings'); tap('Calm'); tap('Quiet notifications')
+    go_home(); home_menu(); tap('Settings'); tap('Calm'); tap('Quiet notifications'); time.sleep(0.4)
+
+
+def rules(): quiet_settings(); tap('Rules'); time.sleep(0.4)
 
 
 def quiet_list(name):
     """The rows of the quiet list, opened from Home when the count is there."""
     go_home()
-    n = next((n for n in tree() if re.fullmatch(r'\d+ held', n.text)), None)
+    n = next((n for n in tree() if re.search(HELD, n.text)), None)
     if n: tap(n)
     else: quiet_settings(); tap('Quiet list')
     time.sleep(0.5); shot('list-' + name, dump=True)
     return [t for t in texts(pkg=PKG) if t.startswith(('Lab ', 'lab.')) or 'Nothing waiting' in t]
 
 
+def listed(what, want, name):
+    rows = quiet_list(name); short_rows = sorted(r.split(': ', 1)[-1] for r in rows if 'Nothing' not in r)
+    go_home(); return check(what, short_rows == sorted(want), rows)
+
+
 def helpers():
-    for n in ('chat', 'mail', 'news', 'shop'):
+    for n in APPS:
         install(build(f'lab-{n}.apk'))
         if API >= 33: sh(f'pm grant lab.{n} android.permission.POST_NOTIFICATIONS')
         sh(f'am start -W -n lab.{n}/lab.Main')
     go_home()
 
 
-def turn_on(allow='Lab News', grant=True):
-    if grant: check('allow_listener', None, sh('cmd notification allow_listener ' + LISTENER))
-    quiet_settings(); shot('pick-allowed', dump=True)
-    if allow: tap(allow); shot('picked')
-    tap('Continue'); time.sleep(0.6); shot('disclosure', dump=True)
+def turn_on(allow='Lab News', name='on'):
+    quiet_settings(); shot(name + '-pick', dump=True)
+    if allow: tap(allow)
+    tap('Continue'); time.sleep(0.6); shot(name + '-disclosure', dump=True)
+    tap('Agree'); time.sleep(2); go_home()
 
 
-def start():
-    """Filter on through the app, with access granted beforehand."""
-    finish_setup(); helpers(); turn_on()
-    tap('Agree'); time.sleep(2); shot('after-agree', dump=True); go_home()
+def fresh(allow='Lab News', apk=None):
+    """A new installation with the filter on. Removing the apps also clears what Android holds."""
+    for p in [PKG] + ['lab.' + n for n in APPS]: adb('uninstall', p)
+    root(); sh('settings put global auto_time 0'); sh('settings put global auto_time_zone 0')
+    install(*([apk] if apk else [])); launch(); tap('Not now')
+    if find('Done'): tap('Done')
+    set_home(); key('HOME'); time.sleep(1)
+    helpers(); sh('cmd notification allow_listener ' + LISTENER); turn_on(allow)
+    a, h = map(lab, state()); check('a clean start', not a and not h, dict(shade=a, held=h))
 
 
-# ---------------------------------------------------------------- basic
-
-def basic_on():
-    finish_setup(); helpers()
-    post('mail', 90, 'Before filter')
-    turn_on(grant=False)
-    tap('Agree and open settings'); time.sleep(2); shot('system-access-page', dump=True)
-    check('access page', None, top())
-    # Give access the way a person does, else by command.
-    n = next((n for n in tree() if n.cls == 'Switch'), None)
-    if API < 30: n = find('Parem', exact=False)
-    if n:
-        tap(n); time.sleep(1); shot('system-access-asked'); tap('Allow', scroll=False); time.sleep(1); shot('system-access-on')
-    ok = 'QuietNotificationListener' in sh('settings get secure enabled_notification_listeners')
-    check('access given on the system page', ok, sh('settings get secure enabled_notification_listeners'))
-    if not ok: sh('cmd notification allow_listener ' + LISTENER)
-    key('BACK'); key('BACK'); time.sleep(1); shot('back-in-parem', dump=True)
-    go_home(); time.sleep(1)
-    check('old item stays in shade', 'mail:90' in lab(state()[0]), lab(state()[0]))
+def turn_off(name):
+    quiet_settings(); tap('Turn off filter'); time.sleep(0.3); shot(name + '-turned-off'); time.sleep(0.8); shot(name + '-turned-off-later')
 
 
-def basic_posts():
-    t = ms()
-    sh("cmd notification post -t 'Shell title' shelltag 'Shell text'")
-    post('chat', 1, 'Ann', style='chat', when=t, text='See you at six')
-    shot('just-after-chat')
-    post('chat', 2, 'Bob', style='chat', when=t + 1000)
-    post('mail', 1, 'Invoice 12', text='A plain message')
-    post('mail', 2, 'Three letters', style='inbox')
-    post('mail', 3, 'No tap action', notap=True)
-    post('mail', 4, 'Silent offer', ch='low')
-    post('news', 1, 'Allowed headline')
-    post('chat', 50, 'Mum', style='call', cat='call')
-    post('chat', 51, 'Missed call from Mum', cat='missed_call')
-    post('shop', 1, 'Water the plants', cat='reminder')
-    post('shop', 2, 'Timer running', ongoing=True)
-    for p in range(0, 101, 20): post('shop', 3, 'Download', progress=p, once=True)
-    time.sleep(2)
-    a, h = state('basic')
-    want_a = sorted(['mail:90', 'mail:4', 'news:1', 'chat:50', 'chat:51', 'shop:2'])
-    want_h = sorted(['chat:1', 'chat:2', 'mail:1', 'mail:2', 'mail:3', 'shop:1', 'shop:3'])
-    check('only protected items stay in shade', lab(a) == want_a, dict(shade=lab(a), want=want_a))
-    check('the rest is held', lab(h) == want_h, dict(held=lab(h), want=want_h))
-    check('shell item', None, [k for k in a if 'shell' in k])
-    shade('held', dump=True); post('chat', 50, 'x', cancel=True)
-    end = time.time() + 75; seen = 0
-    while time.time() < end and not seen: seen = held_line(); time.sleep(2)
-    check('count appears on an idle Home within about a minute', seen == 7, f'{seen} after {75 - (end - time.time()):.0f}s')
-    shot('home-held', dump=True)
-    go_home(); check('count after pressing Home', held_line() == 7, held_line())
+def allow(*labels, name='allow'):
+    rules(); tap('Allowed apps'); time.sleep(0.6)
+    for l in labels: tap(l)
+    tap('Save'); time.sleep(0.2); shot(name + '-saved'); time.sleep(0.8); shot(name + '-saved-later')
 
 
-def basic_list():
-    rows = quiet_list('seven')
-    check('each item once in the list', len(rows) == 7 and len(set(rows)) == 7, rows)
-    key('BACK'); go_home()
-    # Updating a held item must not add a row or drop one.
-    post('chat', 1, 'Ann', style='chat', when=ms(), text='Second message'); time.sleep(1.5)
-    a, h = state(); check('an update of a held item stays held', 'chat:1' in lab(h) and 'chat:1' not in lab(a), lab(a))
-    rows = quiet_list('after-update'); check('still one row for the updated chat', len(rows) == 7, rows)
-    tap('Lab Mail: Invoice 12'); time.sleep(1.5); shot('opened', dump=True)
-    check('tap opens the notification', bool(find('Opened: Invoice 12')), texts()[:6])
-    go_home(); check('count drops after opening', held_line() == 6, held_line()); shot('home-six')
-    rows = quiet_list('after-open'); check('opened item left the list', not any('Invoice 12' in r for r in rows), rows)
-    tap('Lab Mail: No tap action'); time.sleep(1.5); shot('opened-notap')
-    check('item without action opens its app', 'lab.mail' in top(), top())
-    go_home(); check('count after two', held_line() == 5, held_line())
-    post('mail', 1, 'Invoice 12 reminder', when=ms()); time.sleep(1.5)
-    go_home(); check('a newer version of an opened item counts again', held_line() == 6, held_line())
-    rows = quiet_list('new-version'); check('new version listed', any('Invoice 12 reminder' in r for r in rows), rows)
-    tap('Dismiss all'); time.sleep(1); shot('dismissed'); go_home()
-    check('count gone after Dismiss all', held_line() == 0, held_line()); shot('home-none')
-    a, h = state(); check('nothing dropped into the shade', 'chat:1' not in lab(a), lab(a))
-
-
-def basic_rules():
-    quiet_settings(); shot('quiet-sheet', dump=True); tap('Rules'); shot('rules', dump=True)
-    tap('Make silent'); time.sleep(0.8); shot('make-silent-pick')
-    tap('Lab Chat', exact=False); time.sleep(2); shot('make-silent-system', dump=True)
-    check('Make silent opens Android settings for the app', 'settings' in top().lower() and bool(find('Lab Chat', exact=False)), top())
-    key('BACK'); time.sleep(1); shot('make-silent-back')
-    go_home()
-    post('chat', 5, 'Held for release', when=ms()); post('mail', 6, 'Kept held', when=ms()); time.sleep(1.5)
-    a, h = state(); check('two new ones held', 'chat:5' in lab(h) and 'mail:6' in lab(h), lab(h))
-    quiet_settings(); tap('Rules'); tap('Allowed apps'); time.sleep(0.6); shot('allowed-apps', dump=True)
-    tap('Lab Chat'); shot('allowed-chat'); tap('Save'); time.sleep(3)
-    a, h = state(); shot('after-allow')
-    check('allowing an app releases its item', 'chat:5' in lab(a), lab(a))
-    check('the other stays held', 'mail:6' not in lab(a), lab(a))
-    check('dismissed chats of the allowed app', None, [k for k in lab(a) if k.startswith('chat')])
-    shade('after-allow'); go_home(); check('count after release', held_line() == 1, held_line())
-
-
-def basic_burst():
-    post('shop', 20, 'Burst', many=6); time.sleep(3)
-    a, h = state('burst')
-    check('a burst of six leaves nothing in the shade', not [k for k in lab(a) if k.startswith('shop') and k not in ('shop:2', 'shop:0', 'shop:2147483647')], lab(a))
-    go_home(); check('count after burst', held_line() == 7, held_line())
-    shade('burst')
-    # Two chats with a summary (known: the summary stays) and one with a single child.
-    t = ms()
-    post('news', 1, 'x', cancel=True)
-    post('mail', 31, 'Thread one', group='g', when=t); post('mail', 32, 'Thread two', group='g', when=t)
-    post('mail', 30, 'Two threads', group='g', summary=True, when=t)
-    post('shop', 41, 'Only child', group='h', when=t); post('shop', 40, 'One child', group='h', summary=True, when=t)
-    time.sleep(2); a, h = state('groups')
-    check('groups', None, dict(shade=lab(a), held=lab(h))); shade('groups')
-    go_home(); check('count after groups', held_line() == 10, held_line())
-    # The summary arrives when its two children have already left the shade.
-    post('mail', 61, 'Late one', group='z', when=t); post('mail', 62, 'Late two', group='z', when=t); time.sleep(3)
-    post('mail', 60, 'Late summary', group='z', summary=True, when=t); time.sleep(2); a, h = state('late-summary')
-    check('summary posted after its children left', None, 'shade' if 'mail:60' in lab(a) else 'held'); shade('late-summary')
-
-
-def basic_revoked():
-    n = held_line(); sh('cmd notification disallow_listener ' + LISTENER); time.sleep(2); go_home()
-    check('access taken away: count', None, f'{n} -> {held_line()}'); quiet_settings(); time.sleep(0.5); shot('no-access', dump=True)
-    sh('cmd notification allow_listener ' + LISTENER); time.sleep(2); go_home(); time.sleep(2); go_home()
-    check('access given back: count is right again', held_line() == n, f'{n} -> {held_line()}')
-
-
-def basic_off():
-    a0, h0 = state()
-    quiet_settings(); tap('Turn off filter'); time.sleep(0.4); shot('turned-off'); time.sleep(4)
-    a, h = state('off'); check('turning off releases waiting items', all(k in lab(a) for k in ('mail:6', 'shop:20', 'shop:25', 'mail:31')), lab(a))
-    check('items dismissed or opened earlier', None, [k for k in lab(a) if k in ('mail:1', 'mail:2', 'mail:3', 'shop:1', 'shop:3')])
-    check('still held by Android', None, lab(h)); shade('off'); go_home(); shot('home-off'); check('no count when off', held_line() == 0, held_line())
-    post('mail', 70, 'After off'); time.sleep(1.5); check('new item stays in the shade when off', 'mail:70' in lab(state()[0]), '')
-
-
-# ---------------------------------------------------------------- return at a set time
-
-def zone(lead):
-    """Make local time lead seconds before 18:00: by time zone, or by the clock from Android 14."""
-    global NOW
-    s = int(sh('date +%s'))
-    if API >= 34:
-        root(); sh('settings put global auto_time 0'); sh('cmd alarm set-timezone Etc/UTC')
-        t = s - s % 86400 + 18 * 3600 - lead
-        if t < s: t += 86400
-        sh(f'date @{t}'); time.sleep(2); return check('clock', None, sh('date'))
-    off = round((18 * 3600 - lead - s % 86400) / 60)
-    off = (off + 720) % 1440 - 720
-    NOW = off * 60
-    tz = 'GMT%s%02d:%02d' % ('+' if off >= 0 else '-', *divmod(abs(off), 60))
-    sh('settings put global auto_time_zone 0'); sh('settings put global auto_time 0')
-    r = sh('cmd alarm set-timezone ' + tz); time.sleep(1)
-    check('time zone', None, f"{tz} {r} {sh('getprop persist.sys.timezone')}")
-
-
-def local():
-    return (int(sh('date +%s')) + NOW) % 86400
-
-
-def until(h, m, s=0):
-    left = h * 3600 + m * 60 + s - local()
-    log('waiting', left, 's')
-    if 0 < left < 900: time.sleep(left)
-    return left
-
-
-def bring_back_at_six():
-    quiet_settings(); tap('Rules'); tap('Bring back'); time.sleep(0.5); shot('bring-back', dump=True)
-    tap('At a set time…'); time.sleep(0.8); shot('time-picker', dump=True)
-    tap('OK', scroll=False); time.sleep(1); shot('time-chosen', dump=True)
-    quiet_settings(); tap('Rules'); time.sleep(0.4); shot('rules-with-time')
-    check('Rules shows the time', bool(find('Every day at 18:00', exact=False)), texts(pkg=PKG)[-8:]); go_home()
-
-
-def ret_start():
-    start(); zone(230)
-    t = ms(); globals()['T'] = t
-    post('chat', 1, 'Ann', style='chat', when=t); post('chat', 2, 'Bob', style='chat', when=t)
-    post('mail', 1, 'To be opened', when=t); post('mail', 2, 'Letter', when=t); post('mail', 3, 'No when')
-    post('shop', 41, 'Only child', group='h', when=t); post('shop', 40, 'One child', group='h', summary=True, when=t)
-    time.sleep(1.5); a, h = state('held'); check('held', None, dict(shade=lab(a), held=lab(h)))
-    go_home(); shot('home'); check('count', None, held_line())
-    bring_back_at_six()
-    post('mail', 4, 'Posted after choosing', when=t); post('shop', 43, 'Grouped after choosing', group='k', when=t, sum=True); time.sleep(1)
-    quiet_list('before'); tap('Lab Mail: To be opened'); time.sleep(1); go_home()
-    check('rescheduled', None, sh("dumpsys alarm | grep -i -A4 'snooze' | head -60"))
-    state('rescheduled'); check('before return, count', None, held_line())
-
-
-def ret_return():
-    left = until(17, 59, 40); check('seconds before 18:00 when ready', None, left + 20)
-    a, h = state('before-return'); check('nothing back before 18:00', not [k for k in lab(a) if k != 'shop:40'], lab(a))
-    until(18, 0, 6); a, h = state('returned'); shot('home-at-six', dump=True)
-    want = ['chat:1', 'chat:2', 'mail:2', 'mail:3', 'mail:4', 'shop:41', 'shop:43']
-    check('everything unopened is back at 18:00', all(k in lab(a) for k in want), dict(shade=lab(a), held=lab(h)))
-    check('once each', len(a) == len(set(a)), lab(a)); check('the opened one is not', 'mail:1' not in lab(a), lab(a))
-    shade('returned', dump=True); go_home(); check('count gone', held_line() == 0, held_line())
-    check('list empty', None, quiet_list('returned')); go_home()
-
-
-def ret_repost():
-    for _ in range(2):
-        for app, i, title in (('chat', 1, 'Ann'), ('mail', 2, 'Letter'), ('shop', 41, 'Only child')):
-            post(app, i, title, when=T, **({'style': 'chat'} if app == 'chat' else {'group': 'h'} if app == 'shop' else {}))
-        time.sleep(1.5)
-    a, h = state(); check('unchanged reposts stay in the shade', all(k in lab(a) for k in ('chat:1', 'mail:2', 'shop:41')), dict(shade=lab(a), held=lab(h)))
-    post('mail', 3, 'No when'); time.sleep(1); a, h = state()
-    check('repost built without a time', None, 'shade' if 'mail:3' in lab(a) else 'held again')
-    post('chat', 2, 'Bob', style='chat', when=ms(), text='A new message'); time.sleep(1.5); a, h = state()
-    check('a new message is held', 'chat:2' not in lab(a) and 'chat:2' in lab(h), dict(shade=lab(a), held=lab(h)))
+def bring_back(choice=None, name='bring-back'):
+    """Rules, Bring back, then a set time (18:00 is offered first) or eight hours. Ends on whatever is in front."""
+    rules(); tap('Bring back'); time.sleep(0.5); shot(name, dump=True)
+    if choice: tap(choice); time.sleep(0.8); shot(name + '-chosen', dump=True); return
+    tap('At a set time…'); time.sleep(0.8); shot(name + '-picker', dump=True)
+    tap('OK', scroll=False); time.sleep(1); shot(name + '-chosen', dump=True)
 
 
 def kill():
-    root(); pid = sh('pidof ' + PKG); sh(f'kill -9 {pid}'); time.sleep(4)
+    pid = sh('pidof ' + PKG); sh(f'kill -9 {pid}'); time.sleep(4)
     new = sh('pidof ' + PKG); check('process killed', bool(pid) and pid != new, f'{pid} -> {new}')
-    go_home(); time.sleep(4)
+    go_home(); time.sleep(3)
 
 
-def ret_kill():
-    before = held_line() if go_home() is None else 0
-    kill(); check('count is the same after a restart', held_line() == before, f'{before} -> {held_line()}'); shot('home-after-kill')
-    post('chat', 1, 'Ann', style='chat', when=T); post('mail', 2, 'Letter', when=T); time.sleep(1.5); a, h = state('after-kill')
-    check('returned items reposted unchanged after a restart stay in the shade', all(k in lab(a) for k in ('chat:1', 'mail:2')), dict(shade=lab(a), held=lab(h)))
-    go_home(); check('count after that', None, held_line()); shot('home-after-kill-repost')
+class Film:
+    """Records the screen with Android's clock on it."""
+    def __init__(self, name, seconds):
+        w, h = size(); k = 1080 / 2 / w; self.name, self.seconds, self.marks = name, seconds, []
+        self.p = subprocess.Popen(['adb', 'shell', f'screenrecord --bugreport --time-limit {seconds} --size {int(w*k)//2*2}x{int(h*k)//2*2} /data/local/tmp/film.mp4'])
+        time.sleep(1.5); self.mark('start')
+
+    def mark(self, what): self.marks.append(sh("date '+%H:%M:%S.%3N'") + ' ' + what)
+
+    def end(self):
+        self.p.wait(self.seconds + 40); adb('pull', '/data/local/tmp/film.mp4', OUT / f'film-{self.name}.mp4', timeout=120)
+        (OUT / f'film-{self.name}.txt').write_text('\n'.join(self.marks)); check('film ' + self.name, None, ' / '.join(self.marks))
 
 
-def ret_off():
-    quiet_settings(); tap('Turn off filter'); time.sleep(4); a, h = state('off')
-    check('turning off brings the rest back', 'chat:2' in lab(a), dict(shade=lab(a), held=lab(h))); shade('off')
+# ---------------------------------------------------------------- 1. groups released early
+
+def hold_groups():
+    t = ms(); chat(1, 'Ann', t); chat(2, 'Bob', t)
+    post('mail', 1, 'Letter', when=t, group='m', sum=True); post('shop', 1, 'Plain item', when=t); time.sleep(2)
+    a, h = map(lab, state('held')); ids = ('chat:1', 'chat:2', 'mail:1', 'shop:1')
+    check('all four are held', all(k in h and k not in a for k in ids), dict(shade=a, held=h, due=due()))
+    count('count right after holding', 4)
 
 
-# ---------------------------------------------------------------- the eight hours, a killed process and a reboot
-
-def jump(seconds):
-    sh(f"date @{int(sh('date +%s')) + seconds}"); time.sleep(5); log('now', sh('date'))
-
-
-def back(what, ids, name=None):
-    a, h = state(name)
-    return check(what, all(k in lab(a) for k in ids) and len(a) == len(set(a)), dict(shade=lab(a), held=lab(h)))
+def new_message(what, id, text, **kw):
+    """A new message must show at once and stay."""
+    chat(id, {1: 'Ann', 2: 'Bob', 3: 'Cat'}.get(id, 'Dan'), ms(), text=text, **kw)
+    watch(what, [f"{kw.get('app', 'chat')}:{id}"], limit=8, settle=5, name=text)
+    check(what + ', with its text', text in (OUT / f'dumpsys-{text}.txt').read_text(), text)
 
 
-def eight_start():
-    global T
-    start(); check('root', None, root()); sh('settings put global auto_time 0')
-    T = ms()
-    post('chat', 1, 'Ann', style='chat', when=T, group='g', sum=True); post('mail', 1, 'Letter', when=T); post('mail', 2, 'To be opened', when=T)
-    post('mail', 3, 'Early letter', when=T)
-    time.sleep(1.5); quiet_list('eight'); tap('Lab Mail: To be opened'); time.sleep(1); go_home()
-    check('three held', held_line() == 3, held_line())
-    jump(8 * 3600 - 240); a, h = state(); check('still held four minutes before', not lab(a), dict(shade=lab(a), held=lab(h)))
-    go_home(); check('count four minutes before', held_line() == 3, held_line())
-    jump(242); back('back after eight hours', ['chat:1', 'mail:1', 'mail:3'], 'eight'); a, h = state()
-    check('the opened one stays away', 'mail:2' not in lab(a), lab(a)); shade('eight')
-    go_home(); check('count gone', held_line() == 0, held_line())
+def groups_allow():
+    fresh(); hold_groups(); shade('held')
+    allow('Lab Chat'); watch('(a) allowing the app brings both chats back', ['chat:1', 'chat:2'], apart=['chat:100', 'chat:1', 'chat:2'], never=['mail:1', 'shop:1'], name='allowed')
+    shade('allowed'); count('(a) count', 2); listed('(a) list', ['Letter', 'Plain item'], 'allowed')
+    new_message('(a) a new message in the same chat shows', 1, 'AreYouThere'); shade('allowed-new')
+
+
+def groups_off():
+    fresh(); hold_groups()
+    turn_off('off'); watch('(b) turning off brings everything back', ['chat:1', 'chat:2', 'mail:1', 'shop:1'], apart=['chat:100', 'mail:100'], name='off')
+    check('(b) nothing stays snoozed', not state()[1], state()[1]); shade('off'); count('(b) no count', 0)
+    new_message('(b) a new message in the same chat shows', 2, 'SeeYouAtSix'); shade('off-new')
+
+
+def groups_time():
+    fresh(); zone(170); hold_groups(); at = six()
+    bring_back(); check('(c) Rules shows the time', bool(find('Every day at', exact=False)), texts(pkg=PKG)[-8:]); go_home()
+    d = due(); check('(c) Android has the new time for all', bool(d) and all(abs(v - at) <= 3 for v in d.values()), {k: v - at for k, v in d.items()})
+    left = at - int(sh('date +%s')); check('(c) seconds left when ready', left > 12, left)
+    if left > 14: time.sleep(left - 14)
+    f = Film('at-six', 40); a, h = map(lab, state()); check('(c) nothing back early', not any(k in a for k in ('chat:1', 'chat:2', 'mail:1', 'shop:1')), dict(shade=a, held=h))
+    time.sleep(max(0, at - now()))
+    watch('(c) all back at the new time', ['chat:1', 'chat:2', 'mail:1', 'shop:1'], name='at-six'); check('(c) nothing stays snoozed', not state()[1], state()[1])
+    f.end(); shade('at-six'); count('(c) no count', 0)
+
+
+# ---------------------------------------------------------------- 2. a second chat while the first and the summary are held
+
+def second():
+    fresh(); T = int(sh('date +%s')); chat(1, 'Ann', T * 1000); time.sleep(3)
+    a, h = map(lab, state()); check('first chat and summary held', 'chat:1' in h and 'chat:100' in h, dict(shade=a, held=h)); count('one held', 1)
+    chat(2, 'Bob', ms()); time.sleep(2); a, h = map(lab, state('second'))
+    check('the second is held too', 'chat:2' in h and 'chat:2' not in a, dict(shade=a, held=h, due={k: v - T for k, v in due().items()}, stored=store()))
+    count('two held', 2); shot('home-two'); listed('both listed', ['Ann', 'Bob'], 'two')
+    goto(T + 1800); post('chat', 3, 'Cat', style='chat', when=ms(), group='g'); time.sleep(2); a, h = map(lab, state())
+    check('a third half an hour later, without a new summary', 'chat:3' in h and 'chat:3' not in a, dict(shade=a, held=h, due={k: v - T for k, v in due().items()}))
+    count('three held', 3); listed('three listed', ['Ann', 'Bob', 'Cat'], 'three')
+    goto(T + 8 * HOUR - 60); a, h = map(lab, state()); check('nothing back a minute early', not any(k in a for k in ('chat:1', 'chat:2', 'chat:3')), dict(shade=a, held=h))
+    goto(T + 8 * HOUR + 12); watch('the first two are back after eight hours', ['chat:1', 'chat:2'], name='second-back')
+    a, h = map(lab, state()); check('the third at that time', None, dict(shade=a, held=h, due={k: v - T for k, v in due().items()}))
+    count('count then', 0 if 'chat:3' in a else 1)
+    goto(T + 1800 + 8 * HOUR + 60); watch('all three back after the last hold', ['chat:1', 'chat:2', 'chat:3'], name='third-back'); shade('third-back')
+    check('nothing stays snoozed', not state()[1], state()[1]); count('no count', 0)
+
+
+def second_again():
+    """After the return: unchanged reposts stay, a new message is held and counted, and allowing brings a second chat back."""
+    t = ms(); chat(1, 'Ann', t, text='Once more'); time.sleep(3); chat(3, 'Cat', ms(), text='Me too'); time.sleep(2)
+    a, h = map(lab, state()); check('new messages after the return are held again', all(k in h and k not in a for k in ('chat:1', 'chat:3')), dict(shade=a, held=h))
+    count('two held again', 2); listed('both listed again', ['Ann', 'Cat'], 'again')
+    allow('Lab Chat', name='second-allow'); watch('allowing brings a second chat back', ['chat:1', 'chat:3'], apart=['chat:100'], name='second-allowed'); count('no count after allowing', 0)
+
+
+# ---------------------------------------------------------------- 3. items the user dealt with
+
+def dealt_with(**kw):
+    t = ms(); chat(1, 'Ann', t, **kw); chat(2, 'Bob', t); chat(3, 'Cat', t); post('mail', 1, 'Letter', when=t); post('shop', 1, 'Plain item', when=t); time.sleep(2)
+    count('five held', 5); quiet_list('before-open'); tap('Lab Chat: Ann'); time.sleep(1.5); shot('opened'); count('four after opening one', 4)
+    quiet_list('before-dismiss'); tap('Dismiss all'); time.sleep(1); count('none after Dismiss all', 0)
+    post('mail', 2, 'Still waiting', when=ms()); chat(4, 'Dan', ms()); time.sleep(2); count('two new ones wait', 2); return t
+
+
+GONE = ['chat:1', 'chat:2', 'chat:3', 'mail:1', 'shop:1']
+
+
+def after_release(what, want):
+    s = samples(9); a, h = map(lab, state()); passing = {k: [t for t, x, _ in s if k in x] for k in GONE}
+    check(what + ': dealt-with items do not stay', not any(k in a for k in GONE), dict(shade=a, held=h, seen_at={k: v for k, v in passing.items() if v}))
+    check(what + ': waiting items are back', all(k in a for k in want), a); return h
+
+
+def dismiss_off():
+    fresh(); dealt_with(); turn_off('dismissed'); h = after_release('turning off', ['mail:2', 'chat:4'])
+    check('turning off: nothing stays snoozed', not h, h); shade('dismissed-off')
+    new_message('a new message in a dismissed chat shows', 2, 'HelloAgain'); new_message('a new message in the opened chat shows', 1, 'AndMeToo')
+    post('mail', 1, 'New letter', when=ms()); post('shop', 1, 'New item', when=ms()); watch('new posts under dismissed keys show', ['mail:1', 'shop:1'])
+
+
+def spots():
+    """Where the four taps go that turn the filter off and on."""
+    quiet_settings(); off = find('Turn off filter').centre; tap('Turn off filter'); time.sleep(3)
+    row = find('Quiet notifications').centre; tap('Quiet notifications'); time.sleep(0.6); go = find('Continue').centre; tap('Continue'); time.sleep(0.6)
+    yes = find('Agree').centre; tap('Agree'); time.sleep(3); return off, row, go, yes
+
+
+def quick():
+    """Off and on again: at once, and just around the two seconds the listener may stay."""
+    s = spots(); check('on again the normal way', None, s)
+    for wait in (0.35, 1.0, 2.2):
+        t = ms(); n = f'{wait}'
+        post('shop', 7, 'Dismissed ' + n, when=t); time.sleep(1.5); quiet_list('quick-' + n); tap('Dismiss all'); time.sleep(0.6); post('mail', 7, 'Waiting ' + n, when=t); time.sleep(1.5)
+        quiet_settings(); off, row, go, yes = s; t0 = now()
+        sh(f"input tap {off[0]} {off[1]}; sleep {wait}; input tap {row[0]} {row[1]}; sleep 0.45; input tap {go[0]} {go[1]}; sleep 0.45; input tap {yes[0]} {yes[1]}")
+        took = now() - t0; time.sleep(0.3); shot('quick-after-' + n); time.sleep(4); shot('quick-settled-' + n, dump=True)
+        on = sh('settings get secure enabled_notification_listeners'); comp = re.findall(r'(enabledComponents|disabledComponents):\s*\n((?:\s+com\.parem\S+\n?)*)', sh(f'dumpsys package {PKG}'))
+        a, h = map(lab, state()); check(f'off and on in {took:.1f}s: dismissed item gone, waiting one back', 'shop:7' not in a and 'mail:7' in a, dict(shade=a, held=h, component=comp))
+        t = ms(); post('chat', 9, 'After ' + n, style='chat', when=t); time.sleep(2); a, h = map(lab, state('quick-' + n))
+        check(f'off and on in {took:.1f}s: a new item is held', 'chat:9' in h and 'chat:9' not in a, dict(shade=a, held=h)); count('it is counted', 1); listed('it is listed', ['After ' + n], 'quick-after-' + n)
+        for app, i in (('chat', 9), ('mail', 7)): post(app, i, 'x', cancel=True)
+        quiet_list('quick-clear-' + n); tap('Dismiss all', scroll=False); time.sleep(0.5)
+
+
+def dismiss_allow():
+    fresh(); t = dealt_with(read=True); allow('Lab Chat', 'Lab Mail', name='dismissed'); h = after_release('allowing', ['mail:2', 'chat:4']); shade('dismissed-allow')
+    check('allowing: nothing of these apps stays snoozed', not any(k.startswith(('chat', 'mail')) for k in h), h)
+    new_message('allowed: a new message in a dismissed chat shows', 2, 'HelloAgain')
+    time.sleep(6); chat(1, 'Ann', t, text='SameTime'); watch('allowed: the app cleared the opened chat and posts a new message with the same time', ['chat:1'], settle=5)
+    chat(3, 'Cat', t, text='SameTimeToo'); watch('allowed: a new message with the same time in a dismissed chat', ['chat:3'], settle=5); shade('dismissed-allow-new')
+
+
+# ---------------------------------------------------------------- 4. the hold ends: eight hours, a set time, a killed process, a reboot
+
+def reposts(what, when):
     for _ in range(2):
-        post('chat', 1, 'Ann', style='chat', when=T, group='g', sum=True); post('mail', 1, 'Letter', when=T); time.sleep(1.5)
-    back('unchanged reposts stay', ['chat:1', 'mail:1'])
+        chat(1, 'Ann', when); chat(2, 'Bob', when); post('mail', 1, 'Letter', when=when); time.sleep(1.5)
+    watch(what, ['chat:1', 'chat:2', 'mail:1'], limit=1, settle=2)
 
 
-def eight_kill():
-    kill(); post('chat', 1, 'Ann', style='chat', when=T, group='g', sum=True); post('mail', 1, 'Letter', when=T); time.sleep(1.5)
-    back('unchanged reposts stay after a restart', ['chat:1', 'mail:1'], 'eight-after-kill'); go_home(); shot('home-after-kill')
-    t = ms(); post('mail', 10, 'Held through a restart', when=t); time.sleep(1.5); go_home(); n = held_line()
-    kill(); check('count survives a restart', held_line() == n and n > 0, f'{n} -> {held_line()}')
-    jump(8 * 3600 + 2); back('back when the process restarted during the hold', ['mail:10'])
-    post('mail', 10, 'Held through a restart', when=t); time.sleep(1.5); back('and stays when reposted', ['mail:10'])
+def held_again(what, id=2):
+    chat(id, 'Bob', ms(), text='Really new'); time.sleep(2); a, h = map(lab, state())
+    check(what, f'chat:{id}' in h and f'chat:{id}' not in a, dict(shade=a, held=h)); count('and counted', 1)
 
 
-def eight_dead():
+def eight_hours():
+    fresh(); T = ms(); chat(1, 'Ann', T); chat(2, 'Bob', T); post('mail', 1, 'Letter', when=T); post('mail', 2, 'To be opened', when=T); time.sleep(2)
+    quiet_list('eight'); tap('Lab Mail: To be opened'); time.sleep(1); count('three held', 3)
+    goto(T / 1000 + 8 * HOUR - 120); time.sleep(4); a, h = map(lab, state()); check('still held two minutes before', not any(k in a for k in ('chat:1', 'chat:2', 'mail:1')), dict(shade=a, held=h))
+    count('count two minutes before', 3); goto(T / 1000 + 8 * HOUR + 12)
+    watch('back after eight hours', ['chat:1', 'chat:2', 'mail:1'], never=['mail:2'], name='eight'); check('nothing stays snoozed', not state()[1], state()[1])
+    shade('eight'); count('count gone', 0); reposts('unchanged reposts stay', T); held_again('a really new message is held again')
+    kill(); count('count after a restart', 1); chat(1, 'Ann', T); post('mail', 1, 'Letter', when=T)
+    watch('unchanged reposts stay after a restart', ['chat:1', 'mail:1'], limit=1); post('mail', 1, 'A new letter', when=ms()); time.sleep(2)
+    a, h = map(lab, state()); check('a new letter after a restart is held', 'mail:1' in h and 'mail:1' not in a, dict(shade=a, held=h)); count('two held', 2)
+    jump(8 * HOUR + 12); watch('back when the process restarted during the hold', ['chat:2', 'mail:1']); check('nothing stays snoozed', not state()[1], state()[1]); count('count gone', 0)
+
+
+def dead():
     """The process is gone at the moment the hold ends."""
-    t = ms(); post('mail', 11, 'Returned while Parem was down', when=t); time.sleep(1.5)
-    now = int(sh('date +%s')); sh(f"kill -9 $(pidof {PKG}); date @{now + 8 * 3600 + 2}"); time.sleep(6)
-    go_home(); back('back although Parem was down', ['mail:11'], 'dead'); check('count', None, held_line())
-    jump(1200); post('mail', 11, 'Returned while Parem was down', when=t); time.sleep(1.5)
-    back('stays when reposted 20 minutes later', ['mail:11'])
+    t = ms(); post('shop', 5, 'Back while Parem was down', when=t); chat(5, 'Eve', t); time.sleep(2); count('two held', 2)
+    s = int(sh('date +%s')); sh(f'kill -9 $(pidof {PKG}); date @{s + 8 * HOUR + 12}'); time.sleep(4); go_home()
+    watch('back although Parem was down', ['shop:5', 'chat:5'], name='dead'); count('count', 0)
+    jump(1200); post('shop', 5, 'Back while Parem was down', when=t); chat(5, 'Eve', t); watch('they stay when reposted 20 minutes later', ['shop:5', 'chat:5'], limit=1)
 
 
-def eight_reboot():
-    t = ms(); post('mail', 12, 'Before the restart', when=t); post('chat', 3, 'Cat', style='chat', when=t, group='g', sum=True)
-    time.sleep(2); go_home(); check('count before reboot', None, held_line()); state('before-reboot')
-    jump(8 * 3600 - 600); clock, host = int(sh('date +%s')), time.time()
+def reboot():
+    """Restart the phone ten minutes before the holds end. The emulator's clock starts from the host again."""
+    t = ms(); post('mail', 12, 'Before the restart', when=t); chat(13, 'Fay', t); time.sleep(2); count('two held before the restart', 2); end = max(due().values(), default=t / 1000 + 8 * HOUR)
+    goto(end - 600); clock, host = int(sh('date +%s')), time.time(); time.sleep(3)
     adb('reboot'); time.sleep(5); adb('wait-for-device', timeout=180)
     for _ in range(90):
         if sh('getprop sys.boot_completed') == '1': break
         time.sleep(2)
-    time.sleep(12); root(); check('clock after reboot', None, sh('date'))
-    sh(f'date @{int(clock + time.time() - host)}'); time.sleep(3)
+    time.sleep(12); root(); goto(clock + time.time() - host); time.sleep(3)
     sh('input keyevent KEYCODE_WAKEUP'); sh('wm dismiss-keyguard'); sh('svc power stayon true'); go_home(); time.sleep(3); shot('home-after-reboot')
-    check('Parem is Home after reboot', PKG in top(), top()); check('count after reboot, nothing posted yet', None, held_line())
-    post('mail', 12, 'Before the restart', when=t); time.sleep(2); a, h = state('after-reboot')
-    check('its repost waits for the rest of the hold', 'mail:12' in lab(h) and 'mail:12' not in lab(a), dict(shade=lab(a), held=lab(h)))
-    go_home(); check('it is counted', None, held_line()); check('listed', None, quiet_list('after-reboot')); go_home()
-    left = clock + 600 - int(sh('date +%s')); jump(left + 5)
-    back('back after the hold', ['mail:12'], 'reboot-returned'); shade('reboot')
-    post('mail', 12, 'Before the restart', when=t); time.sleep(1.5); back('and stays when reposted', ['mail:12'])
-    post('chat', 3, 'Cat', style='chat', when=t, group='g', sum=True); time.sleep(1.5); a, h = state()
-    check('chat first reposted after its hold', None, 'shade' if 'chat:3' in lab(a) else 'held again')
-    go_home(); shot('home-end')
+    check('Parem is Home after the restart', PKG in top(), top()); check('count before the apps post again', None, held_line())
+    post('mail', 12, 'Before the restart', when=t); chat(13, 'Fay', t); time.sleep(2); a, h = map(lab, state('after-reboot'))
+    check('reposts wait for the rest of the hold', all(k in h and k not in a for k in ('mail:12', 'chat:13')), dict(shade=a, held=h, due={k: v - end for k, v in due().items()}))
+    count('counted after the restart', 2); listed('listed after the restart', ['Before the restart', 'Fay'], 'after-reboot')
+    goto(end + 12); watch('back when the hold ends', ['mail:12', 'chat:13'], name='reboot-back'); check('nothing stays snoozed', not state()[1], state()[1])
+    post('mail', 12, 'Before the restart', when=t); chat(13, 'Fay', t); watch('and stay when reposted', ['mail:12', 'chat:13'], limit=1); shade('reboot')
+    post('mail', 12, 'A new one', when=ms()); time.sleep(2); a, h = map(lab, state()); check('a really new one is held', 'mail:12' in h and 'mail:12' not in a, dict(shade=a, held=h)); count('one held', 1)
 
 
-# ---------------------------------------------------------------- groups released before their hold ends
-
-def early_allow():
-    start(); t = ms()
-    post('chat', 1, 'Chat', style='chat', many=2, when=t, group='g', sum=True)
-    post('mail', 1, 'Letter', when=t, group='m', sum=True); post('shop', 1, 'Plain item', when=t)
-    time.sleep(2); a, h = state('early-held'); check('held', None, dict(shade=lab(a), held=lab(h))); shade('early-held')
-    quiet_list('early'); go_home(); shot('home-early'); check('count', held_line() == 4, held_line())
-    quiet_settings(); tap('Rules'); tap('Allowed apps'); time.sleep(0.6); tap('Lab Chat'); tap('Save'); time.sleep(5)
-    back('allowing an app brings its grouped chats back', ['chat:1', 'chat:2'], 'early-allowed'); shade('early-allowed')
-    go_home(); check('count after allowing', held_line() == 2, held_line())
-    check('list after allowing', None, quiet_list('after-allowing')); go_home()
-    post('chat', 1, 'Chat 1', style='chat', when=ms(), text='Are you there', group='g', sum=True); time.sleep(2)
-    back('a new message in that chat, app now allowed', ['chat:1']); shade('early-new-message')
+def set_time():
+    fresh(); zone(3 * HOUR); bring_back(); go_home(); T = ms(); at = six(); chat(1, 'Ann', T); chat(2, 'Bob', T); post('mail', 1, 'Letter', when=T); time.sleep(2)
+    d = due(); check('due at 18:00', all(abs(v - at) <= 3 for v in d.values()), {k: v - at for k, v in d.items()}); count('three held', 3)
+    goto(at - 120); time.sleep(4); a, h = map(lab, state()); check('still held at 17:58', not any(k in a for k in ('chat:1', 'chat:2', 'mail:1')), dict(shade=a, held=h))
+    goto(at + 5); watch('back at 18:00', ['chat:1', 'chat:2', 'mail:1'], name='set-time'); check('nothing stays snoozed', not state()[1], state()[1]); count('count gone', 0)
+    reposts('unchanged reposts stay', T); held_again('a really new message is held again'); d = due(); check('until tomorrow at 18:00', all(abs(v - at - 86400) <= 3 for v in d.values()), {k: v - at for k, v in d.items()})
+    kill(); count('count after a restart', 1); chat(1, 'Ann', T); watch('unchanged repost stays after a restart', ['chat:1'], limit=1)
+    goto(at + 86400 + 5); watch('back the next day', ['chat:2']); count('count gone', 0)
 
 
-def early_dismissed():
-    post('news', 1, 'x', cancel=True); post('shop', 2, 'Will be dismissed', when=ms()); time.sleep(1.5)
-    quiet_list('to-dismiss'); tap('Dismiss all'); time.sleep(1); go_home(); check('count after Dismiss all', held_line() == 0, held_line())
-    post('mail', 1, 'Second letter', when=ms(), group='m', sum=True); time.sleep(2); go_home(); check('one new held', held_line() == 1, held_line())
+# ---------------------------------------------------------------- 5. an item the user snoozed in Android
+
+def user_snooze():
+    fresh(allow=None)
+    if API < 30: sh('cmd notification allow_listener lab.news/lab.Freer')
+    t = ms()
+    for app in APPS: chat(1, 'Xena', t, app=app); chat(2, 'Yuri', t, app=app)
+    chat(21, 'Only', t, app='mail', group='k', sumid=200); time.sleep(2); count('nine held', 9)
+    goto(t / 1000 + 8 * HOUR + 12); mine = [a + ':1' for a in APPS]; other = [a + ':2' for a in APPS]
+    watch('all back after eight hours', mine + other + ['mail:21']); zone(4 * HOUR); time.sleep(2)
+    # A missed call passes the filter, so Parem never held it.
+    post('news', 1, 'Xena called', cat='missed_call', when=ms(), group='g', sum=True); time.sleep(1.5); a, h = map(lab, state()); check('missed call in the shade', 'news:1' in a, a)
+    r = {x: snooze(x.split(':')[0], int(x.split(':')[1]), 90 if x == 'shop:1' else 40) for x in mine + ['mail:21']}; time.sleep(1); u = int(sh('date +%s'))
+    a, h = map(lab, state('user-snoozed')); mydue = {k: v - u for k, v in due().items()}; check('the user snoozed five', all(k in h and k not in a for k in mine), dict(shade=a, held=h, due=mydue, answers=list(r.values())[:2]))
+    count('none of them counted', 0)
+    for app in APPS: chat(2, 'Yuri', ms(), app=app, text='New from Yuri')
+    time.sleep(2); a, h = map(lab, state('user-and-parem')); d = {k: v - u for k, v in due().items()}
+    check('Parem holds the new messages beside them', all(k in h and k not in a for k in other), dict(shade=a, held=h, due=d)); count('four counted', 4)
+    listed('only those four listed', ['Yuri'] * 4, 'user-snoozed')
+    same = lambda what: (lambda e: check(what, API < 30 or all(abs(e.get(k, 0) - mydue[k]) <= 3 for k in mine), {k: (mydue.get(k), e.get(k)) for k in e}))({k: v - u for k, v in due().items()})
+    same('the times the user chose are unchanged')
+    # The only child of a group takes the summary along. What happens to the next message there?
+    chat(22, 'Next', ms(), app='mail', group='k', sumid=200); time.sleep(2); a, h = map(lab, state('only-child')); n = held_line() if go_home() is None else 0
+    check('a message in a group whose summary the user snoozed', None, dict(shade=a, held=h, due={k: v - u for k, v in due().items()}, counted=n, list=quiet_list('only-child')))
+    allow('Lab Chat', name='user'); watch('allowing brings only the held one back', ['chat:2'] if API >= 30 else [], never=['chat:1'], name='user-allowed'); same('unchanged after allowing')
+    if API >= 30: bring_back(name='user-time'); go_home(); same('unchanged after choosing a time'); check('due now', None, {k: v - u for k, v in due().items()})
+    a, h = map(lab, state()); check('user items still away', not any(k in a for k in mine), dict(shade=a, held=h))
+    goto(u + 40 * 60 + 8); watch('the user items are back when their snooze ends', ['chat:1', 'mail:1', 'news:1', 'mail:21'], settle=15, limit=15, name='user-back'); shade('user-back')
+    check('due then', None, {k: v - u for k, v in due().items()}); check('count then', None, held_line() if go_home() is None else 0); check('list then', None, quiet_list('user-back')); go_home()
+    kill(); goto(u + 90 * 60 + 8); watch('the last one is back after a restart of Parem', ['shop:1'], settle=8, name='user-restart')
+    turn_off('user'); watch('turning off brings the rest back', other if API >= 30 else [], name='user-off'); check('nothing stays snoozed after turning off', API < 30 or not state()[1], state()[1])
 
 
-def early_off():
-    quiet_settings(); tap('Turn off filter'); time.sleep(0.3); shot('early-turned-off'); time.sleep(1); shot('early-turned-off-later'); time.sleep(4)
-    back('turning off brings the grouped letter back', ['mail:1'], 'early-off'); a, h = state()
-    check('dismissed items come back when turned off', None, [k for k in lab(a) if k.startswith('shop')]); shade('early-off')
-    post('mail', 1, 'Third letter', when=ms(), group='m', sum=True); time.sleep(2)
-    back('a new letter with the filter off', ['mail:1'], 'early-off-new'); shade('early-off-new')
+# ---------------------------------------------------------------- 6. Android 10
+
+def ten_early():
+    fresh(); hold_groups(); T = int(sh('date +%s')); rules(); shot('ten-rules', dump=True); check('Rules has no Bring back', not find('Bring back') and bool(find('Allowed apps')), texts(pkg=PKG)[-8:])
+    allow('Lab Chat', name='ten'); time.sleep(1); shot('ten-saved-last'); count('still counted after allowing', 4); listed('still listed after allowing', ['Ann', 'Bob', 'Letter', 'Plain item'], 'ten-allowed')
+    chat(1, 'Ann', ms(), text='AreYouThere'); post('chat', 6, 'Zoe', style='chat', when=ms()); time.sleep(2); a, h = map(lab, state()); check('new message in a held chat, and another chat of the allowed app', None, dict(shade=a, held=h, list=quiet_list('ten-new')))
+    turn_off('ten'); time.sleep(1.5); shot('ten-off-last'); a, h = map(lab, state()); check('after turning off', None, dict(shade=a, held=h)); count('no count when off', 0)
+    goto(T + 8 * HOUR + 60); watch('all back when the hold ends, filter off', ['chat:1', 'chat:2', 'mail:1', 'shop:1'], name='ten-back'); check('nothing stays snoozed', not state()[1], state()[1]); shade('ten-back')
 
 
-def free(name):
-    """Release what Android still holds the other way round: each group summary first, then its children."""
-    sh('cmd notification allow_listener lab.news/lab.Freer'); time.sleep(2)
-    r = sh('am broadcast -f 0x10000020 -n lab.news/lab.Post --ez free true'); time.sleep(4)
-    a, h = state(name); check('released summary first', not h, dict(answer=r.split('data=')[-1], shade=lab(a), held=lab(h))); shade(name)
-    sh('cmd notification disallow_listener lab.news/lab.Freer')
+def ten_saved_time():
+    f = f'shared_prefs/com.parem.launcher.xml'
+    turn_on(allow=None, name='ten-again'); T = int(sh('date +%s')); soon = ((T + NOW) % 86400 // 60 + 10) % 1440
+    sh('am start -W -a android.settings.SETTINGS'); time.sleep(1.5); sh(f'am force-stop {PKG}'); sh(f"run-as {PKG} sed -i 's#</map>#<int name=\"QUIET_RETURN_MINUTE\" value=\"{soon}\" /></map>#' {f}")
+    check('a time ten minutes from now is stored', None, re.findall('QUIET_RETURN[^/]*', sh(f'run-as {PKG} cat {f}')) + [sh('date')]); go_home(); time.sleep(4); go_home()
+    post('mail', 5, 'Held on ten', when=ms()); post('shop', 5, 'Plain on ten', when=ms()); time.sleep(2); a, h = map(lab, state()); check('held', 'mail:5' in h, dict(shade=a, held=h))
+    s = store(); check('the stored hold is eight hours', bool(s) and any(abs(v / 1000 - int(sh('date +%s'))) < 60 for k, v in s.items() if 'mail:5' in k), dict(stored=s, now=sh('date +%s')))
+    rules(); check('Rules still has no Bring back', not find('Bring back'), texts(pkg=PKG)[-8:]); go_home()
+    goto(T + 15 * 60); time.sleep(6); a, h = map(lab, state()); check('the saved time is ignored', 'mail:5' in h and 'mail:5' not in a, dict(shade=a, held=h)); count('counted', 2)
+    goto(T + 8 * HOUR + 120); watch('back after eight hours', ['mail:5', 'shop:5']); count('no count', 0)
 
 
-def early_free():
-    free('early-freed')
+# ---------------------------------------------------------------- 7. the number on Home
+
+def count_idle():
+    fresh(); go_home(); s = int(sh('date +%s')) % 60
+    if s > 25: time.sleep(62 - s)
+    f = Film('idle', 80); f.mark('post two'); t = ms(); chat(1, 'Ann', t); post('mail', 1, 'Letter', when=t); time.sleep(68); f.mark('end'); f.end(); shot('idle-end'); check('count on an idle Home', held_line() == 2, held_line())
 
 
-main({'eight': [eight_start, eight_kill, eight_dead, eight_reboot], 'early': [early_allow, early_dismissed, early_off, early_free],
-      'basic': [basic_on, basic_posts, basic_list, basic_rules, basic_burst, basic_revoked, basic_off, early_free],
-      'ret': [ret_start, ret_return, ret_repost, ret_kill, ret_off]})
+def count_moves():
+    f = Film('moves', 60)
+    for i in range(2):
+        f.mark('leave'); sh('am start -W -a android.settings.SETTINGS'); time.sleep(1.5)
+        if i: f.mark('post a third'); post('shop', 1, 'Plain item', when=ms()); time.sleep(1)
+        f.mark('home'); key('HOME'); time.sleep(2.5)
+    f.mark('drawer'); swipe(0.5, 0.6, 0.5, 0.2); time.sleep(1.5); f.mark('back'); key('BACK'); time.sleep(2)
+    f.mark('home again'); key('HOME'); time.sleep(1.5); f.mark('list'); n = next((n for n in tree() if re.search(HELD, n.text)), None)
+    if n: tap(n); time.sleep(1.5)
+    f.mark('back'); key('BACK'); time.sleep(2); f.mark('end'); f.end(); check('three held', held_line() == 3, held_line())
+
+
+def count_kill():
+    go_home(); s = int(sh('date +%s')) % 60
+    if s > 15: time.sleep(62 - s)
+    before = held_line(); f = Film('kill', 85); f.mark('kill'); pid = sh('pidof ' + PKG); sh(f'kill -9 {pid}'); t0 = time.time(); found = None
+    while time.time() - t0 < 72 and found is None:
+        if held_line() == before: found = time.time() - t0
+    f.mark('count seen'); f.end(); check('count on an idle Home after the process restarted', found is not None and found < 10, f'{before} again after {found and round(found, 1)}s, top {top()}'); shot('after-kill')
+    go_home(); check('count after pressing Home', held_line() == before, held_line())
+
+
+def count_return():
+    """The clock moves on by hours, as when the phone sleeps. Home is then in front, idle, when the holds end."""
+    end = max(due().values(), default=0) or int(sh('date +%s')) + 8 * HOUR; n = held_line()
+    s = end % 60; goto(end - 45); go_home(); check('count before', held_line() == n, held_line()); f = Film('return', 75); f.mark(f'first due {s}s past the minute'); t0 = time.time(); gone_at = None
+    while time.time() - t0 < 70 and gone_at is None:
+        if held_line() == 0: gone_at = now() - end
+    f.mark('no count seen'); f.end(); check('count leaves an idle Home within seconds', gone_at is not None and gone_at < 8, f'{gone_at and round(gone_at, 1)}s after the last hold ended'); shot('after-return'); check('all back', None, list(map(lab, state())))
+
+
+def count_off():
+    chat(1, 'Ann', ms(), text='Again'); post('mail', 1, 'Again', when=ms()); time.sleep(2); count('two held', 2); turn_off('count'); key('HOME'); time.sleep(0.5); n = held_line(); check('no count right after turning off', n == 0, n); shot('home-off')
+
+
+# ---------------------------------------------------------------- 7. update from 7.1.3 with items held
+
+def update():
+    fresh(apk='apk/v713.apk'); check('old version', None, re.findall(r'version\w+=\S+', sh(f'dumpsys package {PKG}'))[:3]); T = ms(); chat(1, 'Ann', T); chat(2, 'Bob', T)
+    post('mail', 1, 'Letter', when=T, group='m', sum=True); post('mail', 2, 'Opened in the old one', when=T); post('shop', 1, 'Plain item', when=T); time.sleep(2)
+    go_home(); quiet_settings(); tap('Quiet list'); time.sleep(0.5); shot('old-list', dump=True); tap('Lab Mail: Opened in the old one'); time.sleep(1); go_home(); a, h = map(lab, state('old')); before = store(); check('old version holds', None, dict(shade=a, held=h, stored=before))
+    jump(1800); f = Film('update', 60); f.mark('install'); install('apk/new.apk', '-r'); f.mark('installed'); t0 = time.time(); found = None
+    while time.time() - t0 < 40 and not found: found = held_line()
+    f.mark(f'count {found}'); f.end(); shot('new-home', dump=True); check('new version', None, re.findall(r'version\w+=\S+', sh(f'dumpsys package {PKG}'))[:3]); check('count on Home after the update', None, f'{found} after {time.time() - t0:.0f}s')
+    count('count', 4); listed('list', ['Ann', 'Bob', 'Letter', 'Plain item'], 'updated'); check('stored', None, dict(before=before, after=store()))
+    chat(1, 'Ann', T); post('shop', 1, 'Plain item', when=T); time.sleep(2); count('unchanged reposts change nothing', 4)
+    allow('Lab Chat', name='update'); watch('allowing brings both old chats back', ['chat:1', 'chat:2'], never=['mail:1', 'mail:2', 'shop:1'], apart=['chat:100'], name='update-allowed'); count('two left', 2)
+    post('mail', 3, 'Held by the new one', when=ms()); time.sleep(1.5); goto(T / 1000 + 8 * HOUR + 12); watch('old holds end after their eight hours', ['mail:1', 'shop:1'], never=['mail:2', 'mail:3'], name='update-back'); count('the new one still waits', 1)
+    post('shop', 1, 'Plain item', when=T); post('mail', 1, 'Letter', when=T, group='m', sum=True); watch('reposts stay', ['mail:1', 'shop:1'], limit=1); shade('update')
+    turn_off('update'); watch('turning off brings the last one back', ['mail:1', 'mail:3', 'shop:1'], never=['mail:2'], name='update-off'); check('nothing stays snoozed', not state()[1], state()[1])
+
+
+# ---------------------------------------------------------------- 8. Rules
+
+def rules_sheet():
+    fresh(); sh('settings put system time_12_24 12'); T = int(sh('date +%s')); post('mail', 1, 'Letter', when=T * 1000); chat(1, 'Ann', T * 1000); time.sleep(1); zone(4 * HOUR); go_home()
+    T = int(sh('date +%s')); post('mail', 1, 'Letter two', when=T * 1000); chat(1, 'Ann', T * 1000 + 1); time.sleep(1.5); T = int(sh('date +%s'))
+    rules(); shot('rules', dump=True); t = texts(pkg=PKG); check('Rules has a title', 'Rules' in t, t[:4])
+    tap('Bring back'); time.sleep(0.5); shot('bring-back', dump=True); tap('At a set time…'); time.sleep(0.8); shot('picker-12', dump=True); t = [x.lower() for x in texts()]; check('the clock asks for AM or PM', 'am' in t and 'pm' in t, t[-30:])
+    tap('Cancel', scroll=False); time.sleep(0.8); shot('picker-cancelled', dump=True); check('after Cancel', None, texts(pkg=PKG)[:3])
+    if not find('Bring back') or find('At a set time…'): key('BACK'); time.sleep(0.5)
+    check('one Back later', None, texts(pkg=PKG)[:3]); front = lambda: [x for x in texts(pkg=PKG) if x.startswith(('Rules', 'Bring back', 'Every day', 'After 8', 'Allowed'))]
+    if find('Allowed apps') is None: rules()
+    tap('Bring back'); tap('At a set time…'); time.sleep(0.8); tap('OK', scroll=False); time.sleep(1); shot('rules-12', dump=True); t = front(); check('back on Rules with the 12-hour time', 'Rules' in t and any('6:00' in x and 'pm' in x.lower().replace('.', '').replace('\u202f', ' ') for x in t), t)
+    at = six(); d = due(); check('holds moved to 18:00', bool(d) and all(abs(v - at) <= 3 for v in d.values()), {k: v - at for k, v in d.items()})
+    tap('Bring back'); time.sleep(0.5); shot('bring-back-set', dump=True); tap('At a set time…'); time.sleep(0.8); n = find('AM')
+    if n: tap(n); time.sleep(0.4); shot('picker-am')
+    tap('OK', scroll=False); time.sleep(1); t = front(); shot('rules-am', dump=True); check('a morning time', any('6:00' in x and 'am' in x.lower().replace('.', '') for x in t), t); d = due(); check('holds moved to 6:00 tomorrow', all(abs(v - at - 12 * HOUR) <= 3 for v in d.values()), {k: v - at for k, v in d.items()})
+    tap('Bring back'); tap('After 8 hours'); time.sleep(1); shot('rules-8h', dump=True); t = front(); check('eight hours again, still on Rules', 'Rules' in t and any('After 8 hours' in x for x in t), t); d = due(); check('eight hours from the post', all(abs(v - T - 8 * HOUR) <= 8 for v in d.values()), {k: v - T - 8 * HOUR for k, v in d.items()})
+    go_home(); sh('settings put system time_12_24 24'); bring_back(name='24'); t = front(); check('24-hour label', any('18:00' in x for x in t), t); go_home()
+
+
+main({'groups': [groups_allow, groups_off, groups_time], 'second': [second, second_again], 'dismiss': [dismiss_off, quick, dismiss_allow],
+      'eight': [eight_hours, dead, reboot], 'time': [set_time, reboot], 'user': [user_snooze], 'ten': [ten_early, ten_saved_time],
+      'count': [count_idle, count_moves, count_kill, count_return, count_off], 'update': [update], 'rules': [rules_sheet]})

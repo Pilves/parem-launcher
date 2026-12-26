@@ -20,6 +20,7 @@ import java.util.Collections;
 public class Post extends BroadcastReceiver {
     @Override public void onReceive(Context c, Intent i) {
         if (i.getBooleanExtra("free", false)) { setResultData(Freer.free()); return; }
+        if (i.hasExtra("snooze")) { setResultData(Freer.snooze(i.getStringExtra("app"), i.getIntExtra("id", 0), i.getIntExtra("snooze", 0))); return; }
         try { run(c, i); setResultData("posted"); }
         catch (Throwable t) { Log.e("LabPost", "failed", t); setResultData("failed " + t); }
     }
@@ -33,7 +34,7 @@ public class Post extends BroadcastReceiver {
         int many = i.getIntExtra("many", 1);
         for (int n = 0; n < many; n++) one(c, i, m, id + n, many > 1 ? " " + (n + 1) : "");
         // The way chat and mail apps do it: every message comes with its group summary.
-        if (i.getBooleanExtra("sum", false)) m.notify(100, new Notification.Builder(c, i.hasExtra("ch") ? i.getStringExtra("ch") : "high")
+        if (i.getBooleanExtra("sum", false)) m.notify(i.getIntExtra("sumid", 100), new Notification.Builder(c, i.hasExtra("ch") ? i.getStringExtra("ch") : "high")
             .setSmallIcon(android.R.drawable.stat_notify_chat).setContentTitle("Summary").setContentText("New messages")
             .setGroup(i.getStringExtra("group")).setGroupSummary(true).setAutoCancel(true)
             .setGroupAlertBehavior(Notification.GROUP_ALERT_CHILDREN).setWhen(i.getLongExtra("when", System.currentTimeMillis())).build());

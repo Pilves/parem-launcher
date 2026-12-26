@@ -20,4 +20,12 @@ public class Freer extends NotificationListenerService {
             }
         return done.toString();
     }
+
+    /** Snoozes one item in the shade, as a person does there. For Android 10, which has no shell command for it. */
+    static String snooze(String pkg, int id, int ms) {
+        if (live == null) return "not connected";
+        for (StatusBarNotification s : live.getActiveNotifications())
+            if (s.getPackageName().equals(pkg) && s.getId() == id) { live.snoozeNotification(s.getKey(), ms); return "snoozed " + s.getKey(); }
+        return "not in the shade";
+    }
 }

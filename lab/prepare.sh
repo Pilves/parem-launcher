@@ -16,3 +16,9 @@ for n in chat mail news shop; do
   "${bt}apksigner" sign --ks "$key" --ks-pass pass:android --out "$out/lab-$n.apk" "$work/aligned.apk"
 done
 ls -la "$out"/lab-*.apk
+# The published 7.1.3 and the release-like new build, signed alike so that one updates the other.
+if [[ "${LEG:-}" == *update* ]]; then
+  cd ../..; gh release download v7.1.3 --repo Pilves/parem-launcher --pattern '*.apk' --dir "$work/old"
+  sign() { "${bt}zipalign" -P 16 -f 4 "$1" "$work/a.apk"; "${bt}apksigner" sign --ks "$key" --ks-pass pass:android --out "$out/$2" "$work/a.apk"; "${bt}aapt2" dump badging "$out/$2" | head -1; }
+  sign "$(ls "$work"/old/*v7.1.3.apk)" v713.apk; sign "$(find apk -name full.apk | head -1)" new.apk
+fi
