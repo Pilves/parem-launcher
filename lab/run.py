@@ -563,7 +563,7 @@ def typing():
     clear_toast(); go_home(); drawer(); typed('targ'); time.sleep(0.6); n = row('Lab Target'); check('row is there', bool(n), page())
     if n: tap(n); check('a tap says why', toast_up() and T not in top(), f'{top()} {page()} [{shot("tap blocked")}]')
     clear_toast(); go_home(); drawer(); typed('targ'); time.sleep(0.5); [sh('input keyevent KEYCODE_DEL') or time.sleep(0.15) for _ in range(4)]; typed('plain'); time.sleep(1); check('an allowed app still opens by itself', 'lab.plain' in top(), f'{top()} {page()}')
-    go_home(); drawer(); typed('zebra'); time.sleep(1); check('shortcut of a blocked app while typing', not toast_up() and T not in top(), f'{toast_up()} {page()} [{shot("typed zebra")}]'); key('ENTER'); time.sleep(0.3); check('Enter on its shortcut', T not in top(), f'toast {toast_up()} {top()} {page()}')
+    go_home(); drawer(); typed('zebra'); time.sleep(1); check('shortcut of a blocked app while typing', not toast_up() and T not in top(), f'{toast_up()} {page()} [{shot("typed zebra")}]'); key('ENTER'); time.sleep(0.8); pic = shot('enter on shortcut'); check('Enter on its shortcut says why', T not in top() and toast_up(), f'toast {toast_up()} {top()} {page()} [{pic}]')
     seed(NOFOCUS)
 
 
@@ -614,7 +614,7 @@ def allowed_setup():
         adb('push', build('prof.jar'), '/data/local/tmp/prof.jar'); sh('chmod 644 /data/local/tmp/prof.jar')
         r = sh('pm create-user --profileOf 0 --user-type android.os.usertype.profile.PRIVATE labprivate'); u = USER['id'] = int(re.search(r'id (\d+)', r).group(1))
         check('private space', None, r + ' ' + sh(f'am start-user -w {u}', timeout=120)); time.sleep(3)
-        adb('install', '-t', '-r', '--user', u, build('lab-secret.apk')); time.sleep(3); check('secret app', None, sh(f'pm list packages --user {u} lab.') + ' | user 0: ' + sh('pm list packages --user 0 lab.'))
+        adb('install', '-t', '-r', '--user', u, build('lab-secret.apk')); time.sleep(3); time.sleep(LEG.get('settle', 90)); check('secret app', None, sh(f'pm list packages --user {u} lab.') + ' | user 0: ' + sh('pm list packages --user 0 lab.'))
     go_home(); time.sleep(2)
 
 
@@ -635,7 +635,19 @@ def leak(name):
     bad = [n.text or n.desc for n in tree() if n.cls != 'EditText' and 'ecret' in n.text + n.desc and n.pkg == PKG]; check(f'{name}: no private name', not bad, bad)
 
 
+class Closed(Exception): pass
+
+
+def whole(fn):
+    """Repeat a visit to the picker when an app change in the open Private Space closed it."""
+    for i in range(4):
+        try: return fn()
+        except Closed: check('picker closed by itself', None, f'visit {i + 1}, {page()}'); go_home(); time.sleep(15)
+    raise AssertionError('picker closed four times')
+
+
 def tick(name, want=None):
+    if not find('Save'): raise Closed
     typed(name); time.sleep(0.7); up = False
     for i in range(3):  # five ticked apps stay above the match and can push it under the keyboard
         n = next((n for n in tree() if n.pkg == PKG and n.cls != 'EditText' and label(name) in (n.text or n.desc) and n.box[3] - n.box[1] > 60), None)
@@ -650,12 +662,13 @@ def tick(name, want=None):
 
 
 def save(name, want):
+    if not find('Save'): raise Closed
     tap('Save', scroll=False); time.sleep(0.8); n = find('Allowed apps', exact=False); got = whitelist()
     check(name, sorted(got) == sorted('lab.' + w for w in want), f'{got} want {want}; row {(n.text or n.desc) if n else None} [{shot(name)}]')
 
 
 def allowed_private():
-    USER['open'] = True; private_space(False); c = allowed_open('five apps'); [tick(n, False) for n in ('one', 'two', 'three', 'four', 'secret')]; save('five apps saved', ['one', 'two', 'three', 'four', 'secret'])
+    USER['open'] = True; private_space(False); whole(lambda: (allowed_open('five apps'), [tick(n, False) for n in ('one', 'two', 'three', 'four', 'secret')], save('five apps saved', ['one', 'two', 'three', 'four', 'secret'])))
     USER['open'] = False; go_home(); private_space(True); c = allowed_open('locked, sixth app'); check('row while locked', None, c); tick('plain', True); check('typing its name finds nothing', not tick('secret'), texts(pkg=PKG)[:8]); save('nothing dropped', ['one', 'two', 'three', 'four', 'secret'])
     allowed_open('locked, swap'); tick('four', False); tick('plain', False); tick('late', True); save('one swapped, private app kept', ['one', 'two', 'three', 'plain', 'secret'])
     sh(f'am force-stop {PKG}'); go_home(); time.sleep(3); c = allowed_open('locked, new process'); check('row after a restart', None, c); tick('late', True); save('kept after a restart', ['one', 'two', 'three', 'plain', 'secret'])
@@ -669,7 +682,7 @@ def remove(n): r = adb('uninstall', 'lab.' + n); time.sleep(3); return r
 
 
 def freed_private():
-    USER['open'] = True; check('uninstall one', None, remove('one')); c = allowed_open('one uninstalled, space open'); check('row counts four', None, c); tick('late', False); save('place of an uninstalled app is free', ['two', 'three', 'plain', 'secret', 'late'])
+    USER['open'] = True; check('uninstall one', None, remove('one')); whole(lambda: (check('row counts four', None, allowed_open('one uninstalled, space open')), tick('late', False), save('place of an uninstalled app is free', ['two', 'three', 'plain', 'secret', 'late'])))
     USER['open'] = False; go_home(); private_space(True); go_home(); check('uninstall two', None, remove('two')); c = allowed_open('two uninstalled, space locked'); check('row while locked', None, c); tick('four'); time.sleep(0.5); tap('Save', scroll=False); time.sleep(0.8); check('after an uninstall while locked', 'lab.secret' in whitelist(), whitelist())
     seed({'FOCUS_MODE_WHITELIST': 'lab.two,lab.three,lab.plain,lab.secret,lab.late'}); go_home(); check('other Home app', None, elsewhere_home()); c = allowed_open('two uninstalled, Parem not Home', home=False); check('row without the Home role', None, c); tick('four', False); tap('Save', scroll=False); time.sleep(0.8); got = whitelist()
     check('its place is free when Parem is not the Home app', 'lab.four' in got and 'lab.two' not in got, got); shot('not home saved'); set_home(); go_home()
