@@ -524,12 +524,17 @@ def people(private=True):
         go_home(); u = create(kind); [also(a, u) for a in ('note', 'memo', 'extra')]
     check('users', None, sh('pm list users')); time.sleep(2)
     for a in ('memo', 'memobig', 'memobad', 'extra'): adb('push', build(f'lab-{a}.apk'), f'{TMP}/{a}.apk', timeout=180)
-    fill(); drawer('lab'); seen('everyone in the list', True)
+    set_home(); fill(); drawer('lab'); seen('everyone in the list', True)
 
 
 def on_screen():
-    """Names on Home. A row may carry its profile after the name."""
-    return texts(pkg=PKG)
+    """Names on Home, without the dot of another profile."""
+    return [x.split('\n')[0].split(',')[0].lstrip('•·● ').strip() for x in texts(pkg=PKG)]
+
+
+def asked(app, user):
+    """Android's answer for this app and profile, with and without the flags Parem uses."""
+    check(f'Android about {app} for {user}', None, prof('info', f'lab.{app}', user, '0xA200', '0x8200', '0') + ' | listed: ' + sh(f'pm list packages --user {user} lab.{app}'))
 
 
 def stay(name, look=True):
@@ -537,6 +542,11 @@ def stay(name, look=True):
     drawer(); time.sleep(1.2); go_home(); time.sleep(1.2); s, f = saved(); t = on_screen(); shot(name)
     lost = [w for w in WANT if w not in s] + [w for w in [*WANT, 'Kit'] if look and not any(x.split('\n')[0].split(',')[0] == w for x in t)] + [w for w in KEEP if w not in f]
     check('stays: ' + name, not lost, f'lost {lost}' if lost else f'{len(s)} saved'); return not lost
+
+
+def link_of(label):
+    p = pref_all(); n = next((n for n in range(1, 9) if p.get(f'APP_NAME_{n}') == label), None)
+    return n and (p[f'APP_PACKAGE_{n}'].split('.')[-1], re.sub(r'\D', '', p[f'APP_USER_{n}']))
 
 
 def goes(name, *labels):
@@ -547,6 +557,7 @@ def goes(name, *labels):
     left = [w for w in labels if w in s or w in t]; WANT.difference_update(labels)
     lost = [w for w in WANT if w not in s or w not in t] + [w for w in KEEP if w not in f]
     if left:
+        x = link_of(left[0]); asked(*x) if x else None
         drawer(); time.sleep(1.2); go_home(); time.sleep(1.2); s = saved()[0]; shot(name + ' after the list')
         name += f' (after opening the list: {[w for w in labels if w in s] or "gone"})'
     check('goes: ' + name, not left and not lost, f'{took:.1f}s, still there {left}, wrongly gone {lost}')
@@ -657,6 +668,7 @@ def gone_apps():
     people(); W_, C = USERS['work'], USERS.get('clone'); stay('start')
     drawer('lab'); hold(pick('Lab Memo', no=NOTPLAIN)); tap('Manage app'); tap('Uninstall'); n = wait('OK', 8); shot('uninstall question'); check('uninstall question', None, texts()); x, y = n.centre
     sh(f'input tap {x} {y}; input keyevent KEYCODE_HOME'); goes('uninstalled from the menu, Home at once', 'P Memo'); check('where', None, [(k, sh(f'pm list packages --user {u} lab.memo')) for k, u in everyone()])
+    if sh('pm list packages --user 0 lab.memo'): check('Home at once stopped Android from uninstalling', None, sh('pm uninstall --user 0 lab.memo; input keyevent KEYCODE_HOME')); goes('uninstalled again', 'P Memo') if 'P Memo' in saved()[0] else None
     if not sh(f'pm list packages --user {W_} lab.memo'): also('memo', W_)
     sh(f'pm uninstall --user {W_} lab.memo; input keyevent KEYCODE_HOME'); goes('work copy uninstalled, Home at once', 'W Memo')
     if C: sh('am start -W -a android.settings.SETTINGS'); sh(f'pm uninstall --user {C} lab.memo; input keyevent KEYCODE_HOME'); goes('clone uninstalled behind another app', 'C Memo')
