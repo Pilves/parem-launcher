@@ -1,8 +1,7 @@
 //! Home uses one clock, date and battery subscription. Format labels only
 //! when their values change, including after a locale or time-zone change.
 use super::{alignment, input::pass_swipes, option, shadow, slots::Link};
-use crate::{MATCH, Obj, Page, Result, Ui, WRAP, apps::java_string, calm::fill, network, now_ms};
-use jni::objects::JObjectArray;
+use crate::{MATCH, Obj, Page, Result, Ui, WRAP, calm::fill, network, now_ms};
 
 const WEATHER: i32 = 1001;
 const DATE: i32 = 1002;
@@ -337,39 +336,50 @@ fn update_time(ui: &mut Ui, now: &Obj) -> Result {
     Ok(())
 }
 
-// DateFormatSymbols indexes weekdays from Sunday=1. The epoch was a Thursday.
-fn weekday_index(day: i64) -> i32 {
-    (day + 4).rem_euclid(7) as i32 + 1
-}
-
-// Read the two short names directly for the original "EEE, d MMM".
-// ICU also matches the original for Android 10's legacy locale aliases.
-// The pattern uses ASCII for the day number even with a localized time.
-fn short_date(ui: &mut Ui, today: &Obj, day: i64) -> Result<String> {
-    let env = &mut *ui.env;
-    let symbols = env
+// Day and month go in the order of the phone's language. ICU defaults to
+// another calendar in some regions. Home shows the Gregorian date there too.
+fn short_date(ui: &mut Ui) -> Result<String> {
+    let locale = ui
+        .env
         .call_static_method(
-            "android/icu/text/DateFormatSymbols",
-            "getInstance",
-            "()Landroid/icu/text/DateFormatSymbols;",
+            "android/icu/util/ULocale",
+            "getDefault",
+            "()Landroid/icu/util/ULocale;",
             &[],
         )?
         .l()?;
-    let weekdays = JObjectArray::from(
-        env.call_method(&symbols, "getShortWeekdays", "()[Ljava/lang/String;", &[])?
-            .l()?,
-    );
-    let months = JObjectArray::from(
-        env.call_method(&symbols, "getShortMonths", "()[Ljava/lang/String;", &[])?
-            .l()?,
-    );
-    let number = env.call_method(today, "getDayOfMonth", "()I", &[])?.i()?;
-    let month = env.call_method(today, "getMonthValue", "()I", &[])?.i()?;
-    let weekday = env.get_object_array_element(&weekdays, weekday_index(day))?;
-    let month = env.get_object_array_element(&months, month - 1)?;
-    let weekday = java_string(env, weekday)?;
-    let month = java_string(env, month)?;
-    Ok(format!("{weekday}, {number} {month}"))
+    let calendar = ui.js("calendar")?;
+    let gregorian = ui.js("gregorian")?;
+    let locale = ui
+        .env
+        .call_method(
+            &locale,
+            "setKeywordValue",
+            "(Ljava/lang/String;Ljava/lang/String;)Landroid/icu/util/ULocale;",
+            &[(&calendar).into(), (&gregorian).into()],
+        )?
+        .l()?;
+    let skeleton = ui.js("EEEdMMM")?;
+    let format = ui
+        .env
+        .call_static_method(
+            "android/icu/text/DateFormat",
+            "getInstanceForSkeleton",
+            "(Ljava/lang/String;Landroid/icu/util/ULocale;)Landroid/icu/text/DateFormat;",
+            &[(&skeleton).into(), (&locale).into()],
+        )?
+        .l()?;
+    let now = ui.env.new_object("java/util/Date", "()V", &[])?;
+    let date = ui
+        .env
+        .call_method(
+            &format,
+            "format",
+            "(Ljava/util/Date;)Ljava/lang/String;",
+            &[(&now).into()],
+        )?
+        .l()?;
+    ui.str(&date)
 }
 
 fn date_label(date: &str, battery: Option<(&str, i32, u16)>) -> String {
@@ -414,7 +424,7 @@ pub(super) fn update_date(ui: &mut Ui) -> Result<i64> {
     }
     // A battery broadcast can change the suffix many times in one day.
     if ui.state.home.labels.date.is_none_or(|(old, _)| old != day) {
-        ui.state.home.labels.date_text = short_date(ui, &today, day)?;
+        ui.state.home.labels.date_text = short_date(ui)?;
     }
     let date = if (1..=100).contains(&level) {
         let zero = zero_digit(ui)?;
@@ -623,15 +633,6 @@ mod tests {
         let second = first + fallback_delay(first);
         assert_eq!(second, midnight + MINUTE + 50);
         assert!(!Refresh::Minute.needs_usage(Some(1), second / midnight));
-    }
-
-    #[test]
-    fn short_weekday_starts_at_sunday_even_before_the_epoch() {
-        assert_eq!(weekday_index(0), 5); // Thursday
-        assert_eq!(weekday_index(-4), 1);
-        assert_eq!(weekday_index(2), 7);
-        assert_eq!(weekday_index(3), 1);
-        assert_eq!(weekday_index(4), 2);
     }
 
     #[test]
