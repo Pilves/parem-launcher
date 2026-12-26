@@ -27,7 +27,7 @@ The same search field handles small jobs.
 
 These tools are optional. Limits, pauses and Focus only affect launches through Parem. You can override them. Screen time and limits need usage access.
 
-With notification access, Quiet notifications snoozes eligible alerts from apps outside your allowed list. You can check them in a list. They return after 8 hours or at a time you choose, and Home shows how many are held. A sound or vibration may still get through. Grayscale needs a one-time permission from a computer on this edition.
+With notification access, Quiet notifications snoozes eligible alerts from apps outside your allowed list. You can check them in a list. They return after 8 hours or, on Android 11 and later, at a time you choose. Home shows how many are held. A sound or vibration may still get through. Grayscale needs a one-time permission from a computer on this edition.
 
 <b>What goes online?</b>
 Parem has no analytics or ad tracking. App search stays on your phone. Contact search is optional.
