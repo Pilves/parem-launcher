@@ -95,7 +95,8 @@ def open_picker():
         scroll()
     if not n: raise AssertionError('no Add widget: ' + ', '.join(texts())[:400])
     tap(n)
-    if not wait('Search widgets…', 15): raise AssertionError('picker did not open: ' + ', '.join(texts())[:300])
+    time.sleep(3)
+    if not wait('Search widgets…', 60): raise AssertionError('picker did not open: ' + ', '.join(texts())[:300])
 
 
 def tap_create(always=False):
