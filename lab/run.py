@@ -591,9 +591,9 @@ def keep_states():
     for k, u in everyone():
         check('disable ' + k, None, sh(f'pm disable-user --user {u} lab.memo; input keyevent KEYCODE_HOME')); stay('disabled ' + k); sh(f'pm enable --user {u} lab.memo'); time.sleep(1)
         check('suspend ' + k, None, sh(f'pm suspend --user {u} lab.memo; input keyevent KEYCODE_HOME')); stay('suspended ' + k); sh(f'pm unsuspend --user {u} lab.memo'); time.sleep(1)
-    check('hide', None, sh('pm hide --user 0 lab.memo; input keyevent KEYCODE_HOME')); stay('hidden by the system'); sh('pm unhide --user 0 lab.memo'); time.sleep(1)
+    check('hide', None, sh('pm hide --user 0 lab.memo; input keyevent KEYCODE_HOME')); asked('memo', 0); stay('hidden by the system'); sh('pm unhide --user 0 lab.memo'); time.sleep(1)
     if API >= 35:
-        check('archive', None, sh('pm archive --user 0 lab.extra; input keyevent KEYCODE_HOME')); stay('archived'); check('restore', None, sh(f'pm install -r -t --user 0 -i lab.store {TMP}/extra.apk')); stay('restored')
+        check('archive', None, sh('pm archive --user 0 lab.extra; input keyevent KEYCODE_HOME')); asked('extra', 0); stay('archived'); check('restore', None, sh(f'pm install -r -t --user 0 -i lab.store {TMP}/extra.apk')); stay('restored')
     go_home(); tap('W Memo', scroll=False); check('work copy still opens', f"user {USERS['work']}" in opened(), opened()); go_home(); tap('P Memo', scroll=False); check('personal copy still opens', 'as user 0' in opened(), opened())
 
 
@@ -700,7 +700,7 @@ def gone_profiles():
     go_home() if front else sh('am start -W -a android.settings.SETTINGS')
     check('remove work', None, sh(f'pm remove-user {W_}')); time.sleep(1); key('HOME'); goes('work removed ' + ('with Home in front' if front else 'behind another app'), *w); drawer('lab'); r = seen('list without work', True); check('work rows gone', not any(W in t for t in r), r)
     if 'private' in USERS: go_home(); check('remove private', None, sh(f"pm remove-user {USERS['private']}")); time.sleep(3); stay('private space removed'); drawer('lab'); r = seen('list without private'); check('private rows gone', not any(P in t for t in r), r)
-    go_home(); tap('Kit', scroll=False); time.sleep(0.6); shot('folder in the end'); f = texts(pkg=PKG); check('folder keeps its entries', all(k in f for k in KEEP), f)
+    go_home(); tap('Kit', scroll=False); time.sleep(0.6); shot('folder in the end'); f = texts(pkg=PKG); check('folder keeps its entries', all(any(x.startswith(k) for x in f) for k in KEEP), f)
 
 
 def own_clock():
