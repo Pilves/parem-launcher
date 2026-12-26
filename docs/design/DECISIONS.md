@@ -102,9 +102,11 @@ app on `release/6.3`.
 - **Second audit (2026-12-26).** Widgets resize only in an edit mode that is never
   saved (owner): a swipe that starts on a widget's bar is always a swipe. Lock
   home layout covers the widgets on Home. After a transfer to another phone Parem
-  starts without widgets, because Android gives them new numbers. Home text
-  follows the wallpaper only when Android calls it clearly light or dark; the
-  theme decides on mixed pictures. Three digits offer the dialer before web
+  starts without widgets, because Android gives them new numbers. Home first
+  takes the text colour that reads well on the untouched wallpaper and adds a layer
+  only where neither does (owner). It is judged from Android's public main colours
+  and hints alone; the theme decides on pictures that are neither dark nor clearly
+  pale. The daily photo and Dim wallpaper On keep their 40% layer. Three digits offer the dialer before web
   search, hidden apps and Focus. Letters in the middle of a name never open an app
   by themselves. A Home shortcut is cleared only for an app this process has
   listed and Android confirms is gone from that profile. Ticked rows stay in place

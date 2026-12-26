@@ -10,7 +10,8 @@
 - Notifications you opened or dismissed in the Quiet list no longer stay in the shade when you allow their app or turn the filter off. Notifications that came back stay in the shade after Parem restarts.
 - Typing three digits that match no app, such as 112 or 911, offers to call. During Focus this also works when Focus blocks the matching app.
 - Home no longer stays blank on Android 14 when you press Home while an app is starting.
-- Home text turns dark on a clearly light wallpaper and light on a clearly dark one. On other pictures it follows the theme.
+- Home uses dark text on pale wallpapers and light text on dark ones, whatever the theme. The theme decides on pictures in between.
+- Home dims a wallpaper only where its text would still be hard to read. Other pictures stay as they are. Settings › Appearance › Dim wallpaper offers Automatic, On and Off, and keeps the choice you had saved.
 - Add widget stays under the last widget in Widget space until you have six.
 - New installs show the status bar. Existing installs keep their setting.
 - A comma before exactly three digits groups thousands in sums, as it already did in conversions: 1,200/3 gives 400, not 0.4.
