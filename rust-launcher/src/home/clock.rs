@@ -9,6 +9,10 @@ const TIME: i32 = 1006;
 const USAGE: i32 = 1003;
 const ROLE: i32 = 1004;
 const HELD: i32 = 1008;
+const HELD_LINE: i32 = 1009;
+const VISIBLE: i32 = 0;
+const INVISIBLE: i32 = 4;
+const GONE: i32 = 8;
 const MINUTE: i64 = 60_000;
 
 fn key(clock: bool) -> &'static str {
@@ -107,19 +111,39 @@ fn actions(ui: &mut Ui, view: &Obj, clock: bool) -> Result {
     pass_swipes(ui, view)
 }
 
-// The line stays blank until something waits in the quiet list.
-fn held_line(ui: &mut Ui, parent: &Obj, indent: i32) -> Result {
-    let held = ui.text("", 16.)?;
-    ui.set_id(&held, HELD)?;
-    show_held(ui, &held, 0)?;
-    ui.pad(&held, indent, 8, 3, 8)?;
+// The number of held notifications, always on one line. When the date leaves
+// little room, the middle goes first, so the number itself stays readable.
+fn held_text<'j>(ui: &mut Ui<'_, 'j>, id: i32, start: i32, gap: i32) -> Result<Obj<'j>> {
+    let label = held_label(ui, 0)?;
+    let held = ui.text(&label, 16.)?;
+    ui.set_id(&held, id)?;
+    ui.env
+        .call_method(&held, "setSingleLine", "(Z)V", &[true.into()])?;
+    let middle = ui
+        .env
+        .get_static_field(
+            "android/text/TextUtils$TruncateAt",
+            "MIDDLE",
+            "Landroid/text/TextUtils$TruncateAt;",
+        )?
+        .l()?;
+    ui.env.call_method(
+        &held,
+        "setEllipsize",
+        "(Landroid/text/TextUtils$TruncateAt;)V",
+        &[(&middle).into()],
+    )?;
+    ui.gravity(&held, super::CENTER_VERTICAL)?;
+    ui.pad(&held, start, gap, 3, gap)?;
     shadow(ui, &held)?;
     ui.on_click(&held, |ui| ui.quiet())?;
     pass_swipes(ui, &held)?;
-    ui.add(parent, &held, WRAP, WRAP)
+    Ok(held)
 }
 
-pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
+/// Returns the header's height and, when Home may show the number of held
+/// notifications below it, that line for `add_held`.
+pub(super) fn render<'j>(ui: &mut Ui<'_, 'j>, parent: &Obj) -> Result<(i32, Option<Obj<'j>>)> {
     let mode = ui.int("DATE_TIME_VISIBILITY", 1);
     if ui.state.default_home.is_none() {
         ui.state.default_home = ui.home_role();
@@ -135,21 +159,14 @@ pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
         show_time: mode == 1,
         role_visible: role,
         quiet,
-        // Beside the date the line adds no height.
-        held_space: quiet && !inline,
         ..Labels::default()
     };
     if !matches!(mode, 1 | 2) && !role {
-        // The held line fits in the gap above the shortcuts.
-        let gap = ui.row()?;
-        let height = ui.dp(56);
-        ui.env
-            .call_method(&gap, "setMinimumHeight", "(I)V", &[height.into()])?;
-        ui.gravity(&gap, alignment(ui) | super::CENTER_VERTICAL)?;
-        ui.pad(&gap, 20, 0, 20, 0)?;
-        held_line(ui, &gap, 3)?;
-        ui.add(parent, &gap, MATCH, WRAP)?;
-        return super::measured_height(ui, &gap);
+        // The gap above the shortcuts has room for the line at any text size.
+        let gap = ui.dp(56);
+        let held = held_text(ui, HELD_LINE, 23, 0)?;
+        add_held(ui, parent, &held, gap, true)?;
+        return Ok((gap, None));
     }
     let top = ui.column()?;
     ui.pad(&top, 20, if compact { 6 } else { 24 }, 20, 8)?;
@@ -204,10 +221,13 @@ pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
             ui.add(&row, &text, WRAP, WRAP)?;
         }
         actions(ui, &row, false)?;
+        // MATCH takes the height of the date and never adds to it.
+        let held = held_text(ui, HELD, 12, 0)?;
+        set_visibility(ui, &held, GONE)?;
+        ui.add(&row, &held, WRAP, MATCH)?;
         // Only the text takes taps, so double tap still works beside it.
         ui.add(&info, &row, WRAP, WRAP)?;
     }
-    held_line(ui, &info, if inline { 16 } else { 3 })?;
     if role {
         let title = ui.s("make_parem_home");
         let text = ui.text(&title, 16.)?;
@@ -224,7 +244,14 @@ pub(super) fn render(ui: &mut Ui, parent: &Obj) -> Result<i32> {
         ui.add(&top, &text, MATCH, ui.dp(48))?;
     }
     ui.add(parent, &top, MATCH, WRAP)?;
-    super::measured_height(ui, &top)
+    let height = super::measured_height(ui, &top)?;
+    // A short, wide window has more room beside the date than below it.
+    let held = if quiet && (!inline || !matches!(mode, 1 | 2)) {
+        Some(held_text(ui, HELD_LINE, 23, 8)?)
+    } else {
+        None
+    };
+    Ok((height, held))
 }
 
 fn battery(ui: &mut Ui) -> Result<i32> {
@@ -242,7 +269,7 @@ pub(super) struct Labels {
     pub(super) show_time: bool,
     role_visible: bool,
     pub(super) quiet: bool,
-    held_space: bool,
+    held_below: bool,
     date: Option<(i64, i32)>,
     date_text: String,
     zero: Option<u16>,
@@ -490,29 +517,66 @@ pub(crate) fn refresh_held(ui: &mut Ui) -> Result {
     if ui.state.home.labels.held == count {
         return Ok(());
     }
-    let view = ui.find(HELD)?;
-    show_held(ui, &view, count)?;
+    let text = held_label(ui, count)?;
+    for id in [HELD, HELD_LINE] {
+        let view = ui.find(id)?;
+        if !view.is_null() {
+            ui.set_text(&view, &text)?;
+        }
+    }
+    show_held(ui, count, ui.state.home.labels.held_below)?;
     ui.state.home.labels.held = count;
     Ok(())
 }
 
-fn show_held(ui: &mut Ui, view: &Obj, count: usize) -> Result {
+fn held_label(ui: &mut Ui, count: usize) -> Result<String> {
     let zero = zero_digit(ui)?;
     let number = local_digits(count.to_string(), zero);
-    let text = fill(&ui.s("quiet_held"), &[&number]);
-    ui.set_text(view, &text)?;
-    // Keep the height while Quiet notifications is on. A held notification
-    // must not move the shortcuts or push the last one off a full Home.
-    let visibility = if count > 0 {
-        0
-    } else if ui.state.home.labels.held_space {
-        4
-    } else {
-        8
-    };
+    Ok(fill(&ui.s("quiet_held"), &[&number]))
+}
+
+fn set_visibility(ui: &mut Ui, view: &Obj, value: i32) -> Result {
     ui.env
-        .call_method(view, "setVisibility", "(I)V", &[visibility.into()])?
+        .call_method(view, "setVisibility", "(I)V", &[value.into()])?
         .v()
+}
+
+// The line keeps its height while nothing is held, so the shortcuts stay
+// where they are when the first notification is held.
+fn line_visibility(count: usize, below: bool) -> i32 {
+    match (below, count) {
+        (false, _) => GONE,
+        (true, 0) => INVISIBLE,
+        (true, _) => VISIBLE,
+    }
+}
+
+fn show_held(ui: &mut Ui, count: usize, below: bool) -> Result {
+    let beside = if below || count == 0 { GONE } else { VISIBLE };
+    for (id, value) in [(HELD_LINE, line_visibility(count, below)), (HELD, beside)] {
+        let view = ui.find(id)?;
+        if !view.is_null() {
+            set_visibility(ui, &view, value)?;
+        }
+    }
+    Ok(())
+}
+
+/// Adds the line that `render` returned. Home knows only later if it fits.
+pub(super) fn add_held(ui: &mut Ui, parent: &Obj, line: &Obj, height: i32, below: bool) -> Result {
+    ui.state.home.labels.held_below = below;
+    set_visibility(ui, line, line_visibility(0, below))?;
+    ui.add(parent, line, WRAP, height)
+}
+
+/// Moves the number between its own line and the end of the date.
+pub(super) fn place_held(ui: &mut Ui, below: bool) -> Result {
+    if ui.state.home.labels.held_below == below {
+        return Ok(());
+    }
+    show_held(ui, ui.state.home.labels.held, below)?;
+    ui.state.home.labels.held_below = below;
+    Ok(())
 }
 
 fn update_usage(ui: &mut Ui, granted: bool) -> Result {
