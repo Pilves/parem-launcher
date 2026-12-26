@@ -478,7 +478,7 @@ def scenario(name, extra, width=None, font=1.0):
 
 def full():
     global FULL
-    setup(); base = load(); have = dict(base); have.update(eight()); store(have); attempt(add_widget); attempt(quiet_on); FULL = load()
+    setup(); attempt(add_widget); attempt(quiet_on); FULL = load(); FULL.update(eight())
     check('widget there', None, {k: v for k, v in FULL.items() if 'WIDGET' in k}); wide = LEG.get('profile')
     i = lambda v: ('int', str(v)); off, centre = {'DATE_TIME_VISIBILITY': i(0)}, {'HOME_ALIGNMENT': i(17)}
     todo = [('widget', {}, None, 1.0), ('widget centred', centre, None, 1.0), ('widget clock off', off, None, 1.0), ('widget large', {}, None, 1.3),
@@ -515,5 +515,45 @@ def sweep():
     check('sweep', None, rows); sh('wm size reset; settings put system font_scale 1.0')
 
 
-main({'full': [begin, full], 'sweep': [begin, sweep],
+# ---- coming back to Home: time, draws and rebuilt views ----
+def views():
+    """Object identity of every view on Home. New numbers mean Home was built again."""
+    d = sh(f'dumpsys activity {PKG}/{ACTIVITY}').split('View Hierarchy:')[-1].split('Looper')[0]
+    return re.findall(r'([\w.$]+\{\w+) ', d)
+
+
+def drawn():
+    g = sh(f'dumpsys gfxinfo {PKG}'); f = lambda r: (re.search(r, g) or [0, '-1'])[1]
+    return int(f(r'Total frames rendered: (\d+)')), int(f(r'50th percentile: (\d+)')), int(f(r'90th percentile: (\d+)'))
+
+
+def returns(tag, n=14):
+    sh('am start -W -a android.settings.SETTINGS'); time.sleep(1); home(); time.sleep(4); a = views(); times, frames = [], []
+    for _ in range(n):
+        sh('am start -W -a android.settings.SETTINGS'); time.sleep(.9); sh(f'dumpsys gfxinfo {PKG} reset')
+        r = sh('am start -W -a android.intent.action.MAIN -c android.intent.category.HOME'); m = re.search(r'TotalTime: (\d+)', r); times.append(int(m[1]) if m else -1)
+        time.sleep(1.3); frames.append(drawn()[0])
+    b = views(); sh(f'dumpsys gfxinfo {PKG} reset'); time.sleep(6); idle = drawn()[0]
+    med = lambda v: sorted(v)[len(v) // 2]
+    log(tag, times, frames); return dict(tag=tag, time=med(times), frames=med(frames), times=times, all_frames=frames, idle=idle, views=len(a), kept=len(set(a) & set(b)))
+
+
+def film(tag):
+    rec = subprocess.Popen(['adb', 'shell', 'screenrecord --time-limit 14 --bit-rate 8000000 /data/local/tmp/r.mp4']); time.sleep(1)
+    for _ in range(4): sh('am start -a android.settings.SETTINGS'); time.sleep(1.3); key('HOME'); time.sleep(.9)
+    rec.wait(); adb('pull', '/data/local/tmp/r.mp4', OUT / (shot(tag) + '.mp4'))
+
+
+def coming_back():
+    setup(); v = load(); v.update(eight()); v['APP_THEME'] = ('int', '1'); store(v); attempt(quiet_on); home()
+    out = []
+    for turn in range(2):
+        for name, apk in (('7.1.3', 'apk/v713.apk'), ('new', NEW)):
+            adb('install', '-r', '-d', apk, timeout=180); sh(f'cmd package compile -m speed -f {PKG}', timeout=180); home(); time.sleep(8)
+            if turn == 0: shot(name + ' home', dump=True); film(name + ' film')
+            r = returns(f'{name} {turn}'); out.append(r); check(f'returns {name} {turn}', r['kept'] == r['views'], json.dumps(r))
+            if name == 'new': post(f'Again {turn}', 20 + turn); out.append(returns(f'{name} {turn} more held')); check(f'returns {name} {turn} after another held', None, json.dumps(out[-1]))
+
+
+main({'return': [begin, coming_back], 'full': [begin, full], 'sweep': [begin, sweep],
       'upgrade': [begin, upgrade], 'files': [begin, files], 'bars': [begin, bars]})

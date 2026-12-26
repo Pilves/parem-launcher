@@ -1,3 +1,3 @@
-[{"name": "f631-29", "api": 29, "part": "full", "old": "v631"}, {"name": "f713-29", "api": 29, "part": "full", "old": "v713"},
- {"name": "f631-34", "api": 34, "part": "full", "old": "v631"}, {"name": "f713-36", "api": 36, "part": "full", "old": "v713"},
- {"name": "s36", "api": 36, "part": "sweep", "old": "v713"}, {"name": "t713-34", "api": 34, "part": "full", "old": "v713", "profile": "pixel_tablet"}]
+[{"name": "f631-31", "api": 31, "part": "full", "old": "v631"}, {"name": "f631-36", "api": 36, "part": "full", "old": "v631"},
+ {"name": "f713-31", "api": 31, "part": "full", "old": "v713"}, {"name": "f713-34", "api": 34, "part": "full", "old": "v713"},
+ {"name": "return35", "api": 35, "part": "return", "old": "v713"}, {"name": "return36", "api": 36, "part": "return", "old": "v713"}]
