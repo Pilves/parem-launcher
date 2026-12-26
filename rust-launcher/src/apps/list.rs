@@ -229,7 +229,9 @@ fn collation_bytes(env: &mut JNIEnv, collator: &Obj, label: &JString) -> Result<
 }
 
 // A disabled launcher entry or a temporarily hidden activity is not an
-// uninstall. Only the specific missing-package exception confirms absence.
+// uninstall. The specific missing-package exception confirms absence. So does
+// an answer that the package is not installed in this profile: Android 11 to 15
+// give that one while another profile still has the app.
 fn uninstalled(env: &mut JNIEnv, launcher: &Obj, profile: &Obj, package: &str) -> Result<bool> {
     let name = env.new_string(package)?;
     let choices = activities(env, launcher, &name, profile)?;
@@ -244,7 +246,11 @@ fn uninstalled(env: &mut JNIEnv, launcher: &Obj, profile: &Obj, package: &str) -
         "(Ljava/lang/String;ILandroid/os/UserHandle;)Landroid/content/pm/ApplicationInfo;",
         &[(&name).into(), INCLUDE_INACTIVE.into(), profile.into()],
     ) {
-        Ok(_) => Ok(false),
+        Ok(info) => {
+            const FLAG_INSTALLED: i32 = 1 << 23;
+            let info = info.l()?;
+            Ok(!info.is_null() && env.get_field(&info, "flags", "I")?.i()? & FLAG_INSTALLED == 0)
+        }
         Err(jni::errors::Error::JavaException) => {
             let error = env.exception_occurred()?;
             env.exception_clear()?;
