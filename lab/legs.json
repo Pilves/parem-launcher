@@ -1,2 +1,2 @@
-[{"name": "s36-seq-a", "api": 36, "part": "seq-a"}, {"name": "s33-seq-a", "api": 33, "part": "seq-a"}, {"name": "s29-seq-a", "api": 29, "part": "seq-a"},
- {"name": "s36-seq-b", "api": 36, "part": "seq-b"}, {"name": "s33-seq-b", "api": 33, "part": "seq-b"}, {"name": "s29-seq-b", "api": 29, "part": "seq-b"}]
+[{"name": "city34a", "api": 34, "part": "city-a"}, {"name": "city36b", "api": 36, "part": "city-b"}, {"name": "city29c", "api": 29, "part": "city-c"},
+ {"name": "units34", "api": 34, "part": "units"}, {"name": "double34", "api": 34, "part": "double"}, {"name": "letters36", "api": 36, "part": "letters"}]

@@ -1,4 +1,5 @@
 from kit import *
+import a11y, gest
 
 HS, AP, GE, AL, CA, BA, AB = 'Home screen', 'Appearance', 'Gestures', 'App list & search', 'Calm', 'Backup & Android', 'About Parem Launcher'
 
@@ -399,7 +400,178 @@ def offline():
     topic(HS); tap('Weather'); tap('Search city', exact=False); type_text('Tartu'); time.sleep(3); shot('weather offline'); check('weather offline', None, texts(pkg=PKG))
 
 
+# ------------------------------------------------------------ Retest: city search in the phone's languages
+PLACES = {'Wien': r'^(Wien|Vienna)\b.*(Austria|Österreich|Autriche)', 'Tallinn': r'^Tallinn\b.*(Estonia|Estland|Eesti)', 'Tartu': r'^Tartu, (Estonia|Estland|Eesti)', 'Москва': r'^(Москва|Moscow|Moskau|Moskva|모스크바|莫斯科)', '서울': r'^(서울|Seoul|首爾|首尔)', '台北': r'^(台北|臺北|Taipei|타이베이)'}
+HELP = "Not listed? Try the city's English name."
+
+
+def languages(tags):
+    adb('push', build('loc.jar'), '/data/local/tmp/loc.jar'); r = sh(f'CLASSPATH=/data/local/tmp/loc.jar app_process / Loc {tags}'); time.sleep(4)
+    now = sh('settings get system system_locales'); check('phone languages ' + tags, now.replace('null', '') == tags, f'{now} | {r[-200:]}')
+
+
+def reader():
+    root(); a11y.helper(); a11y.services('Reader'); check('keyboard', None, sh('ime enable lab.a11y/.Keys; ime set lab.a11y/.Keys'))
+
+
+def found():
+    """Texts below the search field: names and where they are, and the status line."""
+    n = a11y.nodes(); i = next((i for i, x in enumerate(n) if x['class'].endswith('EditText')), None)
+    return [] if i is None else [x['text'].replace('\n', ' ') for x in n[i + 1:] if x['text']]
+
+
+def put_text(s, clear=True):
+    if clear: a11y.ask('commit', dict(text=''))
+    return a11y.ask('commit', dict(text=s))['ok']
+
+
+def weather_field():
+    home(); a11y.act('Add shortcut', 'label', label='Settings', wait=1); a11y.act('Home screen', how='in', wait=0.8); a11y.act('Weather', how='in', wait=0.8); a11y.act('', 'click', cls='EditText', wait=1.2)
+
+
+def answer(limit=28):
+    """Wait for the search to end. Returns the texts and the seconds."""
+    a = time.time(); time.sleep(0.6)
+    while time.time() - a < limit:
+        t = found()
+        if t and 'Searching…' not in t: return t, time.time() - a
+        time.sleep(0.25)
+    return found(), time.time() - a
+
+
+def cities(tags, own):
+    languages(tags); home(); time.sleep(1); reader() if not STATE_READER else None; weather_field()
+    for q in [*PLACES, 'Zzzz']:
+        ok = put_text(q); t, s = answer(); stem = shot(f'city {tags[:14]} {q if q.isascii() else dict(zip(PLACES, PLACES)).get(q) and ["", "", "", "Moscow", "Seoul", "Taipei"][list(PLACES).index(q)]}'); helped = HELP in t; rows_ = [x for x in t if x != HELP]
+        first = ', '.join(rows_[:2])
+        if q == 'Zzzz': check(f'{tags}: Zzzz has a helpful line', helped, f'{s:.1f}s {t} [{stem}]'); continue
+        right = bool(re.search(PLACES[q], first)); check(f'{tags}: {q}', right if q in own else (True if right or helped else False), f'{s:.1f}s, typed {ok}, right first {right}, helpful line {helped}: {t[:6]} [{stem}]')
+        if q == 'Tartu': check(f'{tags}: Tartu names its country once', not any(re.match('Tartu(maa|)?,', x) for x in t[1:2]) and t[1:2] and 'Tartu' not in t[1], t[:4])
+    key('BACK'); key('BACK'); home()
+
+
+STATE_READER = []
+
+
+def quickly():
+    """Typing on: no late and no mixed results."""
+    weather_field()
+    for first, gap, then, want in (('Wien', 0.45, 'Riga', 'Riga|Rīga'), ('Tall', 0.7, 'Oslo', 'Oslo'), ('Zzzz', 1.0, 'Lima', 'Lima'), ('München', 0.35, 'Porto', 'Porto'), ('Tartu', 1.4, 'Bergen', 'Bergen')):
+        put_text(first); time.sleep(gap); put_text(then); a = time.time(); log_ = []
+        while time.time() - a < 9:
+            t = found()[:3]
+            if not log_ or log_[-1][1] != t: log_.append((round(time.time() - a, 1), t))
+        end = log_[-1][1]; after = [t for _, t in log_ if t and 'Searching…' not in t]
+        check(f'{first} then {then} after {gap} s', bool(end) and bool(re.search(want, end[0])) and all(re.search(want, t[0]) for t in after[1 if len(after) > 1 and log_[0][1] == after[0] else 0:]), log_)
+    put_text(''); a11y.ask('commit', dict(text='W')); a11y.ask('commit', dict(text='ie')); time.sleep(0.35); a11y.ask('commit', dict(text='n')); t, s = answer(); check('letters one by one', bool(t) and 'ien' in t[0], f'{s:.1f}s {t[:4]}')
+    put_text('Wien'); time.sleep(0.5); a11y.ask('commit', dict(text='')); a = time.time(); log_ = []
+    while time.time() - a < 7: log_.append(found()[:3]) if not log_ or log_[-1] != found()[:3] else None
+    check('an emptied field stays empty', log_[-1] == [] and len(log_) <= 2, log_); shot('emptied field')
+    put_text('Berlin'); time.sleep(0.4); key('BACK'); key('BACK'); time.sleep(6); shot('closed while searching'); check('closing while searching', PKG in top(), texts(pkg=PKG)[:5]); home()
+
+
+def city_a(): ready_city(); cities('en-US,de-DE', ('Wien', 'Tallinn', 'Tartu')); STATE_READER.append(1); cities('en-US,et-EE', ('Tallinn', 'Tartu')); cities('en-US', ('Tallinn', 'Tartu')); quickly()
+def city_b(): ready_city(); cities('en-US,ko-KR', ('서울', 'Tallinn', 'Tartu')); STATE_READER.append(1); cities('en-US,zh-TW', ('台北', 'Tallinn', 'Tartu')); cities('en-US,ru-RU', ('Москва', 'Tallinn', 'Tartu'))
+def city_c(): ready_city(); cities('en-US,zh-CN', ('台北', 'Tallinn', 'Tartu')); STATE_READER.append(1); cities('en-US,de-DE,et-EE,ko-KR,zh-TW', ('Wien', 'Tallinn', 'Tartu')); quickly()
+
+
+def ready_city():
+    check('android', None, sh('getprop ro.build.version.release')); root(); finish_setup(); time.sleep(1); shot('ready')
+
+
+def units():
+    """Which unit Home shows for the phone's region and for a language chosen only for Parem."""
+    ready_city(); languages('et-EE'); home()
+    now = int(time.time() * 1000)
+    def there(name, want):
+        setprefs(WEATHER_ENABLED=True, WEATHER_LAT='59.43696', WEATHER_LNG='24.75353', WEATHER_CITY_NAME='Tallinn, Estonia', WEATHER_CACHED_TEMP='3.0'); time.sleep(6); t = [x for x in texts(pkg=PKG) if '°' in x]; stem = shot(name); check(name, bool(t) and ('F' in t[0]) == (want == 'F'), f'{t} wanted {want} [{stem}] {texts(pkg=PKG)[:4]}')
+    there('Estonian phone', 'C')
+    for tag, name in (('en-US', 'Parem alone in English (US)'), ('de', 'Parem alone in German')):
+        check('app language', None, sh(f'cmd locale set-app-locales {PKG} --user 0 --locales {tag}; cmd locale get-app-locales {PKG} --user 0')); time.sleep(2); home(); there(name, 'C')
+    sh(f'cmd locale set-app-locales {PKG} --user 0 --locales ""'); languages('en-US,et-EE'); home(); there('American phone', 'F')
+    sh(f'cmd locale set-app-locales {PKG} --user 0 --locales et-EE'); time.sleep(2); home(); there('American phone, Parem alone in Estonian', 'F')
+    sh(f'cmd locale set-app-locales {PKG} --user 0 --locales ""'); languages('en-EE,en-US'); home(); there('English for Estonia first', 'C'); languages('en-US-u-mu-celsius'); home(); there('American phone set to Celsius', 'C')
+
+
+# ------------------------------------------------------------ Retest: double tap and letters
+LOOK = {'up': 'drawer', 'down': gest.SHADE, 'left': 'camera|permission', 'right': 'dial|contacts'}
+SVC = f'{PKG}/com.parem.launcher.helper.MyAccessibilityService'
+
+
+def path_of(way, x, y, t0):
+    dx, dy = {'up': (0, -40), 'down': (0, 40), 'left': (-38, 0), 'right': (38, 0)}[way]
+    return [(t0 + i * 9, x + dx * i, y + dy * i) for i in range(16)] + [(t0 + 145, None, None)]
+
+
+def after_taps(state):
+    for way in LOOK:
+        x, y = {'up': (.7, .7), 'down': (.7, .32), 'left': (.85, .42), 'right': (.25, .42)}[way]; x, y = x * gest.W, y * gest.H
+        for gap in (60, 110, 200):
+            gest.act(f'{state}: tap, swipe {way} {gap} ms later', lambda: gest.play([(0, x, y), (55, None, None)] + path_of(way, x, y, 55 + gap)), LOOK[way], pic=gap == 110)
+            if not awake(): check(f'{state}: locked by a swipe {way}', False, gap); wake()
+
+
+def awake(): return 'Awake' in sh('dumpsys power | grep mWakefulness=')
+def wake(): sh('input keyevent KEYCODE_WAKEUP'); time.sleep(0.8); sh('wm dismiss-keyguard'); time.sleep(1.2); gest.home()
+
+
+def double_none():
+    gest.ready(); gest.gestures_page(); gest.assign('Double tap action', 'None'); gest.home(); after_taps('None')
+    x, y = gest.W * .8, gest.H * .42
+    for gap in (70, 150, 250): gest.act(f'None: double tap {gap} ms', lambda: gest.taps((x, y), (x + 6, y + 5), gap=gap), 'home', pic=False)
+    gest.act('None: double tap, then swipe up at once', lambda: gest.play([(0, x, y), (50, None, None), (150, x, y), (200, None, None)] + path_of('up', gest.W * .7, gest.H * .7, 300)), 'drawer')
+
+
+def double_app():
+    gest.gestures_page(); gest.assign('Double tap action', 'Open app', 'Clock'); gest.home(); after_taps('Clock')
+    x, y = gest.W * .8, gest.H * .42
+    for gap in (70, 150, 230): gest.act(f'Clock: double tap {gap} ms', lambda: gest.taps((x, y), (x + 6, y + 5), gap=gap), 'clock', pic=gap == 150)
+    gest.act('Clock: tap, hold', lambda: gest.play([(0, x, y), (50, None, None), (160, x, y), (1100, x, y), (1110, None, None)]), 'Widgets.*Settings')
+    gest.act('Clock: one tap', lambda: gest.taps((x, y)), 'home', pic=False)
+
+
+def double_lock():
+    gest.gestures_page(); gest.assign('Double tap action', 'Lock screen'); time.sleep(0.6); shot('lock consent'); tap('Agree and open settings') if find('Agree and open settings') else None; time.sleep(1.5)
+    sh(f'settings put secure enabled_accessibility_services {SVC}; settings put secure accessibility_enabled 1'); time.sleep(2.5); gest.home(); time.sleep(1); gest.gestures_page(); shot('gestures with lock'); check('row', None, vals().get('Double tap action')); gest.home(); time.sleep(2); after_taps('Lock')
+    x, y = gest.W * .8, gest.H * .42
+    for gap in (90, 160, 230):
+        gest.taps((x, y), (x + 6, y + 5), gap=gap); time.sleep(1.6); w = awake(); check(f'Lock: double tap {gap} ms locks', not w, sh('dumpsys power | grep mWakefulness=')); wake() if not w else None
+    gest.taps((x, y)); time.sleep(1.2); check('Lock: one tap does not lock', awake(), ''); gest.home()
+
+
+LETTER_APPS = {'C': 'Files', 'L': 'Clock', 'O': 'Settings', 'N': 'Camera', 'A': 'Calendar', 'V': 'Contacts'}
+
+
+def letters_ready():
+    gest.ready(); gest.MAP.clear(); gest.MAP.update(LETTER_APPS); gest.letters_setup()
+    gest.LETTERS.update({'A': [(0, 1), (0.25, 0.48), (0.5, 0), (0.75, 0.5), (1, 1)], 'V': [(0, 0), (0.25, 0.5), (0.5, 1), (0.76, 0.5), (1, 0)]})
+
+
+def letters_draw():
+    n = {'N down first': ('N', [(0, 0), (0.02, 1), (0.03, 0.1), (0.08, 0.05), (0.95, 0.98), (1, 0)]), 'O the other way': ('O', gest.ring(-95, 262)), 'O from the side': ('O', gest.ring(5, -350)), 'L with a round corner': ('L', [(0, 0), (0, 0.8), (0.05, 0.95), (0.2, 1), (1, 1)])}
+    for w, h, ms, label in ((520, 640, 400, 'big'), (300, 420, 350, 'middle'), (430, 560, 220, 'quick')):
+        for ch, app in LETTER_APPS.items(): gest.act(f'{ch} {label}', lambda: gest.finger(gest.letter(ch, w, h), ms), gest.WANT[app], wait=0.9, pic=label == 'big')
+    for name, (ch, pts) in n.items():
+        q = [(0.5 * gest.W + (x - 0.5) * 460, 0.45 * gest.H + (y - 0.5) * 600) for x, y in pts]; gest.act(name, lambda: gest.finger(q, 400), gest.WANT[LETTER_APPS[ch]], wait=0.9)
+
+
+def letters_open():
+    """Three quarters of an O, open on every side, both ways round. Nothing or O is fine, another letter is not."""
+    for a in range(0, 360, 45):
+        for turn in (270, -270):
+            q = [(0.5 * gest.W + (x - 0.5) * 480, 0.45 * gest.H + (y - 0.5) * 520) for x, y in gest.ring(a, a + turn)]; got = []
+            gest.finger(q, 380); got = gest.seen(0.9); s = shot(f'open O {a} {turn}'); check(f'open O from {a}, {turn}', bool(re.search('^home|android.settings', got)) or (a == 315 and turn == -270 or a == 45 and turn == 270) and None, f'{got} [{s}]'); gest.home()
+
+
+def letters_ink():
+    w, h = gest.W, gest.H
+    for name, pts, ms in (('S curve', gest.ring(-60, -260), 500), ('circle', gest.LETTERS['O'], 600), ('zig zag', [(0, 0), (1, 0.1), (0, 0.4), (1, 0.6), (0, 0.9)], 500)):
+        q = [(0.5 * w + (x - 0.5) * 700, 0.5 * h + (y - 0.5) * 900) for x, y in pts]; gest.finger(q, ms, lift=False); shot('ink ' + name); time.sleep(0.5); gest.play([(0, None, None)]); shot('ink fading ' + name); time.sleep(1); gest.home()
+    for way, want in LOOK.items(): gest.act(f'letters on: swipe {way}', {'up': gest.UP, 'down': gest.DOWN, 'left': gest.LEFT, 'right': gest.RIGHT}[way], want)
+
+
 main({
+    'city-a': [city_a], 'city-b': [city_b], 'city-c': [city_c], 'units': [units], 'double': [double_none, double_app, double_lock], 'letters': [letters_ready, letters_draw, letters_open, letters_ink],
     'home': [ready, number, alignment, lock_layout, clock_date, status_bar, placement, weather, home_survives, weather_off],
     'look': [ready, themes, schedule, text_sizes, fonts, font_file, icons, wallpapers, look_survives],
     'rest': [ready, swipe_rows, tap_rows, gestures_survive, list_rows, contacts, history, hidden, list_survives],
