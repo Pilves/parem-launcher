@@ -484,6 +484,7 @@ def full():
     todo = [('widget', {}, None, 1.0), ('widget centred', centre, None, 1.0), ('widget clock off', off, None, 1.0), ('widget large', {}, None, 1.3),
             ('eight', {}, None, 1.0), ('eight clock off large', off, None, 1.5), ('eight large', {}, None, 1.5)]
     todo += [('eight landscape date only', {'DATE_TIME_VISIBILITY': i(2)}, None, 1.0)] if wide else [('eight short', {}, '1080x1780', 1.0), ('eight short centred', centre, '1080x1700', 1.0), ('eight short clock off', off, '1080x1500', 1.0)]
+    todo = [t for t in todo if t[0].startswith(LEG.get('only', ''))]
     for t in todo: attempt(lambda *a: scenario(*a), *t)
     sh('wm size reset; settings put system font_scale 1.0')
 
