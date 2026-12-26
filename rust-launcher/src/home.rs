@@ -182,6 +182,14 @@ fn shortcut<'j>(
             "menu_add_shortcut"
         });
         ui.title(&label, sp)?
+    } else if item.folder.is_none()
+        && let Some(user) = item.link.profile(ui.state.user)
+    {
+        // The dot and the words that mark a work app in the app list.
+        let text = ui.title(&format!("• {}", item.title()), sp)?;
+        let profile = ui.s(ui.profile_name(user));
+        ui.describe(&text, &format!("{} · {profile}", item.title()))?;
+        text
     } else {
         ui.title(item.title(), sp)?
     };
@@ -724,26 +732,11 @@ fn prompt<'j>(ui: &mut Ui<'_, 'j>) -> Result<Option<Obj<'j>>> {
             ui.s("app_menu_removed").replace("%1$s", before.title())
         };
         let label = format!("{removed}  ·  {}", ui.s("app_menu_undo"));
-        ui.after(6000, move |ui| {
-            if ui
-                .state
-                .home
-                .undo
-                .as_ref()
-                .is_some_and(|(id, _)| *id == number)
-            {
-                ui.state.home.undo = None;
-                if ui.state.dialogs.is_empty() {
-                    ui.refresh()?;
-                } else {
-                    ui.state.refresh_pending = true;
-                }
-            }
-            Ok(())
-        })?;
         let text = ui.text(&label, 17.)?;
         ui.gravity(&text, CENTER)?;
         ui.on_click(&text, move |ui| edit::undo(ui, number))?;
+        edit::land_on(ui, &text)?;
+        edit::expire_undo(ui, number, &text)?;
         return Ok(Some(text));
     }
     if accessibility::enabled(ui) {

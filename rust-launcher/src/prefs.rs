@@ -432,9 +432,6 @@ impl Ui<'_, '_> {
         }
         self.apply(&ed)?;
         self.state.prefs.values = values;
-        // A pending app scan belongs to the layout before this import, even
-        // if a restored shortcut happens to have exactly the same fields.
-        self.state.home_candidates.clear();
         crate::crash::set_enabled(self.boolean("CRASH_REPORTS_ENABLED", false));
         if !self.boolean("OMNIBOX_HISTORY_ENABLED", false) {
             self.remove(HISTORY)?;

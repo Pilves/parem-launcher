@@ -138,6 +138,7 @@
     <string name="change_app">Change app</string>
     <string name="lock_screen">Lock screen</string>
     <string name="camera">Camera</string>
+    <string name="phone">Phone</string>
     <string name="flashlight">Flashlight</string>
     <string name="none">None</string>
     <string name="select_action">Select action</string>
@@ -349,6 +350,7 @@
     <string name="a11y_open_app">Open %1$s</string>
     <string name="a11y_app_info">App info</string>
     <string name="a11y_work_profile">Work profile</string>
+    <string name="a11y_clone_profile">Clone</string>
     <string name="a11y_screen_time_today">Screen time today, %1$s</string>
     <string name="a11y_screen_time_under_minute">Screen time today, under 1 minute</string>
     <string name="a11y_wallpaper_source">Wallpaper source, opens in browser</string>

@@ -333,10 +333,10 @@ pub extern "system" fn profiles_changed<'j>(
     env: JNIEnv<'j>,
     receiver: Obj<'j>,
     _context: Obj<'j>,
-    _intent: Obj<'j>,
+    intent: Obj<'j>,
 ) {
     owned(env, &receiver, "profiles changed", |ui| {
-        ui.invalidate_profiles()
+        ui.profiles_changed(&intent)
     })
 }
 

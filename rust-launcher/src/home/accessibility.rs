@@ -110,8 +110,8 @@ pub(crate) fn accessibility_info(ui: &mut Ui, info: &Obj) -> Result {
     if ui.state.page != Page::Home || info.is_null() {
         return Ok(());
     }
-    let left = input::swipe_name(ui, true);
-    let right = input::swipe_name(ui, false);
+    let left = input::swipe_label(ui, true);
+    let right = input::swipe_label(ui, false);
     for kind in home_rules::accessibility_actions(left.is_some(), right.is_some()) {
         let label = match kind {
             0 => ui.s("a11y_all_apps"),
@@ -120,11 +120,11 @@ pub(crate) fn accessibility_info(ui: &mut Ui, info: &Obj) -> Result {
             3 => ui.s("add_widget"),
             6 => ui.s("open_widget_space"),
             4 | 5 => {
-                let name = if kind == 4 { &left } else { &right };
-                let Some(name) = name else {
+                let label = if kind == 4 { &left } else { &right };
+                let Some(label) = label else {
                     continue;
                 };
-                ui.s("a11y_open_app").replace("%1$s", name)
+                label.clone()
             }
             _ => continue,
         };
@@ -154,7 +154,7 @@ pub(crate) fn accessibility_action(ui: &mut Ui, id: i32) -> Result<bool> {
         Some(2) => ui.notifications()?,
         Some(3) => widgets::pick(ui)?,
         Some(6) => ui.open_widgets()?,
-        Some(kind @ (4 | 5)) if input::swipe_name(ui, kind == 4).is_some() => {
+        Some(kind @ (4 | 5)) if input::swipe_label(ui, kind == 4).is_some() => {
             input::swipe_app(ui, kind == 4)?
         }
         _ => return Ok(false),

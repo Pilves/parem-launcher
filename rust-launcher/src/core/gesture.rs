@@ -58,7 +58,7 @@ fn arc(from: f64, to: f64) -> [Point; 33] {
     })
 }
 
-// A, C and M each have two forms. They compete as one letter when deciding
+// A, C, M and N each have two forms. They compete as one letter when deciding
 // whether the best match is sufficiently far ahead of the next one.
 static TEMPLATES: LazyLock<Vec<(char, Path)>> = LazyLock::new(|| {
     let path = |points: &[Point]| normalize(points, 0.0).expect("nondegenerate letter template");
@@ -90,6 +90,10 @@ static TEMPLATES: LazyLock<Vec<(char, Path)>> = LazyLock::new(|| {
             path(&[[0., 1.], [0.25, 0.], [0.5, 0.7], [0.75, 0.], [1., 1.]]),
         ),
         ('N', path(&[[0., 1.], [0., 0.], [1., 1.], [1., 0.]])),
+        (
+            'N',
+            path(&[[0., 0.], [0., 1.], [0., 0.], [1., 1.], [1., 0.]]),
+        ),
         ('O', path(&arc(0., 360.))),
         (
             'S',
@@ -114,6 +118,13 @@ static TEMPLATES: LazyLock<Vec<(char, Path)>> = LazyLock::new(|| {
         ),
         ('Z', path(&[[0., 0.], [1., 0.], [0., 1.], [1., 1.]])),
     ]
+});
+
+// An O that stops a quarter short looks like a rounded L, V or A, depending
+// on where it is open.
+static OPEN_LOOPS: LazyLock<[Path; 3]> = LazyLock::new(|| {
+    [(-90., -360.), (-135., -405.), (135., 405.)]
+        .map(|(from, to)| normalize(&arc(from, to), 0.0).expect("nondegenerate open loop"))
 });
 
 /// A full overlay buffer keeps the even-numbered samples, making room
@@ -146,6 +157,7 @@ pub(crate) fn recognize(coords: &[f64]) -> Option<char> {
     let gap = distance(points[0], points[points.len() - 1]);
     let stroke = normalize(points, gap * 1.15)?;
     let mut best = [f64::INFINITY; 26];
+    let mut open = f64::INFINITY;
     // Keep letters upright so e.g. M and W cannot rotate into one another.
     for degrees in [-15.0_f64, -7.5, 0.0, 7.5, 15.0] {
         let (sin, cos) = degrees.to_radians().sin_cos();
@@ -162,8 +174,17 @@ pub(crate) fn recognize(coords: &[f64]) -> Option<char> {
                 improve(rotated.iter().rev(), path, offset, sum);
             }
         }
+        for path in OPEN_LOOPS.iter() {
+            improve(rotated.iter(), path, 0, &mut open);
+            improve(rotated.iter().rev(), path, 0, &mut open);
+        }
     }
-    winner(best.map(|sum| sum / SAMPLES as f64))
+    let scores = best.map(|sum| sum / SAMPLES as f64);
+    // Opening the wrong app is worse than a miss.
+    winner(scores).filter(|&letter| {
+        !matches!(letter, 'A' | 'L' | 'V')
+            || open / SAMPLES as f64 - scores[letter as usize - 'A' as usize] >= MIN_MARGIN
+    })
 }
 
 fn winner(scores: [f64; 26]) -> Option<char> {
@@ -329,6 +350,8 @@ mod tests {
                 &[10., 188., 13., 14., 91., 132., 175., 15., 181., 190.],
             ),
             ('N', &[10., 190., 16., 12., 64., 68., 172., 188., 177., 12.]),
+            // The left side downwards first, then back up.
+            ('N', &[10., 12., 14., 188., 18., 14., 176., 190., 180., 12.]),
             (
                 'S',
                 &[
@@ -393,6 +416,30 @@ mod tests {
         }
         assert_eq!(recognize(oval(30.).as_flattened()), None);
         assert_eq!(recognize(n(30.).as_flattened()), None);
+    }
+
+    #[test]
+    fn an_unfinished_o_never_opens_the_app_of_an_angular_letter() {
+        for width in [60_f64, 80., 100.] {
+            for sweep in (240..=320).step_by(20) {
+                for start in (0..360).step_by(15) {
+                    for turn in [-1_f64, 1.] {
+                        let stroke: Vec<Point> = (0..=32)
+                            .map(|i| {
+                                let along = f64::from(sweep) * f64::from(i) / 32.;
+                                let a = (f64::from(start) + turn * along).to_radians();
+                                [width * a.cos(), 100. * a.sin()]
+                            })
+                            .collect();
+                        let letter = recognize(stroke.as_flattened());
+                        assert!(
+                            matches!(letter, None | Some('C' | 'O')),
+                            "{letter:?} {width} {sweep} {start} {turn}"
+                        );
+                    }
+                }
+            }
+        }
     }
 
     #[test]

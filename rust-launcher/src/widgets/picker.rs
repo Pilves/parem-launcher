@@ -391,7 +391,6 @@ type Items = Rc<RefCell<Choices>>;
 impl Choices {
     fn new(ui: &mut Ui, providers: &[Provider]) -> Self {
         let template = ui.s("widget_label_with_size");
-        let work = ui.s("a11y_work_profile");
         let max_rows = providers.len() * 2;
         let mut choices = Self {
             generation: ui.state.app_generation,
@@ -409,7 +408,8 @@ impl Choices {
                 let header = if provider.profile == ui.state.user {
                     provider.app.clone()
                 } else {
-                    format!("{} · {work}", provider.app)
+                    let profile = ui.s(ui.profile_name(provider.profile));
+                    format!("{} · {profile}", provider.app)
                 };
                 choices.push(header, None);
                 last = Some(key);

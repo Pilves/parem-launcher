@@ -1,5 +1,5 @@
-use super::{App, java_string, service};
-use crate::{Obj, Result, bridge, home_rules};
+use super::{App, java_string, service, user_handle};
+use crate::{Obj, Result, bridge, home::HomeCandidate, home_rules};
 use jni::{
     JNIEnv,
     objects::{JByteArray, JString},
@@ -10,10 +10,18 @@ pub(super) struct Snapshot {
     pub apps: Vec<App>,
     pub profiles: Vec<i32>,
     pub private: Vec<i32>,
+    pub clones: Vec<i32>,
     pub complete: bool,
 }
 
-fn profile_id(key: &str) -> Option<i32> {
+enum Profile {
+    /// A work profile, or any profile before Android 15 names the kinds.
+    Work,
+    Clone,
+    Private,
+}
+
+pub(crate) fn profile_id(key: &str) -> Option<i32> {
     key.strip_prefix("UserHandle{")?
         .strip_suffix('}')?
         .parse::<i32>()
@@ -28,9 +36,14 @@ fn get<'j>(env: &mut JNIEnv<'j>, list: &Obj, i: i32) -> Result<Obj<'j>> {
         .l()
 }
 
-fn is_private(env: &mut JNIEnv, launcher: &Obj, profile: &Obj, sdk: i32) -> Result<Option<bool>> {
+fn profile_kind(
+    env: &mut JNIEnv,
+    launcher: &Obj,
+    profile: &Obj,
+    sdk: i32,
+) -> Result<Option<Profile>> {
     if sdk < 35 {
-        return Ok(Some(false));
+        return Ok(Some(Profile::Work));
     }
     let info = env
         .call_method(
@@ -56,15 +69,21 @@ fn is_private(env: &mut JNIEnv, launcher: &Obj, profile: &Obj, sdk: i32) -> Resu
             "Ljava/lang/String;",
         )?
         .l()?;
-    Ok(Some(
-        env.call_method(
+    let private = env
+        .call_method(
             &kind,
             "equals",
             "(Ljava/lang/Object;)Z",
             &[(&private).into()],
         )?
-        .z()?,
-    ))
+        .z()?;
+    Ok(Some(if private {
+        Profile::Private
+    } else if java_string(env, kind)? == "android.os.usertype.profile.CLONE" {
+        Profile::Clone
+    } else {
+        Profile::Work
+    }))
 }
 
 fn activities<'j>(
@@ -155,6 +174,16 @@ fn entry(
                 .l()?,
         )
     };
+    const FLAG_EXTERNAL_STORAGE: i32 = 1 << 18;
+    let details = env
+        .call_method(
+            info,
+            "getApplicationInfo",
+            "()Landroid/content/pm/ApplicationInfo;",
+            &[],
+        )?
+        .l()?;
+    let flags = env.get_field(&details, "flags", "I")?.i()?;
     let app = App {
         package: java_string(env, package)?,
         activity: java_string(env, class)?,
@@ -162,6 +191,7 @@ fn entry(
         installed,
         user,
         private,
+        external: flags & FLAG_EXTERNAL_STORAGE != 0,
     };
     Ok((collation_bytes(env, collator, &label)?, app))
 }
@@ -233,33 +263,57 @@ fn uninstalled(env: &mut JNIEnv, launcher: &Obj, profile: &Obj, package: &str) -
     }
 }
 
+// Whatever Android answers for a locked or paused profile, its apps are not gone.
+fn readable(env: &mut JNIEnv, users: &Obj, profile: &Obj) -> Result<bool> {
+    let unlocked = env
+        .call_method(
+            users,
+            "isUserUnlocked",
+            "(Landroid/os/UserHandle;)Z",
+            &[profile.into()],
+        )?
+        .z()?;
+    let quiet = env
+        .call_method(
+            users,
+            "isQuietModeEnabled",
+            "(Landroid/os/UserHandle;)Z",
+            &[profile.into()],
+        )?
+        .z()?;
+    Ok(unlocked && !quiet)
+}
+
 impl Snapshot {
-    fn missing(&self, mut prior: Vec<String>, owner: i32) -> Vec<String> {
-        if prior.is_empty()
-            || !self.complete
-            || self.profiles != [owner]
-            || !self.private.is_empty()
-            || !self.apps.iter().any(|a| a.user == owner && !a.private)
-        {
+    /// The apps listed before that this complete list lacks. Each one counts
+    /// only for its own profile. A profile that is absent as a whole may just
+    /// be switched off.
+    fn missing(&self, mut seen: Vec<HomeCandidate>, owner: i32) -> Vec<HomeCandidate> {
+        if !self.complete || !self.apps.iter().any(|a| a.user == owner && !a.private) {
             return Vec::new();
         }
-        prior.sort_unstable();
-        prior.dedup();
-        prior.retain(|p| !self.apps.iter().any(|a| a.package == *p));
-        prior
+        seen.retain(|app| {
+            self.profiles.contains(&app.user)
+                && !self.private.contains(&app.user)
+                && !self
+                    .apps
+                    .iter()
+                    .any(|a| a.user == app.user && a.package == app.package)
+        });
+        seen
     }
 
     /// The common case exits before making any system calls. A live negative
-    /// answer is usable only for a monitored, unlocked personal Home user.
+    /// answer is usable only for the Home app and an unlocked profile.
     pub(super) fn removed(
         &self,
         env: &mut JNIEnv,
         ctx: &Obj,
         sdk: i32,
         owner: i32,
-        prior: Vec<String>,
-    ) -> Result<Vec<String>> {
-        let missing = self.missing(prior, owner);
+        seen: Vec<HomeCandidate>,
+    ) -> Result<Vec<HomeCandidate>> {
+        let missing = self.missing(seen, owner);
         if missing.is_empty() {
             return Ok(Vec::new());
         }
@@ -272,32 +326,19 @@ impl Snapshot {
         } else {
             owner != 0
         };
-        let profile = env
-            .call_static_method(
-                "android/os/Process",
-                "myUserHandle",
-                "()Landroid/os/UserHandle;",
-                &[],
-            )?
-            .l()?;
-        if managed
-            || !env.call_method(&users, "isUserUnlocked", "()Z", &[])?.z()?
-            || env
-                .call_method(
-                    &users,
-                    "isQuietModeEnabled",
-                    "(Landroid/os/UserHandle;)Z",
-                    &[(&profile).into()],
-                )?
-                .z()?
-        {
+        if managed {
             return Ok(Vec::new());
         }
         let launcher = service(env, ctx, "launcherapps")?;
         let mut removed = Vec::new();
-        for package in missing {
-            if env.with_local_frame(8, |env| uninstalled(env, &launcher, &profile, &package))? {
-                removed.push(package);
+        for app in missing {
+            let gone = env.with_local_frame(16, |env| -> Result<bool> {
+                let profile = user_handle(env, app.user)?;
+                Ok(readable(env, &users, &profile)?
+                    && uninstalled(env, &launcher, &profile, &app.package)?)
+            })?;
+            if gone {
+                removed.push(app);
             }
         }
         if !removed.is_empty() {
@@ -356,19 +397,22 @@ impl Snapshot {
                     self.complete = false;
                     return Ok(());
                 };
-                let kind = if user == owner {
-                    Some(false)
-                } else {
-                    is_private(env, &launcher, &profile, sdk)?
-                };
-                let Some(private) = kind else {
-                    self.complete = false;
-                    return Ok(());
-                };
-                self.profiles.push(user);
-                if private {
-                    self.private.push(user);
+                let mut private = false;
+                if user != owner {
+                    match profile_kind(env, &launcher, &profile, sdk)? {
+                        Some(Profile::Work) => {}
+                        Some(Profile::Clone) => self.clones.push(user),
+                        Some(Profile::Private) => {
+                            private = true;
+                            self.private.push(user);
+                        }
+                        None => {
+                            self.complete = false;
+                            return Ok(());
+                        }
+                    }
                 }
+                self.profiles.push(user);
                 let quiet = env
                     .call_method(
                         &users,
@@ -417,34 +461,47 @@ impl Snapshot {
 mod tests {
     use super::*;
     #[test]
-    fn live_checks_are_only_needed_once_per_absent_package_in_a_complete_personal_snapshot() {
+    fn an_app_is_only_missing_from_its_own_profile_in_a_complete_list() {
+        let app = |package: &str, user, private| App {
+            package: package.into(),
+            activity: "Renamed".into(),
+            user,
+            private,
+            ..App::default()
+        };
+        let seen = |package: &str, user| HomeCandidate {
+            package: package.into(),
+            user,
+        };
+        // A work copy or a copy in an open Private Space does not keep the
+        // personal shortcut alive, and the other way round.
         let mut snapshot = Snapshot {
-            apps: vec![App {
-                package: "installed".into(),
-                activity: "Renamed".into(),
-                ..App::default()
-            }],
-            profiles: vec![0],
+            apps: vec![
+                app("mail", 0, false),
+                app("notes", 10, false),
+                app("notes", 11, true),
+            ],
+            profiles: vec![0, 10, 11],
+            private: vec![11],
             complete: true,
             ..Snapshot::default()
         };
         let missing = |snapshot: &Snapshot| {
-            snapshot.missing(vec!["installed".into(), "gone".into(), "gone".into()], 0)
+            let before = [("mail", 0), ("mail", 10), ("notes", 0), ("notes", 10)];
+            snapshot.missing(before.map(|(p, user)| seen(p, user)).into(), 0)
         };
         assert!(snapshot.missing(Vec::new(), 0).is_empty());
-        assert!(snapshot.missing(vec!["installed".into()], 0).is_empty());
-        assert_eq!(missing(&snapshot), ["gone"]);
+        assert_eq!(missing(&snapshot), [seen("mail", 10), seen("notes", 0)]);
+        // A locked Private Space lists nothing and changes nothing.
+        snapshot.apps.pop();
+        assert_eq!(missing(&snapshot), [seen("mail", 10), seen("notes", 0)]);
+        // A profile that is absent as a whole can come back.
+        snapshot.profiles = vec![0];
+        snapshot.apps.pop();
+        assert_eq!(missing(&snapshot), [seen("notes", 0)]);
         snapshot.complete = false;
         assert!(missing(&snapshot).is_empty());
         snapshot.complete = true;
-        snapshot.profiles.push(10);
-        assert!(missing(&snapshot).is_empty());
-        snapshot.profiles = vec![10];
-        assert!(missing(&snapshot).is_empty());
-        snapshot.profiles = vec![0];
-        snapshot.private = vec![0];
-        assert!(missing(&snapshot).is_empty());
-        snapshot.private.clear();
         snapshot.apps.clear();
         assert!(missing(&snapshot).is_empty());
     }

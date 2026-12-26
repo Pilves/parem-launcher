@@ -120,9 +120,9 @@ struct State {
     apps: Vec<App>,
     icons: apps::Icons,
     apps_ready: bool,
-    home_candidates: Vec<home::HomeCandidate>,
     profiles: Vec<i32>,
     private_users: Vec<i32>,
+    clone_users: Vec<i32>,
     app_generation: u64,
     launch_epoch: u64,
     loading_apps: bool,
@@ -199,9 +199,8 @@ impl Ui<'_, '_> {
     /// what the other one saved before this one reads or writes a setting.
     fn sync_settings(&mut self) -> Result {
         if self.sync_prefs()? {
-            // Open sheets and a pending app scan still hold the old settings.
+            // Open sheets still hold the old settings.
             self.dismiss_all()?;
-            self.state.home_candidates.clear();
             self.state.network.recheck_weather();
             self.state.refresh_pending = true;
         }
@@ -410,6 +409,14 @@ impl Ui<'_, '_> {
         }
         let page = self.state.page;
         match page {
+            // Only the Home app is the end of the way back. Opened as an app
+            // from another launcher, Parem returns there. Ask again here: the
+            // saved answer also says no when Android could not tell.
+            Page::Home if self.home_role() == Some(false) => {
+                self.env
+                    .call_method(self.activity, "moveTaskToBack", "(Z)Z", &[true.into()])?;
+                return Ok(());
+            }
             Page::Home => return Ok(()),
             Page::Settings if settings::back(self)? => return Ok(()),
             Page::Picker => self.state.picker = None,

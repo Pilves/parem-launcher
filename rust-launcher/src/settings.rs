@@ -10,6 +10,7 @@ use crate::{
     sheet::{align_start, set_summary},
 };
 
+pub(crate) use table::action_label;
 use table::{Facts, Kind, Prefs, ROWS, Row, Shown, Sizes, Target, Text};
 
 // View ids. A row is ROW + its table index, its value view VALUE + index.
@@ -135,7 +136,12 @@ pub(super) fn back(ui: &mut Ui) -> Result<bool> {
 fn facts(ui: &mut Ui) -> Result<Facts> {
     let double_tap_app = if ui.int("DOUBLE_TAP_ACTION", table::LOCK_SCREEN) == table::OPEN_APP {
         let package = ui.string("DOUBLE_TAP_APP_PACKAGE");
-        system::app_label(ui, &package)?
+        let name = ui.saved_label(&package, &ui.string("DOUBLE_TAP_APP_USER"));
+        if name.is_some() {
+            name
+        } else {
+            system::app_label(ui, &package)?
+        }
     } else {
         None
     };
