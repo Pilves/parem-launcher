@@ -556,7 +556,7 @@ def goes(name, *labels):
     took = time.time() - a; time.sleep(0.8); s, f = saved(); t = [x.split('\n')[0].split(',')[0] for x in on_screen()]; shot(name)
     left = [w for w in labels if w in s or w in t]; WANT.difference_update(labels)
     lost = [w for w in WANT if w not in s or w not in t] + [w for w in KEEP if w not in f]
-    if API == 36 and labels[0] == 'P Memo': asked('memo', 0)
+    if 'P Memo' in labels: asked('memo', 0)
     if left:
         x = link_of(left[0]); asked(*x) if x else None
         drawer(); time.sleep(1.2); go_home(); time.sleep(1.2); s = saved()[0]; shot(name + ' after the list')
@@ -580,6 +580,7 @@ def keep_updates():
     sh(f'pm install -r -t --user 0 {TMP}/memo.apk; input keyevent KEYCODE_HOME'); stay('one update')
     check('update by another signer first', None, sh(f'pm install -r -t --user 0 {TMP}/memobad.apk; input keyevent KEYCODE_HOME')); stay('an update signed by someone else')
     while_running(bg(f'for i in 1 2 3 4 5 6 7 8 9 10; do pm install -r -t --user 0 {TMP}/memo.apk; done'), 'ten updates')
+    while_running(bg(f"for i in 1 2 3 4 5; do pm install -r -t --user {USERS['work']} {TMP}/memo.apk; done"), 'five updates for work')
     while_running(bg(f'pm install -r -t --user 0 {TMP}/memobig.apk'), 'a large update')
     sid = re.search(r'\[(\d+)\]', sh('pm install-create -r -t --user 0')).group(1); n = sh(f'stat -c %s {TMP}/memobig.apk')
     while_running(bg(f'sleep 3; pm install-write -S {n} {sid} base {TMP}/memobig.apk; sleep 6; pm install-commit {sid}'), 'an update that waits')
@@ -591,11 +592,15 @@ def keep_updates():
 
 def keep_states():
     for k, u in everyone():
-        check('disable ' + k, None, sh(f'pm disable-user --user {u} lab.memo; input keyevent KEYCODE_HOME')); stay('disabled ' + k); sh(f'pm enable --user {u} lab.memo'); time.sleep(1)
+        check('disable ' + k, None, sh(f'pm disable-user --user {u} lab.memo; input keyevent KEYCODE_HOME')); asked('memo', u); stay('disabled ' + k); sh(f'pm enable --user {u} lab.memo'); time.sleep(1)
         check('suspend ' + k, None, sh(f'pm suspend --user {u} lab.memo; input keyevent KEYCODE_HOME')); stay('suspended ' + k); sh(f'pm unsuspend --user {u} lab.memo'); time.sleep(1)
-    check('hide', None, sh('pm hide --user 0 lab.memo; input keyevent KEYCODE_HOME')); asked('memo', 0); stay('hidden by the system'); sh('pm unhide --user 0 lab.memo'); time.sleep(1)
+        check('hide ' + k, None, sh(f'pm hide --user {u} lab.memo; input keyevent KEYCODE_HOME')); asked('memo', u); stay('hidden by the system ' + k); sh(f'pm unhide --user {u} lab.memo'); time.sleep(1); stay('shown again ' + k)
     if API >= 35:
-        check('archive', None, sh('pm archive --user 0 lab.extra; input keyevent KEYCODE_HOME')); asked('extra', 0); stay('archived'); check('restore', None, sh(f'pm install -r -t --user 0 -i lab.store {TMP}/extra.apk')); stay('restored')
+        also('store', USERS['work']); sh('input keyevent KEYCODE_HOME')
+        for k, u, a in (('personal', 0, 'extra'), ('work', USERS['work'], 'note')):
+            check('archive ' + k, None, sh(f'pm archive --user {u} lab.{a}; input keyevent KEYCODE_HOME')); asked(a, u); time.sleep(2); stay('archived ' + k)
+            sh(f'am force-stop {PKG}'); go_home(); stay('archived, Parem started again, ' + k)
+        check('restore', None, sh(f'pm install -r -t --user 0 -i lab.store {TMP}/extra.apk')); stay('restored')
     go_home(); tap('W Memo', scroll=False, exact=False); check('work copy still opens', f"user {USERS['work']}" in opened(), opened()); go_home(); tap('P Memo', scroll=False); check('personal copy still opens', 'as user 0' in opened(), opened())
 
 
@@ -631,7 +636,11 @@ def settings_page(topic):
 
 
 def keep_paused():
-    people(); quiet('work', True); sh('input keyevent KEYCODE_HOME'); stay('work paused'); sh(f'pm install -r -t --user 0 {TMP}/memo.apk'); stay('update while paused')
+    people(); keep_paused_()
+
+
+def keep_paused_():
+    quiet('work', True); sh('input keyevent KEYCODE_HOME'); stay('work paused'); sh(f'pm install -r -t --user 0 {TMP}/memo.apk'); stay('update while paused')
     quiet('work', False); stay('work running again')
     if 'private' in USERS: quiet('private', True); stay('private space locked'); quiet('private', False); stay('private space open')
 
@@ -652,52 +661,109 @@ def keep_import():
     settings_page('Backup & Android'); tap('Import settings'); tap('Confirm'); file_pick('parem_settings'); WANT.add('P Extra'); stay('import with an app this phone lacks'); put('extra', 0, '-i', 'lab.store'); stay('that app arrives'); go_home(); tap('P Extra', scroll=False); check('and opens', 'lab.extra' in opened(), opened())
 
 
-def reboot(name, pin=None):
+def reboot(name, pin=None, work=None):
+    """pin: the phone stays locked for a while first. work: the work profile stays locked by its own PIN."""
     go_home(); adb('reboot'); time.sleep(12); adb('wait-for-device', timeout=180); end = time.time() + 200
     while time.time() < end and sh('getprop sys.boot_completed') != '1': time.sleep(1)
-    root(); a = time.time(); lost = set(); n = 0
+    root()
     if pin:
-        time.sleep(10); shot(name + ' locked')
+        for i in range(8): sh('input keyevent KEYCODE_WAKEUP; input keyevent KEYCODE_HOME'); time.sleep(4)
+        check('still locked', sh('getprop sys.user.0.ce_available') != 'true', sh('getprop sys.user.0.ce_available')); shot(name + ' locked')
         for _ in range(8):
-            key('WAKEUP'); swipe(0.5, 0.8, 0.5, 0.2); time.sleep(2.5); type_text(pin); time.sleep(0.5); key('ENTER'); time.sleep(4)
+            key('WAKEUP'); swipe(0.5, 0.8, 0.5, 0.2); time.sleep(2.5); type_text(pin); time.sleep(0.5); key('ENTER'); time.sleep(3)
             if sh('getprop sys.user.0.ce_available') == 'true': break
-        check('unlocked with the PIN', None, sh('getprop sys.user.0.ce_available')); time.sleep(3); key('HOME')
+        check('unlocked with the PIN', sh('getprop sys.user.0.ce_available') == 'true'); key('HOME')
     else: key('WAKEUP'); sh('wm dismiss-keyguard')
+    a = time.time(); lost = set(); n = read = 0
     while time.time() - a < 45:
         s = saved()[0]; n += 1
-        if s: lost |= WANT - s
+        if s: lost |= WANT - s; read += 1
         sh('input keyevent KEYCODE_HOME'); time.sleep(0.4)
         if n % 4 == 0: swipe(0.5, 0.75, 0.5, 0.3, 120)
         if n in (3, 12): shot(f'{name} {n}')
-    check('during: ' + name, not lost, f'{n} looks, lost {sorted(lost)}'); sh('settings put global hide_error_dialogs 1; svc power stayon true'); stay('after ' + name)
+    check('during: ' + name, not lost and read > 5, f'{read} of {n} looks could read, lost {sorted(lost)}'); sh('settings put global hide_error_dialogs 1; svc power stayon true')
+    if work: check('work profile is still locked', 'LOCKED' in (r := sh(f"am get-started-user-state {USERS['work']}")) and 'UNLOCKED' not in r, r)
+    stay('after ' + name)
 
 
 def keep_reboot():
     put('extra', 0, '-i', 'lab.store'); fill(); stay('before a restart'); reboot('a restart'); quiet('work', True); stay('paused before a restart'); reboot('a restart with work paused'); quiet('work', False); stay('work back after the restart')
-    check('pin', None, sh('locksettings set-pin 1234')); reboot('a restart with a PIN', '1234')
+
+
+def keep_pins():
+    fill(); w = USERS['work']; check('pin', None, sh('locksettings set-pin 1234')); reboot('a restart with a PIN', '1234')
+    check('pin away', None, sh('locksettings clear --old 1234')); check('PIN for work only', None, sh(f'locksettings set-pin --user {w} 5678')); go_home(); stay('work has its own PIN'); reboot('a restart, work PIN not entered', work=True)
+    sh(f'pm install -r -t --user 0 {TMP}/memo.apk; input keyevent KEYCODE_HOME'); stay('update while work is locked'); check('work PIN', None, sh(f'locksettings verify --user {w} --old 5678') + ' ' + sh(f'am get-started-user-state {w}')); time.sleep(3); stay('work unlocked')
+    go_home(); tap('W Memo', scroll=False, exact=False); check('work copy opens', f'user {w}' in opened(), opened())
 
 
 # ---- what must go ----
+def has(app, user): return f'package:lab.{app}' in sh(f'pm list packages --user {user} lab.{app}').split()
+
+
+def truly():
+    """Names on Home whose app Android no longer has in their profile. A clone goes together with the personal app."""
+    p = pref_all(); out = []
+    for n in range(1, 9):
+        name, app, user = p.get(f'APP_NAME_{n}'), (p.get(f'APP_PACKAGE_{n}') or '').split('.')[-1], re.sub(r'\D', '', p.get(f'APP_USER_{n}') or '')
+        if name in WANT and app and not has(app, user): out.append(name)
+    return out
+
+
+def back_again(name):
+    for a in ('memo', 'extra', 'note'):
+        put(a, 0, '-i', 'lab.store'); [also(a, u) for u in USERS.values()]
+    fill(); drawer(); stay(name)
+
+
+def links():
+    """Every name on Home that is still expected, with its app and profile."""
+    return {w: (l[0], int(l[1])) for w in WANT if (l := link_of(w))}
+
+
+def by_menu(app, user, name, sure, *words, no=()):
+    """Uninstall through Parem's menu and press Home at once."""
+    was = links(); drawer(app); hold(pick(*words, no=no)); tap('Manage app'); tap('Uninstall'); n = wait('OK', 8); shot('question ' + name); check('question ' + name, None, texts()); x, y = n.centre
+    sh(f'input tap {x} {y}; input keyevent KEYCODE_HOME'); end = time.time() + 8; copies = [u for _, u in everyone()]; had = {u for a, u in was.values() if a == app}
+    while time.time() < end and all(has(app, u) for u in had): time.sleep(0.3)
+    time.sleep(1)
+    if all(has(app, u) for u in had): check('Home at once stopped Android from uninstalling', None, sh(f'pm uninstall --user {user} lab.{app}; input keyevent KEYCODE_HOME'))
+    gone = [w for w, l in was.items() if not has(*l)]; check(name + ': what Android removed', any(g.startswith(sure) for g in gone), f'{gone}, copies left {[u for u in copies if has(app, u)]}'); goes(name, *gone)
+
+
+def by_pm(app, user, name, first=''):
+    """Uninstall one copy in the background and press Home."""
+    was = links(); r = sh(f'{first}pm uninstall --user {user} lab.{app}; input keyevent KEYCODE_HOME'); gone = [w for w, l in was.items() if not has(*l)]
+    check(name + ': what Android removed', any(was[g][1] == user for g in gone), f'{r[-60:]} -> {gone}, copies left {[u for _, u in everyone() if has(app, u)]}'); goes(name, *gone)
+
+
+AWAY = 'am start -W -a android.settings.SETTINGS; '
+
+
 def gone_apps():
+    """The personal app goes and the others stay."""
     people(); W_, C = USERS['work'], USERS.get('clone'); stay('start')
-    drawer('lab'); hold(pick('Lab Memo', no=NOTPLAIN)); tap('Manage app'); tap('Uninstall'); n = wait('OK', 8); shot('uninstall question'); check('uninstall question', None, texts()); x, y = n.centre
-    sh(f'input tap {x} {y}; input keyevent KEYCODE_HOME'); goes('uninstalled from the menu, Home at once', 'P Memo'); check('where', None, [(k, sh(f'pm list packages --user {u} lab.memo')) for k, u in everyone()])
-    if sh('pm list packages --user 0 lab.memo'): check('Home at once stopped Android from uninstalling', None, sh('pm uninstall --user 0 lab.memo; input keyevent KEYCODE_HOME')); goes('uninstalled again', 'P Memo') if 'P Memo' in saved()[0] else None
-    if not sh(f'pm list packages --user {W_} lab.memo'): also('memo', W_)
-    sh(f'pm uninstall --user {W_} lab.memo; input keyevent KEYCODE_HOME'); goes('work copy uninstalled, Home at once', 'W Memo')
-    if C: sh('am start -W -a android.settings.SETTINGS'); sh(f'pm uninstall --user {C} lab.memo; input keyevent KEYCODE_HOME'); goes('clone uninstalled behind another app', 'C Memo')
-    drawer(); sh('pm uninstall --user 0 lab.extra; input keyevent KEYCODE_HOME'); goes('uninstalled with the list open', 'P Extra')
+    by_menu('memo', 0, 'personal, from the menu', 'P', 'Lab Memo', no=NOTPLAIN)
+    drawer(); by_pm('extra', 0, 'personal, list open')
+    go_home(); by_pm('note', 0, 'personal, Home in front')
     go_home(); tap('Kit', scroll=False); time.sleep(0.6); shot('folder with gone apps'); check('folder', None, texts(pkg=PKG)); key('BACK')
+    if has('memo', W_): go_home(); tap('W Memo', scroll=False, exact=False); check('the work copy still opens', f'user {W_}' in opened(), opened())
+
+
+def gone_others():
+    """The work copy or the clone goes and the personal app stays."""
+    W_, C = USERS['work'], USERS.get('clone'); back_again('all back')
+    by_pm('memo', W_, 'work copy, Home in front')
+    if C: by_pm('memo', C, 'clone, behind another app', AWAY)
+    by_menu('note', W_, 'a copy with the work mark, from the menu', ('W', 'C') if API == 34 else 'W', 'Lab Note', W)
+    go_home(); tap('P Memo', scroll=False); check('the personal copy still opens', 'as user 0' in opened(), opened())
 
 
 def gone_corners():
-    W_, C = USERS['work'], USERS.get('clone')
-    for a in ('memo', 'extra', 'note'):
-        put(a, 0, '-i', 'lab.store'); [also(a, u) for k, u in USERS.items()]
-    fill(); drawer(); stay('all back')
-    go_home(); hold('P Note'); time.sleep(0.4); sh('pm uninstall --user 0 lab.note'); time.sleep(2); shot('menu of an app that goes'); check('menu of an app that goes', None, on_screen()); key('BACK'); go_home(); goes('uninstalled with its menu open', 'P Note')
+    W_, C = USERS['work'], USERS.get('clone'); back_again('all back again')
+    go_home(); hold('P Note'); time.sleep(0.4); sh('pm uninstall --user 0 lab.note'); time.sleep(2); shot('menu of an app that goes'); check('menu of an app that goes', None, on_screen()); g = truly() or ['P Note']; g += [] if 'P Note' in g else ['P Note']; key('BACK'); go_home(); goes('uninstalled with its menu open', *g)
     sid = re.search(r'\[(\d+)\]', sh('pm install-create -t --user 0 -i lab.store')).group(1); sh('pm uninstall --user 0 lab.extra; input keyevent KEYCODE_HOME'); time.sleep(3); s = saved()[0]; check('with another install waiting', None, 'P Extra ' + ('stays' if 'P Extra' in s else 'goes'))
-    check('drop that install', None, sh(f'pm install-abandon {sid}')); time.sleep(2); go_home(); goes('after that install ended', 'P Extra')
+    check('drop that install', None, sh(f'pm install-abandon {sid}')); time.sleep(2); go_home(); goes('after that install ended', *{'P Extra', *truly()})
     quiet('work', True); sh(f'pm uninstall --user {W_} lab.note; input keyevent KEYCODE_HOME'); time.sleep(2); s = saved()[0]; check('uninstalled while work is paused', None, 'W Note ' + ('stays' if 'W Note' in s else 'goes')); quiet('work', False); go_home(); goes('work resumed after an uninstall', 'W Note')
     put('note', 0, '-i', 'lab.store'); drawer(); stay('installed again'); check('installed again does not come back', 'P Note' not in saved()[0], sorted(saved()[0]))
 
@@ -741,7 +807,7 @@ def own_clock():
     go_home(); sh('pm uninstall lab.extra'); time.sleep(2); go_home(); tap(time_()); shot('chosen clock gone'); check('chosen clock gone: look at the message', PKG in top(), opened()); check('clock pref', None, {k: v for k, v in pref_all().items() if 'CLOCK' in k})
 
 
-main({'updates': [keep_updates, keep_states], 'paused2': [keep_paused, keep_role, keep_import], 'restart': [keep_paused, keep_reboot], 'both': [keep_paused, keep_role, keep_import, keep_reboot], 'signer': [keep_updates], 'alone': [alone], 'cloneonly': [alone_clone], 'imports': [people, keep_import, pins], 'leavepin': [people, gone_profiles], 'gone': [gone_apps, gone_corners], 'profiles': [people, gone_profiles], 'clock2': [bare_make, own_clock],
+main({'updates': [keep_updates, keep_states], 'paused2': [keep_paused, keep_role, keep_import], 'restart': [keep_paused, keep_reboot], 'both': [keep_paused, keep_role, keep_import, keep_reboot], 'signer': [keep_updates], 'alone': [alone], 'cloneonly': [alone_clone], 'imports': [people, keep_import, pins], 'leavepin': [people, gone_profiles], 'gone': [gone_apps, gone_others, gone_corners], 'rest': [people, keep_paused_, keep_role, keep_import], 'restarts': [people, keep_reboot, keep_pins], 'profiles': [people, gone_profiles], 'clock2': [bare_make, own_clock],
       'work': [work_make, work_list, work_menus, work_rules, work_hide],
       'paused': [paused_make, paused_use, paused_remove],
       'clone': [clone_make, clone_widgets, clone_and_work], 'boot': [boot_walk], 'away': [away_walk], 'clock': [bare_make],
