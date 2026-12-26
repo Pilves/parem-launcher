@@ -221,13 +221,17 @@ fn present(mut list: Vec<String>, apps: &[App], complete: bool) -> Vec<String> {
     list
 }
 
+/// Whether an app missing from the list is gone. A paused work profile keeps its apps
+/// listed, a locked Private Space does not. Android names that space only to the Home
+/// app: without the role its apps count as gone, or an uninstalled app would hold its
+/// place for good.
+fn complete(ready: bool, private_users: &[i32], apps: &[App]) -> bool {
+    ready && (private_users.is_empty() || apps.iter().any(|a| a.private))
+}
+
 fn usable(ui: &Ui, list: Vec<String>) -> Vec<String> {
     let s = &ui.state;
-    // A paused work profile keeps its apps listed. Android tells only the Home app
-    // that a Private Space exists.
-    let complete = s.apps_ready
-        && s.default_home == Some(true)
-        && (s.private_users.is_empty() || s.apps.iter().any(|a| a.private));
+    let complete = complete(s.apps_ready, &s.private_users, &s.apps);
     present(list, &s.apps, complete)
 }
 
@@ -1037,6 +1041,18 @@ mod tests {
         assert_eq!(present(list(), &apps, true), ["mail"]);
         assert_eq!(present(list(), &apps, false), ["mail", "gone"]);
         assert!(present(strings(&["gone"]), &apps, true).is_empty());
+    }
+
+    #[test]
+    fn only_a_locked_private_space_or_a_partial_list_hides_apps() {
+        let app = |private| App {
+            private,
+            ..App::default()
+        };
+        assert!(complete(true, &[], &[app(false)]));
+        assert!(!complete(false, &[], &[app(false)]));
+        assert!(!complete(true, &[11], &[app(false)]));
+        assert!(complete(true, &[11], &[app(false), app(true)]));
     }
 
     #[test]
