@@ -649,14 +649,15 @@ fn overflow_notice(ui: &mut Ui, capacity: i32, hidden: Vec<String>) -> Result {
     let params = ui.env.new_object(
         "android/widget/FrameLayout$LayoutParams",
         "(III)V",
-        &[MATCH.into(), WRAP.into(), 81.into()],
+        // At the top it covers the clock for a moment, not the shortcuts that fit.
+        &[MATCH.into(), WRAP.into(), 49.into()],
     )?;
     let gap = ui.dp(8);
     ui.env.call_method(
         &params,
         "setMargins",
         "(IIII)V",
-        &[gap.into(), 0.into(), gap.into(), gap.into()],
+        &[gap.into(), gap.into(), gap.into(), gap.into()],
     )?;
     ui.env.call_method(
         root,
