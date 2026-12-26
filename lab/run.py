@@ -395,7 +395,7 @@ def focus_ui():
     seed(FOCUS_MODE_WHITELIST=ALLOW, GRAYSCALE_APPS=MARK); switches(focus=True); check('no gray before Focus', st() == BACK, st())
     menu(); tap('Focus for 25 min', scroll=False); expect('Focus started from Home', 'gray', 4, pic=True)
     go(PLAIN); stays('Focus holds in an allowed app', 'gray', 3); check('focus job', None, sh(f'dumpsys jobscheduler | grep -A12 "{PKG}/com.parem.launcher.rust.Jobs" | head -30'))
-    home(); menu(); tap('Focus mode', scroll=False); time.sleep(0.5); tap('Disable', scroll=False); time.sleep(6); tap('End focus', scroll=False)
+    home(); menu(); tap('Focus mode', scroll=False); time.sleep(0.5); shot('focus running'); tap('End focus', scroll=False); time.sleep(6); tap('End focus', scroll=False)
     expect('Focus ended by hand', BACK, 5, pic=True); check('focus job gone', None, sh(f'dumpsys jobscheduler | grep -c "{PKG}/com.parem.launcher.rust.Jobs"'))
 
 
@@ -713,6 +713,15 @@ def leave_over():
     set_home(); home()
 
 
+def leave_without_end():
+    """Focus until I end it, and Now: nothing in them ends when another Home app is chosen."""
+    for name, on in (('Focus until I end it', dict(FOCUS_MODE_ENABLED=True, FOCUS_MODE_END_TIME=(-1,), GRAYSCALE_ON_FOCUS=True, FOCUS_MODE_WHITELIST=ALLOW)), ('Now', dict(GRAYSCALE_MANUAL=True))):
+        set_home(); seed(GRAYSCALE_APPS=None, BAD_HABIT_APPS=None, **on); home(); expect(name + ' is gray', 'gray'); chooser(); sh('input keyevent KEYCODE_HOME'); time.sleep(2); b = track(25); start(PLAIN); c = track(25)
+        check(name + ', then another Home app', None, f'other Home {b} {holder()} | another app {c} | {proc()}'); shot(name + ' other home')
+        seed(FOCUS_MODE_ENABLED=False, GRAYSCALE_MANUAL=False, GRAYSCALE_ON_FOCUS=False); launch(); time.sleep(1); expect(name + ' ended in Parem', BACK)
+    set_home(); home()
+
+
 # ---- retest: work while nothing is gray ----
 def cost():
     """CPU time in ms and voluntary switches of every thread, by thread name."""
@@ -756,6 +765,42 @@ def idle():
         if a and b and 'gray' not in k: check('no more work than 7.1.3: ' + k, b[0] <= a[0] * 1.5 + 15 and b[1] <= a[1] * 1.5 + 40, f'7.1.3 {a} new {b}')
 
 
+# ---- retest: color brought back in Android, then the next trigger ----
+def color_back():
+    """Android's own switch, on the page Parem names, or the same change by command."""
+    if PAGE_[0]:
+        sh('am start -a com.android.settings.ACCESSIBILITY_COLOR_SPACE_SETTINGS'); time.sleep(2.5); n = find('Use color correction'); shot('android page')
+        if n: tap(n); time.sleep(0.6)
+        if not is_gray(st()): return 'page'
+    sh('settings put secure accessibility_display_daltonizer_enabled 0'); return 'command'
+
+
+PAGE_ = [False]
+
+
+def kept(name):
+    """Color stays, and what is left behind is the user's own type of correction, switched off."""
+    ok = stays(name, 'color', 4); s = st(); check(name + ': own type is back', s.split('/')[1] == BACK.split('/')[1], f'{s} own {BACK} {g()}'); return ok
+
+
+def end_focus():
+    home(); menu(); tap('Focus mode', scroll=False); time.sleep(0.5); tap('End focus', scroll=False); time.sleep(6); tap('End focus', scroll=False); time.sleep(0.8)
+
+
+def back_on():
+    for page in (False, True):
+        PAGE_[0] = page; k = 'page' if page else 'command'
+        seed(GRAYSCALE_APPS=MARK, GRAYSCALE_ON_LIMIT=False, GRAYSCALE_ON_FOCUS=False, BAD_HABIT_APPS=None, FOCUS_MODE_WHITELIST=ALLOW); own_again()
+        go(MARK); expect(f'{k}: marked app', 'gray'); how = color_back(); home(); kept(f'{k}: color back in a marked app ({how})'); go(MARK); expect(f'{k}: marked app again', 'gray')
+        color_back(); start(PLAIN); time.sleep(3); start(MARK); expect(f'{k}: marked app again without Home between', 'gray', 8); home(); time.sleep(1); check(f'{k}: Home', not is_gray(st()), st()); own_again()
+        seed(GRAYSCALE_APPS=None, GRAYSCALE_ON_FOCUS=True); home(); menu(); tap('Focus for 25 min', scroll=False); expect(f'{k}: Focus', 'gray'); color_back(); home(); kept(f'{k}: color back in Focus'); go(PLAIN); home(); stays(f'{k}: color stays for the rest of Focus', 'color', 3)
+        end_focus(); stays(f'{k}: color after that Focus', 'color', 2); menu(); tap('Focus for 25 min', scroll=False); expect(f'{k}: the next Focus', 'gray'); end_focus(); time.sleep(1); check(f'{k}: after the next Focus', not is_gray(st()), st()); own_again()
+        switches(now=True); expect(f'{k}: Now', 'gray'); color_back(); home(); kept(f'{k}: color back after Now'); switches(now=True); expect(f'{k}: Now again', 'gray'); switches(now=False); time.sleep(0.5); check(f'{k}: Now off', not is_gray(st()), st()); own_again()
+        seed(GRAYSCALE_ON_FOCUS=False, GRAYSCALE_ON_LIMIT=True, BAD_HABIT_APPS='lab.mark=1')
+        if not page: use(MARK)
+        over(MARK); expect(f'{k}: past a limit', 'gray'); color_back(); start(MARK); stays(f'{k}: color back past a limit', 'color', 8); home(); kept(f'{k}: Home after that'); over(MARK); expect(f'{k}: the next limit', 'gray'); home(); time.sleep(1.5); check(f'{k}: Home at the end', not is_gray(st()), f'{st()} {g()}'); own_again()
+
+
 PARTS = {
     'app': [base, mark_ui, per_app, by_recents, by_notification, screen, killed, override, revoke_usage, uninstall],
     'pages': [lambda: base(False), pages, looks, grant_from_app, fresh_grant, revoke_gray],
@@ -765,7 +810,8 @@ PARTS = {
     'peek': [base, peek, glass],
     'late': [base, late],
     'leave': [base, leave_marked, leave_over],
-    'stay': [base, home_in_marked, home_then_marked, home_after_limit, leave_in_focus],
+    'stay': [base, home_in_marked, home_then_marked, home_after_limit, leave_in_focus, leave_without_end],
+    'back': [base, back_on],
     'idle': [lambda: root() and None, base, idle],
     'more': [base, mark_ui, killed, by_gesture, now_and_others, focus_ui, focus_kill, schedule_end],
     'boot': [base, boot_app, boot_limit, boot_focus, boot_now],

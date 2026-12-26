@@ -1,6 +1,6 @@
-[{"name": "api30-leave", "api": 30, "part": "leave", "own": "1/11"},
- {"name": "api34-leave", "api": 34, "part": "leave"},
- {"name": "api35-leave", "api": 35, "part": "leave", "own": "0/11"},
- {"name": "api36-leave", "api": 36, "part": "leave", "own": "1/12"},
- {"name": "api34-idle", "api": 34, "part": "idle", "release": true, "apk": "v713.apk"},
- {"name": "api36-idle", "api": 36, "part": "idle", "release": true, "apk": "v713.apk"}]
+[{"name": "api30-app", "api": 30, "part": "app", "own": "1/11"},
+ {"name": "api36-app", "api": 36, "part": "app", "own": "1/12"},
+ {"name": "api34-back", "api": 34, "part": "back", "own": "1/11"},
+ {"name": "api36-mix", "api": 36, "part": "mix"},
+ {"name": "api35-stay", "api": 35, "part": "stay"},
+ {"name": "api30-now", "api": 30, "part": "now", "own": "0/11"}]
