@@ -187,4 +187,17 @@ def live(pictures=True):
     sh('am start -W -a android.settings.SETTINGS'); say('101418')(); time.sleep(3); key('HOME'); time.sleep(2); shot('changed behind another app')
 
 
-main({'grid': [begin, grid], 'daily': [begin, daily], 'live': [begin, live], 'only_live': [begin, only_live], 'stock': [begin, stock]})
+def silent():
+    """A live wallpaper that never tells its colours, chosen in another app. Does Home drop the old answer?"""
+    set_home(); seed(NEW, APP_THEME=2, DATE_TIME_VISIBILITY=1, **SLOTS); adb('push', 'apk/live.jar', '/data/local/tmp/live.jar'); key('HOME'); time.sleep(1)
+    tool = 'CLASSPATH=/data/local/tmp/live.jar app_process /system/bin LiveSet lab.wall/.Live'
+    say('101418', '--ez tells false')()
+    for i, gap in enumerate((0, 0, .3, .8, 1.5, 3)):
+        picture('white'); key('HOME'); time.sleep(2); shot(f'{i} white photo'); say('101418', '--ez tells false')()
+        sh('am start -W -a android.settings.SETTINGS'); time.sleep(.5)
+        r = sh(tool + (' 1000' if API >= 33 else '')); time.sleep(gap); key('HOME'); time.sleep(6); shot(f'{i} silent live after {gap}')
+        up_ = 'lab.wall/lab.wall.Live' in sh('dumpsys wallpaper'); sh('logcat -c'); picture('look'); check(f'silent live, Home after {gap} s', up_, [r[-200:], said('look')])
+        sh('am start -W -a android.settings.SETTINGS'); time.sleep(1); key('HOME'); time.sleep(2); shot(f'{i} next return')
+
+
+main({'grid': [begin, grid], 'daily': [begin, daily], 'live': [begin, live], 'silent': [begin, silent], 'only_live': [begin, only_live], 'stock': [begin, stock]})
