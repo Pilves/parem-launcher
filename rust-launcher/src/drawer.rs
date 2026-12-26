@@ -47,6 +47,7 @@ pub(crate) struct State {
     open: i32,
     guidance: bool,
     mode: Mode,
+    contact_typed: bool,
     header: Option<views::Header>,
     settings: Rc<Settings>,
     apps: Vec<Item>,
@@ -173,9 +174,11 @@ impl State {
             return false;
         }
         // A failed profile read also consumes the edit. An unrelated later
-        // package update must never launch a result on its behalf. A matching
-        // contact may be who the user is typing, so it leaves the choice open.
-        std::mem::take(&mut self.auto_launch) && ready && !matches!(self.mode, Mode::Contact(_))
+        // package update must never launch a result on its behalf. A contact
+        // whose name the user may be typing leaves the choice open.
+        std::mem::take(&mut self.auto_launch)
+            && ready
+            && !(self.contact_typed && matches!(self.mode, Mode::Contact(_)))
     }
 }
 
@@ -763,10 +766,16 @@ mod tests {
     fn a_matching_contact_holds_back_the_only_app_for_that_edit() {
         let mut drawer = State::opened(3, false, Some('z'));
         drawer.mode = Mode::Contact("123".into());
+        drawer.contact_typed = true;
         assert!(!drawer.take_auto_launch(true, false));
         drawer.mode = Mode::Apps;
         assert!(!drawer.take_auto_launch(true, false));
         assert!(drawer.replace_query("zo".into(), true));
+        assert!(drawer.take_auto_launch(true, false));
+        // The letters are only somewhere inside the contact's name.
+        drawer.mode = Mode::Contact("123".into());
+        drawer.contact_typed = false;
+        assert!(drawer.replace_query("zon".into(), true));
         assert!(drawer.take_auto_launch(true, false));
     }
 

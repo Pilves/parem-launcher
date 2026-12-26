@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- The ECB's certificate ends at Sectigo Public Server Authentication Root
+     E46, which Android 10 to 14 can lack. Only this host also accepts the copy
+     in res/raw, valid until 2046. Every other host keeps Android's defaults:
+     system roots and no cleartext. If rates stop on older phones, check
+     whether the ECB has changed its certificate provider. -->
+<network-security-config>
+    <domain-config>
+        <domain>www.ecb.europa.eu</domain>
+        <trust-anchors>
+            <certificates src="system" />
+            <certificates src="@raw/sectigo_e46" />
+        </trust-anchors>
+    </domain-config>
+</network-security-config>

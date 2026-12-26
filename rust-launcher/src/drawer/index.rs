@@ -432,7 +432,7 @@ mod tests {
     }
 
     #[test]
-    fn mindful_pause_is_found_by_name() {
+    fn mindful_pause_and_the_settings_pages_are_found_by_name() {
         let strings = include_str!("../../shared-res/values/strings.xml");
         let mut settings = Settings::default();
         for (name, aliases) in routes::SETTINGS {
@@ -446,8 +446,17 @@ mod tests {
             }
             settings.titles.push((name, String::new()));
         }
-        for query in ["mindful", "pause", "Mindful pause"] {
-            assert_eq!(settings.best(&term(query)).unwrap().0, "app_limits");
+        for (query, key) in [
+            ("mindful", "app_limits"),
+            ("pause", "app_limits"),
+            ("Mindful pause", "app_limits"),
+            ("appearance", "appearance"),
+            ("gesture", "gesture_letters"),
+            ("gestures", "gestures"),
+            ("backup", "settings_backup_android"),
+            ("widgets", "widget_placement"),
+        ] {
+            assert_eq!(settings.best(&term(query)).unwrap().0, key, "{query}");
         }
     }
 

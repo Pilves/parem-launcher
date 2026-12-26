@@ -32,15 +32,11 @@ pub(crate) struct Amount {
 /// is a connector. In "5 cm in", "in" is the destination unit.
 pub(crate) fn amount(text: &str) -> Option<Amount> {
     let unsigned = text.strip_prefix(['+', '-']).unwrap_or(text);
-    let mut rest = unsigned.trim_start_matches(|c: char| c.is_ascii_digit());
-    if rest.len() == unsigned.len() {
+    let rest = unsigned.trim_start_matches(|c: char| matches!(c, '0'..='9' | '.' | ','));
+    let figure = &unsigned[..unsigned.len() - rest.len()];
+    let digit = |c: char| c.is_ascii_digit();
+    if !figure.starts_with(digit) || !figure.ends_with(digit) || number(figure).is_none() {
         return None;
-    }
-    if let Some(decimal) = rest.strip_prefix(['.', ',']) {
-        rest = decimal.trim_start_matches(|c: char| c.is_ascii_digit());
-        if rest.len() == decimal.len() {
-            return None;
-        }
     }
     let end = text.len() - rest.len(); // number and sign are ASCII
     let space = |c: char| matches!(c, ' ' | '\t'..='\r');
@@ -61,7 +57,9 @@ pub(crate) fn amount(text: &str) -> Option<Amount> {
     // Kotlin's case-insensitive [a-zA-Z] on Android (ICU) also matched the
     // long s and the Kelvin sign. Other scripts must not block auto-launch.
     let latin = |c: char| c.is_ascii_alphabetic() || matches!(c, '\u{17f}' | '\u{212a}');
-    if !from.chars().chain(to.chars()).all(latin) {
+    // Symbols such as km/h and °C count only as a whole.
+    let named = |word: &str| word.chars().all(latin) || unit(word).is_some();
+    if !named(from) || !named(to) {
         return None;
     }
     let start = end + rest.len() - rest.trim_start_matches(space).len();
@@ -149,6 +147,8 @@ fn phone(text: &str) -> bool {
             ')' if opened && !closed && in_group => closed = true,
             // One separator at a time: a spaced minus belongs to a sum.
             ' ' | '-' | '.' if opened == closed && (in_group || last == ')') => {}
+            // A German area code, as in 030/1234567. A second slash is a date.
+            '/' if in_group && !opened && groups.len() == 1 && body.starts_with('0') => {}
             _ => return false,
         }
         last = ch;
@@ -157,12 +157,13 @@ fn phone(text: &str) -> bool {
     if !last.is_ascii_digit() || opened != closed || !(7..=15).contains(&digits) {
         return false;
     }
-    // Without a + the shape has to rule out a sum: nobody subtracts from 06,
-    // 555-123-4567 could only come out negative, and the calculator rejects
-    // a digit next to a bracket.
+    // Without a + the shape has to rule out a sum: nobody subtracts from or
+    // divides 06, 555-1234 and 555-123-4567 could only come out negative, and
+    // the calculator rejects a digit next to a bracket.
     text.starts_with('+')
         || (digits >= 9 && groups[0] > 1 && body.trim_start_matches('(').starts_with('0'))
         || matches!(groups.as_slice(), [3, 3, 4] | [1, 3, 3, 4])
+        || matches!(groups.as_slice(), [3, 4] if body.contains('-'))
         || (closed && evaluate(text).is_none())
 }
 
@@ -335,8 +336,8 @@ fn unit(name: &str) -> Option<Unit> {
     use Category::*;
     use Unit::*;
     Some(match name.to_lowercase().as_str() {
-        "c" | "celsius" | "centigrade" => Celsius,
-        "f" | "fahrenheit" => Fahrenheit,
+        "c" | "°c" | "celsius" | "centigrade" => Celsius,
+        "f" | "°f" | "fahrenheit" => Fahrenheit,
         "k" | "kelvin" => Kelvin,
         "m" | "meter" | "meters" | "metre" | "metres" => Linear(Length, "m", 1.0),
         "km" | "kilometer" | "kilometers" | "kilometre" | "kilometres" => {
@@ -370,8 +371,8 @@ fn unit(name: &str) -> Option<Unit> {
         "pt" | "pint" | "pints" => Linear(Volume, "pt", 473.176),
         "cup" | "cups" => Linear(Volume, "cup", 236.588),
 
-        "ms" | "mps" => Linear(Speed, "m/s", 1.0),
-        "kmh" | "kph" | "kmph" => Linear(Speed, "km/h", 0.277778),
+        "ms" | "mps" | "m/s" => Linear(Speed, "m/s", 1.0),
+        "kmh" | "km/h" | "kph" | "kmph" => Linear(Speed, "km/h", 0.277778),
         "mph" => Linear(Speed, "mph", 0.44704),
         "knot" | "knots" => Linear(Speed, "knot", 0.514444),
 
@@ -468,6 +469,8 @@ mod tests {
             "06-12-34-56-78",
             "020-7946-0958",
             "030-1234567",
+            "030/1234567",
+            "555-1234",
             "(11) 91234-5678",
             "0612 3456",
         ] {
@@ -483,13 +486,25 @@ mod tests {
             "(1000)-200-300",
             "2026-12-25",
             "05-12-2026",
+            "05/12/2026",
+            "300/1234567",
+            "0/123456789",
+            "030/1234567*2",
+            "555 - 1234",
+            "1000-1234",
             "555-123-",
             "555--123-4567",
             "555-123-4567*2",
         ] {
             assert_eq!(classify(text, false), Expression, "{text}");
         }
-        for text in ["192.168.100.100", "01.12.2026", "1.234.567", "(555) 123"] {
+        for text in [
+            "192.168.100.100",
+            "01.12.2026",
+            "1.234.567",
+            "(555) 123",
+            "555.1234",
+        ] {
             assert_eq!(classify(text, false), Partial, "{text}");
         }
     }
@@ -615,6 +630,32 @@ mod tests {
         for text in ["5 km mi", "5 eur in usd", "10u\u{17f}d EUR", "5\u{212a} c"] {
             assert!(amount(text).is_some(), "{text}");
         }
+    }
+
+    #[test]
+    fn conversions_take_grouped_amounts_and_the_symbols_results_show() {
+        for (text, end) in [
+            ("1,234.56 usd to eur", 8),
+            ("1,000,000 krw to usd", 9),
+            ("-1,234.5 km mi", 8),
+            ("100 km/h in mph", 3),
+            ("20 °C in F", 2),
+            ("20°F c", 2),
+            ("5 m/s kmh", 1),
+        ] {
+            assert_eq!(amount(text).unwrap().spans[0], end, "{text}");
+        }
+        for text in [
+            "1,23,456 km m",
+            "1.2.3 km m",
+            "1, km m",
+            ",5 km m",
+            "9 a/b c",
+        ] {
+            assert!(amount(text).is_none(), "{text}");
+        }
+        assert_eq!(convert(20.0, "°C", "F"), Some((68.0, "°F")));
+        assert_eq!(convert(3.6, "KM/H", "km/h").unwrap().1, "km/h");
     }
 
     #[test]

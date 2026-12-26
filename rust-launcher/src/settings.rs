@@ -86,11 +86,12 @@ pub(crate) fn resume(ui: &mut Ui) -> Result {
 }
 
 impl<'j> Ui<'_, 'j> {
-    /// Opens settings at the row an omnibox search named. A key this page
-    /// has no row for leaves it at the top.
+    /// Opens settings at the page or the row an omnibox search named. An
+    /// unknown key leaves it at the top.
     pub(crate) fn open_setting(&mut self, key: &str) -> Result {
-        let (level, anchor) = if key == "settings_calm_section" {
-            (navigation::index(key), None)
+        let page = navigation::index(key);
+        let (level, anchor) = if page > 0 {
+            (page, None)
         } else {
             table::target(key)
                 .map(navigation::destination)
