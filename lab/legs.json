@@ -1,6 +1,4 @@
-[{"name": "allowed35", "api": 35, "part": "allowed", "private": true},
- {"name": "allowed36", "api": 36, "part": "allowed", "private": true},
- {"name": "calm36", "api": 36, "part": "calm"},
- {"name": "calm30", "api": 30, "part": "calm"},
- {"name": "typing36", "api": 36, "part": "typing"},
- {"name": "typing34", "api": 34, "part": "typing"}]
+[{"name": "enter36a", "api": 36, "part": "enter"},
+ {"name": "enter36b", "api": 36, "part": "enter"},
+ {"name": "enter35", "api": 35, "part": "enter"},
+ {"name": "enter34", "api": 34, "part": "enter"}]

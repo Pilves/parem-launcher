@@ -567,6 +567,28 @@ def typing():
     seed(NOFOCUS)
 
 
+def series(name, secs=6):
+    """Pictures and state about every second after an action."""
+    t0 = time.time(); out = []
+    while time.time() - t0 < secs:
+        t = time.time() - t0; pic = shot(f'{name} {t:.1f}s'); up = toast_up(); out.append((round(t, 1), 'toast' if up else '-', pic[:3]))
+        time.sleep(0.2)
+    return out
+
+
+def enter_series():
+    """Enter and the keyboard's own search key on a blocked app and on its shortcut, several times."""
+    seed({**NOFOCUS, **focus_kinds()['timer']}); go_home(); w, h = size()
+    for i in range(3):
+        for what in ('target', 'zebra'):
+            for how in ('key', 'screen'):
+                clear_toast(); go_home(); drawer(); typed(what); time.sleep(2); up = keyboard(); before = sh('logcat -d | tail -1')[:18]
+                sh('input keyevent KEYCODE_ENTER' if how == 'key' else f'input tap {int(w * 0.93)} {int(h * LEG.get("enter", 0.9))}')
+                s_ = series(f'{what} {how} {i + 1}'); p = page(); ok = any(x[1] == 'toast' for x in s_) and p == 'home' and T not in top()
+                check(f'{what}, {how}, round {i + 1}', ok, f'keyboard {up} at {before} {s_} then {p[:120]} {top()}')
+    seed(NOFOCUS)
+
+
 # ---- retest: the sheet after the lock service went off ----
 LOCK = f'{PKG}/com.parem.launcher.helper.MyAccessibilityService'
 
@@ -755,6 +777,6 @@ main({'focus': [setup, quiet_on, widget_on, baseline, focus_start, focus_routes,
       'default': [plain, plain_free, plain_focus, expiry, plain_pause],
       'tablet': [turn_all, pause_on, tablet_pause, focus_end],
       'leave': [as_root, setup, pause_on, leaving, screen_off, rotation, kills, elsewhere, focus_end, package_changes, schedule_starts],
-      'message': [setup, narrow, messages, typing, lock_off], 'typing': [setup, narrow, typing, lock_off],
+      'message': [setup, narrow, messages, typing, lock_off], 'typing': [setup, narrow, typing, lock_off], 'enter': [setup, enter_series],
       'allowed': [allowed_setup, allowed_private, freed_private] if LEG.get('private') else [allowed_setup, allowed_plain],
       'calm': [setup, pause_without_access, limit_back, screen_time_names, gray_for_app]})
