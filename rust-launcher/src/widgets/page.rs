@@ -26,9 +26,10 @@ pub(super) fn header(ui: &mut Ui, column: &Obj, count: usize) -> Result<usize> {
     Ok(columns)
 }
 
-/// Add widget stays under the last widget until the page is full, because
-/// nothing else on the page says how to add one. Move from Home shows only on
-/// an empty page; after that it is in the menu a hold on the background opens.
+/// Add widget stays under the last widget because nothing else on the page
+/// says how to add one. At six, Home included, a line says why it is gone.
+/// Move from Home shows only on an empty page; after that it is in the menu a
+/// hold on the background opens.
 pub(super) fn footer(ui: &mut Ui, column: &Obj, count: usize) -> Result {
     let store = Store::read(ui);
     let full = !crate::home_rules::widget_fits(store.ids.len() as i32, None, 0);
@@ -45,7 +46,12 @@ pub(super) fn footer(ui: &mut Ui, column: &Obj, count: usize) -> Result {
         ui.add(column, &button, WRAP, WRAP)?;
     }
     if full && !pending {
-        return Ok(());
+        let label = ui.s("max_widgets_reached");
+        let note = ui.text(&label, 14.)?;
+        ui.color(&note, ui.state.muted)?;
+        ui.gravity(&note, 17)?;
+        ui.pad(&note, 8, 14, 8, 14)?;
+        return ui.add(column, &note, WRAP, WRAP);
     }
     let label = ui.s(if pending {
         "widget_setup_in_progress"
@@ -67,6 +73,7 @@ fn hold(ui: &mut Ui) -> Result {
     let free = Pending::read(ui).is_none();
     let add = free && crate::home_rules::widget_fits(store.ids.len() as i32, None, 0);
     let from = free && !store.visible(Surface::Home).is_empty();
+    let resize = !store.visible(Surface::Space).is_empty();
     let page = ui.find(home::WIDGETS)?;
     if !page.is_null() {
         ui.env
@@ -81,6 +88,9 @@ fn hold(ui: &mut Ui) -> Result {
             sheet.row(ui, crate::sheet::Row::new(&label).keep_open(), |ui| {
                 ui.submenu(from_home)
             })?;
+        }
+        if resize {
+            home::option(ui, sheet, "widget_edit_mode", super::edit::start_editing)?;
         }
         // Keeps the menu useful at capacity, when it has nothing to add.
         home::option(ui, sheet, "settings", |ui| ui.open_settings())
@@ -270,7 +280,7 @@ pub(super) fn swipe(ui: &mut Ui, event: Touch) -> Result {
         }
         1 => {
             ui.state.widgets.swipe.start = None;
-            ui.state.widgets.swipe.held = None;
+            let tap = ui.state.widgets.swipe.held.take().is_some();
             let distance = (3. * slop).max(ui.dp(48) as f32);
             if let Some((x, y)) = start
                 && matches!(
@@ -286,8 +296,12 @@ pub(super) fn swipe(ui: &mut Ui, event: Touch) -> Result {
                     0 | 1
                 )
             {
+                // Back alone would only end edit mode.
+                super::stop_editing(ui)?;
                 ui.back()?;
                 ui.arrive(home::ROOT, event.raw_x < x)?;
+            } else if tap {
+                super::stop_editing(ui)?;
             }
         }
         2 => {
@@ -337,9 +351,9 @@ pub(crate) fn render_page(ui: &mut Ui) -> Result {
             Ok(())
         })?;
     }
-    // Gestures starting on the page itself, or swipes a widget overlay hands
-    // over once they leave the touch slop. Handles own their streams; footer
-    // buttons pass theirs on.
+    // Gestures starting on the page itself, or swipes a widget overlay or bar
+    // hands over once they leave the touch slop. In edit mode the bars own
+    // their streams; footer buttons pass theirs on.
     let config = ui
         .env
         .call_static_method(

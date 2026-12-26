@@ -514,7 +514,10 @@ pub(crate) fn dispatch(ui: &mut Ui, e: Touch, slot: Option<usize>) -> Result {
                 if let Some(number) = slot {
                     return edit::tap(ui, number);
                 }
-                ui.state.home.touch.previous_tap = Some((e.time, point));
+                // The tap that ends widget editing is not half of a double tap.
+                if !crate::widgets::stop_editing(ui)? {
+                    ui.state.home.touch.previous_tap = Some((e.time, point));
+                }
             } else {
                 return match direction {
                     0 => swipe_app(ui, true),

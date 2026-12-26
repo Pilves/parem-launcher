@@ -87,13 +87,13 @@ Limits, pause and focus cover apps opened through Parem. They are speed bumps, n
 
 ### Widgets
 
-- Hold the Home background and choose **Widgets**. Tap **Add widget** to put one there, or select **On Home** before choosing the widget. **Add widget** stays under the last one until you have six. Hold the empty part of the page for **Move from Home…** and **Settings**; holding a widget opens its own options
-- Tap the bar under a widget to choose its height or move it between pages. You can have six widgets in total
+- Hold the Home background and choose **Widgets**. Tap **Add widget** to put one there, or select **Add to Home instead** before choosing the widget. **Add widget** stays under the last one until you have six. Hold the empty part of the page for **Move from Home…**, **Resize widgets** and **Settings**; holding a widget opens its own options
+- Tap the bar under a widget to resize it, choose its height from a list or move it between pages. You can have six widgets in total, Home included
+- Choose **Resize widgets** in that menu to drag the bars up or down. In Widget space, hold a bar before dragging to reorder. Tap a widget or press Back when you are done. Until you choose it, a swipe that starts on a bar works like any other swipe
 - If a transparent widget blends into the page, tap its bar and choose **Edit widget › Widget background** to put a light or dark background behind it
-- In Widget space, drag the bar to resize or hold it before dragging to reorder. With animations off, use the bar’s menu to reorder
+- With animations off, use the bar’s menu to reorder
 - Choose **Open widget space** for either horizontal swipe in Settings. Press Back or swipe across the page background to return to Home
-- Drag the handle under a widget to resize it
-- Swap, remove, reorder or place widgets above or below your app list
+- Swap, remove, reorder or place widgets above or below your app list. **Lock home layout** in Settings also locks the widgets on Home and stops you adding any there
 - Search in the widget picker
 
 ### Digital wellbeing

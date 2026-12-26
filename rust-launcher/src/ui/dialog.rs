@@ -4,6 +4,7 @@ use crate::{Obj, Result, Ui};
 
 impl Ui<'_, '_> {
     pub fn present(&mut self, dialog: &Obj) -> Result {
+        crate::widgets::stop_editing(self)?;
         let listener = self.listener(0)?;
         self.env.call_method(
             dialog,

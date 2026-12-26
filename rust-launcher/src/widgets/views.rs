@@ -1,6 +1,7 @@
 mod reorder;
 mod resize;
 pub(crate) use reorder::drop_event;
+pub(super) use resize::style_bars;
 
 use super::{Store, Surface, delete, host, picker, profile, provider_name};
 use crate::{
@@ -101,6 +102,8 @@ pub(crate) fn render<'j>(
     // A provider reply can race the first layout. In either order we
     // report only an actual, positive wrapper width to Android.
     ui.state.widgets.width_dp = 0;
+    // The new bars start at the saved heights.
+    ui.state.widgets.resizing = None;
     let ids = store.visible(surface);
     let space = surface == Surface::Space;
     let columns = if space {
@@ -471,9 +474,20 @@ fn query(ui: &mut Ui, surface: Surface, ids: Vec<i32>) -> Result {
                 let placeholder = ui.text(&label, 16.)?;
                 if let Some(color) = backdrop(&store, id) {
                     ui.color(&placeholder, color ^ 0x00ffffff)?;
+                } else if surface == Surface::Home {
+                    // Home was drawn before this reply. Match its text again.
+                    ui.on_wallpaper(|ui| {
+                        ui.color(&placeholder, ui.state.fg)?;
+                        home::shadow(ui, &placeholder)
+                    })?;
                 }
                 ui.gravity(&placeholder, 17)?;
-                ui.on_click(&placeholder, move |ui| options(ui, id))?;
+                ui.on_click(&placeholder, move |ui| {
+                    if super::stop_editing(ui)? {
+                        return Ok(());
+                    }
+                    options(ui, id)
+                })?;
                 ui.add(&container, &placeholder, MATCH, MATCH)?;
             }
             if changed {
@@ -539,6 +553,9 @@ pub(super) fn options(ui: &mut Ui, id: i32) -> Result {
     let Some(surface) = Surface::for_page(ui.state.page) else {
         return Ok(());
     };
+    if surface == Surface::Home && home::locked(ui) {
+        return home::unlock(ui);
+    }
     let visible = Store::read(ui).visible(surface);
     let Some(index) = visible.iter().position(|&x| x == id) else {
         return Ok(());
@@ -546,6 +563,7 @@ pub(super) fn options(ui: &mut Ui, id: i32) -> Result {
     ui.sheet(|ui, sheet| {
         let pane = ui.s("widget_options");
         sheet.pane_name(ui, &pane)?;
+        home::option(ui, sheet, "widget_edit_mode", super::edit::start_editing)?;
         if ui.state.widgets.views.contains_key(&id) || ui.state.widgets.loading {
             let edit = ui.s("menu_edit_widget");
             sheet.row(ui, Row::new(&edit).keep_open(), move |ui| {
@@ -644,6 +662,10 @@ pub(super) fn transfer(ui: &mut Ui, id: i32, destination: Surface) -> Result {
     let mut store = Store::read(ui);
     if !store.ids.contains(&id) || store.surface(id) == destination {
         return Ok(());
+    }
+    // Either way Home changes.
+    if home::locked(ui) {
+        return home::unlock(ui);
     }
     if destination == Surface::Home
         && !crate::home_rules::widget_moves_home(

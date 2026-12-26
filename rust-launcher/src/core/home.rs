@@ -1,5 +1,6 @@
 //! Home, picker and drawer policies. Callers keep profile identities,
 //! localized labels, view objects and the order of callbacks.
+use std::time::Duration;
 
 const PRIVATE: i32 = 1;
 const HIDDEN: i32 = 2;
@@ -222,6 +223,13 @@ pub(crate) fn widget_result(stage: i32, success: bool, provider: Option<bool>) -
     }
 }
 
+/// Android answers a setup screen that it refuses to open with a cancel straight
+/// away. Nobody sees a real one and leaves it this fast. None if Parem was
+/// hidden or restarted in between, so the screen did open.
+pub(crate) fn setup_never_opened(waited: Option<Duration>) -> bool {
+    waited.is_some_and(|time| time < Duration::from_secs(1))
+}
+
 pub(crate) fn replace_widget(ids: &mut [i32], old_id: i32, new_id: i32) -> bool {
     let mut found = false;
     for id in ids {
@@ -400,6 +408,16 @@ mod tests {
         assert_eq!(widget_result(2, true, Some(true)), 4);
         assert_eq!(widget_result(1, false, Some(true)), 2);
         assert_eq!(widget_result(1, true, Some(true)), 3);
+    }
+
+    #[test]
+    fn only_an_immediate_cancel_means_the_setup_never_opened() {
+        let after = |ms| Some(Duration::from_millis(ms));
+        assert!(setup_never_opened(after(0)));
+        assert!(setup_never_opened(after(650)));
+        assert!(!setup_never_opened(after(1000)));
+        assert!(!setup_never_opened(after(30_000)));
+        assert!(!setup_never_opened(None));
     }
 
     #[test]

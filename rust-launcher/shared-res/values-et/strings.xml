@@ -96,8 +96,6 @@
     <string name="swap_widget">Vaheta vidin</string>
     <string name="move_up">Liiguta üles</string>
     <string name="move_down">Liiguta alla</string>
-    <string name="widget_bind_permission_denied">Vidina lisamise luba ei antud</string>
-    <string name="max_widgets_reached">Vidinate ülempiir on käes</string>
     <string name="sort_apps_by_usage">Sordi rakendused kasutuse järgi</string>
     <string name="search_widgets">Otsi vidinaid…</string>
     <string name="search_apps">Otsi rakendusi…</string>

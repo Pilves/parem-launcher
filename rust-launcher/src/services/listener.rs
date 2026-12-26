@@ -594,30 +594,7 @@ impl Item {
         if pending.is_null() {
             return Err(jni::errors::Error::NullPtr("contentIntent"));
         }
-        let options = if ui.state.sdk >= 34 {
-            let opts = ui
-                .env
-                .call_static_method(
-                    "android/app/ActivityOptions",
-                    "makeBasic",
-                    "()Landroid/app/ActivityOptions;",
-                    &[],
-                )?
-                .l()?;
-            // API 36 can restrict the launch to this visible user tap.
-            let mode = if ui.state.sdk >= 36 { 4 } else { 1 };
-            ui.env.call_method(
-                &opts,
-                "setPendingIntentBackgroundActivityStartMode",
-                "(I)Landroid/app/ActivityOptions;",
-                &[mode.into()],
-            )?;
-            ui.env
-                .call_method(&opts, "toBundle", "()Landroid/os/Bundle;", &[])?
-                .l()?
-        } else {
-            Obj::null()
-        };
+        let options = ui.pending_start_options()?;
         let null = Obj::null();
         ui.env.call_method(pending, "send",
             "(Landroid/content/Context;ILandroid/content/Intent;Landroid/app/PendingIntent$OnFinished;Landroid/os/Handler;Ljava/lang/String;Landroid/os/Bundle;)V",

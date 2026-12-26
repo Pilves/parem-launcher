@@ -44,6 +44,17 @@ const DEVICE_KEYS: &[&str] = &[
     "DAILY_WALLPAPER_URL",
 ];
 
+/// Android gives transferred widgets new numbers. The old phone's numbers would
+/// show the wrong widgets, so this phone starts without any.
+const WIDGET_KEYS: &[&str] = &[
+    "WIDGET_ID",
+    "WIDGET_IDS",
+    "WIDGET_SPACE_IDS",
+    "WIDGET_PROVIDERS",
+    "WIDGET_HEIGHTS",
+    "WIDGET_BACKGROUNDS",
+];
+
 /// Counts the writes that make another activity's Store out of date. Launch
 /// counts, grayscale, the lock service flags and the jobs' theme and wallpaper
 /// stay out: their readers open the file, and every launch would cost a reload.
@@ -279,7 +290,7 @@ fn apply(env: &mut JNIEnv, ed: &Obj) -> Result {
 
 pub(crate) fn restored(env: &mut JNIEnv, ctx: &Obj) -> Result {
     let ed = editor(env, ctx, NAME)?;
-    for key in DEVICE_KEYS {
+    for key in DEVICE_KEYS.iter().chain(WIDGET_KEYS) {
         put(env, &ed, key, None)?;
     }
     put(
