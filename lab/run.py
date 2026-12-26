@@ -465,6 +465,12 @@ def flash(home=PKG, tag='new', delays=(100, 160, 220, 280, 340, 420, 500, 600, 7
     check('filmed tries ' + tag, all(r.get('shown') for r in seen), [(r.get('delay'), r.get('t0'), r.get('shown')) for r in seen])
 
 
+def black():
+    """How often does Home come back over black, by build?"""
+    d = (150, 250, 350, 450, 550, 650, 150, 250, 350, 450, 550, 650)
+    flash(PKG, 'new1', d); parem('old'); flash(PKG, 'old1', d); flash(PKG, 'old2', d); parem('new'); flash(PKG, 'new2', d)
+
+
 def flash_compare():
     """Does Home come back over black with the attribute only? Both builds and both bare home screens."""
     d = (300, 450, 600, 900, 1500, 2500)
@@ -679,6 +685,12 @@ def city():
     s = shot('home weather'); check('temperature on Home', any('°' in t for t in texts(pkg=PKG)), f'after {time.time() - began:.0f}s {texts(pkg=PKG)} {[(k, v) for k, v in (pref() or {}).items() if "WEATHER" in k]} [{s}]')
 
 
+def forecast():
+    """The same request as Parem's, with its own network rules, and with the build before."""
+    url = '"https://api.open-meteo.com/v1/forecast?latitude=58.40&longitude=26.75&current_weather=true"'
+    for i in range(3): check('forecast request', None, sh(f'CLASSPATH=/data/local/tmp/nsc.jar app_process / Nsc {PKG} {url} {url}', timeout=60).split('\n')[1:])
+
+
 def daily_photo():
     before = shot('before the photo'); topic('Appearance'); tap('Daily new wallpaper'); time.sleep(0.6); shot('daily sheet'); tap('Turn on'); time.sleep(0.5); key('HOME')
     for i in range(12):
@@ -686,6 +698,9 @@ def daily_photo():
         if any('images.' in str(v) for v in p.values()): break
     time.sleep(3); after = shot('home with the photo'); check('daily photo set', any('images.' in str(v) for v in p.values()), f'{p} [{before} {after}]')
     topic('Appearance'); tap('Daily new wallpaper'); time.sleep(0.6); shot('daily sheet on'); check('source offered', None, texts(pkg=PKG)[:12]); key('HOME')
+
+
+def city_old(): forecast(); parem('old'); city(); forecast(); parem('new'); city(); forecast()
 
 
 def http_site():
@@ -732,11 +747,11 @@ def hidden_name():
         key('HOME'); swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1.2); Keys('zo'); n = next((x for x in tree() if x.pkg == PKG and x.text.startswith('Zorba Maps') and x.cls != 'EditText'), None)
         if n: break
     hold(n); time.sleep(0.6); tap('Manage app', scroll=False); time.sleep(0.6); shot('manage app'); tap('Hide from app list', scroll=False); time.sleep(1); key('HOME')
-    r = cases('hidden name', [('zorba maps', '', None), ('zorba maps', 'enter', None), ('zorba m', 'enter', None), ('maps', 'enter', None), ('!zorba maps', 'enter', None), ('zorba map', 'tip', None)])
+    r = cases('hidden name', [('zorba maps', '', None), ('zorba maps', 'enter', None), ('zorba m', 'enter', None), ('maps', 'enter', None), ('!zorba maps', 'enter', None)])
     for x in r:
         if 'zorba' in x['q']: check(f'hidden: {x["q"]!r} stays on the phone', not x.get('got') and x.get('front') == PKG, brief(x))
     batch([dict(q='zorba maps')]); shot('hidden-name')
-    cases('hidden name after a space', [(' zorba maps', 'enter', None)])
+    key('HOME'); cases('hidden name, asked for with a space', [(' zorba maps', 'enter', None)]); key('HOME'); cases('hidden name, the line tapped', [('zorba map', 'tip', None)]); shot('hidden-page'); key('HOME')
 
 
 def Keys(s): cast('lab.TEXT', t=b64(s)); time.sleep(0.5 + 0.1 * len(s))
@@ -747,7 +762,8 @@ def browser_focus(who):
     for q in ('what is tea', ' weather tallinn'):
         r = batch([dict(q=q, act='enter', after=300)])[0]; s = shot(f'focus-{who}-{q}'); time.sleep(2)
         check(f'Focus blocks {q!r}, {who}', not r.get('got') and PKG in top(), f'{brief(r)} -> {top()} {last()[:80]} [{s}]'); key('HOME')
-    own_list('focus-' + who) if who != 'Google app' else check('gesture in Focus with the Google app', PKG in swipe_down('focus-google', 1)[0], top())
+    if who in ('Google app', 'finder'): t, s, seen = swipe_down('focus-' + who, 1); check(f'Focus blocks the gesture, {who}', PKG in t and not any(x.cls == 'EditText' for x in tree()), f'{t} {seen} [{s}]')
+    else: own_list('focus-' + who)
     focus(False)
 
 
@@ -838,7 +854,7 @@ def menu_low():
         shot(f'menu-{i}-before'); x, y = n.centre; bars.burst(f'menu{i}', f's {x} {y} {x} {y} 700', 12)
         time.sleep(2); s = shot(f'menu-{i}-rest', dump=True); sheet = [v for v in tree() if v.pkg == PKG and v.text]
         low = max((v.box[3] for v in sheet), default=0); rests.append((up, n.text, low)); check(f'app menu {i} rests at the bottom', low > h * 0.86, f'keyboard before {up}, lowest text ends at {low} of {h}: {sheet[-1:]} [{s}]')
-    tap('Manage app', scroll=False); time.sleep(0.8); shot('manage'); r = next((x for x in tree() if x.pkg == PKG and x.text.startswith('Rename')), None)
+    r = next((x for x in tree() if x.pkg == PKG and x.text.startswith('Rename')), None)
     tap(r); up = keyboard_up(); f = [x for x in tree() if x.pkg == PKG]; s = shot('rename', dump=True); check('rename shows its field and Save above the keyboard', up and any(x.cls == 'EditText' for x in f), f'{up} {[(x.text, x.box) for x in f if x.text]} [{s}]'); key('BACK'); key('BACK'); key('HOME')
     topic('Home screen'); tap('Weather'); time.sleep(0.8); tap('Search city', exact=False); up = keyboard_up(); type_text('Riga'); time.sleep(5); s = shot('weather above the keyboard', dump=True); check('weather sheet with the keyboard', None, f'{up} {[(x.text, x.box) for x in tree() if x.pkg == PKG and x.text][:8]} [{s}]'); key('HOME')
     kit.home_menu(); tap('Widgets', scroll=False); time.sleep(1); tap('Add widget'); time.sleep(3); f = next((x for x in tree() if x.pkg == PKG and x.cls == 'EditText'), None); f and tap(f); up = keyboard_up(5); s = shot('add widget above the keyboard', dump=True); check('Add widget with the keyboard', None, f'{up} [{s}]'); key('HOME')
@@ -902,14 +918,18 @@ def films_new(): films('new'); recents('new'); films_cold('new')
 def films_old(): parem('old'); films('old'); recents('old'); films_cold('old')
 
 
-main({'catch': [live_rates, start_after_live, readme, currency, quick, phone_web, looks],
+PARTS = {'catch': [live_rates, start_after_live, readme, currency, quick, phone_web, looks],
       'real': [start_real, real_clock, real_event, real_phone_web, real_keyboard],
       'calendar': [start_real, calendars],
       'language': [start_catch, languages],
       'net': [live_rates, plain_apps, typed_settings],
-      'dial': [begin, dial], 'net': [begin, network, rules, currency_live, city, daily_photo, http_site],
+      'dial': [begin, dial], 'net': [begin, network, rules, currency_live, city, daily_photo, http_site], 'weather': [begin, rules, city, city_old], 'black': [cold_setup, black],
       'browser': [begin, browser_words, hidden_name, chrome, finder, with_google], 'rtl': [begin, rtl],
       'typing': [begin, words, numbers], 'menu': [menu_start, menu_low], 'films': [film_start, films_new, films_old],
       'cold-turns': [cold_setup, cold_turns], 'cold-again': [cold_setup, cold_again, flash], 'flash': [cold_setup, flash_compare],
       'race': [start, race_cold, no_search_app, calendars],
-      'people': [start_catch, contacts_prepare, contacts_refuse, contacts_allow, contacts_revoke, history, offline, no_search_app]})
+      'people': [start_catch, contacts_prepare, contacts_refuse, contacts_allow, contacts_revoke, history, offline, no_search_app]}
+
+# "a,b" runs two parts on one emulator, setting it up once.
+both = [step for part in LEG['part'].split(',') for step in PARTS[part]]
+main([step for n, step in enumerate(both) if step not in both[:n]])

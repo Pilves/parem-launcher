@@ -52,7 +52,10 @@ public class Plain extends Activity implements SurfaceHolder.Callback {
         try {
             if (player == null) {
                 player = new MediaPlayer();
-                try (java.io.FileInputStream in = new java.io.FileInputStream("/data/local/tmp/clip.mp4")) { player.setDataSource(in.getFD()); }
+                // The media service may not open the shell's file itself.
+                java.io.File own = new java.io.File(getCacheDir(), "clip.mp4");
+                if (!own.exists()) try (java.io.FileInputStream in = new java.io.FileInputStream("/data/local/tmp/clip.mp4")) { java.nio.file.Files.copy(in, own.toPath()); }
+                player.setDataSource(own.getPath());
                 player.setLooping(true); player.prepare();
             }
             player.setDisplay(holder);
