@@ -51,6 +51,7 @@ pub(crate) struct State {
     labels: clock::Labels,
     updates: Option<updates::Updates>,
     format: Option<jni::objects::GlobalRef>,
+    colors: Option<jni::objects::GlobalRef>,
 }
 
 pub(crate) fn reset(ui: &mut Ui) -> Result<bool> {
@@ -758,8 +759,15 @@ pub(crate) fn render(ui: &mut Ui) -> Result {
 }
 
 /// Redraws only when a new wallpaper needs the other text colour.
-fn wallpaper_changed(ui: &mut Ui) -> Result {
-    if ui.wallpaper_tone() == ui.state.wallpaper_dark {
+pub(crate) fn wallpaper_changed(ui: &mut Ui, colors: &Obj, which: i32) -> Result {
+    const HOME: i32 = 1;
+    // Null only means that Android does not know the new colours yet.
+    if which & HOME == 0
+        || colors.is_null()
+        || !ui.state.resumed
+        || ui.state.page != Page::Home
+        || ui.color_tone(colors)? == ui.state.wallpaper_dark
+    {
         return Ok(());
     }
     if ui.state.dialogs.is_empty() {

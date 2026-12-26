@@ -312,6 +312,29 @@ pub(crate) fn night_change(old: i32, new: i32, follows_system: bool) -> bool {
     follows_system && old != new
 }
 
+/// Android 12's own verdict on a wallpaper: Some(true) for light text, None
+/// to leave Home to the theme. No hint means the picture is mixed, not dark.
+pub(crate) fn hint_tone(hints: i32) -> Option<bool> {
+    const SUPPORTS_DARK_TEXT: i32 = 1;
+    const SUPPORTS_DARK_THEME: i32 = 2;
+    if hints & SUPPORTS_DARK_TEXT != 0 {
+        Some(false)
+    } else {
+        (hints & SUPPORTS_DARK_THEME != 0).then_some(true)
+    }
+}
+
+/// The same answer from the main colour's relative luminance. Home's dark and
+/// light text read equally well at 0.18. Each limit is where the chosen one
+/// passes 4.5:1 on that colour. The theme decides in between.
+pub(crate) fn luminance_tone(luminance: f32) -> Option<bool> {
+    if luminance >= 0.25 {
+        Some(false)
+    } else {
+        (luminance <= 0.14).then_some(true)
+    }
+}
+
 /// Dedicated e-ink makers can report 60 Hz. Hisense also ships LCD phones,
 /// so ask the platform to check the model using its Unicode word boundaries.
 pub(crate) fn eink_brand(brand: &str, maker: &str) -> i32 {
@@ -567,6 +590,24 @@ mod tests {
         assert!(pull_threshold(9.0, 9.0, 9.0, true));
         assert!(!past_slop(-3.0, 4.0, 5.0));
         assert!(past_slop(-3.0, 4.01, 5.0));
+    }
+
+    #[test]
+    fn only_a_clearly_light_or_dark_wallpaper_overrides_the_theme() {
+        const FROM_BITMAP: i32 = 4;
+        assert_eq!(hint_tone(FROM_BITMAP | 1), Some(false));
+        assert_eq!(hint_tone(FROM_BITMAP | 2), Some(true));
+        // A white wall with a few dark leaves gets neither hint.
+        assert_eq!(hint_tone(FROM_BITMAP), None);
+        assert_eq!(hint_tone(0), None);
+
+        let gray = |value: f32| ((value / 255. + 0.055) / 1.055).powf(2.4);
+        assert_eq!(luminance_tone(gray(240.)), Some(false));
+        // Android 10's pink stock wallpaper, #E48BAA.
+        assert_eq!(luminance_tone(0.379), Some(false));
+        assert_eq!(luminance_tone(gray(120.)), None);
+        assert_eq!(luminance_tone(gray(40.)), Some(true));
+        assert_eq!(luminance_tone(f32::NAN), None);
     }
 
     #[test]

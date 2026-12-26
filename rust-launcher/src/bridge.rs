@@ -249,6 +249,9 @@ listener!(onEditorAction(ui,t,_text:Obj<'j>,_id:i32,key:Obj<'j>)->jboolean{
     Ok(ui.run_event(t,Event::Action,false)?.into())
 });
 listener!(run(ui,t)->(){ui.run_event(t,Event::Action,true)?;Ok(())});
+listener!(onColorsChanged(ui,_t,colors:Obj<'j>,which:i32)->(){
+    crate::home::wallpaper_changed(ui,&colors,which)
+});
 listener!(onDismiss(ui,_t,dialog:Obj<'j>)->(){
     if let Some(current)=ui.state.dialogs.last() && ui.env.is_same_object(current.as_obj(),&dialog)?{
         ui.dismissed()?;

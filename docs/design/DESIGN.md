@@ -73,9 +73,12 @@ The earlier proposal is at `archive/docs-2026-12-09:docs/design/DESIGN.md`.
 - `ui/style.rs` sets foreground, secondary text, accent, surface and
   scrim colours. `sheet.rs` adds outlines, destructive actions and the
   text colour for filled buttons. System-bar icons follow the theme.
-- Home puts shadowed text over the wallpaper. Dim wallpaper defaults
-  to the daily wallpaper setting. The drawer, Widget space and settings use a 90%
-  surface over the wallpaper. Sheets use a solid surface.
+- Home puts shadowed text over the wallpaper. Its text, shadow, dim layer
+  and system-bar icons suit the wallpaper when that is clearly light or
+  dark (`hint_tone` and `luminance_tone` in `core/home.rs`). Otherwise they
+  follow the theme. Dim wallpaper defaults to the daily wallpaper setting.
+  The drawer, Widget space and settings use a 90% surface over the
+  wallpaper. Sheets use a solid surface.
 - On e-ink use opaque black and white, without wallpaper dim or text
   shadows. Light is the default until the user chooses a theme.
   Settings and sheet rows use an outline for press and focus feedback.
