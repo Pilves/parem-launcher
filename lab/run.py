@@ -391,6 +391,36 @@ def race_cold():
     sh(f'cmd package set-home-activity {PKG}/{ACTIVITY}'); key('HOME')
 
 
+def cold(home, turns, typing='0'):
+    app = 'com.google.android.documentsui' if 'com.google.android.documentsui' in sh('pm list packages') else 'com.android.documentsui'
+    component = f'{PKG}/{ACTIVITY}' if home == PKG else sh(f'cmd package resolve-activity --brief -a android.intent.action.MAIN -c android.intent.category.HOME {home}').split()[-1]
+    sh('cmd package set-home-activity ' + component); time.sleep(1); key('HOME'); time.sleep(3); shot('cold-home-' + home[-10:])
+    seen, stuck, tried = [], [], False
+    for i in range(turns):
+        sh(f'am force-stop {app}'); time.sleep(0.3); name = f'c{len(RAW)}x{i}'
+        cast('lab.RACE', id=name, home=home, app=app, delay=str(300 + (i % 15) * 45), type=typing); r = collect(name, 25); seen += r
+        if not (r and r[0].get('stuck')): continue
+        stuck.append(r[0]['delay'])
+        if not tried:
+            tried = True; shot(f'cold-blank-{home[-10:]}'); (OUT / f'window-{name}.txt').write_text(sh('dumpsys window windows') + sh('dumpsys activity activities'))
+            for what, how in (('ten seconds', lambda: time.sleep(10)), ('Home twice', lambda: (key('HOME'), key('HOME'))), ('a swipe up', lambda: swipe(0.5, 0.8, 0.5, 0.3)), ('Recents and Home', lambda: (key('APP_SWITCH'), time.sleep(2), key('HOME')))):
+                how(); time.sleep(2); there = texts(pkg=home); check(f'{home} blank, after {what}', None, there[:5])
+                if there: break
+        if not texts(pkg=home): key('SLEEP'); time.sleep(1.5); key('WAKEUP'); sh('wm dismiss-keyguard'); time.sleep(2); check(f'{home} blank, after screen off and on', None, texts(pkg=home)[:5])
+    check(f'cold start and Home, {home}, typing={typing}', not stuck, f'{len(seen)} turns, blank and stuck {len(stuck)} times at {stuck} ms, briefly missing {len([r for r in seen if r.get("front") == home and not r.get("shown")])}')
+
+
+def cold_setup():
+    check('root', None, root()); finish_setup(); helper_up(); plain_apps()
+    for f in pathlib.Path('apk').rglob('olauncher.apk'): install(str(f))
+
+
+def cold_parem(): cold(PKG, 45)
+def cold_parem_typed(): cold(PKG, 30, '1')
+def cold_other(): cold('app.olauncher', 45)
+def cold_stock(): cold('com.google.android.apps.nexuslauncher', 45)
+
+
 def no_search_app():
     sh(f'pm disable {HELPER}/.Search; pm disable {HELPER}/.Web; pm enable com.android.chrome'); time.sleep(3)
     check('browser there', None, sh('cmd package resolve-activity --brief -a android.intent.action.VIEW -d https://example.com') + ' / ' + sh('cmd package resolve-activity --brief -a android.intent.action.WEB_SEARCH'))
@@ -512,5 +542,6 @@ main({'catch': [live_rates, start_after_live, readme, currency, quick, phone_web
       'calendar': [start_real, calendars],
       'language': [start_catch, languages],
       'net': [live_rates, plain_apps, typed_settings],
+      'cold': [cold_setup, cold_parem, cold_parem_typed], 'cold-other': [cold_setup, cold_other, cold_stock], 'cold-both': [cold_setup, cold_parem, cold_other],
       'race': [start, race_cold, no_search_app, calendars],
       'people': [start_catch, contacts_prepare, contacts_refuse, contacts_allow, contacts_revoke, history, offline, no_search_app]})

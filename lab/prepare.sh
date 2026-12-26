@@ -19,3 +19,5 @@ ls -la "$out"/lab-helper.apk
 if [[ "${LEG:-}" == *fossify* ]]; then
   gh release download 1.12.2 -R FossifyOrg/Calendar -p 'calendar-*-foss-release.apk' -O "$out/fossify-calendar.apk"
 fi
+# Another small launcher, to tell the system's behaviour from Parem's.
+if [[ "${LEG:-}" == *cold* ]]; then gh release download v6.9.17 -R tanujnotes/Olauncher -p 'Olauncher-*.apk' -O "$out/olauncher.apk"; fi
