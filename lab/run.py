@@ -453,15 +453,23 @@ def cold_again():
     cold(PKG, 20, delays=d, again='1', tag='new Parem'); cold(PKG, 20, '1', d, again='1', tag='new Parem from its own list')
 
 
-def flash():
-    """A film of ten tries. The frames are read afterwards."""
-    sh('cmd package set-home-activity ' + f'{PKG}/{ACTIVITY}'); key('HOME'); time.sleep(2); app = files(); seen = []
-    film = subprocess.Popen(['adb', 'shell', 'screenrecord --size 540x1200 --bit-rate 6000000 --time-limit 75 /sdcard/flash.mp4']); time.sleep(3)
-    for i, d in enumerate((100, 160, 220, 280, 340, 420, 500, 600, 700, 850)):
+def flash(home=PKG, tag='new', delays=(100, 160, 220, 280, 340, 420, 500, 600, 700, 850)):
+    """A film of some tries. The frames are read afterwards."""
+    component = f'{PKG}/{ACTIVITY}' if home == PKG else f'{home}/lab.home.Home'
+    sh('cmd package set-home-activity ' + component); time.sleep(1); key('HOME'); time.sleep(2); app = files(); seen = []
+    film = subprocess.Popen(['adb', 'shell', f'screenrecord --size 540x1200 --bit-rate 6000000 --time-limit {len(delays) * 5 + 20} /sdcard/flash.mp4']); time.sleep(3)
+    for i, d in enumerate(delays):
         sh(f'am force-stop {app}'); time.sleep(0.4); name = f'f{len(RAW)}x{i}'
-        cast('lab.RACE', id=name, home=PKG, app=app, delay=str(d), type='0'); seen += collect(name, 25)
-    film.wait(120); time.sleep(1); check('film', None, adb('pull', '/sdcard/flash.mp4', str(OUT / 'flash.mp4'), timeout=120))
-    check('filmed tries', all(r.get('shown') for r in seen), [(r.get('delay'), r.get('t0'), r.get('shown')) for r in seen])
+        cast('lab.RACE', id=name, home=home, app=app, delay=str(d), type='0'); seen += collect(name, 25)
+    film.wait(150); time.sleep(1); check('film ' + tag, None, adb('pull', '/sdcard/flash.mp4', str(OUT / f'flash-{tag}.mp4'), timeout=120))
+    check('filmed tries ' + tag, all(r.get('shown') for r in seen), [(r.get('delay'), r.get('t0'), r.get('shown')) for r in seen])
+
+
+def flash_compare():
+    """Does Home come back over black with the attribute only? Both builds and both bare home screens."""
+    d = (300, 450, 600, 900, 1500, 2500)
+    for n in ('homea', 'homeb'): install(str(next(pathlib.Path('apk').rglob(n + '.apk')))); flash('lab.' + n, n, d)
+    flash(PKG, 'new', d); parem('old'); flash(PKG, 'old', d); parem('new'); flash(PKG, 'new-again', d)
 
 
 def no_search_app():
@@ -472,7 +480,7 @@ def no_search_app():
 
 def plain_apps():
     for a in ('AppZorblax', 'AppZorba', 'AppOun', 'AppGross', 'App2048', 'AppRow', 'AppQuokka'): sh(f'pm disable {HELPER}/.{a}')
-    key('HOME'); time.sleep(3)
+    key('HOME'); time.sleep(3); ready()
 
 
 def offline():
@@ -584,14 +592,23 @@ def history():
 API, GOOGLE = int(LEG['api']), 'com.google.android.googlequicksearchbox'
 
 
+def ready():
+    """Android ends the helper when one of its screens is switched on or off."""
+    time.sleep(2)
+    for _ in range(40):
+        if (cast('lab.PING') or '').startswith('up'): time.sleep(1); return
+        time.sleep(0.7)
+    check('helper is back', False, cast('lab.PING'))
+
+
 def begin():
     """Real date, fresh Parem, helper up, only the image's own handlers."""
     check('root', None, root()); check('attributes', None, (pathlib.Path('apk') / 'attributes.txt').read_text()); finish_setup(); helper_up(); check('build', None, f'{version()} Android {sh("getprop ro.build.version.release")}')
     for c in ('Clock', 'Event', 'Phone', 'Search', 'Web'): sh(f'pm disable {HELPER}/.{c}')
-    check('handlers', None, {a: sh(f'cmd package query-activities --brief -a android.intent.action.{a}').replace('\n', ' ')[-400:] for a in ('WEB_SEARCH', 'DIAL -d tel:1', 'VIEW -d https://example.com')})
+    key('HOME'); ready(); check('handlers', None, {a: sh(f'cmd package query-activities --brief -a android.intent.action.{a}').replace('\n', ' ')[-400:] for a in ('WEB_SEARCH', 'DIAL -d tel:1', 'VIEW -d https://example.com')})
 
 
-def catcher(name, on=True): sh(f'pm {"enable" if on else "disable"} {HELPER}/.{name}'); time.sleep(1.5)
+def catcher(name, on=True): sh(f'pm {"enable" if on else "disable"} {HELPER}/.{name}'); ready()
 def google(on): sh(f'pm enable {GOOGLE}' if on else f'pm disable-user --user 0 {GOOGLE}'); time.sleep(3)
 def last(): return base64.b64decode(cast('lab.LAST') or '').decode()
 
@@ -640,7 +657,7 @@ def dial():
 # Network
 def rules():
     adb('push', build('nsc.jar'), '/data/local/tmp/nsc.jar')
-    r = sh(f'CLASSPATH=/data/local/tmp/nsc.jar app_process / Nsc {PKG} https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml https://ecb.europa.eu/ https://api.open-meteo.com/v1/forecast "https://geocoding-api.open-meteo.com/v1/search?name=Tartu" https://pilves.github.io/parem-launcher/wallpapers.json https://images.unsplash.com/ https://images.pexels.com/ https://example.com/', timeout=120)
+    r = sh(f'CLASSPATH=/data/local/tmp/nsc.jar app_process / Nsc {PKG} https://www.ecb.europa.eu/stats/eurofxref/eurofxref-daily.xml https://ecb.europa.eu/ "https://api.open-meteo.com/v1/forecast?latitude=58.40&longitude=26.70&current_weather=true" "https://geocoding-api.open-meteo.com/v1/search?name=Tartu" https://pilves.github.io/parem-launcher/wallpapers.json https://images.unsplash.com/ https://images.pexels.com/ https://example.com/', timeout=120)
     lines = r.split('\n')
     for l in lines: check('rules', None, l)
     check('no cleartext anywhere', 'cleartext true' not in r and 'cleartext in general false' in r, r[:300])
@@ -657,7 +674,9 @@ def currency_live():
 def city():
     topic('Home screen'); tap('Weather'); time.sleep(0.8); tap('Search city', exact=False); type_text('Tartu'); time.sleep(5); shot('weather results', dump=True)
     n = [x for x in tree() if x.pkg == PKG and x.text.split('\n')[0] == 'Tartu' and x.cls != 'EditText']; check('Tartu found', bool(n), texts(pkg=PKG)[:14])
-    if n: tap(n[0]); time.sleep(1); shot('weather chosen'); key('HOME'); time.sleep(6); s = shot('home weather'); check('temperature on Home', any('°' in t for t in texts(pkg=PKG)), f'{texts(pkg=PKG)} [{s}]')
+    if n: tap(n[0]); time.sleep(1); shot('weather chosen'); key('HOME'); began = time.time()
+    while time.time() - began < 40 and not any('°' in t for t in texts(pkg=PKG)): time.sleep(1.5)
+    s = shot('home weather'); check('temperature on Home', any('°' in t for t in texts(pkg=PKG)), f'after {time.time() - began:.0f}s {texts(pkg=PKG)} {[(k, v) for k, v in (pref() or {}).items() if "WEATHER" in k]} [{s}]')
 
 
 def daily_photo():
@@ -891,6 +910,6 @@ main({'catch': [live_rates, start_after_live, readme, currency, quick, phone_web
       'dial': [begin, dial], 'net': [begin, network, rules, currency_live, city, daily_photo, http_site],
       'browser': [begin, browser_words, hidden_name, chrome, finder, with_google], 'rtl': [begin, rtl],
       'typing': [begin, words, numbers], 'menu': [menu_start, menu_low], 'films': [film_start, films_new, films_old],
-      'cold-turns': [cold_setup, cold_turns], 'cold-again': [cold_setup, cold_again, flash],
+      'cold-turns': [cold_setup, cold_turns], 'cold-again': [cold_setup, cold_again, flash], 'flash': [cold_setup, flash_compare],
       'race': [start, race_cold, no_search_app, calendars],
       'people': [start_catch, contacts_prepare, contacts_refuse, contacts_allow, contacts_revoke, history, offline, no_search_app]})

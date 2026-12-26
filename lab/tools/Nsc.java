@@ -26,7 +26,7 @@ public class Nsc {
             for (Object anchor : (java.util.Set<?>) rules.getClass().getMethod("getTrustAnchors").invoke(rules)) {
                 all++;
                 String name = ((X509Certificate) anchor.getClass().getField("certificate").get(anchor)).getSubjectX500Principal().getName();
-                if (name.contains("Root E46")) own.append(" E46");
+                if (name.contains("Sectigo Public Server Authentication Root E46")) own.append(" E46");
             }
             String reply;
             try {

@@ -20,7 +20,7 @@ if [[ "${LEG:-}" == *fossify* ]]; then
   gh release download 1.12.2 -R FossifyOrg/Calendar -p 'calendar-*-foss-release.apk' -O "$out/fossify-calendar.apk"
 fi
 # The build before the fixes, as a control in the timed runs.
-if [[ "${LEG:-}" == *cold34* || "${LEG:-}" == *films* ]]; then gh run download 51824022981 -R "$GITHUB_REPOSITORY" -n app-debug --dir "$out/../old"; fi
+if [[ "${LEG:-}" == *cold34* || "${LEG:-}" == *films* || "${LEG:-}" == *flash* ]]; then gh run download 51824022981 -R "$GITHUB_REPOSITORY" -n app-debug --dir "$out/../old"; fi
 for a in $(find "$out" "$out/../old" -name 'rust-launcher-play-debug.apk' 2>/dev/null); do
   echo "$a: $("${bt}aapt2" dump xmltree --file AndroidManifest.xml "$a" | grep -iE 'resumeWhilePausing|networkSecurityConfig' | tr -s ' ' | tr '
 ' ' ')"
