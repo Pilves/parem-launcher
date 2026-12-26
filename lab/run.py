@@ -472,7 +472,7 @@ def over_midnight(name, second=None, finish=False, first=False):
     until(0, 2, 30); f = front(); b = epoch(); home(); time.sleep(3); s = seen(); shot(name + ' Home', dump=True); mid = midnight(local(b).replace(tzinfo=None)); y, t = mid - a, b - mid
     check(name + ': the app stayed open', DUO in f, f); events(re.sub(r'\W+', '-', name)); raw = sh(f'dumpsys usagestats {DUO}'); (OUT / (re.sub(r'\W+', '-', name) + '.txt')).write_text(raw)
     check(name + ': Home', minutes(s['usage']) in (floor(t), floor(t + 8)), f'{s} real {t} s')
-    swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1.5); r = next((x for x in texts(pkg=PKG) if x.startswith('Lab Duo · ')), None); shot(name + ' app list'); check(name + ': row in the app list', bool(r) and minutes(r.split(' · ')[1]) == floor(t), f'{r} real {t} s'); home()
+    swipe(0.5, 0.8, 0.5, 0.3); time.sleep(1.5); r = next((x for x in texts(pkg=PKG) if x.startswith('Lab Duo') and ' · ' in x), None); shot(name + ' app list'); check(name + ': row in the app list', bool(r) and minutes(r.split(' · ')[-1]) == floor(t), f'{r} real {t} s'); home()
     home_menu(); tap('Settings'); tap('Calm', exact=False); tap('App limits', exact=False); time.sleep(1); l = [x for x in texts(pkg=PKG) if 'Duo' in x]; check(name + ': App limits row', None, l); shot(name + ' limits'); home()
     days = graph(name + ': graph', real=True); num = lambda x: int((re.search(r'(\d+) hour', x) or [0, 0])[1]) * 60 + int((re.search(r'(?<!under )(\d+) minute', x) or [0, 0])[1])
     got = [num(x) for x in days[-2:]]; check(name + ': graph', len(got) == 2 and got[0] in (floor(y), floor(y + 40)) and got[1] in (floor(t), floor(t + 8)), f'{days[-2:]} real {y} s and {t} s')
