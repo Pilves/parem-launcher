@@ -3,7 +3,7 @@
 import assert from 'node:assert/strict';
 import { createHash } from 'node:crypto';
 import { test } from 'node:test';
-import { checkApk, exerciseUi, freshInstall, missingScreen, nodes, options, resized, searchPair } from './android-smoke.mjs';
+import { checkApk, exerciseUi, freshInstall, missingScreen, nodes, options, otherAppBusy, resized, searchPair } from './android-smoke.mjs';
 
 const pkg = 'com.parem.launcher.rust';
 const serial = 'emulator-5554';
@@ -150,6 +150,18 @@ test('empty-screen diagnostics distinguish system failures without exposing UI c
   assert.equal(dialog('Parem Rust keeps stopping'), 'Android app error dialog, Parem stopped');
   assert.equal(missingScreen(xml(alert, node('System UI').replace(pkg, 'android'))), 'System UI error dialog');
   assert.equal(missingScreen(xml(node('private').replace('enabled="true"', 'enabled="false"'))), 'no enabled launcher views');
+});
+
+test('only a dialog about another app that is busy gets a tap on Wait', () => {
+  const button = '<node package="android" resource-id="android:id/aerr_wait" text="Wait" bounds="[100,1200][301,1300]"/>';
+  const dialog = (text, ...rest) => xml(node(text).replace(pkg, 'android'), ...rest);
+  assert.deepEqual(otherAppBusy(dialog('Pixel Launcher isn&apos;t responding', button)), [200, 1250]);
+  assert.deepEqual(otherAppBusy(dialog('System UI isn&apos;t responding', button)), [200, 1250]);
+  assert.equal(otherAppBusy(dialog('Parem Rust isn&apos;t responding', button)), undefined);
+  // A crash has no Wait button, and Parem's own views need no help.
+  const close = button.replace('aerr_wait', 'aerr_close');
+  assert.equal(otherAppBusy(dialog('Messages keeps stopping', close)), undefined);
+  assert.equal(otherAppBusy(xml(node('Not now'))), undefined);
 });
 
 test('selectors decode XML and exclude system, disabled, clipped and truncated nodes', () => {

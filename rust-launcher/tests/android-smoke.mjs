@@ -143,6 +143,16 @@ export function missingScreen(xml) {
   return xml.includes('<node ') ? 'another window in front' : 'empty UI dump';
 }
 
+// A busy emulator can say that another app, usually its own launcher, isn't
+// responding. That dialog covers Parem for good. Return the middle of its Wait
+// button. A dialog about Parem stays, so the test fails on it.
+export function otherAppBusy(xml) {
+  if (!/^Android app error dialog, another app not|^System UI error/.test(missingScreen(xml))) return;
+  const wait = xml.match(/<node\b[^>]*resource-id="android:id\/aerr_wait"[^>]*>/)?.[0];
+  const rect = wait?.match(/bounds="\[(\d+),(\d+)\]\[(\d+),(\d+)\]"/)?.slice(1).map(Number);
+  return rect && [(rect[0] + rect[2]) >> 1, (rect[1] + rect[3]) >> 1];
+}
+
 const label = (tree, text) => tree.find(n => n.text === text || n.desc === text);
 // A Settings topic carries its hint after the label: "Calm\n\nFocus, …".
 const button = (tree, text) => tree.find(n => n.clickable &&
@@ -206,14 +216,21 @@ export async function exerciseUi(shell, resize, stopped = () => false) {
   const swipe = node => input('swipe', ...point(node, 0.78), ...point(node, 0.31), 360);
 
   async function wait(step, matches, scroll = false) {
-    const until = performance.now() + 25_000;
+    let until = performance.now() + 25_000;
     let summary = 'no launcher nodes';
     let swipes = 0;
+    let dismissed = 0;
     do {
       requireThat(!stopped(), 'Interrupted while waiting for ' + step);
       const xml = inspect();
       const tree = nodes(xml);
       if (matches(tree)) return tree;
+      const busy = otherAppBusy(xml);
+      if (busy && dismissed++ < 3) {
+        console.log(`Another app was not responding while waiting for ${step}. Chose Wait.`);
+        input('tap', ...busy);
+        until = performance.now() + 25_000;
+      }
       const container = tree.find(n => n.type === 'ScrollView' && n.scrollable);
       if (scroll && container && swipes++ < 3) swipe(container);
       summary = tree.length
